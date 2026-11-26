@@ -28,6 +28,14 @@ await rejects(() => createMicron(moduleWithVersion(2)), /version 2 is unsupporte
 await rejects(() => createMicron(moduleWithVersion(1)), /missing.*startup exports/);
 const memory = new WebAssembly.Memory({initial: 1, maximum: 2});
 await rejects(() => createMicron(moduleWithVersion(1), {threads: true, memory}), /shared-memory profile/);
+await rejects(() => createMicron(moduleWithVersion(1), {threads: true, hostImports: () => ({})}), /requires the local profile/);
+await rejects(() => createMicron(moduleWithVersion(1), {hostImports: () => ({env: {}})}), /namespace env is reserved/);
+await rejects(() => createMicron(moduleWithVersion(1), {hostImports: () => ({app: {count: 1}})}), /must contain functions/);
+await rejects(() => createMicron(moduleWithVersion(1), {hostImports: async () => ({})}), /synchronously/);
+await rejects(() => createMicron(moduleWithVersion(1), {memory, hostImports: imported => {
+  if (imported !== memory) throw new Error('Incorrect imported memory');
+  return {app: {sum: (a, b) => a + b}};
+}}), /missing.*startup exports/);
 await rejects(() => bytes(memory, -1, 4), /outside linear memory/);
 await rejects(() => bytes(memory, 65535, 2), /outside linear memory/);
 await rejects(() => bytes(memory, 0.5, 1), /outside linear memory/);

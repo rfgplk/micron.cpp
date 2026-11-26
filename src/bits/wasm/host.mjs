@@ -111,6 +111,20 @@ export async function createLocal(module, memory, options = {}) {
       }
     }
   };
+  // Local applications can add host functions using the same memory as the runtime.
+  if (options.hostImports !== undefined) {
+    if (typeof options.hostImports !== "function") throw new TypeError("Micron hostImports must be a function");
+    const extra = options.hostImports(memory);
+    if (!extra || typeof extra !== "object" || typeof extra.then === "function")
+      throw new TypeError("Micron hostImports must return function namespaces synchronously");
+    for (const [namespace, functions] of Object.entries(extra)) {
+      if (namespace === "env" || namespace === "micron")
+        throw new TypeError(`Micron import namespace ${namespace} is reserved`);
+      if (!functions || typeof functions !== "object" || Object.values(functions).some(fn => typeof fn !== "function"))
+        throw new TypeError(`Micron import namespace ${namespace} must contain functions`);
+      Object.defineProperty(imports, namespace, {value: {...functions}, enumerable: true});
+    }
+  }
   const instance = await WebAssembly.instantiate(module, imports);
   const e = instance.exports;
   if (typeof e.__micron_wasm_abi_version !== "function")
@@ -174,6 +188,8 @@ export async function createLocal(module, memory, options = {}) {
 
 export async function createMicron(source, options = {}) {
   const threads = options.threads ?? false;
+  if (threads && options.hostImports !== undefined)
+    throw new TypeError("Micron hostImports requires the local profile");
   if (threads && !node && !globalThis.crossOriginIsolated)
     throw new Error("Micron threads require cross-origin isolation (COOP: same-origin and COEP: require-corp)");
   const module = await compile(source);
