@@ -90,25 +90,29 @@ vaesimcq_u8(uint8x16_t d) noexcept
 #elif defined(__micron_compiler_clang)
     __inline_g uint8x16_t vaeseq_u8(uint8x16_t d, uint8x16_t k) noexcept
 {
-  return __builtin_neon_vaeseq_v(d, k, 48);
+  return (uint8x16_t)__builtin_neon_vaeseq_u8((int8x16_t)d, (int8x16_t)k, 48);
+  // return __builtin_neon_vaeseq_v(d, k, 48);
 }
 
 __inline_g uint8x16_t
 vaesdq_u8(uint8x16_t d, uint8x16_t k) noexcept
 {
-  return __builtin_neon_vaesdq_v(d, k, 48);
+  return (uint8x16_t)__builtin_neon_vaesdq_u8((int8x16_t)d, (int8x16_t)k, 48);
+  // return __builtin_neon_vaesdq_v(d, k, 48);
 }
 
 __inline_g uint8x16_t
 vaesmcq_u8(uint8x16_t d) noexcept
 {
-  return __builtin_neon_vaesmcq_v(d, 48);
+  return (uint8x16_t)__builtin_neon_vaesmcq_u8((int8x16_t)d, 48);
+  // return __builtin_neon_vaesmcq_v(d, 48);
 }
 
 __inline_g uint8x16_t
 vaesimcq_u8(uint8x16_t d) noexcept
 {
-  return __builtin_neon_vaesimcq_v(d, 48);
+  return (uint8x16_t)__builtin_neon_vaesimcq_u8((int8x16_t)d, 48);
+  // return __builtin_neon_vaesimcq_v(d, 48);
 }
 #endif
 
