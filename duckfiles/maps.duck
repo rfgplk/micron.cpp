@@ -7,6 +7,7 @@ test tests/rigor/heap_swiss.cpp --timeout 300 -i . -i src -i tests -o bin/maps
 test tests/rigor/hopscotch_map.cpp --timeout 300 -i . -i src -i tests -o bin/maps
 test tests/rigor/immutable_map.cpp --timeout 300 -i . -i src -i tests -o bin/maps
 test tests/rigor/itable.cpp --timeout 300 -i . -i src -i tests -o bin/maps
+test tests/rigor/maps_defaults.cpp --timeout 300 -i . -i src -i tests -o bin/maps
 test tests/rigor/maps_lifetime.cpp --timeout 300 -i . -i src -i tests -o bin/maps
 test tests/rigor/pmap.cpp --timeout 300 -i . -i src -i tests -o bin/maps
 test tests/rigor/rb_map.cpp --timeout 300 -i . -i src -i tests -o bin/maps
