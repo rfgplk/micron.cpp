@@ -5,7 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../namespace.hpp"
+#include "../types.hpp"
+#include "../__bits/__masked_load.hpp"
 
 __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") namespace micron
 {
@@ -38,6 +39,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") nam
   }
 
   template<is_simd_type B, typename T>
+    requires(!micron::is_same_v<B, T>)
   inline B
   load(T *ptr)
   {
@@ -46,6 +48,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") nam
   }
 
   template<is_simd_type B, typename T>
+    requires(!micron::is_same_v<B, T>)
   inline B
   load(T &ref)
   {
@@ -67,6 +70,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") nam
   }
 
   template<is_simd_type B, typename T>
+    requires(!micron::is_same_v<B, T>)
   inline B
   loadu(T *ptr)
   {
@@ -74,10 +78,44 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") nam
   }
 
   template<is_simd_type B, typename T>
+    requires(!micron::is_same_v<B, T>)
   inline B
   loadu(T &ref)
   {
     return load<B, T>(ref);
+  }
+
+  // Keep explicit load<B, B> calls without competing for load<B>(ptr).
+  template<is_simd_type B, typename T>
+    requires(__is_same(B, T))
+  inline B
+  load(B *ptr)
+  {
+    return load<B>(ptr);
+  }
+
+  template<is_simd_type B, typename T>
+    requires(__is_same(B, T))
+  inline B
+  load(B &ref)
+  {
+    return load<B>(ref);
+  }
+
+  template<is_simd_type B, typename T>
+    requires(__is_same(B, T))
+  inline B
+  loadu(B *ptr)
+  {
+    return loadu<B>(ptr);
+  }
+
+  template<is_simd_type B, typename T>
+    requires(__is_same(B, T))
+  inline B
+  loadu(B &ref)
+  {
+    return loadu<B>(ref);
   }
 
   template<typename T>
@@ -251,10 +289,8 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") nam
   inline B
   maskload_32(int *ptr, B mask)
   {
-    static_assert(micron::is_same_v<B, i128>, "maskload_32 mask/result must be i128");
-    const i128 loaded = vld1q_s32(reinterpret_cast<const int32_t *>(ptr));
-    const i128 smask = vshrq_n_s32(mask, 31);
-    return vandq_s32(loaded, smask);
+    static_assert(micron::is_same_v<B, i128>);
+    return __bits::__maskload<B>(ptr, mask);
   }
 
   template<is_simd_type B>
@@ -268,10 +304,8 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") nam
   inline B
   maskload_64(long long *ptr, B mask)
   {
-    static_assert(micron::is_same_v<B, i128>, "maskload_64 mask/result must be i128");
-    const i128 loaded = vreinterpretq_s32_s64(vld1q_s64(reinterpret_cast<const i64 *>(ptr)));
-    const i128 smask = vreinterpretq_s32_s64(vshrq_n_s64(vreinterpretq_s64_s32(mask), 63));
-    return vandq_s32(loaded, smask);
+    static_assert(micron::is_same_v<B, i128>);
+    return __bits::__maskload<B>(ptr, mask);
   }
 
   template<is_simd_type B>
@@ -285,10 +319,8 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") nam
   inline B
   maskload_ps(float *ptr, M mask)
   {
-    static_assert(micron::is_same_v<B, f128> && micron::is_same_v<M, f128>, "maskload_ps: B and M must be f128");
-    const f128 loaded = vld1q_f32(ptr);
-    const int32x4_t smask = vshrq_n_s32(vreinterpretq_s32_f32(mask), 31);
-    return vreinterpretq_f32_s32(vandq_s32(vreinterpretq_s32_f32(loaded), smask));
+    static_assert(micron::is_same_v<B, f128>);
+    return __bits::__maskload<B>(ptr, mask);
   }
 
   template<is_simd_type B, is_simd_type M>

@@ -107,7 +107,7 @@ __clang_compare_mask(V a, V b, int predicate) noexcept
   for ( unsigned i = 0; i < n; ++i ) {
     const bool unord = __builtin_isunordered(a[i], b[i]);
     bool match = false;
-    switch ( predicate & 31 ) {
+    switch ( predicate & 15 ) {
     case 0:
       match = !unord and a[i] == b[i];
       break;
@@ -156,9 +156,6 @@ __clang_compare_mask(V a, V b, int predicate) noexcept
     case 15:
       match = true;
       break;
-    default:
-      match = __clang_compare_mask(a, b, predicate & 15) & (1ull << i);
-      break;
     }
     if ( match ) mask |= 1ull << i;
   }
@@ -202,7 +199,10 @@ __clang_shift_right_logical(V a, unsigned count) noexcept
   if ( count >= width ) return V{};
   V out{};
   constexpr unsigned n = sizeof(V) / sizeof(a[0]);
-  for ( unsigned i = 0; i < n; ++i ) out[i] = static_cast<__typeof__(out[0])>(static_cast<unsigned long long>(a[i]) >> count);
+  for ( unsigned i = 0; i < n; ++i ) {
+    const auto lane = static_cast<unsigned long long>(a[i]) & (~0ULL >> (64 - width));
+    out[i] = static_cast<__typeof__(out[0])>(lane >> count);
+  }
   return out;
 }
 
@@ -279,39 +279,16 @@ __clang_scalar_fnmsub(V a, V b, V c) noexcept
   return a;
 }
 
-template<typename V, typename Base, typename I, typename M>
-[[gnu::always_inline]] static inline V
-__clang_gather(V src, Base base, I indexes, M mask, int scale) noexcept
-{
-  constexpr unsigned n = sizeof(V) / sizeof(src[0]);
-  const char *bytes = (const char *)base;
-  for ( unsigned i = 0; i < n; ++i ) {
-    if ( mask[i] != 0 ) {
-      __typeof__(src[0]) value;
-      __builtin_memcpy(&value, bytes + indexes[i] * scale, sizeof(value));
-      src[i] = value;
-    }
-  }
-  return src;
-}
-
-#define __mc_clang_gather(name)                                                                                                            \
-  template<typename V, typename Base, typename I, typename M>                                                                              \
-  [[gnu::always_inline]] static inline V name(V src, Base base, I indexes, M mask, int scale) noexcept                                     \
-  {                                                                                                                                        \
-    return __clang_gather(src, base, indexes, mask, scale);                                                                                \
-  }
-
-__mc_clang_gather(__builtin_ia32_gathersiv4sf)
-__mc_clang_gather(__builtin_ia32_gathersiv8sf)
-__mc_clang_gather(__builtin_ia32_gathersiv2df)
-__mc_clang_gather(__builtin_ia32_gathersiv4df)
-__mc_clang_gather(__builtin_ia32_gathersiv4si)
-__mc_clang_gather(__builtin_ia32_gathersiv8si)
-__mc_clang_gather(__builtin_ia32_gathersiv2di)
-__mc_clang_gather(__builtin_ia32_gathersiv4di)
-
-#undef __mc_clang_gather
+// Use Clang's native gather spellings. Only the sign bit selects a lane,
+// and a masked-off address must never be dereferenced.
+#define __builtin_ia32_gathersiv4sf __builtin_ia32_gatherd_ps
+#define __builtin_ia32_gathersiv8sf __builtin_ia32_gatherd_ps256
+#define __builtin_ia32_gathersiv2df __builtin_ia32_gatherd_pd
+#define __builtin_ia32_gathersiv4df __builtin_ia32_gatherd_pd256
+#define __builtin_ia32_gathersiv4si __builtin_ia32_gatherd_d
+#define __builtin_ia32_gathersiv8si __builtin_ia32_gatherd_d256
+#define __builtin_ia32_gathersiv2di __builtin_ia32_gatherd_q
+#define __builtin_ia32_gathersiv4di __builtin_ia32_gatherd_q256
 
 template<typename V, typename P>
 [[gnu::always_inline]] static inline V
@@ -421,7 +398,7 @@ __clang_madd16(V a, V b) noexcept
 {
   Out out{};
   constexpr unsigned n = sizeof(Out) / sizeof(out[0]);
-  for ( unsigned i = 0; i < n; ++i ) out[i] = static_cast<__typeof__(out[0])>(a[i * 2] * b[i * 2] + a[i * 2 + 1] * b[i * 2 + 1]);
+  for ( unsigned i = 0; i < n; ++i ) out[i] = static_cast<__typeof__(out[0])>(static_cast<unsigned>(a[i * 2] * b[i * 2]) + static_cast<unsigned>(a[i * 2 + 1] * b[i * 2 + 1]));
   return out;
 }
 
@@ -670,10 +647,10 @@ __clang_sub_sat(V a, V b) noexcept
 #define __builtin_ia32_movntdqa(p) (*(p))
 #define __builtin_ia32_movntdqa256(p) (*(p))
 
-#define __builtin_ia32_minps512_mask(a, b, passthrough, mask, rounding) __builtin_elementwise_min((a), (b))
-#define __builtin_ia32_maxps512_mask(a, b, passthrough, mask, rounding) __builtin_elementwise_max((a), (b))
-#define __builtin_ia32_minpd512_mask(a, b, passthrough, mask, rounding) __builtin_elementwise_min((a), (b))
-#define __builtin_ia32_maxpd512_mask(a, b, passthrough, mask, rounding) __builtin_elementwise_max((a), (b))
+#define __builtin_ia32_minps512_mask(a, b, passthrough, mask, rounding) __builtin_ia32_minps512((a), (b), (rounding))
+#define __builtin_ia32_maxps512_mask(a, b, passthrough, mask, rounding) __builtin_ia32_maxps512((a), (b), (rounding))
+#define __builtin_ia32_minpd512_mask(a, b, passthrough, mask, rounding) __builtin_ia32_minpd512((a), (b), (rounding))
+#define __builtin_ia32_maxpd512_mask(a, b, passthrough, mask, rounding) __builtin_ia32_maxpd512((a), (b), (rounding))
 #define __builtin_ia32_cmpps512_mask(a, b, predicate, mask, rounding) ::micron::simd::__bits::__clang_compare_mask((a), (b), (predicate))
 #define __builtin_ia32_cmppd512_mask(a, b, predicate, mask, rounding) ::micron::simd::__bits::__clang_compare_mask((a), (b), (predicate))
 
