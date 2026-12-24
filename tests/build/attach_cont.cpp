@@ -7,9 +7,9 @@
 #define MICRON_ATTACH_MODULE 1
 #define MICRON_MX_CONTINUATION 1
 
-#include "../src/attach/continue.hpp"
+#include "../../src/attach/continue.hpp"
 
-#include "snowball/snowball.hpp"
+#include "../snowball/snowball.hpp"
 
 using sb::end_test_case;
 using sb::require;

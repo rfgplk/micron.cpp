@@ -4,12 +4,12 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../src/attach/mx_entry.hpp"
+#include "../../src/attach/mx_entry.hpp"
 
-#include "../src/io/console.hpp"
-#include "../src/vector.hpp"
+#include "../../src/io/console.hpp"
+#include "../../src/vector.hpp"
 
-#include "snowball/snowball.hpp"
+#include "../snowball/snowball.hpp"
 
 using sb::end_test_case;
 using sb::require;
