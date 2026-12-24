@@ -7,11 +7,13 @@
 
 #include "../../../types.hpp"
 
+#define MICRON_ABC_INSPECT_LIFETIMES 1
+
 namespace abc::inspection
 {
 inline constexpr u32 detail_magic = 0x44434241u;
 inline constexpr u16 detail_version = 1;
-inline constexpr u64 free_lists = 1, redzones = 2, ledger = 4, history = 8, pending = 16, quiescence = 32;
+inline constexpr u64 free_lists = 1, redzones = 2, ledger = 4, history = 8, pending = 16, quiescence = 32, frozen_sheets = 64;
 
 enum field : u32 {
   buddy_heads,
@@ -77,6 +79,14 @@ enum field : u32 {
   remote_overflow_size,
   arena_busy,
   doctor_busy,
+  // Appended fields preserve the indices of existing inspection tools.
+  node_frozen,
+  frozen_bitmap,
+  frozen_stride,
+  remote_reap,
+  remote_draining,
+  remote_tail_bytes,
+  tlsf_requested,
   field_count
 };
 

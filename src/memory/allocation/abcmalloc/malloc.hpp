@@ -43,7 +43,9 @@ is_present(addr_t *ptr)
 {
   if ( external_is_present(reinterpret_cast<byte *>(ptr)) ) return true;
   // routes via __query_arena so queries across thread arenas resolve correctly
-  return __query_arena(ptr)->present(ptr);
+  auto *arena = __query_arena(ptr);
+  auto guard = arena->__owner_guard();
+  return arena->present(ptr);
 }
 
 inline bool
@@ -65,7 +67,9 @@ inline bool
 within(const addr_t *ptr)
 {
   if ( external_within(reinterpret_cast<const byte *>(ptr)) ) return true;
-  return __query_arena(ptr)->has_provenance(const_cast<addr_t *>(ptr));
+  auto *arena = __query_arena(ptr);
+  auto guard = arena->__owner_guard();
+  return arena->has_provenance(const_cast<addr_t *>(ptr));
 }
 
 inline bool
@@ -106,7 +110,7 @@ mark_at(byte *ptr, usize size)
   if ( !ptr or size == 0 ) [[unlikely]]
     return nullptr;
 
-  if ( __query_arena(ptr)->has_provenance(micron::ptr_cast<addr_t *>(ptr)) || !register_external(ptr, size) ) [[unlikely]] {
+  if ( within(ptr) || !register_external(ptr, size) ) [[unlikely]] {
     ABC_DOCTOR(if ( doctor::on_bad_free(ptr, size, "mark_at(): region already tracked by allocator", __FILE__, __LINE__) ) return nullptr;)
     micron::exc<micron::except::memory_error_abc_mark>("mark_at(): region already tracked by allocator");
     return nullptr;
@@ -328,6 +332,7 @@ which(void)
   usize tot_precise = 0, tot_small = 0, tot_medium = 0, tot_large = 0, tot_huge = 0;
   usize tot_all = 0, tot_meta_avail = 0;
   __for_each_live_arena([&](__arena &a) {
+    auto guard = a.__owner_guard();
     tot_precise += a.total_usage_of_class<__class_precise>();
     tot_small += a.total_usage_of_class<__class_small>();
     tot_medium += a.total_usage_of_class<__class_medium>();
@@ -502,7 +507,7 @@ resize_chunk(micron::__chunk<byte> old, usize size, usize preserve_bytes)
   }
   byte *ptr = owner->resize(old.ptr, size, preserve_bytes);
   if ( ptr == nullptr ) return { nullptr, 0 };
-  return { ptr, __query_arena(ptr)->__size_of_alloc(micron::ptr_cast<addr_t *>(ptr)) };
+  return { ptr, __query_arena(ptr)->__shared_size_of_alloc(micron::ptr_cast<addr_t *>(ptr)) };
 }
 
 [[nodiscard]] inline micron::__chunk<byte>
@@ -564,10 +569,8 @@ query_size(T *ptr)
   const usize external = external_query_size(reinterpret_cast<const byte *>(ptr));
   if ( external ) return external;
   __arena *const owner = __query_arena(ptr);
-  if constexpr ( __default_multithread_safe ) {
-    if ( owner != __current_arena() ) return owner->__shared_size_of_alloc(micron::ptr_cast<addr_t *>(ptr));
-  }
-  return owner->__size_of_alloc(micron::ptr_cast<addr_t *>(ptr));
+  if constexpr ( __default_multithread_safe ) (void)__current_arena();
+  return owner->__shared_size_of_alloc(micron::ptr_cast<addr_t *>(ptr));
 }
 
 // leave these as void*
@@ -580,7 +583,10 @@ inline usize
 musage(void)
 {
   usize total = 0;
-  __for_each_live_arena([&](__arena &a) { total += a.total_usage(); });
+  __for_each_live_arena([&](__arena &a) {
+    auto guard = a.__owner_guard();
+    total += a.total_usage();
+  });
   return total;
 }
 
@@ -589,7 +595,10 @@ usize
 musage(void)
 {
   usize total = 0;
-  __for_each_live_arena([&](__arena &a) { total += a.template total_usage_of_class<Sz>(); });
+  __for_each_live_arena([&](__arena &a) {
+    auto guard = a.__owner_guard();
+    total += a.template total_usage_of_class<Sz>();
+  });
   return total;
 }
 

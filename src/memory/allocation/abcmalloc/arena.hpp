@@ -155,6 +155,43 @@ class __arena: private cache
     T *nd;
     node<T> *prev;
     node<T> *nxt;
+    // Frozen sheets cannot update their in-band headers. The first word
+    // counts outstanding bytes, followed by one release bit per aligned start.
+    usize *frozen{};
+
+    usize
+    frozen_bytes() const noexcept
+    {
+      return sizeof(usize) + (nd->allocated() / __hdr_offset + 7) / 8;
+    }
+
+    bool
+    released(const byte *p) const noexcept
+    {
+      if ( !frozen ) return false;
+      const auto slot = (reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(nd->addr())) / __hdr_offset;
+      if ( slot >= nd->allocated() / __hdr_offset ) return false;
+      return __atomic_load_n(reinterpret_cast<const byte *>(frozen + 1) + slot / 8, __ATOMIC_ACQUIRE) & (1u << (slot % 8));
+    }
+
+    bool
+    release_frozen(byte *p) noexcept
+    {
+      if ( !nd->is_at(reinterpret_cast<addr_t *>(p)) || released(p) || !nd->is_block_allocated(p) ) return false;
+      const usize size = nd->block_size_of(p);
+      if ( !size || size > *frozen ) return false;
+      const auto slot = (reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(nd->addr())) / __hdr_offset;
+      __atomic_fetch_or(reinterpret_cast<byte *>(frozen + 1) + slot / 8, byte(1u << (slot % 8)), __ATOMIC_RELEASE);
+      *frozen -= size;
+      return true;
+    }
+
+    void
+    clear_frozen() noexcept
+    {
+      if ( frozen ) micron::munmap(reinterpret_cast<addr_t *>(frozen), frozen_bytes());
+      frozen = nullptr;
+    }
   };
 
   template<typename sheet_type, u32 MaxSheets = 64, u32 CacheSlots = 0, typename Cache = __tier_tcache<CacheSlots>>
@@ -328,9 +365,11 @@ class __arena: private cache
       --__count;
     }
 
-    i32
+    [[gnu::always_inline]] inline i32
     find_range(addr_t *addr) const
     {
+      if ( __count == 1 ) [[likely]]
+        return addr >= __idx[0].lo && addr < __idx[0].hi ? 0 : -1;
       i32 lo = 0, hi = static_cast<i32>(__count) - 1;
       while ( lo <= hi ) {
         i32 mid = lo + ((hi - lo) >> 1);
@@ -431,6 +470,10 @@ class __arena: private cache
   micron::atomic_token<__remote_ovf_node *> __remote_ovf{ nullptr };
 
   micron::atomic_flag __struct_mtx{};
+  bool __temporal_used{};
+  micron::atomic_flag __draining{};
+  bool __reap_pending{};
+  __remote_ovf_node __reap_frozen{};
 
   void
   __reload_arena_buf(void)
@@ -545,6 +588,7 @@ class __arena: private cache
   void
   __init_tlsf(TierT &tier, usize n)
   {
+    auto guard = __struct_guard();
     if ( n == __default_magic_size ) n = __calculate_space_small(Sz);
     n = __page_round(n);
     __debug_print("__init_tlsf(): class size: ", Sz);
@@ -613,6 +657,7 @@ class __arena: private cache
   void
   __init_buddy(TierT &tier, usize n = __default_magic_size)
   {
+    auto guard = __struct_guard();
     if ( n == __default_magic_size ) {
       // pick the tier's own curve when the caller can't supply a sysinfo-derived share
       if constexpr ( Sz == __class_medium )
@@ -855,6 +900,7 @@ class __arena: private cache
   __rz_inflate(usize sz)
   {
     if constexpr ( __default_redzone ) {
+      if ( sz >= __class_medium ) return sz;
       usize inflated = sz + 2 * __default_redzone_size;
       if ( inflated < __class_medium ) return inflated;      // stays in TLSF territory, redzoned
       // only the boundary band is pushed out to the buddy tier;
@@ -868,14 +914,20 @@ class __arena: private cache
   static inline __attribute__((always_inline)) bool
   __rz_active(usize sz)
   {
-    if constexpr ( __default_redzone ) return (sz + 2 * __default_redzone_size) < __class_medium;
+    if constexpr ( __default_redzone ) return sz < __class_medium - 2 * __default_redzone_size;
     return false;
   }
 
   // apply redzones to a freshly-allocated TLSF chunk, shift pointer to user region
   static inline __attribute__((always_inline)) void
-  __rz_apply(micron::__chunk<byte> &memory, usize user_sz)
+  __rz_apply(micron::__chunk<byte> &memory, usize user_sz, bool temporal = false)
   {
+    // The aligned TLSF capacity includes padding beyond the trailing canary.
+    // Remember the usable extent in the otherwise idle free-list link.
+    if ( !temporal && user_sz + 2 * __default_redzone_size <= __class_small )
+      tlsf_sheet<__class_precise>::__header(memory.ptr)->requested = user_sz;
+    else
+      tlsf_sheet<__class_small>::__header(memory.ptr)->requested = user_sz;
     write_redzone(memory.ptr + __default_redzone_size, user_sz);
     memory.ptr += __default_redzone_size;
     memory.len = user_sz;
@@ -1022,6 +1074,7 @@ class __arena: private cache
       __debug_print("__tombstone_accounting(): ftotal: ", ft);
       if ( (ts > (ft >> 1)) and sh.used() == 0 and nd != &tier.head ) {
         if constexpr ( !__default_persistent_mode ) {
+          auto guard = __struct_guard();
           __debug_print("__tombstone_accounting(): threshold crossed, compacting sheet", 0);
           sh.reset();
           tier.unlink_node(nd);
@@ -1040,6 +1093,7 @@ class __arena: private cache
           usize ts = nd->nd->tombstoned();
           usize ft = nd->nd->ftotal();
           if ( ts > (ft >> 1) ) {
+            auto guard = __struct_guard();
             __debug_print("__tombstone_accounting(): drained + ratio met, immediate reclaim", 0);
             __debug_print("__tombstone_accounting(): tombstoned: ", ts);
             __debug_print("__tombstone_accounting(): ftotal: ", ft);
@@ -1055,12 +1109,41 @@ class __arena: private cache
     }
   }
 
+  template<typename TierT>
+  void
+  __discard_sheet(TierT &tier, u32 idx)
+  {
+    auto &range = tier.__idx[idx];
+    auto *nd = range.nd;
+    tier.__cache.invalidate_range(reinterpret_cast<const byte *>(range.lo), reinterpret_cast<const byte *>(range.hi));
+    nd->clear_frozen();
+    nd->nd->reset();
+    tier.unregister(idx);
+    if ( nd != &tier.head ) {
+      tier.unlink_node(nd);
+      __unmark_from_arena(reinterpret_cast<byte *>(nd), sizeof(*nd) + sizeof(*nd->nd));
+    }
+  }
+
+  template<typename TierT>
+  [[gnu::cold]] bool
+  __release_frozen(TierT &tier, u32 idx, byte *p)
+  {
+    auto guard = __struct_guard();
+    auto *nd = tier.__idx[idx].nd;
+    if ( !nd->release_frozen(p) ) return false;
+    if ( !*nd->frozen && !__default_persistent_mode ) __discard_sheet(tier, idx);
+    return true;
+  }
+
   // unified __tier_remove
   template<bool HasSize, bool ForceTombstone, typename TierT>
   inline bool
   __tier_remove_impl(TierT &tier, i32 range_idx, byte *addr, const micron::__chunk<byte> &memory)
   {
     auto *nd = tier.__idx[range_idx].nd;
+    if ( nd->frozen ) [[unlikely]]
+      return __release_frozen(tier, range_idx, addr);
     auto &sh = *nd->nd;
     __debug_print_addr("__tier_remove_impl(): found in sheet at addr: ", addr);
 
@@ -1129,7 +1212,7 @@ class __arena: private cache
       // already-cached double-free guard (block-validity handled above)
       if ( tier.__cache.contains(addr) ) [[unlikely]]
         return handle_double_free(addr);
-      if ( !sh.is_temporal_block(addr) ) {
+      if ( !tier.__idx[range_idx].nd->frozen && !sh.is_temporal_block(addr) ) {
         const usize bsz = sh.block_size_of(addr);
         if ( bsz > __hdr_offset ) {
           if ( tier.__cache.push(addr, static_cast<u32>(bsz - __hdr_offset)) ) [[likely]]
@@ -1163,6 +1246,7 @@ class __arena: private cache
       auto &sh = *tier.__idx[range_idx].nd->nd;
       if ( !sh.is_block_allocated(chunk.ptr) || tier.__cache.contains(chunk.ptr) ) [[unlikely]]
         return handle_double_free(chunk.ptr);
+      if ( tier.__idx[range_idx].nd->frozen || sh.is_temporal_block(chunk.ptr) ) return __tier_remove(tier, range_idx, chunk);
       const usize bsz = sh.block_size_of(chunk.ptr);
       if ( bsz > __hdr_offset ) [[likely]] {
         const usize cap = bsz - __hdr_offset;
@@ -1368,28 +1452,37 @@ class __arena: private cache
   bool
   __vmap_freeze(const micron::__chunk<byte> &memory)
   {
+    __drain_locked<true>();
     auto __g = __struct_guard();
     return __dispatch_addr(micron::ptr_cast<addr_t *>(memory.ptr), [&](auto &tier, i32 idx) {
       __debug_print_addr("__vmap_freeze(): freezing sheet containing addr: ", memory.ptr);
-      // drop any cached blocks belonging to this sheet
-      tier.__cache.invalidate_range(reinterpret_cast<const byte *>(tier.__idx[idx].lo), reinterpret_cast<const byte *>(tier.__idx[idx].hi));
-      bool ok = tier.__idx[idx].nd->nd->freeze();
-      __debug_print("__vmap_freeze(): freeze result: ", (usize)ok);
-      return ok;
+      auto &range = tier.__idx[idx];
+      auto *nd = range.nd;
+      if ( nd->frozen ) return true;
+      auto *bits = micron::mmap(nullptr, nd->frozen_bytes(), micron::prot_read | micron::prot_write,
+                                micron::map_private | micron::map_anonymous, -1, 0);
+      if ( !bits || micron::mmap_failed(bits) ) return false;
+      if ( !nd->nd->freeze() ) {
+        micron::munmap(bits, nd->frozen_bytes());
+        return false;
+      }
+      nd->frozen = reinterpret_cast<usize *>(bits);
+      *nd->frozen = nd->nd->used();
+      if constexpr ( micron::remove_reference_t<decltype(tier)>::__cache_slots )
+        for ( u32 i = 0; i < tier.__cache._count; ++i ) {
+          byte *p = tier.__cache._ptr[i];
+          if ( nd->nd->is_at(reinterpret_cast<addr_t *>(p)) ) nd->release_frozen(p);
+        }
+      tier.__cache.invalidate_range(reinterpret_cast<const byte *>(range.lo), reinterpret_cast<const byte *>(range.hi));
+      tier.mark_exhausted(idx);
+      return true;
     });
   }
 
   bool
   __vmap_freeze_at(byte *addr)
   {
-    auto __g = __struct_guard();
-    return __dispatch_addr(micron::ptr_cast<addr_t *>(addr), [&](auto &tier, i32 idx) {
-      __debug_print_addr("__vmap_freeze_at(): freezing sheet containing: ", addr);
-      tier.__cache.invalidate_range(reinterpret_cast<const byte *>(tier.__idx[idx].lo), reinterpret_cast<const byte *>(tier.__idx[idx].hi));
-      bool ok = tier.__idx[idx].nd->nd->freeze();
-      __debug_print("__vmap_freeze_at(): freeze result: ", (usize)ok);
-      return ok;
-    });
+    return __vmap_freeze({ addr, 0 });
   }
 
   template<typename TierT>
@@ -1398,6 +1491,7 @@ class __arena: private cache
   {
     auto *nd = &tier.head;
     while ( nd != nullptr ) {
+      nd->clear_frozen();
       if ( nd->nd ) nd->nd->release();
       nd = nd->nxt;
     }
@@ -1445,13 +1539,19 @@ class __arena: private cache
       if ( real == 0 ) [[unlikely]]
         return;      // not ours: never write through it
       // a block parked in the tier free-cache may already have been handed back out
-      if ( __is_cached(__block_ptr_of(p)) ) [[unlikely]]
+      if ( __is_cached(__block_ptr_of(p)) || __on_frozen_sheet(p) ) [[unlikely]]
         return;
       const usize n = (len == 0 or len > real) ? real : len;
       poison_on_free(p, n);
       full_on_free(p, n);
       zero_on_free(p, n);
     }
+  }
+
+  bool
+  __on_frozen_sheet(byte *p) const noexcept
+  {
+    return __dispatch_addr(reinterpret_cast<addr_t *>(p), [](const auto &tier, i32 i) { return tier.__idx[i].nd->frozen != nullptr; });
   }
 
   [[gnu::always_inline]] inline usize
@@ -1466,35 +1566,80 @@ class __arena: private cache
 #endif
   }
 
+  void
+  __link_overflow(__remote_ovf_node *nd) noexcept
+  {
+    auto *head = __remote_ovf.get(micron::memory_order_relaxed);
+    do {
+      nd->next = head;
+    } while ( !__remote_ovf.compare_exchange_weak(head, nd, micron::memory_order_release, micron::memory_order_relaxed) );
+  }
+
+  [[gnu::noinline]] bool
+  __spill_remote(byte *p, usize sz) noexcept
+  {
+    // Serialize the payload write with mprotect. Frozen sheets have no writable
+    // payloads. Queue one arena-owned marker if the owner must reclaim a sheet.
+    auto guard = __struct_guard();
+    if ( __dispatch_addr(reinterpret_cast<addr_t *>(p), [&](auto &tier, i32 i) {
+           auto *nd = tier.__idx[i].nd;
+           if ( !nd->frozen ) return false;
+           const usize released = __stats_release_size(p, sz);
+           if ( nd->release_frozen(__block_ptr_of(p)) ) {
+             collect_stats<stat_type::dealloc>();
+             collect_stats<stat_type::total_memory_freed>(released);
+             if ( !*nd->frozen && !__default_persistent_mode && !__reap_pending ) {
+               __reap_pending = true;
+               __link_overflow(&__reap_frozen);
+             }
+           }
+           return true;
+         }) )
+      return true;
+    if constexpr ( __default_redzone ) {
+      // The embedded overflow link would overwrite a tiny grant's trailing canary.
+      if ( sz && sz < sizeof(__remote_ovf_node) ) {
+        if ( !verify_redzone(p, sz) ) return fail_state();
+        sz = 0;
+      }
+    }
+    auto *nd = micron::ptr_cast<__remote_ovf_node *>(p);
+    nd->sz = sz;
+    __link_overflow(nd);
+    return true;
+  }
+
+  void
+  __reap_sheets() noexcept
+  {
+    auto guard = __struct_guard();
+    __reap_pending = false;
+    auto reap = [&](auto &tier) {
+      for ( u32 i = tier.__count; i--; )
+        if ( auto *bits = tier.__idx[i].nd->frozen; bits && !*bits ) __discard_sheet(tier, i);
+    };
+    reap(_precise);
+    reap(_small);
+    reap(_medium);
+    reap(_large);
+    reap(_huge);
+  }
+
 public:
-  // MPSC multithreading code
-  // the if constexprs will allow the compiler to instantly eliminate this for st workloads
   [[gnu::always_inline]] inline bool
   __remote_push(byte *p, usize sz) noexcept
   {
-    if constexpr ( !__default_multithread_safe ) {
-      (void)p;
-      (void)sz;
+    if constexpr ( !__default_multithread_safe ) return true;
+    if ( __remote_free.push(p, sz) ) [[likely]]
       return true;
-    } else {
-      if ( __remote_free.push(p, sz) ) [[likely]]
-        return true;
-      // ring full (owner not draining)
-      __remote_ovf_node *nd = micron::ptr_cast<__remote_ovf_node *>(p);
-      nd->sz = sz;
-      __remote_ovf_node *head = __remote_ovf.get(micron::memory_order_relaxed);
-      do {
-        nd->next = head;
-      } while ( !__remote_ovf.compare_exchange_weak(head, nd, micron::memory_order_release, micron::memory_order_relaxed) );
-      return true;
-    }
+    return __spill_remote(p, sz);
   }
 
   void
   __remote_release(byte *p, usize sz) noexcept
   {
     if ( sz == __remote_tombstone_size ) {
-      (void)ts_pop(p);
+      (void)__ts_pop_locked(p);
       return;
     }
     if constexpr ( __default_enforce_provenance ) {
@@ -1509,18 +1654,39 @@ public:
     (void)ok;
   }
 
+  template<bool Snapshot = false>
   [[gnu::noinline]] u32
   __remote_drain(void) noexcept
+  {
+    auto owner = __owner_guard();
+    return __drain_locked<Snapshot>();
+  }
+
+  template<bool Snapshot>
+  u32
+  __drain_locked() noexcept
   {
     if constexpr ( !__default_multithread_safe ) {
       return 0;
     } else {
-      u32 n = __remote_free.drain([this](byte *p, usize sz) { this->__remote_release(p, sz); });
+      u32 n = 0;
+      if constexpr ( Snapshot )
+        __remote_free.drain_snapshot([&](byte *p, usize sz) {
+          ++n;
+          __remote_release(p, sz);
+        });
+      else
+        n = __remote_free.drain([this](byte *p, usize sz) { this->__remote_release(p, sz); });
       if ( __remote_ovf.get(micron::memory_order_relaxed) != nullptr ) {
         // take-all: producers only push, so swapping the head detaches a consistent list
         __remote_ovf_node *nd = __remote_ovf.swap(nullptr, micron::memory_order::acq_rel);
         while ( nd != nullptr ) {
           __remote_ovf_node *nx = nd->next;      // read the embedded node before the map free recycles it
+          if ( nd == &__reap_frozen ) {
+            __reap_sheets();
+            nd = nx;
+            continue;
+          }
           const usize sz = nd->sz;
           byte *p = reinterpret_cast<byte *>(nd);
           // NOTE: nx/sz are read out first
@@ -1575,6 +1741,32 @@ public:
   __struct_guard(void) noexcept
   {
     return __struct_guard_t{ &__struct_mtx };
+  }
+
+  // Foreign freeze/reset must exclude owner cache and book operations as well
+  // as other consumers. Always acquire this before the structural lock.
+  [[gnu::always_inline]] inline __struct_guard_t
+  __owner_guard() noexcept
+  {
+    return __struct_guard_t{ &__draining };
+  }
+
+  void
+  __adopt_worker() noexcept
+  {
+    // Drop aliases, leaving the previous worker's outstanding grants live.
+    if ( __temporal_used || __default_launder ) {
+      auto owner = __owner_guard();
+      auto guard = __struct_guard();
+      auto forget = [](auto *sh) { sh->__forget_temporal(); };
+      _precise.for_each_void(forget);
+      _small.for_each_void(forget);
+      _medium.for_each_void(forget);
+      _large.for_each_void(forget);
+      _huge.for_each_void(forget);
+      __temporal_used = false;
+    }
+    __maybe_drain();
   }
 
   ~__arena(void)
@@ -1663,6 +1855,12 @@ public:
   __arena &operator=(__arena &&) = delete;
 
   hot_fn(micron::__chunk<byte>) push(const usize sz)
+  {
+    auto owner = __owner_guard();
+    return __push_locked(sz);
+  }
+
+  hot_fn(micron::__chunk<byte>) __push_locked(const usize sz)
   {
     __debug_print("push(): requested size: ", sz);
     collect_stats<stat_type::alloc>();
@@ -1767,6 +1965,9 @@ public:
   micron::__chunk<byte>
   launder(const usize sz)
   {
+    auto owner = __owner_guard();
+    if ( __temporal_used && (__remote_free.maybe_nonempty() || __remote_ovf.get(micron::memory_order_relaxed)) ) __drain_locked<true>();
+    __temporal_used = true;
     __debug_print("launder(): requested size: ", sz);
     collect_stats<stat_type::alloc>();
     collect_stats<stat_type::total_memory_req>(sz);
@@ -1786,7 +1987,7 @@ public:
 
     for ( u64 i = 0; i <= __default_max_retries; ++i ) {
       if ( memory = __vmap_launder(alloc_sz); !memory.zero() ) {
-        if ( rz_active ) __rz_apply(memory, sz);
+        if ( rz_active ) __rz_apply(memory, sz, true);
         __debug_print("launder(): allocated bytes: ", memory.len);
         zero_on_alloc(memory.ptr, memory.len);
         sanitize_on_alloc(memory.ptr, memory.len);
@@ -1801,7 +2002,7 @@ public:
       if ( alloc_sz < __class_medium ) {
         usize next = __calculate_space_small(alloc_sz) * __default_overcommit;
         __debug_print("launder(): small path, expanding: ", next);
-        expanded = __buf_expand_exact(alloc_sz, next);
+        expanded = __buf_expand_exact(micron::max(alloc_sz, __class_small + 1), next);
       } else if ( alloc_sz <= __class_large ) {
         usize next = __calculate_space_medium(alloc_sz) * __default_overcommit;
         __debug_print("launder(): medium path, expanding: ", next);
@@ -1837,6 +2038,7 @@ public:
   bool
   pop(const micron::__chunk<byte> &mem)
   {
+    auto owner = __owner_guard();
     __debug_print_addr("pop() address: ", mem.ptr);
     if ( mem.zero() ) return true;
     if ( !__free_admit<false>(mem.ptr, mem.len) ) [[unlikely]]
@@ -1855,6 +2057,13 @@ public:
   bool
   pop(byte *mem)
   {
+    auto owner = __owner_guard();
+    return __pop_locked(mem);
+  }
+
+  bool
+  __pop_locked(byte *mem)
+  {
     __debug_print_addr("pop() address: ", mem);
     if ( mem == nullptr ) return true;
     if ( !__free_admit<false>(mem, 0) ) [[unlikely]]
@@ -1872,7 +2081,7 @@ public:
   bool
   present(addr_t *mem) const
   {
-    return mem ? (__vmap_locate_at(mem) && !__is_cached(reinterpret_cast<byte *>(mem))) : false;
+    return mem ? (__vmap_locate_at(mem) && !__is_cached(__block_ptr_of(reinterpret_cast<byte *>(mem)))) : false;
   }
 
   bool
@@ -1891,8 +2100,8 @@ public:
   __is_cached(byte *ptr) const
   {
     bool cached = false;
-    (void)__dispatch_addr(micron::ptr_cast<addr_t *>(ptr), [&](const auto &tier, i32) {
-      cached = tier.__cache.contains(ptr);
+    (void)__dispatch_addr(micron::ptr_cast<addr_t *>(ptr), [&](const auto &tier, i32 i) {
+      cached = tier.__cache.contains(ptr) || tier.__idx[i].nd->released(ptr);
       return true;
     });
     return cached;
@@ -1901,6 +2110,7 @@ public:
   bool
   pop(byte *mem, usize len)
   {
+    auto owner = __owner_guard();
     if ( !mem ) return false;
     if ( !__free_admit<true>(mem, len) ) [[unlikely]]
       return false;
@@ -1917,6 +2127,7 @@ public:
   bool
   ts_pop(const micron::__chunk<byte> &mem)
   {
+    auto owner = __owner_guard();
     if ( mem.zero() ) return false;
     if ( !__free_admit<false>(mem.ptr, mem.len) ) [[unlikely]]
       return false;
@@ -1932,6 +2143,13 @@ public:
 
   bool
   ts_pop(byte *mem)
+  {
+    auto owner = __owner_guard();
+    return __ts_pop_locked(mem);
+  }
+
+  bool
+  __ts_pop_locked(byte *mem)
   {
     if ( !mem ) return false;
     if ( !__free_admit<false>(mem, 0) ) [[unlikely]]
@@ -1949,6 +2167,7 @@ public:
   bool
   ts_pop(byte *mem, usize len)
   {
+    auto owner = __owner_guard();
     if ( !mem ) return false;
     if ( !__free_admit<true>(mem, len) ) [[unlikely]]
       return false;
@@ -1965,6 +2184,7 @@ public:
   bool
   freeze(const micron::__chunk<byte> &mem)
   {
+    auto owner = __owner_guard();
     if ( mem.zero() ) return false;
     if ( !__free_admit<false>(mem.ptr, mem.len) ) [[unlikely]]
       return false;
@@ -1975,6 +2195,7 @@ public:
   bool
   freeze(byte *mem)
   {
+    auto owner = __owner_guard();
     if ( !mem ) return false;
     if ( !__free_admit<false>(mem, 0) ) [[unlikely]]
       return false;
@@ -1985,6 +2206,7 @@ public:
   bool
   freeze(byte *mem, usize len)
   {
+    auto owner = __owner_guard();
     if ( !mem ) return false;
     if ( !__free_admit<true>(mem, len) ) [[unlikely]]
       return false;
@@ -2032,24 +2254,14 @@ public:
       fail_state();
       return;
     }
+    auto owner = __owner_guard();
+    __drain_locked<true>();
     auto __g = __struct_guard();
     __debug_print_addr("reset_page(): resetting sheet containing: ", ptr);
-    // binary search each tier for the sheet whose range covers the address
-    addr_t *addr = micron::ptr_cast<addr_t *>(ptr);
-    auto do_reset = [&](auto &tier) {
-      i32 idx = tier.find_range(addr);
-      if ( idx >= 0 ) {
-        // drop any cached blocks belonging to this sheet first
-        tier.__cache.invalidate_range(reinterpret_cast<const byte *>(tier.__idx[idx].lo),
-                                      reinterpret_cast<const byte *>(tier.__idx[idx].hi));
-        tier.__idx[idx].nd->nd->reset();
-      }
-    };
-    do_reset(_precise);
-    do_reset(_small);
-    do_reset(_medium);
-    do_reset(_large);
-    do_reset(_huge);
+    __dispatch_addr(micron::ptr_cast<addr_t *>(ptr), [&](auto &tier, i32 idx) {
+      __discard_sheet(tier, idx);
+      return true;
+    });
   }
 
   usize
@@ -2061,32 +2273,37 @@ public:
   byte *
   resize(byte *ptr, usize new_sz, usize preserve_sz)
   {
-    if ( __is_cached(ptr) ) [[unlikely]]
+    auto owner = __owner_guard();
+    if ( __is_cached(__block_ptr_of(ptr)) ) [[unlikely]]
       return nullptr;
     const usize old_size = __size_of_alloc(micron::ptr_cast<addr_t *>(ptr));
     if ( old_size == 0 ) [[unlikely]]
       return nullptr;
     // in-place reuse
-    if ( old_size >= new_sz and new_sz > (old_size >> 1) ) {
-      // the trailing canary still sits at ptr + the ORIGINAL request, i.e. inside the region the
-      // caller may now legally write, so re-lay it at the new bound. new_sz <= old_size ==
-      // bs - hdr - 2 * rz guarantees ptr + new_sz + rz <= block end
+    if ( old_size >= new_sz and new_sz > (old_size >> 1) and !__on_frozen_sheet(ptr) ) {
       if constexpr ( __default_redzone ) {
-        if ( _precise.find_range(micron::ptr_cast<addr_t *>(ptr)) >= 0 or _small.find_range(micron::ptr_cast<addr_t *>(ptr)) >= 0 )
+        if ( _precise.find_range(micron::ptr_cast<addr_t *>(ptr)) >= 0 ) {
+          tlsf_sheet<__class_precise>::__header(ptr - __default_redzone_size)->requested = new_sz;
           write_redzone(ptr, new_sz);
+          collect_stats<stat_type::total_memory_freed>(old_size - new_sz);
+        } else if ( _small.find_range(micron::ptr_cast<addr_t *>(ptr)) >= 0 ) {
+          tlsf_sheet<__class_small>::__header(ptr - __default_redzone_size)->requested = new_sz;
+          write_redzone(ptr, new_sz);
+          collect_stats<stat_type::total_memory_freed>(old_size - new_sz);
+        }
       }
       ABC_DOCTOR(doctor::record_realloc(ptr, new_sz);)
       return ptr;
     }
 
-    micron::__chunk<byte> fresh = push(new_sz);
+    micron::__chunk<byte> fresh = __push_locked(new_sz);
     if ( __is_sentinel_chunk(fresh) ) [[unlikely]]
       return nullptr;
 
     usize copy_size = old_size < new_sz ? old_size : new_sz;
     if ( copy_size > preserve_sz ) copy_size = preserve_sz;
     micron::memcpy(fresh.ptr, ptr, copy_size);
-    (void)pop(ptr);
+    (void)__pop_locked(ptr);
     return fresh.ptr;
   }
 
@@ -2120,12 +2337,20 @@ public:
       if ( (idx = _precise.find_range(addr)) >= 0 ) {
         const usize bs = _precise.__idx[idx].nd->nd->block_size_of(tlsf_user);
         const usize recovered = (bs > tlsf_overhead) ? bs - tlsf_overhead : 0;
+        if constexpr ( __default_redzone ) {
+          if ( !recovered || !_precise.__idx[idx].nd->nd->is_block_allocated(tlsf_user) ) return 0;
+          return micron::min(recovered, tlsf_sheet<__class_precise>::__header(tlsf_user)->requested);
+        }
         __debug_print("__size_of_alloc(): precise tlsf user size: ", recovered);
         return recovered;
       }
       if ( (idx = _small.find_range(addr)) >= 0 ) {
         const usize bs = _small.__idx[idx].nd->nd->block_size_of(tlsf_user);
         const usize recovered = (bs > tlsf_overhead) ? bs - tlsf_overhead : 0;
+        if constexpr ( __default_redzone ) {
+          if ( !recovered || !_small.__idx[idx].nd->nd->is_block_allocated(tlsf_user) ) return 0;
+          return micron::min(recovered, tlsf_sheet<__class_small>::__header(tlsf_user)->requested);
+        }
         __debug_print("__size_of_alloc(): small tlsf user size: ", recovered);
         return recovered;
       }
@@ -2159,7 +2384,7 @@ public:
   usize
   __shared_size_of_alloc(addr_t *addr)
   {
-    auto guard = __struct_guard();
+    auto owner = __owner_guard();
     return __size_of_alloc(addr);
   }
 

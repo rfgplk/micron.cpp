@@ -739,6 +739,13 @@ struct __buddy_list {
     return { (byte *)blk, target_size - __hdr_offset };
   }
 
+  void
+  __clear_temporal(free_block *block, i32 order) noexcept
+  {
+    for ( auto &entry : active[order] )
+      if ( entry == block ) entry = nullptr;
+  }
+
   ret_flag
   tombstone(byte *ptr) noexcept
   {
@@ -748,6 +755,7 @@ struct __buddy_list {
     if ( o < 0 || o >= max_order ) return { __flag_invalid };
     if ( !(hdr->flags & __block_alloc) ) return { __flag_invalid };
 
+    if ( hdr->flags & __block_temporal ) __clear_temporal(__free_block_at(ptr), o);
     hdr->flags = __block_tombstone;
     const usize target_size = order_size(o);
     allocated_bytes -= target_size;
@@ -792,18 +800,15 @@ struct __buddy_list {
     if ( flags == __block_free ) return { __flag_invalid };
 
     const usize target_size = order_size(original_o);
-    allocated_bytes -= target_size;
-    if ( flags & __block_tombstone ) tombstoned_bytes -= target_size;
+    if ( flags & __block_tombstone )
+      tombstoned_bytes -= target_size;
+    else
+      allocated_bytes -= target_size;
 
     bool was_temporal = (flags & __block_temporal) != 0;
     if ( was_temporal ) {
       free_block *free_addr = __free_block_at(addr);
-      for ( i32 r = 0; r < __active_ring; ++r ) {
-        if ( active[original_o][r] == free_addr ) {
-          active[original_o][r] = nullptr;
-          break;
-        }
-      }
+      __clear_temporal(free_addr, original_o);
       if ( tcache_push(free_addr, original_o) ) {
         block_tags[tag_index(addr)] = __tag_none;
         return { __flag_ok };

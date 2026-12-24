@@ -68,7 +68,11 @@ struct __tlsf_list {
     u32 bsize;
     i32 flags;
     tlsf_hdr *prev_phys;
-    tlsf_hdr *next_free;
+
+    union {
+      tlsf_hdr *next_free;
+      usize requested;      // Live redzoned blocks end at the trailing canary.
+    };
     tlsf_hdr *prev_free;
   };
 
@@ -237,6 +241,8 @@ struct __tlsf_list {
     if ( prev && prev->flags == __block_free ) {
       fl_remove(prev);
       prev->bsize = (u32)((usize)prev->bsize + (usize)block->bsize);
+      // The merged-away header no longer represents a live block start.
+      block->flags = __block_free;
       block = prev;
       merged = true;
     }
@@ -459,11 +465,11 @@ struct __tlsf_list {
       i32 i = idx(fi, si);
       u8 r = temporal_rotor[i] & (__temporal_ring - 1);
       tlsf_hdr *blk = temporal_active[i][r];
-      if ( !blk ) {
+      if ( !blk || blk->bsize < needed ) {
         r ^= 1u;
         blk = temporal_active[i][r];
       }
-      if ( blk ) {
+      if ( blk && blk->bsize >= needed ) {
         temporal_rotor[i] = r ^ 1u;
         return { reinterpret_cast<byte *>(blk) + __hdr_offset, (usize)blk->bsize - __hdr_offset };
       }
@@ -516,6 +522,7 @@ struct __tlsf_list {
     if ( !(hdr->flags & __block_alloc) ) return { __flag_invalid };
 
     usize bsz = (usize)hdr->bsize;
+    if ( hdr->flags & __block_temporal ) __clear_temporal(hdr, bsz);
     hdr->flags = __block_tombstone;
     allocated_bytes -= bsz;
     tombstoned_bytes += bsz;
@@ -555,8 +562,10 @@ struct __tlsf_list {
 
     if ( flags == __block_free ) return { __flag_invalid };
 
-    allocated_bytes -= bsz;
-    if ( flags & __block_tombstone ) tombstoned_bytes -= bsz;
+    if ( flags & __block_tombstone )
+      tombstoned_bytes -= bsz;
+    else
+      allocated_bytes -= bsz;
 
     if ( flags & __block_temporal ) [[unlikely]] {
       __clear_temporal(block, bsz);

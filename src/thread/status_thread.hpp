@@ -28,7 +28,9 @@ template<usize Stack_Size = auto_thread_stack_size, usize TLS_Limit = 1024 * 102
   __entry(void *opaque)
   {
     auto &self = *static_cast<status_thread *>(opaque);
-    return __thread_kernel(&self.__payload, self.__callback, self.__context);
+    const int rc = __thread_kernel(&self.__payload, self.__callback, self.__context);
+    __finish_thread();
+    return rc;
   }
 
   void

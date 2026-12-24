@@ -77,7 +77,8 @@ __owner_alive(i32 tid) noexcept
 {
   if ( tid == 0 ) return false;
   const i32 pid = static_cast<i32>(micron::syscall(SYS_getpid));
-  return micron::syscall(SYS_tgkill, pid, tid, 0) == 0;
+  // A denied or unavailable probe says nothing about the owner's lifetime.
+  return micron::syscall(SYS_tgkill, pid, tid, 0) != -micron::error::no_process;
 }
 
 // the initial thread is the one whose tid == pid; it only ever "exits" at process teardown
@@ -88,7 +89,7 @@ __is_initial_thread(void) noexcept
 }
 
 // runs on the exiting thread (via thread_kernel) and returns its arena slot to the pool
-static void
+inline void
 __release_tls_arena(void) noexcept
 {
   __arena *a = __tls_arena;
@@ -99,9 +100,9 @@ __release_tls_arena(void) noexcept
   }
   const i32 tid = __this_tid();
   for ( u32 i = 0; i < __max_arenas; ++i ) {
-    if ( __arena_pool[i] == a ) {
+    if ( __atomic_load_n(&__arena_pool[i], __ATOMIC_ACQUIRE) == a ) {
       if ( __arena_owner[i].get(micron::memory_order_acquire) == tid ) {
-        a->__maybe_drain();      // flush pending cross-thread frees while we still own it
+        a->__remote_drain<true>();      // flush pending cross-thread frees while we still own it
         __arena_owner[i].store(__arena_slot_free, micron::memory_order_release);      // recyclable (ABC-10)
       }
       __tls_arena = nullptr;
@@ -112,7 +113,7 @@ __release_tls_arena(void) noexcept
   for ( __arena_node *nd = __overflow_head.get(micron::memory_order_acquire); nd != nullptr; nd = nd->next ) {
     if ( &nd->arena == a ) {
       if ( nd->owner.get(micron::memory_order_acquire) == tid ) {
-        a->__maybe_drain();
+        a->__remote_drain<true>();
         nd->owner.store(__arena_slot_free, micron::memory_order_release);
       }
       break;
@@ -129,12 +130,27 @@ struct __arena_slot_releaser {
 
 inline thread_local __arena_slot_releaser __arena_releaser_tls{};
 
+// Only recycle an observed slot under the claim lock. A TID may have been
+// reused between the failed probe and the CAS. Check again while no other
+// claimant can install a new owner. Exits can still publish a free slot.
+inline bool
+__reclaim_owner(micron::atomic_token<i32> &slot, i32 expected, i32 tid) noexcept
+{
+  if ( slot.get(micron::memory_order_acquire) != expected ) return false;
+  if ( expected != __arena_slot_free && (expected <= 0 || expected == tid || __owner_alive(expected)) ) return false;
+  micron::free_guard<> guard{ &__arena_pool_init_lock };
+  if ( expected != __arena_slot_free && __owner_alive(expected) ) return false;
+  return slot.compare_exchange_strong(expected, tid, micron::memory_order_acq_rel, micron::memory_order_acquire);
+}
+
 // cold init; called only when __tls_arena is nullptr (first hit on this thread)
 [[gnu::cold, gnu::noinline]] inline __arena *
 __claim_arena_slow(void) noexcept
 {
-  micron::__thread_exit_hook = &__release_tls_arena;      // micron::thread exit path
-  (void)&__arena_releaser_tls;                            // force-instantiate the TLS-dtor releaser
+  if ( !__atomic_load_n(&micron::__thread_exit_hook, __ATOMIC_RELAXED) ) {
+    decltype(micron::__thread_exit_hook) empty = nullptr;
+    __atomic_compare_exchange_n(&micron::__thread_exit_hook, &empty, &__release_tls_arena, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+  }
 
   const i32 tid = __this_tid();
 
@@ -142,10 +158,9 @@ __claim_arena_slow(void) noexcept
     const u32 n = __arena_pool_next.get(micron::memory_order_acquire);
     const u32 lim = n > __max_arenas ? __max_arenas : n;
     for ( u32 i = 0; i < lim; ++i ) {
-      i32 expect = __arena_slot_free;
-      if ( __arena_owner[i].compare_exchange_strong(expect, tid, micron::memory_order_acq_rel, micron::memory_order_acquire) ) {
-        __arena *a = __arena_pool[i];
-        a->__maybe_drain();
+      if ( __reclaim_owner(__arena_owner[i], __arena_slot_free, tid) ) {
+        __arena *a = __atomic_load_n(&__arena_pool[i], __ATOMIC_ACQUIRE);
+        a->__adopt_worker();
         __tls_arena = a;
         return a;
       }
@@ -158,13 +173,11 @@ __claim_arena_slow(void) noexcept
     const u32 n = __arena_pool_next.get(micron::memory_order_acquire);
     const u32 lim = n > __max_arenas ? __max_arenas : n;
     for ( u32 i = 0; i < lim; ++i ) {
-      __arena *a = __arena_pool[i];
+      __arena *a = __atomic_load_n(&__arena_pool[i], __ATOMIC_ACQUIRE);
       if ( !a ) continue;
       i32 owner = __arena_owner[i].get(micron::memory_order_acquire);
-      if ( owner <= 0 || owner == tid ) continue;
-      if ( __owner_alive(owner) ) continue;
-      if ( __arena_owner[i].compare_exchange_strong(owner, tid, micron::memory_order_acq_rel, micron::memory_order_acquire) ) {
-        a->__maybe_drain();
+      if ( __reclaim_owner(__arena_owner[i], owner, tid) ) {
+        a->__adopt_worker();
         __tls_arena = a;
         return a;
       }
@@ -175,7 +188,7 @@ __claim_arena_slow(void) noexcept
   while ( cur < __max_arenas ) {
     if ( __arena_pool_next.compare_exchange_strong(cur, cur + 1, micron::memory_order_acq_rel, micron::memory_order_acquire) ) {
       __arena *a = new (&__arena_pool_storage[cur * sizeof(__arena)]) __arena();
-      __arena_pool[cur] = a;
+      __atomic_store_n(&__arena_pool[cur], a, __ATOMIC_RELEASE);
       __arena_owner[cur].store(tid, micron::memory_order_release);
       __tls_arena = a;
       return a;
@@ -184,11 +197,8 @@ __claim_arena_slow(void) noexcept
 
   for ( __arena_node *nd = __overflow_head.get(micron::memory_order_acquire); nd != nullptr; nd = nd->next ) {
     i32 owner = nd->owner.get(micron::memory_order_acquire);
-    const bool reclaimable = (owner == __arena_slot_free) || (owner > 0 && owner != tid && !__owner_alive(owner));
-    if ( !reclaimable ) continue;
-    i32 expect = owner;      // free or a dead owner; claim it
-    if ( nd->owner.compare_exchange_strong(expect, tid, micron::memory_order_acq_rel, micron::memory_order_acquire) ) {
-      nd->arena.__maybe_drain();
+    if ( __reclaim_owner(nd->owner, owner, tid) ) {
+      nd->arena.__adopt_worker();
       __tls_arena = &nd->arena;
       return &nd->arena;
     }
@@ -213,7 +223,9 @@ __current_arena(void) noexcept
     a->__maybe_drain();
     return a;
   }
-  return __claim_arena_slow();
+  a = __claim_arena_slow();
+  (void)&__arena_releaser_tls;      // dtor registration may itself allocate
+  return a;
 }
 
 [[gnu::always_inline]] static inline bool
@@ -228,7 +240,7 @@ __route_dealloc(byte *p, usize sz) noexcept
   if ( !owner || owner == me ) [[likely]] {
     return sz ? me->pop(micron::__chunk<byte>{ p, sz }) : me->pop(p);
   }
-  // wait-free: the owner's ring, falling back to the embedded-node overflow LIFO when the ring is full; never spin here
+  // A full ring spills to the overflow LIFO without waiting for the owner to drain.
   ABC_DOCTOR(doctor::record_remote_free(p, sz);)
   (void)owner->__remote_push(p, sz);
   return true;
@@ -270,7 +282,7 @@ __for_each_live_arena(Fn &&fn) noexcept
   const u32 n = __arena_pool_next.get(micron::memory_order_acquire);
   const u32 lim = n > __max_arenas ? __max_arenas : n;
   for ( u32 i = 0; i < lim; ++i ) {
-    if ( auto *a = __arena_pool[i]; a ) fn(*a);
+    if ( auto *a = __atomic_load_n(&__arena_pool[i], __ATOMIC_ACQUIRE); a ) fn(*a);
   }
   for ( __arena_node *nd = __overflow_head.get(micron::memory_order_acquire); nd != nullptr; nd = nd->next ) fn(nd->arena);
 }

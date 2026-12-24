@@ -39,7 +39,7 @@ struct __mpsc_free_payload {
 };
 
 template<usize N>
-  requires(N > 0 and (N & (N - 1)) == 0)
+  requires(N >= 2 and (N & (N - 1)) == 0)
 class __mpsc_free_queue
 {
 
@@ -55,7 +55,8 @@ class __mpsc_free_queue
   };
 
   alignas(__cache_line) __cell __cells[__capacity];
-  alignas(__cache_line) micron::atomic_token<usize> __tail;
+  // A suspended producer must lose its CAS even after a full turn of a 32-bit cell tag.
+  alignas(__cache_line) micron::atomic_token<u64> __tail;
   alignas(__cache_line) usize __head;
 
 public:
@@ -80,18 +81,19 @@ public:
   [[gnu::always_inline]] inline bool
   maybe_nonempty() const noexcept
   {
-    return __tail.get(micron::memory_order_relaxed) != __head;
+    return usize(__tail.get(micron::memory_order_relaxed)) != __atomic_load_n(&__head, __ATOMIC_RELAXED);
   }
 
   [[gnu::always_inline]] inline bool
   push(byte *p, usize sz) noexcept
   {
-    usize tail = __tail.get(micron::memory_order_relaxed);
+    auto tail = __tail.get(micron::memory_order_relaxed);
     unsigned backoff = 1u;
     for ( ;; ) {
       __cell &c = __cells[tail & __mask];
       const usize seq = c.seq.get(micron::memory_order_acquire);
-      const long long diff = static_cast<long long>(seq) - static_cast<long long>(tail);
+      // Compare tags modulo the cell counter width, including a full ring across wrap.
+      const usize diff = seq - usize(tail);
       if ( diff == 0 ) {
         if ( __tail.compare_exchange_weak(tail, tail + 1u, micron::memory_order_relaxed, micron::memory_order_relaxed) ) {
           c.payload.ptr = p;
@@ -101,7 +103,7 @@ public:
         }
         backoff = micron::__spin_backoff(backoff);
         tail = __tail.get(micron::memory_order_relaxed);
-      } else if ( diff < 0 ) {
+      } else if ( diff > (~usize{} >> 1) ) {
         return false;
       } else {
         backoff = micron::__spin_backoff(backoff);
@@ -113,15 +115,28 @@ public:
   [[gnu::always_inline]] inline bool
   pop(__mpsc_free_payload &out) noexcept
   {
-    const usize head = __head;
+    const usize head = __atomic_load_n(&__head, __ATOMIC_RELAXED);
     __cell &c = __cells[head & __mask];
     const usize seq = c.seq.get(micron::memory_order_acquire);
-    const long long diff = static_cast<long long>(seq) - static_cast<long long>(head + 1u);
-    if ( diff != 0 ) return false;
+    if ( seq != head + 1u ) return false;
     out = c.payload;
     c.seq.store(head + __capacity, micron::memory_order_release);
-    __head = head + 1u;
+    __atomic_store_n(&__head, head + 1u, __ATOMIC_RELAXED);
     return true;
+  }
+
+  // Only for operations which can invalidate or regrant a still-live address.
+  // A producer can publish behind an earlier reservation that has not committed yet.
+  template<typename Fn>
+  void
+  drain_snapshot(Fn &&fn) noexcept
+  {
+    const usize end = usize(__tail.get(micron::memory_order_acquire));
+    __mpsc_free_payload m;
+    while ( __atomic_load_n(&__head, __ATOMIC_RELAXED) != end ) {
+      while ( !pop(m) ) __cpu_pause();
+      fn(m.ptr, m.size);
+    }
   }
 
   template<typename Fn>

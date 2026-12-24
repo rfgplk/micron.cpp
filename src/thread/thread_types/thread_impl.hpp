@@ -114,16 +114,27 @@ struct __thread_payload {
   }
 };
 
-// the running thread kernel self-exit routine
+// The launch payload and its captured arguments may still use the arena.
+// Release it after their destructors and the thread-local destructors have run.
+template<bool Forced = false>
+inline void
+__finish_thread() noexcept
+{
+  micron::__run_thread_dtors();
+#if !defined(__micron_freestanding)
+  // On normal hosted exits pthread key destructors run after C++ TLS destructors.
+  if constexpr ( Forced )
+#endif
+    if ( micron::__dynamic_tls_exit_hook ) micron::__dynamic_tls_exit_hook();
+  if ( auto hook = __atomic_load_n(&micron::__thread_exit_hook, __ATOMIC_ACQUIRE) ) hook();
+  if ( micron::__micron_thread_alive_word )
+    static_cast<atomic_token<bool> *>(micron::__micron_thread_alive_word)->store(false, memory_order_seq_cst);
+}
+
 [[noreturn]] inline void
 __micron_thread_die_impl() noexcept
 {
-  // run this thread's C++ thread_local dtors (guest modules) before the arena hook
-  micron::__run_thread_dtors();
-  if ( micron::__dynamic_tls_exit_hook ) micron::__dynamic_tls_exit_hook();
-  if ( micron::__thread_exit_hook ) micron::__thread_exit_hook();
-  if ( micron::__micron_thread_alive_word )
-    static_cast<atomic_token<bool> *>(micron::__micron_thread_alive_word)->store(false, memory_order_seq_cst);
+  __finish_thread<true>();
   micthread::__exit_thread(0);
 }
 
@@ -187,18 +198,7 @@ __thread_kernel(__thread_payload *payload, Fn fn, Args... args)
     payload->tag_val.store((u8)__thread_payload::tag::literal, memory_order_release);
     payload->ret_val.store(reinterpret_cast<byte *>(__ret_raw), memory_order_release);
   }
-  // end work
-
-  // epilogue
-  // NOTE: run any registered per-thread cleanup (abcmalloc releasing this thread's arena slot) on the exiting thread while its TLS is still
-  // valid. thread_local C++ dtors (guest modules) run first, while the arena is still live
-  micron::__run_thread_dtors();
-#if defined(__micron_freestanding)
-  if ( micron::__dynamic_tls_exit_hook ) micron::__dynamic_tls_exit_hook();
-#endif
-  if ( micron::__thread_exit_hook ) micron::__thread_exit_hook();
   posix::getrusage(posix::rusage_thread, payload->usage);
-  payload->alive.store(false, memory_order_seq_cst);
   return return_success;
 }
 
@@ -235,60 +235,54 @@ __worker_loop(__worker_payload *payload)
   return return_success;
 }
 
-i32
+inline i32
 __worker_kernel(__worker_payload *payload)
 {
   // prologue
   __thread_handler();
-  const i32 rc = __worker_loop(payload);
-  // epilogue
-  // NOTE: a worker exits through here, not through __thread_kernel, so it needs the same teardown:
-  // thread_local C++ dtors (guest modules) then the arena hook, while this thread's TLS is still
-  // mapped. Without it a worker's thread_local RAII objects (a uring ring, a buffered file, a socket)
-  // are simply munmap'd with the frame and their fds leak for the life of the process
-  micron::__run_thread_dtors();
-#if defined(__micron_freestanding)
-  if ( micron::__dynamic_tls_exit_hook ) micron::__dynamic_tls_exit_hook();
-#endif
-  if ( micron::__thread_exit_hook ) micron::__thread_exit_hook();
-  return rc;
+  return __worker_loop(payload);
 }
 
-// hosted backend
-#if !defined(__micron_freestanding)
-template<auto KFn, typename... Args> struct __pth_box {
+template<auto KFn, typename... Args> struct __launch_box {
   micron::tuple<Args...> args;
 
   template<typename... U>
     requires(sizeof...(U) == sizeof...(Args))
-  explicit __pth_box(U &&...values) : args(micron::forward<U>(values)...)
+  explicit __launch_box(U &&...values) : args(micron::forward<U>(values)...)
   {
+  }
+
+  static int
+  entry(void *p)
+  {
+    auto *self = static_cast<__launch_box *>(p);
+    const int rc = __invoke(self, micron::make_index_sequence<sizeof...(Args)>{});
+    delete self;
+    __finish_thread();
+    return rc;
   }
 
   static void *
   trampoline(void *p)
   {
-    auto *self = static_cast<__pth_box *>(p);
-    __invoke(self, micron::make_index_sequence<sizeof...(Args)>{});
-    delete self;
+    entry(p);
     return nullptr;
   }
 
   static void
-  destroy(__pth_box *self)
+  destroy(__launch_box *self)
   {
     delete self;
   }
 
 private:
   template<usize... I>
-  static void
-  __invoke(__pth_box *self, micron::index_sequence<I...>)
+  static int
+  __invoke(__launch_box *self, micron::index_sequence<I...>)
   {
-    KFn(static_cast<Args &&>(micron::get<I>(self->args))...);
+    return KFn(static_cast<Args &&>(micron::get<I>(self->args))...);
   }
 };
-#endif
 
 inline bool
 __link_valid([[maybe_unused]] pid_t tid, [[maybe_unused]] unsigned long pth) noexcept
@@ -325,6 +319,7 @@ __link_launch([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[maybe_u
               [[maybe_unused]] unsigned long &pth, P *payload, addr_t *fstack, KArgs &&...kargs)
 {
   if ( payload == nullptr || fstack == nullptr ) micron::exc<except::thread_error>("micron thread::__link_launch(): invalid arguments");
+  using box_t = __launch_box<KFn, P *, micron::decay_t<KArgs>...>;
 #if defined(__micron_freestanding)
   micron::__tls_frame frame{};
 #if defined(__micron_attach_capable)
@@ -339,16 +334,17 @@ __link_launch([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[maybe_u
     if ( frame.base == nullptr ) micron::exc<except::thread_error>("micron thread::__link_launch(): failed to build thread TLS");
   }
   auto reg = micthread::guard_stack(fstack, static_cast<usize>(Stack_Size));
-  pid_t t = micthread::spawn<KFn>(reg.low, reg.usable, reinterpret_cast<unsigned long>(frame.tp), &ctid, payload,
-                                  micron::forward<KArgs>(kargs)...);
-  if ( t == micthread::thread_failed ) {
+  auto *box = new box_t(payload, static_cast<KArgs &&>(kargs)...);
+  pid_t t = posix::clone3_spawn(&box_t::entry, box, reg.low, reg.usable, reinterpret_cast<unsigned long>(frame.tp), nullptr, &ctid);
+  if ( micron::syscall_failed(t) ) {
+    box_t::destroy(box);
+    errno = static_cast<int>(micron::syscall_errno(t));
     micron::__tls_release_frame(frame);
     micron::exc<except::thread_error>("micron thread::__link_launch(): thread failed to spawn");
   }
   tls = frame;
   tid = t;
 #else
-  using box_t = __pth_box<KFn, P *, micron::decay_t<KArgs>...>;
   auto *box = new box_t(payload, static_cast<KArgs &&>(kargs)...);
   pthread_attr_t attr;
   int err = pthread_attr_init(&attr);

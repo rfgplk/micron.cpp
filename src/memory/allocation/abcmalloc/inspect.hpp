@@ -54,11 +54,14 @@ struct __ins_probe {
   static constexpr usize off_internal = __builtin_offsetof(__arena, _arena_tier);
   static constexpr usize off_remote_free = __builtin_offsetof(__arena, __remote_free);
   static constexpr usize off_remote_overflow = __builtin_offsetof(__arena, __remote_ovf);
+  static constexpr usize off_remote_reap = __builtin_offsetof(__arena, __reap_frozen);
+  static constexpr usize off_remote_draining = __builtin_offsetof(__arena, __draining);
   static constexpr usize off_busy = __builtin_offsetof(__arena, __struct_mtx);
   using queue = __mpsc_free_queue<64>;
   using cell = queue::__cell;
   static constexpr usize remote_cells = __builtin_offsetof(queue, __cells);
   static constexpr usize remote_tail = __builtin_offsetof(queue, __tail);
+  static constexpr usize remote_tail_bytes = sizeof(queue::__tail);
   static constexpr usize remote_head = __builtin_offsetof(queue, __head);
   static constexpr usize remote_cell_size = sizeof(cell);
   static constexpr usize remote_seq = __builtin_offsetof(cell, seq);
@@ -68,6 +71,7 @@ struct __ins_probe {
 
   using precise_sheet = tlsf_sheet<__class_precise>;
   using medium_sheet = sheet<__class_medium>;
+  static constexpr usize off_node_frozen = __builtin_offsetof(__arena::node<precise_sheet>, frozen);
 
   static constexpr usize off_sheet_kmem = __builtin_offsetof(medium_sheet, __kernel_memory);
   static constexpr usize off_sheet_book = __builtin_offsetof(medium_sheet, __book);
@@ -94,6 +98,7 @@ inline constexpr u32 abc_f_provenance = 1u << 6;
 inline constexpr u32 abc_f_poison_free = 1u << 7;
 inline constexpr u32 abc_f_details = 1u << 8;
 inline constexpr u32 abc_f_history = 1u << 9;
+inline constexpr u32 abc_f_lifetimes = 1u << 10;
 
 // tier's kind, which decides how its sheets are walked
 inline constexpr u8 abc_tier_tlsf = 1;
@@ -241,7 +246,7 @@ arch_id(void)
 constexpr u32
 flags(void)
 {
-  u32 f = 0;
+  u32 f = abc_f_lifetimes;
 #if defined(MICRON_ABC_INSPECT_DETAILS)
   f |= abc_f_details;
 #endif
@@ -320,14 +325,22 @@ tier(u64 off, u64 cls, u32 sheets, u32 slots, u8 kind, u8 user)
   return t;
 }
 
-#if defined(MICRON_ABC_INSPECT_DETAILS)
 constexpr inspection::detail_descriptor
 build_details()
 {
   using namespace inspection;
   inspection::detail_descriptor d{};
-  d.features = free_lists | pending | quiescence | (__default_redzone ? redzones : 0);
+  d.features = frozen_sheets | quiescence;
+  d.values[inspection::node_frozen] = __ins_probe::off_node_frozen;
+  d.values[inspection::frozen_bitmap] = sizeof(usize);
+  d.values[inspection::frozen_stride] = __hdr_offset;
+  d.values[inspection::remote_reap] = __ins_probe::off_remote_reap;
+  d.values[inspection::remote_draining] = __ins_probe::off_remote_draining;
+  d.values[inspection::remote_tail_bytes] = __ins_probe::remote_tail_bytes;
+  d.values[inspection::tlsf_requested] = __builtin_offsetof(tlsf_book::tlsf_hdr, requested);
   d.values[inspection::arena_busy] = __ins_probe::off_busy;
+#if defined(MICRON_ABC_INSPECT_DETAILS)
+  d.features |= free_lists | pending | (__default_redzone ? redzones : 0);
   d.values[inspection::buddy_heads] = __builtin_offsetof(buddy_book, free_lists);
   d.values[inspection::buddy_mask] = __builtin_offsetof(buddy_book, free_mask);
   d.values[inspection::buddy_next] = __builtin_offsetof(buddy_book::free_block, next);
@@ -396,11 +409,11 @@ build_details()
   d.values[inspection::doctor_event_losses] = __builtin_offsetof(doctor::__doctor_state, event_losses);
 #endif
 #endif
+#endif
   return d;
 }
 
 inline constexpr auto details = build_details();
-#endif
 
 constexpr abc_inspect_desc
 build(void)
@@ -418,9 +431,7 @@ build(void)
   d.arch = arch_id();
   d.n_tiers = static_cast<u8>(abc_n_tiers);
   d.config_fp = config_fp();
-#if defined(MICRON_ABC_INSPECT_DETAILS)
   d.details = &details;
-#endif
 
   d.va_base = &__va_base;
   d.va_offset = &__va_offset;
