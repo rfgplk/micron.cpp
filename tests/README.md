@@ -32,12 +32,18 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `math`, `math_portable`, `graph` | Numerical, portable math and graph tests. |
 | `memory`, `simd` | Native and target-specific memory and vector checks. Some rows use QEMU. |
 | `sanitize` | Hosted Clang AddressSanitizer and UndefinedBehaviorSanitizer runs. |
+| `tls` | CRT and worker TLS, static PIE, descriptor reuse, attachment lifetime and clone stack checks. |
 | `freestanding`, `cross` | Linux entry shapes and TLS, including GCC and Clang on amd64, i386, ARMv7-A and AArch64. |
 | `compile` | Native GCC and Clang object generation for `tests/compiletests/`. |
 | `verify_compile_gcc`, `verify_compile_clang` | Large compiler matrices. Allow time and disk space for thousands of invocations. |
 | `wasm`, `verify_compile_wasm` | Node.js runtime and Clang WebAssembly build checks. |
 | `examples`, `benches` | Build example and benchmark binaries. Run benchmarks separately on a suitable CPU. |
 | `rigor`, `stress` | Longer runs. Check [platform and resource notes](rigor/FAILING.md) before a directory sweep. |
+
+For a native loader comparison, run `bash tests/build/hosted_tls.sh`. This fixture creates two
+shared libraries with distinct ELF load addresses and checks TLS isolation and unmapping. It
+uses the host compiler and GNU linker directly for the shared libraries. Set `CXX=clang++` or
+`CXXFLAGS=-m32` to select another host configuration.
 
 Cross execution needs the matching Linux toolchain and QEMU user-mode emulator. Hosted i386
 requires multilib. Check individual manifests for ISA and environment requirements. Use
