@@ -311,7 +311,7 @@ __micron_diagnostic_pop namespace micron
     set_cgroup = 0x100
   };
 
-  auto
+  inline auto
   clone_kernel(unsigned long flags, void *stack, int *parent_tid, int *child_tid, unsigned long tls)
   {
 #if defined(__micron_arch_arm_any) || defined(__micron_arch_x86)
@@ -345,7 +345,7 @@ __micron_diagnostic_pop namespace micron
                          of child (since Linux 5.7) */
   };
 
-  auto
+  inline auto
   clone3_kernel(clone_args &args)
   {
     return micron::syscall(SYS_clone3, &args, sizeof(args));
@@ -423,7 +423,7 @@ __micron_diagnostic_pop namespace micron
     return static_cast<pid_t>(raw);
   }
 
-  auto
+  inline auto
   fork_kernel(void)
   {
 #if defined(__micron_syscall_generic)
@@ -529,7 +529,7 @@ __micron_diagnostic_pop namespace micron
   }
 
   // special clone func
-  pid_t
+  inline pid_t
   __fork_clone(int exit_signal)
   {
     // these should be exactly like this
@@ -553,7 +553,7 @@ __micron_diagnostic_pop namespace micron
   }
 
   // c-style entry
-  pid_t
+  inline pid_t
   clone(int (*fn)(void *), void *arg, unsigned long flags, void *stack, usize stack_size, int *parent_tid = nullptr,
         int *child_tid = nullptr, unsigned long tls = 0, int exit_signal = sig_chld)
   {

@@ -5,6 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+// Include the pool before any allocator headers to select the threaded backend in both objects.
+#include <micron/thread/pool.hpp>
+
 // Public Micron dependencies used together by Railway. Both objects must include the full surface.
 #include <micron/atomic/atomic.hpp>
 #include <micron/concepts.hpp>

@@ -6,6 +6,12 @@
 #include "header_odr_surface.hpp"
 
 void *
+header_odr_pool()
+{
+  return micron::__global_threadpool;
+}
+
+void *
 header_odr_arena()
 {
 #ifdef MICRON_ODR_NEGATIVE_CONTROL

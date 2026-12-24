@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #include "header_odr_surface.hpp"
 
+void *header_odr_pool();
 void *header_odr_arena();
 void *header_odr_stream();
 i32 *header_odr_errno();
@@ -21,6 +22,7 @@ extern "C"
     int
     main()
 {
+  if ( !micron::__global_threadpool || header_odr_pool() != micron::__global_threadpool ) return 6;
   byte *p = abc::alloc(96);
   if ( !p || !abc::is_present(p) ) return 6;
   p[0] = 0x51;

@@ -344,7 +344,7 @@ fwrite(T *ptr, usize num, const fd_t &handle)
   return static_cast<max_t>(num);
 }
 
-void
+inline void
 fflush(const fd_t &handle)
 {
   if ( handle.has_error() or handle.closed() ) return;
