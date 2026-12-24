@@ -245,6 +245,7 @@ timer_create(clockid_t clockid, sigevent_t *sevp, timer_t &timerid)
     sigevent_t event;
     byte pad[64 - sizeof(sigevent_t)];
   } kernel_event{};
+
   if ( sevp ) kernel_event.event = *sevp;
   i32 id = 0;
   const auto r = static_cast<i32>(micron::syscall(SYS_timer_create, clockid, sevp ? &kernel_event : nullptr, &id));

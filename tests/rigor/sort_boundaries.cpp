@@ -16,12 +16,18 @@ template<typename T> struct record {
   T key;
   usize ordinal;
   record() = delete;
+
   record(T k, usize i) : key(k), ordinal(i) { }
 };
 
-struct keys_view : mc::raw_slice<int> {
+struct keys_view: mc::raw_slice<int> {
   using size_type = usize;
-  int *data() { return ptr; }
+
+  int *
+  data()
+  {
+    return ptr;
+  }
 };
 
 template<typename T, typename Sort>
@@ -122,7 +128,10 @@ main()
   sb::test_case("uniform keys need linear partition work");
   mc::vector<int> equal(4096, 11);
   usize comparisons = 0;
-  auto less = [&](int x, int y) { ++comparisons; return x < y; };
+  auto less = [&](int x, int y) {
+    ++comparisons;
+    return x < y;
+  };
   mc::sort::quick(equal, less);
   sb::require(comparisons < 4 * equal.size());
   comparisons = 0;

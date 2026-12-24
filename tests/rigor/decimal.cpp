@@ -289,17 +289,17 @@ main()
     constexpr char expected[] = "-9,223,372,036,854,775,808.00";
     sb::require(minimum && minimum.size == sizeof(expected) - 1);
     for ( usize i = 0; i < minimum.size; ++i ) sb::require(output[i] == expected[i]);
-    const auto peak = binary64_to_fixed(
-        output, sizeof(output), __builtin_bit_cast(f64, u64{ 0x7fefffffffffffffull }),
-        { .places = 2, .decimal_shift = 2, .grouped = true });
-    sb::require(peak && peak.size == 417 && output[0] == '1' && output[1] == '7' && output[2] == ','
-                && output[414] == '.' && output[415] == '0' && output[416] == '0');
+    const auto peak = binary64_to_fixed(output, sizeof(output), __builtin_bit_cast(f64, u64{ 0x7fefffffffffffffull }),
+                                        { .places = 2, .decimal_shift = 2, .grouped = true });
+    sb::require(peak && peak.size == 417 && output[0] == '1' && output[1] == '7' && output[2] == ',' && output[414] == '.'
+                && output[415] == '0' && output[416] == '0');
 
     char unchanged[]{ '!', '!' };
     sb::require(binary64_to_fixed(unchanged, 2, 0.5, { .places = 2 }).error == decimal_error::short_output);
     sb::require(binary64_to_fixed(unchanged, 2, 0.5, { .places = 19 }).error == decimal_error::invalid_precision);
     sb::require(binary64_to_fixed(unchanged, 2, 0.5, { .decimal_shift = -19 }).error == decimal_error::invalid_precision);
-    sb::require(binary64_to_fixed(unchanged, 2, __builtin_bit_cast(f64, u64{ 0x7ff0000000000000ull }), {}).error == decimal_error::nonfinite);
+    sb::require(binary64_to_fixed(unchanged, 2, __builtin_bit_cast(f64, u64{ 0x7ff0000000000000ull }), {}).error
+                == decimal_error::nonfinite);
     sb::require(unchanged[0] == '!' && unchanged[1] == '!');
   }
   sb::end_test_case();

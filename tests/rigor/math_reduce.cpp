@@ -1,8 +1,8 @@
 // math_reduce.cpp
 // Snowball tests for math::reduce — sum/mean/var/std/min/max/median/cumsum.
 
-#include "../../src/math/reduce.hpp"
 #include "../../src/math/blas/level1.hpp"
+#include "../../src/math/reduce.hpp"
 #include "../../src/math/statistics.hpp"
 #include "../../src/std.hpp"
 #include "../../src/vector/vector.hpp"
@@ -25,8 +25,7 @@ near(f64 a, f64 b, f64 eps = 1e-12)
   return (d < 0 ? -d : d) < eps;
 }
 
-__micron_math_precise_begin
-int
+__micron_math_precise_begin int
 main()
 {
   print("=== REDUCE TESTS ===");
@@ -315,4 +314,5 @@ main()
   print("=== reduce ok ===");
   return 1;
 }
+
 __micron_math_precise_end

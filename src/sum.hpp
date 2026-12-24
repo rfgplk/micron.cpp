@@ -36,8 +36,7 @@ template<usize N> struct max_of_values<N> {
   static constexpr usize value = N;
 };
 
-template<typename T, typename... Ts> struct type_in_pack: micron::bool_constant<(micron::same_as<T, Ts> || ...)> {
-};
+template<typename T, typename... Ts> struct type_in_pack: micron::bool_constant<(micron::same_as<T, Ts> || ...)> { };
 
 template<typename T, typename... Ts> inline constexpr bool type_in_pack_v = type_in_pack<T, Ts...>::value;
 
@@ -47,13 +46,11 @@ template<typename T, typename... Ts> struct any_type_idx;
 // struct any_type_idx<T, H, Ts...> : micron::integral_constant<usize, micron::same_as<T, H> ? 0 : (1 + any_type_idx<T, Ts...>::value)> {
 // };
 
-template<typename T, typename... Ts> struct any_type_idx<T, T, Ts...>: integral_constant<usize, 0> {
-};
+template<typename T, typename... Ts> struct any_type_idx<T, T, Ts...>: integral_constant<usize, 0> { };
 
 // match not found -> recurse
 template<typename T, typename H, typename... Ts>
-struct any_type_idx<T, H, Ts...>: integral_constant<usize, 1 + any_type_idx<T, Ts...>::value> {
-};
+struct any_type_idx<T, H, Ts...>: integral_constant<usize, 1 + any_type_idx<T, Ts...>::value> { };
 
 // empty pack -> error
 template<typename T> struct any_type_idx<T> {

@@ -305,7 +305,7 @@ cgroup_capacity(process_capacity_t cap, const char *group, usize length)
   }
   return cap;
 }
-}
+}      // namespace __impl
 
 inline process_capacity_t
 read_process_capacity()

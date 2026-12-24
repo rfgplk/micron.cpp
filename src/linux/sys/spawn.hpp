@@ -186,7 +186,8 @@ __spawn_failed(int fd, long err)
 {
   if ( fd >= 0 ) {
     int e = micron::syscall_errno(err);
-    while ( micron::write(fd, &e, sizeof(e)) == -error::interrupted ) { }
+    while ( micron::write(fd, &e, sizeof(e)) == -error::interrupted ) {
+    }
   }
   micron::posix::exit(127);
   __builtin_unreachable();

@@ -182,12 +182,41 @@ public:
     return true;
   }
 
-  usize size() const noexcept { return __size; }
-  usize max_size() const noexcept { return __limit; }
-  T *data() noexcept { return __data; }
-  const T *data() const noexcept { return __data; }
-  T &operator[](usize i) noexcept { return __data[i]; }
-  const T &operator[](usize i) const noexcept { return __data[i]; }
+  usize
+  size() const noexcept
+  {
+    return __size;
+  }
+
+  usize
+  max_size() const noexcept
+  {
+    return __limit;
+  }
+
+  T *
+  data() noexcept
+  {
+    return __data;
+  }
+
+  const T *
+  data() const noexcept
+  {
+    return __data;
+  }
+
+  T &
+  operator[](usize i) noexcept
+  {
+    return __data[i];
+  }
+
+  const T &
+  operator[](usize i) const noexcept
+  {
+    return __data[i];
+  }
 };
 
 #if defined(__micron_arch_wasm_any)
@@ -233,8 +262,7 @@ convert(rational_error code) noexcept
 // IDs and const node/coefficient/name views remain valid for the arena lifetime
 class arena
 {
-  struct empty_tag {
-  };
+  struct empty_tag { };
   friend class expression;
 
   explicit arena(empty_tag) noexcept : __state(error::invalid_limits) { }
@@ -886,8 +914,8 @@ class arena
       if ( outer.type == kind::log ) {
         primitive = subtract(product.id, argument);
       } else {
-        const auto scale = rational_node(outer.type == kind::abs ? make_rational(1, 2, __limits.rational)
-                                                                : make_rational(2, 3, __limits.rational));
+        const auto scale
+            = rational_node(outer.type == kind::abs ? make_rational(1, 2, __limits.rational) : make_rational(2, 3, __limits.rational));
         if ( !scale ) return scale;
         primitive = multiply(scale.id, product.id);
       }
@@ -908,7 +936,8 @@ class arena
     if ( changing ) {
       const auto coefficients = polynomial_of(expression, variable, work);
       if ( coefficients.failure != error::none ) return fail(coefficients.failure);
-      value = coefficients.recognized ? integrate_polynomial(coefficients, variable, work) : elementary_primitive(expression, variable, work);
+      value
+          = coefficients.recognized ? integrate_polynomial(coefficients, variable, work) : elementary_primitive(expression, variable, work);
     } else
       value = multiply(expression, variable);
     if ( value ) work.memo[expression] = value.id;

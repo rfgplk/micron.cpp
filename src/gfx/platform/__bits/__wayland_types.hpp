@@ -77,19 +77,19 @@ using PFN_wl_display_flush = int (*)(wl_display *display);
 using PFN_wl_display_prepare_read = int (*)(wl_display *display);
 using PFN_wl_display_read_events = int (*)(wl_display *display);
 using PFN_wl_display_cancel_read = void (*)(wl_display *display);
-using PFN_wl_display_get_registry = wl_registry *(*)(wl_display * display);
+using PFN_wl_display_get_registry = wl_registry *(*)(wl_display *display);
 
-using PFN_wl_proxy_marshal_flags = wl_proxy *(*)(wl_proxy * proxy, u32 opcode, const wl_interface *interface, u32 version, u32 flags, ...);
+using PFN_wl_proxy_marshal_flags = wl_proxy *(*)(wl_proxy *proxy, u32 opcode, const wl_interface *interface, u32 version, u32 flags, ...);
 using PFN_wl_proxy_marshal_array_flags
-    = wl_proxy *(*)(wl_proxy * proxy, u32 opcode, const wl_interface *interface, u32 version, u32 flags, wl_argument *args);
+    = wl_proxy *(*)(wl_proxy *proxy, u32 opcode, const wl_interface *interface, u32 version, u32 flags, wl_argument *args);
 using PFN_wl_proxy_add_listener = int (*)(wl_proxy *proxy, void (**implementation)(void), void *data);
 using PFN_wl_proxy_destroy = void (*)(wl_proxy *proxy);
-using PFN_wl_proxy_get_user_data = void *(*)(wl_proxy * proxy);
+using PFN_wl_proxy_get_user_data = void *(*)(wl_proxy *proxy);
 using PFN_wl_proxy_set_user_data = void (*)(wl_proxy *proxy, void *user_data);
 using PFN_wl_proxy_get_version = u32 (*)(wl_proxy *proxy);
 using PFN_wl_proxy_get_id = u32 (*)(wl_proxy *proxy);
 
-using PFN_wl_egl_window_create = wl_egl_window *(*)(wl_surface * surface, int width, int height);
+using PFN_wl_egl_window_create = wl_egl_window *(*)(wl_surface *surface, int width, int height);
 using PFN_wl_egl_window_destroy = void (*)(wl_egl_window *egl_window);
 using PFN_wl_egl_window_resize = void (*)(wl_egl_window *egl_window, int width, int height, int dx, int dy);
 

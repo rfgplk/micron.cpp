@@ -30,7 +30,7 @@ public:
   module(const module &) = delete;
   module &operator=(const module &) = delete;
 
-  module(module &&other) noexcept :__base(other.__base), __layout(other.__layout)
+  module(module &&other) noexcept : __base(other.__base), __layout(other.__layout)
   {
     other.__base = nullptr;
     other.__layout = {};

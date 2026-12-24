@@ -766,8 +766,8 @@ template<typename T, usize... I>
 [[gnu::always_inline]] static inline auto
 __reverse_chunk(const T *p, micron::index_sequence<I...>) noexcept
 {
-  using U = micron::conditional_t<sizeof(T) == 1, u8, micron::conditional_t<sizeof(T) == 2, u16,
-              micron::conditional_t<sizeof(T) == 4, u32, u64>>>;
+  using U = micron::conditional_t<sizeof(T) == 1, u8,
+                                  micron::conditional_t<sizeof(T) == 2, u16, micron::conditional_t<sizeof(T) == 4, u32, u64>>>;
   typedef U V __attribute__((vector_size(sizeof(T) * sizeof...(I))));
   V v;
   __builtin_memcpy(&v, p, sizeof(v));

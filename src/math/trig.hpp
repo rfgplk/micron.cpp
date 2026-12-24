@@ -101,7 +101,7 @@ modf(float x, float *iptr) noexcept
 {
   float i = float(mkbits::round_ns::trunc<f32>(f32(x)));
   *iptr = i;
-  return float(x - i);
+  return x == i ? float(mkbits::manip::copysign<f32>(0, x)) : x - i;
 }
 
 inline double
@@ -109,7 +109,7 @@ modf(double x, double *iptr) noexcept
 {
   double i = double(mkbits::round_ns::trunc<f64>(f64(x)));
   *iptr = i;
-  return double(x - i);
+  return x == i ? double(mkbits::manip::copysign<f64>(0, x)) : x - i;
 }
 
 inline long double

@@ -55,8 +55,7 @@ struct __call_probe {
   void operator()();      // participates in name lookup only
 };
 
-template<typename T> struct __call_mixin: T, __call_probe {
-};
+template<typename T> struct __call_mixin: T, __call_probe { };
 
 // resolves iff T contributes NO operator() of any kind
 template<typename T>

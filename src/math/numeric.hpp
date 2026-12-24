@@ -63,8 +63,7 @@ diff(const C &in, C &out) noexcept
 
 // Reassociation would turn the half-scaled differences back into
 // overflowing full-width differences.
-__micron_math_precise_begin
-template<ieee754_floating F>
+__micron_math_precise_begin template<ieee754_floating F>
 [[gnu::flatten]] inline constexpr void
 gradient(const F *__restrict__ y, usize n, F *__restrict__ g) noexcept
 {
@@ -155,12 +154,13 @@ interp(typename C::value_type xq, const C &x, const C &y) noexcept
   if ( x.size() != y.size() ) return ieee::qnan_v<typename C::value_type>();
   return interp<typename C::value_type>(xq, x.cbegin(), y.cbegin(), x.size());
 }
+
 __micron_math_precise_end
 
-// non FFT based
-template<typename T>
-[[gnu::flatten]] inline constexpr void
-convolve(const T *__restrict__ a, usize n, const T *__restrict__ b, usize k, T *__restrict__ out) noexcept
+    // non FFT based
+    template<typename T>
+    [[gnu::flatten]] inline constexpr void
+    convolve(const T *__restrict__ a, usize n, const T *__restrict__ b, usize k, T *__restrict__ out) noexcept
 {
   if ( !n || !k || k > ~usize{ 0 } / sizeof(T) || n > ~usize{ 0 } / sizeof(T) - (k - 1) ) return;
   for ( usize i = 0; i < n + (k - 1); ++i ) {
@@ -358,13 +358,16 @@ bounded_double_factorial(u64 n, u64 maximum) noexcept
 {
   // 33!! fits a u64, 34!! and 35!! already exceed it.
   if ( n > 33 ) return { 0, true };
+
   struct table {
     u64 values[34]{ 1, 1 };
+
     consteval table()
     {
       for ( u64 i = 2; i < 34; ++i ) values[i] = i * values[i - 2];
     }
   };
+
   static constexpr table exact{};
   const auto value = exact.values[n];
   return { value <= maximum ? value : 0, value > maximum };
@@ -373,18 +376,17 @@ bounded_double_factorial(u64 n, u64 maximum) noexcept
 #if defined(__FAST_MATH__)
 __micron_math_precise_begin
 #endif
-// Prefer exact integer arithmetic while the count fits. Beyond that point
-// the monotone products reach binary64 overflow after a bounded prefix.
-[[nodiscard]] inline constexpr f64
-combinations(u64 n, u64 k) noexcept
+    // Prefer exact integer arithmetic while the count fits. Beyond that point
+    // the monotone products reach binary64 overflow after a bounded prefix.
+    [[nodiscard]] inline constexpr f64
+    combinations(u64 n, u64 k) noexcept
 {
   if ( k > n ) return 0;
   if ( k > n - k ) k = n - k;
   const auto exact = bounded_comb(n, k, ~u64(0));
   if ( !exact.overflow ) return f64(exact.value);
   f64 result = 1;
-  for ( u64 i = 1; i <= k && ieee::is_finite(result); ++i )
-    result = (result / f64(i)) * f64(n - k + i);
+  for ( u64 i = 1; i <= k && ieee::is_finite(result); ++i ) result = (result / f64(i)) * f64(n - k + i);
   return result;
 }
 
@@ -399,8 +401,7 @@ combinations_with_repetition(u64 n, u64 k) noexcept
   const u64 smaller = n - 1 < k ? n - 1 : k;
   const u64 larger = n - 1 < k ? k : n - 1;
   f64 result = 1;
-  for ( u64 i = 1; i <= smaller && ieee::is_finite(result); ++i )
-    result = (result / f64(i)) * (f64(larger) + f64(i));
+  for ( u64 i = 1; i <= smaller && ieee::is_finite(result); ++i ) result = (result / f64(i)) * (f64(larger) + f64(i));
   return result;
 }
 
@@ -467,7 +468,7 @@ multinomial(const C &groups) noexcept
 __micron_math_precise_end
 #endif
 
-template<typename T>
+    template<typename T>
   requires(micron::is_integral_v<T>)
 [[gnu::flatten]] inline void
 bincount(const T *__restrict__ x, usize n_x, u64 *__restrict__ counts, usize n_bins) noexcept
@@ -498,8 +499,7 @@ digitize(F x, const F *edges, usize n_edges) noexcept
 }
 
 // The ratio fits even for bin widths whose reciprocal would overflow.
-__micron_math_precise_begin
-template<ieee754_floating F>
+__micron_math_precise_begin template<ieee754_floating F>
 [[gnu::flatten]] inline void
 histogram(const F *__restrict__ x, usize n_x, F lo, F hi, u64 *__restrict__ out_counts, usize n_bins) noexcept
 {
@@ -516,15 +516,16 @@ histogram(const F *__restrict__ x, usize n_x, F lo, F hi, u64 *__restrict__ out_
     ++out_counts[b];
   }
 }
+
 __micron_math_precise_end
 
-namespace __impl
+    namespace __impl
 {
-template<typename C>
-concept count_buffer = requires(C &counts) {
-  { counts.begin() } -> micron::same_as<u64 *>;
-  counts.size();
-};
+  template<typename C>
+  concept count_buffer = requires(C &counts) {
+    { counts.begin() } -> micron::same_as<u64 *>;
+    counts.size();
+  };
 }      // namespace __impl
 
 template<__impl::contiguous_sample X, __impl::count_buffer Counts>

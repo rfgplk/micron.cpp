@@ -28,14 +28,14 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes")
 
 #if defined(__micron_compiler_gcc)
 #if defined(__micron_arch_arm32)
-    __inline_g ::u32 __crc32b(::u32 a, ::u8 b) noexcept
+    __inline_g::u32 __crc32b(::u32 a, ::u8 b) noexcept
 {
   ::u32 r;
   __asm__("crc32b %0, %1, %2" : "=r"(r) : "r"(a), "r"((::u32)b));
   return r;
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32h(::u32 a, ::u16 b) noexcept
 {
   ::u32 r;
@@ -43,7 +43,7 @@ __crc32h(::u32 a, ::u16 b) noexcept
   return r;
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32w(::u32 a, ::u32 b) noexcept
 {
   ::u32 r;
@@ -51,14 +51,14 @@ __crc32w(::u32 a, ::u32 b) noexcept
   return r;
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32d(::u32 a, ::u64 b) noexcept
 {
   ::u32 r = __crc32w(a, (::u32)b);
   return __crc32w(r, (::u32)(b >> 32));
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32cb(::u32 a, ::u8 b) noexcept
 {
   ::u32 r;
@@ -66,7 +66,7 @@ __crc32cb(::u32 a, ::u8 b) noexcept
   return r;
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32ch(::u32 a, ::u16 b) noexcept
 {
   ::u32 r;
@@ -74,7 +74,7 @@ __crc32ch(::u32 a, ::u16 b) noexcept
   return r;
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32cw(::u32 a, ::u32 b) noexcept
 {
   ::u32 r;
@@ -82,103 +82,103 @@ __crc32cw(::u32 a, ::u32 b) noexcept
   return r;
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32cd(::u32 a, ::u64 b) noexcept
 {
   ::u32 r = __crc32cw(a, (::u32)b);
   return __crc32cw(r, (::u32)(b >> 32));
 }
 #else       // arm64
-    __inline_g ::u32 __crc32b(::u32 a, ::u8 b) noexcept
+    __inline_g::u32 __crc32b(::u32 a, ::u8 b) noexcept
 {
   return __builtin_aarch64_crc32b(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32h(::u32 a, ::u16 b) noexcept
 {
   return __builtin_aarch64_crc32h(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32w(::u32 a, ::u32 b) noexcept
 {
   return __builtin_aarch64_crc32w(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32d(::u32 a, ::u64 b) noexcept
 {
   return __builtin_aarch64_crc32x(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32cb(::u32 a, ::u8 b) noexcept
 {
   return __builtin_aarch64_crc32cb(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32ch(::u32 a, ::u16 b) noexcept
 {
   return __builtin_aarch64_crc32ch(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32cw(::u32 a, ::u32 b) noexcept
 {
   return __builtin_aarch64_crc32cw(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32cd(::u32 a, ::u64 b) noexcept
 {
   return __builtin_aarch64_crc32cx(a, b);
 }
 #endif      // arm32 vs arm64
 #elif defined(__micron_compiler_clang)
-    __inline_g ::u32 __crc32b(::u32 a, ::u8 b) noexcept
+    __inline_g::u32 __crc32b(::u32 a, ::u8 b) noexcept
 {
   return __builtin_arm_crc32b(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32h(::u32 a, ::u16 b) noexcept
 {
   return __builtin_arm_crc32h(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32w(::u32 a, ::u32 b) noexcept
 {
   return __builtin_arm_crc32w(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32d(::u32 a, ::u64 b) noexcept
 {
   return __builtin_arm_crc32d(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32cb(::u32 a, ::u8 b) noexcept
 {
   return __builtin_arm_crc32cb(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32ch(::u32 a, ::u16 b) noexcept
 {
   return __builtin_arm_crc32ch(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32cw(::u32 a, ::u32 b) noexcept
 {
   return __builtin_arm_crc32cw(a, b);
 }
 
-__inline_g ::u32
+__inline_g::u32
 __crc32cd(::u32 a, ::u64 b) noexcept
 {
   return __builtin_arm_crc32cd(a, b);

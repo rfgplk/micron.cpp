@@ -41,8 +41,7 @@ template<i32 Mx, bool On> struct __buddy_cache {
   u8 count[Mx];
 };
 
-template<i32 Mx> struct __buddy_cache<Mx, false> {
-};
+template<i32 Mx> struct __buddy_cache<Mx, false> { };
 
 template<usize Min, i32 Mx> struct __buddy_list {
   static_assert((Min & (Min - 1)) == 0, "bb: Min must be a power of two");

@@ -723,91 +723,91 @@ andnot_i512(__m512i a, __m512i b) noexcept
   return _mm512_andnot_si512(a, b);
 }
 
-__inline_avx512 ::__mmask16
+__inline_avx512::__mmask16
 eq_mask_i32(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmpeq_epi32_mask(a, b);
 }
 
-__inline_avx512 ::__mmask16
+__inline_avx512::__mmask16
 lt_mask_i32(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmplt_epi32_mask(a, b);
 }
 
-__inline_avx512 ::__mmask16
+__inline_avx512::__mmask16
 gt_mask_i32(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmpgt_epi32_mask(a, b);
 }
 
-__inline_avx512 ::__mmask16
+__inline_avx512::__mmask16
 ne_mask_i32(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmpneq_epi32_mask(a, b);
 }
 
-__inline_avx512 ::__mmask8
+__inline_avx512::__mmask8
 eq_mask_i64(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmpeq_epi64_mask(a, b);
 }
 
-__inline_avx512 ::__mmask8
+__inline_avx512::__mmask8
 lt_mask_i64(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmplt_epi64_mask(a, b);
 }
 
-__inline_avx512 ::__mmask8
+__inline_avx512::__mmask8
 gt_mask_i64(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmpgt_epi64_mask(a, b);
 }
 
-__inline_avx512 ::__mmask64
+__inline_avx512::__mmask64
 eq_mask_i8(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmpeq_epi8_mask(a, b);
 }
 
-__inline_avx512 ::__mmask64
+__inline_avx512::__mmask64
 lt_mask_i8(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmplt_epi8_mask(a, b);
 }
 
-__inline_avx512 ::__mmask64
+__inline_avx512::__mmask64
 gt_mask_i8(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmpgt_epi8_mask(a, b);
 }
 
-__inline_avx512 ::__mmask32
+__inline_avx512::__mmask32
 eq_mask_i16(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmpeq_epi16_mask(a, b);
 }
 
-__inline_avx512 ::__mmask32
+__inline_avx512::__mmask32
 lt_mask_i16(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmplt_epi16_mask(a, b);
 }
 
-__inline_avx512 ::__mmask32
+__inline_avx512::__mmask32
 gt_mask_i16(__m512i a, __m512i b) noexcept
 {
   return _mm512_cmpgt_epi16_mask(a, b);
 }
 
-__inline_avx512 ::__mmask16
+__inline_avx512::__mmask16
 cmp_mask_f32(__m512 a, __m512 b, int p) noexcept
 {
   return _mm512_cmp_ps_mask(a, b, p);
 }
 
-__inline_avx512 ::__mmask8
+__inline_avx512::__mmask8
 cmp_mask_f64(__m512d a, __m512d b, int p) noexcept
 {
   return _mm512_cmp_pd_mask(a, b, p);
@@ -921,49 +921,49 @@ broadcast_f64_to_f512(__m128d a) noexcept
   return _mm512_broadcastsd_pd(a);
 }
 
-__inline_avx512 ::__mmask16
+__inline_avx512::__mmask16
 kand_16(::__mmask16 a, ::__mmask16 b) noexcept
 {
   return _kand_mask16(a, b);
 }
 
-__inline_avx512 ::__mmask16
+__inline_avx512::__mmask16
 kor_16(::__mmask16 a, ::__mmask16 b) noexcept
 {
   return _kor_mask16(a, b);
 }
 
-__inline_avx512 ::__mmask16
+__inline_avx512::__mmask16
 kxor_16(::__mmask16 a, ::__mmask16 b) noexcept
 {
   return _kxor_mask16(a, b);
 }
 
-__inline_avx512 ::__mmask16
+__inline_avx512::__mmask16
 knot_16(::__mmask16 a) noexcept
 {
   return _knot_mask16(a);
 }
 
-__inline_avx512 ::__mmask8
+__inline_avx512::__mmask8
 kand_8(::__mmask8 a, ::__mmask8 b) noexcept
 {
   return _kand_mask8(a, b);
 }
 
-__inline_avx512 ::__mmask8
+__inline_avx512::__mmask8
 kor_8(::__mmask8 a, ::__mmask8 b) noexcept
 {
   return _kor_mask8(a, b);
 }
 
-__inline_avx512 ::__mmask8
+__inline_avx512::__mmask8
 kxor_8(::__mmask8 a, ::__mmask8 b) noexcept
 {
   return _kxor_mask8(a, b);
 }
 
-__inline_avx512 ::__mmask8
+__inline_avx512::__mmask8
 knot_8(::__mmask8 a) noexcept
 {
   return _knot_mask8(a);

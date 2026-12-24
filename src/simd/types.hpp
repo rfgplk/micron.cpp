@@ -74,6 +74,7 @@ __shuffle_bytes_128(i128 value, i128 mask) noexcept
   struct block {
     u8 data[16];
   };
+
   const block source = __builtin_bit_cast(block, value), control = __builtin_bit_cast(block, mask);
   block out;
   for ( usize i = 0; i < 16; ++i ) {

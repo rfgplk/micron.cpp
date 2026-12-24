@@ -52,8 +52,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes")
 #define _ru32r(x) vreinterpretq_s32_u32(x)
 #define _ru64r(x) vreinterpretq_s32_u64(x)
 
-__attribute__((always_inline)) static inline int
-__scalar_cnt(int32x4_t cnt) noexcept
+    __attribute__((always_inline)) static inline int __scalar_cnt(int32x4_t cnt) noexcept
 {
   return static_cast<int>(vgetq_lane_s64(vreinterpretq_s64_s32(cnt), 0));
 }

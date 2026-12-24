@@ -284,14 +284,25 @@ main(void)
     micron::robin_map<micron::hstring<char>, int> m(64);
     seed(m, 8);
     int visits = 0;
-    auto parts = micron::partition([&](const auto &, int v) { ++visits; return v <= 3; }, m);
+    auto parts = micron::partition(
+        [&](const auto &, int v) {
+          ++visits;
+          return v <= 3;
+        },
+        m);
     sb::require(visits == 8 && parts.a.size() == 3 && parts.b.size() == 5);
     sb::require(micron::accumulate(parts.a, 0) == 6);
     sb::require(micron::accumulate(parts.b, 0) == 30);
     visits = 0;
-    sb::require(micron::any_of(m, [&](const auto &, int) { ++visits; return true; }));
+    sb::require(micron::any_of(m, [&](const auto &, int) {
+      ++visits;
+      return true;
+    }));
     sb::require(visits == 1);
-    sb::require(!micron::all_of(m, [&](const auto &, int) { ++visits; return false; }));
+    sb::require(!micron::all_of(m, [&](const auto &, int) {
+      ++visits;
+      return false;
+    }));
     sb::require(visits == 2);
     micron::transform(m, [](const auto &, int v) { return -v; });
     sb::require(micron::mean(m) == -4.5);

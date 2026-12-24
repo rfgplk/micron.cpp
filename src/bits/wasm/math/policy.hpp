@@ -10,8 +10,7 @@ struct faithful_tag;
 
 // Full binary128 range and arithmetic precision. Transcendental error is measured
 // over a fixed corpus; this tag makes no global faithful/correct-rounding promise.
-struct extended_tag {
-};
+struct extended_tag { };
 
 inline constexpr extended_tag extended{};
 template<typename F> using default_tag = micron::conditional_t<sizeof(F) == 16, extended_tag, faithful_tag>;

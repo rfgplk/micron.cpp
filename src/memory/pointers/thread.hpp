@@ -113,10 +113,7 @@ public:
     t.control = nullptr;
   }
 
-  template<class... Args> explicit thread_pointer(Args &&...args)
-  {
-    control = __make_control(__new<Type>(micron::forward<Args>(args)...));
-  }
+  template<class... Args> explicit thread_pointer(Args &&...args) { control = __make_control(__new<Type>(micron::forward<Args>(args)...)); }
 
   thread_pointer &
   operator=(thread_pointer &&o) noexcept

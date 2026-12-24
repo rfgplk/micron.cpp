@@ -1,6 +1,6 @@
-#include "../../src/sync/inlet.hpp"
 #include "../../src/io/console.hpp"
 #include "../../src/std.hpp"
+#include "../../src/sync/inlet.hpp"
 #include "../../src/vector/vector.hpp"
 
 #include "../../src/io/console.hpp"

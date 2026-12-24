@@ -75,8 +75,7 @@ concept is_option = requires(const T &t) {
 template<typename Fn, typename T>
 concept fn_option_arrow = micron::is_invocable_v<Fn, T> && micron::is_option<micron::invoke_result_t<Fn, T>>;
 
-template<typename T, typename = void> struct option_traits {
-};
+template<typename T, typename = void> struct option_traits { };
 
 template<typename T>
   requires requires {
@@ -380,8 +379,7 @@ concept is_string = requires(T t) {
   { t.cend() } -> micron::same_as<typename T::const_iterator>;
 };
 
-template<typename, typename = void> struct is_string_tt: micron::false_type {
-};
+template<typename, typename = void> struct is_string_tt: micron::false_type { };
 
 template<typename T>
 struct is_string_tt<
@@ -394,8 +392,7 @@ struct is_string_tt<
                             && micron::same_as<decltype(micron::declval<T>().begin()), typename T::iterator>
                             && micron::same_as<decltype(micron::declval<T>().end()), typename T::iterator>
                             && micron::same_as<decltype(micron::declval<T>().cbegin()), typename T::const_iterator>
-                            && micron::same_as<decltype(micron::declval<T>().cend()), typename T::const_iterator>> {
-};
+                            && micron::same_as<decltype(micron::declval<T>().cend()), typename T::const_iterator>> { };
 
 template<typename T> inline constexpr bool is_string_v = is_string_tt<T>::value;
 
@@ -527,11 +524,9 @@ concept floating_point = micron::is_floating_point_v<T>;
 
 namespace __impl
 {
-template<typename T, typename U, typename = void> struct __has_common_type: micron::false_type {
-};
+template<typename T, typename U, typename = void> struct __has_common_type: micron::false_type { };
 
-template<typename T, typename U> struct __has_common_type<T, U, micron::void_t<micron::common_type_t<T, U>>>: micron::true_type {
-};
+template<typename T, typename U> struct __has_common_type<T, U, micron::void_t<micron::common_type_t<T, U>>>: micron::true_type { };
 }      // namespace __impl
 
 template<typename T, typename U>

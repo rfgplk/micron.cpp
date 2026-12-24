@@ -3125,14 +3125,11 @@ template<> struct formatter<c8> {
   }
 };
 
-template<> struct formatter<c16>: __wide_char_formatter<c16> {
-};
+template<> struct formatter<c16>: __wide_char_formatter<c16> { };
 
-template<> struct formatter<c32>: __wide_char_formatter<c32> {
-};
+template<> struct formatter<c32>: __wide_char_formatter<c32> { };
 
-template<> struct formatter<wchar_t>: __wide_char_formatter<wchar_t> {
-};
+template<> struct formatter<wchar_t>: __wide_char_formatter<wchar_t> { };
 
 template<> struct formatter<const char *> {
   static inline usize

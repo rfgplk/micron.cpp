@@ -18,8 +18,7 @@ near(f64 result, f64 expected, f64 tolerance = 2e-13)
 }
 }      // namespace
 
-__micron_math_precise_begin
-int
+__micron_math_precise_begin int
 main()
 {
   using namespace micron::math;

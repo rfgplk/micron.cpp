@@ -57,8 +57,7 @@ template<int Tag> struct tripwire_view: public micron::view_interface<tripwire_v
   static constexpr usize __static_size = micron::lz::no_static_size;
   static constexpr bool __is_materializing = false;
 
-  struct sentinel {
-  };
+  struct sentinel { };
 
   class iterator
   {

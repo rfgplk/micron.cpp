@@ -40,7 +40,9 @@ struct grant {
 
 struct tracker {
   static inline usize alive = 0;
+
   tracker() { ++alive; }
+
   ~tracker() { --alive; }
 };
 
@@ -172,7 +174,8 @@ main()
     sb::require(micron::munmap(page, micron::page_size), 0);
     sb::require_true(micron::mmap_failed(micron::mmap(nullptr, micron::page_size, micron::prot_read, micron::map_private, fd, 1)));
 #if defined(__micron_arch_width_32)
-    sb::require_true(micron::mmap_failed(micron::mmap(nullptr, micron::page_size, micron::prot_read, micron::map_private, fd, i64{ 1 } << 44)));
+    sb::require_true(
+        micron::mmap_failed(micron::mmap(nullptr, micron::page_size, micron::prot_read, micron::map_private, fd, i64{ 1 } << 44)));
 #endif
     sb::require(micron::posix::close(fd), 0);
   }

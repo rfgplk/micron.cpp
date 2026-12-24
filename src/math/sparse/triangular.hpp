@@ -20,17 +20,13 @@ namespace sparse
 
 namespace triangular_tag
 {
-struct lower_unit {
-};
+struct lower_unit { };
 
-struct lower_non_unit {
-};
+struct lower_non_unit { };
 
-struct upper_unit {
-};
+struct upper_unit { };
 
-struct upper_non_unit {
-};
+struct upper_non_unit { };
 };      // namespace triangular_tag
 
 template<ieee754_floating T, micron::integral I, typename Diag>

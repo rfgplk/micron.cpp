@@ -286,11 +286,9 @@ struct ambiguous_object: left_root, right_root {
   }
 };
 
-struct virtual_left: virtual root {
-};
+struct virtual_left: virtual root { };
 
-struct virtual_right: virtual root {
-};
+struct virtual_right: virtual root { };
 
 struct diamond: virtual_left, virtual_right {
   explicit diamond(destruction_counts *c = nullptr, u32 v = 0) : root(c, v) { }
@@ -301,17 +299,13 @@ struct diamond: virtual_left, virtual_right {
   }
 };
 
-struct middle: virtual root {
-};
+struct middle: virtual root { };
 
-struct branch_left: middle {
-};
+struct branch_left: middle { };
 
-struct branch_right: middle {
-};
+struct branch_right: middle { };
 
-struct split_middle: branch_left, branch_right {
-};
+struct split_middle: branch_left, branch_right { };
 
 struct public_side {
   virtual ~public_side() { }
@@ -321,8 +315,7 @@ struct private_side {
   virtual ~private_side() { }
 };
 
-struct mixed_access: public public_side, private private_side {
-};
+struct mixed_access: public public_side, private private_side { };
 
 bool
 class_matching(unsigned shape, u32 value)

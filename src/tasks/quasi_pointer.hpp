@@ -31,8 +31,7 @@ enum __ret_mode_t : u8 {
   __rm_discard = 3,
 };
 
-struct discard_t {
-};
+struct discard_t { };
 
 inline constexpr discard_t discard{};
 

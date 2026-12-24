@@ -5,11 +5,12 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #define MICRON_ABC_MT 1
-#include "../../src/thread/arena.hpp"
 #include "../../src/sync/pause.hpp"
+#include "../../src/thread/arena.hpp"
 #include "../snowball/snowball.hpp"
 
 namespace mc = micron;
+
 namespace
 {
 constexpr usize kib = 1024;
@@ -23,12 +24,17 @@ mapped(addr_t *base)
 }
 
 #if defined(__cpp_exceptions)
-struct refused {
-};
+struct refused { };
+
 struct refusing_capture {
   refusing_capture() = default;
+
   refusing_capture(const refusing_capture &) { throw refused{}; }
-  void operator()() const { }
+
+  void
+  operator()() const
+  {
+  }
 };
 
 template<typename Thread>

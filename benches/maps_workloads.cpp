@@ -138,8 +138,9 @@ run(const char *family, const char *filter)
   measure(family, "mixed", 32, queries, mixed_sum, [&] { return read(map, mixed); });
   measure(family, "hot", 32, queries, hot_sum, [&] { return read(map, hot); });
 
-  if constexpr ( requires { map.find_hash(hashes[0], keys[0]); } || requires { map.find_hash(hashes[0]); }
-                 || requires(u64 &out) { map.find_hash(hashes[0], keys[0], out); } ) {
+  if constexpr (
+      requires { map.find_hash(hashes[0], keys[0]); } || requires { map.find_hash(hashes[0]); }
+      || requires(u64 &out) { map.find_hash(hashes[0], keys[0], out); } ) {
     measure(family, "prehashed", 32, queries, mixed_sum, [&] {
       const M &view = map;
       u64 sum = 0;

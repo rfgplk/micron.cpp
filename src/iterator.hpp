@@ -13,8 +13,7 @@
 
 namespace micron
 {
-struct regular_iterator_tag {
-};
+struct regular_iterator_tag { };
 
 // iterator is slightly different to stdlib iterators
 // they provide more powerful ways to iterate over objects, but sacrificing some of the versatility that C++ have.

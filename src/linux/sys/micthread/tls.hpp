@@ -215,8 +215,7 @@ __tls_make_child_frame() noexcept
   if ( f.base ) {
     __tls_seed_tcb_from_current(f);
 #if defined(__micron_attach_capable)
-    if ( __attach_host_tls_ready() &&
-         (f.size < __micron_tls_surplus || __attach_surplus_base_off() > f.size - __micron_tls_surplus) ) {
+    if ( __attach_host_tls_ready() && (f.size < __micron_tls_surplus || __attach_surplus_base_off() > f.size - __micron_tls_surplus) ) {
       micron::munmap(micron::ptr_cast<addr_t *>(f.base), f.size);
       return {};
     }

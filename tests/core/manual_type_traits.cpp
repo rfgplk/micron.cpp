@@ -1,6 +1,6 @@
-#include "../../src/type_traits.hpp"
 #include "../../src/io/console.hpp"
 #include "../../src/std.hpp"
+#include "../../src/type_traits.hpp"
 
 int
 main()

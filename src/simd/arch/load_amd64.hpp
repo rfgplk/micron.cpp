@@ -4,8 +4,8 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
-#include "../types.hpp"
 #include "../__bits/__masked_load.hpp"
+#include "../types.hpp"
 
 namespace micron
 {
@@ -493,9 +493,11 @@ maskload_32(int *ptr, B mask)
   static_assert(micron::is_same_v<B, i128> || micron::is_same_v<B, i256>);
 #if defined(__micron_x86_avx2)
   if constexpr ( sizeof(B) == 16 )
-    return __builtin_bit_cast(B, __builtin_ia32_maskloadd(reinterpret_cast<const __bits::__v4si *>(ptr), __builtin_bit_cast(__bits::__v4si, mask)));
+    return __builtin_bit_cast(
+        B, __builtin_ia32_maskloadd(reinterpret_cast<const __bits::__v4si *>(ptr), __builtin_bit_cast(__bits::__v4si, mask)));
   else
-    return __builtin_bit_cast(B, __builtin_ia32_maskloadd256(reinterpret_cast<const __bits::__v8si *>(ptr), __builtin_bit_cast(__bits::__v8si, mask)));
+    return __builtin_bit_cast(
+        B, __builtin_ia32_maskloadd256(reinterpret_cast<const __bits::__v8si *>(ptr), __builtin_bit_cast(__bits::__v8si, mask)));
 #else
   return __bits::__maskload<B>(ptr, mask);
 #endif
@@ -515,9 +517,11 @@ maskload_64(long long *ptr, B mask)
   static_assert(micron::is_same_v<B, i128> || micron::is_same_v<B, i256>);
 #if defined(__micron_x86_avx2)
   if constexpr ( sizeof(B) == 16 )
-    return __builtin_bit_cast(B, __builtin_ia32_maskloadq(reinterpret_cast<const __bits::__v2di *>(ptr), __builtin_bit_cast(__bits::__v2di, mask)));
+    return __builtin_bit_cast(
+        B, __builtin_ia32_maskloadq(reinterpret_cast<const __bits::__v2di *>(ptr), __builtin_bit_cast(__bits::__v2di, mask)));
   else
-    return __builtin_bit_cast(B, __builtin_ia32_maskloadq256(reinterpret_cast<const __bits::__v4di *>(ptr), __builtin_bit_cast(__bits::__v4di, mask)));
+    return __builtin_bit_cast(
+        B, __builtin_ia32_maskloadq256(reinterpret_cast<const __bits::__v4di *>(ptr), __builtin_bit_cast(__bits::__v4di, mask)));
 #else
   return __bits::__maskload<B>(ptr, mask);
 #endif
@@ -537,9 +541,11 @@ maskload_ps(float *ptr, M mask)
   static_assert(micron::is_same_v<B, f128> || micron::is_same_v<B, f256>);
 #if defined(__micron_x86_avx)
   if constexpr ( sizeof(B) == 16 )
-    return __builtin_bit_cast(B, __builtin_ia32_maskloadps(reinterpret_cast<const __bits::__v4sf *>(ptr), __builtin_bit_cast(__bits::__v4si, mask)));
+    return __builtin_bit_cast(
+        B, __builtin_ia32_maskloadps(reinterpret_cast<const __bits::__v4sf *>(ptr), __builtin_bit_cast(__bits::__v4si, mask)));
   else
-    return __builtin_bit_cast(B, __builtin_ia32_maskloadps256(reinterpret_cast<const __bits::__v8sf *>(ptr), __builtin_bit_cast(__bits::__v8si, mask)));
+    return __builtin_bit_cast(
+        B, __builtin_ia32_maskloadps256(reinterpret_cast<const __bits::__v8sf *>(ptr), __builtin_bit_cast(__bits::__v8si, mask)));
 #else
   return __bits::__maskload<B>(ptr, mask);
 #endif
@@ -559,9 +565,11 @@ maskload_pd(double *ptr, M mask)
   static_assert(micron::is_same_v<B, d128> || micron::is_same_v<B, d256>);
 #if defined(__micron_x86_avx)
   if constexpr ( sizeof(B) == 16 )
-    return __builtin_bit_cast(B, __builtin_ia32_maskloadpd(reinterpret_cast<const __bits::__v2df *>(ptr), __builtin_bit_cast(__bits::__v2di, mask)));
+    return __builtin_bit_cast(
+        B, __builtin_ia32_maskloadpd(reinterpret_cast<const __bits::__v2df *>(ptr), __builtin_bit_cast(__bits::__v2di, mask)));
   else
-    return __builtin_bit_cast(B, __builtin_ia32_maskloadpd256(reinterpret_cast<const __bits::__v4df *>(ptr), __builtin_bit_cast(__bits::__v4di, mask)));
+    return __builtin_bit_cast(
+        B, __builtin_ia32_maskloadpd256(reinterpret_cast<const __bits::__v4df *>(ptr), __builtin_bit_cast(__bits::__v4di, mask)));
 #else
   return __bits::__maskload<B>(ptr, mask);
 #endif

@@ -123,8 +123,7 @@ __tls_destroy() noexcept
 #error "micron: missing main-thread TLS teardown for this architecture"
 #endif
   __attach_frame_unregister(__micron_main_tls.base);
-  if ( !micron::syscall_failed(micron::syscall(SYS_munmap, __micron_main_tls.base, __micron_main_tls.size)) )
-    __micron_main_tls = {};
+  if ( !micron::syscall_failed(micron::syscall(SYS_munmap, __micron_main_tls.base, __micron_main_tls.size)) ) __micron_main_tls = {};
 #endif
 }
 

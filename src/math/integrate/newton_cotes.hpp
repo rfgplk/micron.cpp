@@ -58,8 +58,7 @@ template<usize Order, ieee754_floating F, bool Open> struct weights {
   }
 };
 
-template<usize Order, ieee754_floating F, bool Open>
-inline constexpr weights<Order, F, Open> rule{};
+template<usize Order, ieee754_floating F, bool Open> inline constexpr weights<Order, F, Open> rule{};
 
 template<usize Order, ieee754_floating F, bool Open>
 [[nodiscard]] inline constexpr F

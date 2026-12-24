@@ -51,9 +51,9 @@ inline constexpr keysym_t XKB_KEY_NoSymbol = 0;
 
 using PFN_xkb_context_new = context_t *(*)(u32 flags);
 using PFN_xkb_context_unref = void (*)(context_t *context);
-using PFN_xkb_keymap_new_from_string = keymap_t *(*)(context_t * context, const char *str, u32 format, u32 flags);
+using PFN_xkb_keymap_new_from_string = keymap_t *(*)(context_t *context, const char *str, u32 format, u32 flags);
 using PFN_xkb_keymap_unref = void (*)(keymap_t *keymap);
-using PFN_xkb_state_new = state_t *(*)(keymap_t * keymap);
+using PFN_xkb_state_new = state_t *(*)(keymap_t *keymap);
 using PFN_xkb_state_unref = void (*)(state_t *state);
 using PFN_xkb_state_update_key = u32 (*)(state_t *state, keycode_t key, u32 direction);
 using PFN_xkb_state_update_mask = u32 (*)(state_t *state, mod_mask_t depressed_mods, mod_mask_t latched_mods, mod_mask_t locked_mods,

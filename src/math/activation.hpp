@@ -183,6 +183,8 @@ template<is_iterable_container C>
 [[gnu::flatten]] inline void
 leaky_relu(const C &in, C &out, typename C::value_type alpha = typename C::value_type(0.01)) noexcept
 {
+  if ( out.size() < in.size() ) return;
+  if ( in.cbegin() == out.begin() ) return leaky_relu<typename C::value_type>(out.begin(), in.size(), alpha);
   leaky_relu<typename C::value_type>(in.cbegin(), out.begin(), in.size(), alpha);
 }
 
@@ -232,6 +234,8 @@ template<is_iterable_container C>
 [[gnu::flatten]] inline void
 elu(const C &in, C &out, typename C::value_type alpha = typename C::value_type(1)) noexcept
 {
+  if ( out.size() < in.size() ) return;
+  if ( in.cbegin() == out.begin() ) return elu<typename C::value_type>(out.begin(), in.size(), alpha);
   elu<typename C::value_type>(in.cbegin(), out.begin(), in.size(), alpha);
 }
 

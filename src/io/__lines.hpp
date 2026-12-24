@@ -115,8 +115,7 @@ class lines_range
   __line_cursor __cur;
 
 public:
-  struct sentinel {
-  };
+  struct sentinel { };
 
   class iterator
   {

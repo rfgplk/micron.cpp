@@ -90,8 +90,7 @@ class ivector: private Alloc, public __immutable_memory_resource<T, Alloc>
     }
   }
 
-  struct __cap_tag {
-  };
+  struct __cap_tag { };
 
   ivector(__cap_tag, usize n) : __mem(n) { __mem::length = 0; }
 

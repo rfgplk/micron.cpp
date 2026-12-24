@@ -50,10 +50,7 @@ template<typename T> struct __core_memory_resource {
     o.capacity = 0;
   };
 
-  explicit __core_memory_resource(chunk<byte> &&b) : memory(nullptr), capacity(0)
-  {
-    accept(micron::move(b));
-  }
+  explicit __core_memory_resource(chunk<byte> &&b) : memory(nullptr), capacity(0) { accept(micron::move(b)); }
 
   __core_memory_resource &operator=(const __core_memory_resource &) = delete;
 

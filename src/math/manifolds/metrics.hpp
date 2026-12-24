@@ -15,17 +15,13 @@ namespace math
 namespace manifolds
 {
 
-struct euclidean_metric {
-};
+struct euclidean_metric { };
 
-struct affine_invariant_metric {
-};
+struct affine_invariant_metric { };
 
-struct log_euclidean_metric {
-};
+struct log_euclidean_metric { };
 
-struct bures_metric {
-};
+struct bures_metric { };
 
 template<typename T>
 concept metric_tag = micron::is_same_v<T, euclidean_metric> || micron::is_same_v<T, affine_invariant_metric>

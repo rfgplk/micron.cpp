@@ -94,8 +94,7 @@ concept flat_exact = (kind_of<V> == size_kind::exact) && micron::contiguous_iter
 namespace __impl
 {
 
-template<typename V>
-inline constexpr bool __has_bound = kind_of<V> == size_kind::exact || kind_of<V> == size_kind::bounded;
+template<typename V> inline constexpr bool __has_bound = kind_of<V> == size_kind::exact || kind_of<V> == size_kind::bounded;
 
 template<typename V, typename W>
 inline constexpr size_kind __zip_kind = [] {

@@ -92,8 +92,7 @@ template<typename K, typename V, usize N, usize NH = N>
 class stack_swiss_map
 {
 public:
-  struct __emplace_tag {
-  };
+  struct __emplace_tag { };
 
   struct __swiss_entry {
     K key;

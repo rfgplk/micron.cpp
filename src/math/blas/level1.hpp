@@ -1507,8 +1507,7 @@ copy(const vec_view<T> &x, vec_view<T> y) noexcept
   copy<T>(x.n, x.data, x.inc, y.data, y.inc);
 }
 
-__micron_math_precise_begin
-template<ieee754_floating F>
+__micron_math_precise_begin template<ieee754_floating F>
 [[gnu::flatten]] inline constexpr void
 rotg(F &a, F &b, F &c, F &s) noexcept
 {
@@ -1547,11 +1546,12 @@ rotg(F &a, F &b, F &c, F &s) noexcept
   a = r;
   b = z;
 }
+
 __micron_math_precise_end
 
-template<ieee754_floating F>
-[[gnu::flatten]] inline constexpr void
-rot(usize n, F *x, ssize_t incx, F *y, ssize_t incy, F c, F s) noexcept
+    template<ieee754_floating F>
+    [[gnu::flatten]] inline constexpr void
+    rot(usize n, F *x, ssize_t incx, F *y, ssize_t incy, F c, F s) noexcept
 {
   for ( usize i = 0; i < n; ++i ) {
     F &xi = __impl_level1::ref(x, i, incx);
@@ -1572,9 +1572,9 @@ rot(vec_view<F> x, vec_view<F> y, F c, F s) noexcept
 #if defined(__FAST_MATH__)
 __micron_math_precise_begin
 #endif
-template<ieee754_floating F>
-[[gnu::flatten]] inline constexpr void
-rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
+    template<ieee754_floating F>
+    [[gnu::flatten]] inline constexpr void
+    rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
 {
   [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   constexpr F GAM = F(4096);
@@ -1704,9 +1704,9 @@ rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
 __micron_math_precise_end
 #endif
 
-template<ieee754_floating F>
-[[gnu::flatten]] inline constexpr void
-rotm(usize n, F *x, ssize_t incx, F *y, ssize_t incy, const F (&param)[5]) noexcept
+    template<ieee754_floating F>
+    [[gnu::flatten]] inline constexpr void
+    rotm(usize n, F *x, ssize_t incx, F *y, ssize_t incy, const F (&param)[5]) noexcept
 {
   const F flag = param[0];
   if ( flag == F(-2) || !ieee::is_finite(flag) ) return;

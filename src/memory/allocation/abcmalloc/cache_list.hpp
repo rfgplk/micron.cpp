@@ -73,6 +73,7 @@ struct __tlsf_list {
       tlsf_hdr *next_free;
       usize requested;      // Live redzoned blocks end at the trailing canary.
     };
+
     tlsf_hdr *prev_free;
   };
 

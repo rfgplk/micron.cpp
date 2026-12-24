@@ -90,8 +90,7 @@ polyint(const dynvec<F> &c, micron::__type_identity_t<F> k0 = F(0)) noexcept
 }
 
 // least squares polynomial fit
-__micron_math_precise_begin
-template<ieee754_floating F>
+__micron_math_precise_begin template<ieee754_floating F>
 [[nodiscard]] inline dynvec<F>
 polyfit(const dynvec<F> &x, const dynvec<F> &y, usize deg) noexcept
 {
@@ -136,10 +135,12 @@ polyfit(const dynvec<F> &x, const dynvec<F> &y, usize deg) noexcept
   }
   return c;
 }
+
 __micron_math_precise_end
 
-// roots of a polynomial via the Frobenius companion matrix
-template<ieee754_floating F> struct roots_result {
+    // roots of a polynomial via the Frobenius companion matrix
+    template<ieee754_floating F>
+    struct roots_result {
   dynvec<F> re;
   dynvec<F> im;
   bool converged;
@@ -217,8 +218,7 @@ dispatch_fixed_companion_eigen(usize n, const F *a, F *re, F *im) noexcept
 
 };      // namespace __impl_poly
 
-__micron_math_precise_begin
-template<ieee754_floating F>
+__micron_math_precise_begin template<ieee754_floating F>
 [[nodiscard]] inline roots_result<F>
 roots(const dynvec<F> &c) noexcept
 {
@@ -279,6 +279,7 @@ roots(const dynvec<F> &c) noexcept
     if ( !ieee::is_finite(r.re[i]) || !ieee::is_finite(r.im[i]) ) r.converged = false;
   return r;
 }
+
 __micron_math_precise_end
 
 };      // namespace poly

@@ -5,8 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #define MICRON_ABC_MT 1
-#include "../../src/thread/thread.hpp"
 #include "../../src/math/matrix/pack.hpp"
+#include "../../src/thread/thread.hpp"
 #include "../snowball/snowball.hpp"
 
 namespace mc = micron;

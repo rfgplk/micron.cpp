@@ -1867,16 +1867,26 @@ template<typename Op>
 __round_mode(int r, Op op)
 {
   switch ( (r & 4) ? (r & 12) : (r & 11) ) {
-  case 0: return op.template operator()<0>();
-  case 1: return op.template operator()<1>();
-  case 2: return op.template operator()<2>();
-  case 3: return op.template operator()<3>();
-  case 4: return op.template operator()<4>();
-  case 8: return op.template operator()<8>();
-  case 9: return op.template operator()<9>();
-  case 10: return op.template operator()<10>();
-  case 11: return op.template operator()<11>();
-  default: return op.template operator()<12>();
+  case 0:
+    return op.template operator()<0>();
+  case 1:
+    return op.template operator()<1>();
+  case 2:
+    return op.template operator()<2>();
+  case 3:
+    return op.template operator()<3>();
+  case 4:
+    return op.template operator()<4>();
+  case 8:
+    return op.template operator()<8>();
+  case 9:
+    return op.template operator()<9>();
+  case 10:
+    return op.template operator()<10>();
+  case 11:
+    return op.template operator()<11>();
+  default:
+    return op.template operator()<12>();
   }
 }
 #else
@@ -1885,7 +1895,7 @@ __round_direction(int r)
 {
   if ( !(r & 4) ) return r & 3;
   u32 mxcsr;
-  __asm__ volatile ("stmxcsr %0" : "=m"(mxcsr));
+  __asm__ volatile("stmxcsr %0" : "=m"(mxcsr));
   return (mxcsr >> 13) & 3;
 }
 #endif

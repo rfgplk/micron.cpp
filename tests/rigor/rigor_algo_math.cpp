@@ -482,11 +482,13 @@ main()
     require_true(x[0] == 2. && x[1] == -1. && x[2] == 3.);
     require_true(micron::hessian(f, vec{}).size() == 0);
     require_true(calls == 19);
-    auto grad = micron::jacobian([](vec &v) {
-      const auto result = v[0] * v[1] + v[2];
-      v[0] = 77.;
-      return result;
-    }, x, 0.125);
+    auto grad = micron::jacobian(
+        [](vec &v) {
+          const auto result = v[0] * v[1] + v[2];
+          v[0] = 77.;
+          return result;
+        },
+        x, 0.125);
     require_true(grad[0] == -1. && grad[1] == 2. && grad[2] == 1.);
   }
   end_test_case();

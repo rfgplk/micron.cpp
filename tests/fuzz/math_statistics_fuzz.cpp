@@ -25,8 +25,7 @@ struct generator {
   }
 };
 
-__micron_math_precise_begin
-bool
+__micron_math_precise_begin bool
 near(f64 a, f64 b, f64 tolerance)
 {
   return m::ieee::is_finite(a) && m::fabs(a - b) <= tolerance * (1 + m::fabs(b));

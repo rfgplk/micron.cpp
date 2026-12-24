@@ -21,7 +21,8 @@ initialize_tls()
 int
 main()
 {
-  if ( boot_value != 0x123456789abcdef1ull || boot_bytes[0] != 7 || boot_bytes[8192] != 9 || (reinterpret_cast<uintptr_t>(boot_bytes) & 63) )
+  if ( boot_value != 0x123456789abcdef1ull || boot_bytes[0] != 7 || boot_bytes[8192] != 9
+       || (reinterpret_cast<uintptr_t>(boot_bytes) & 63) )
     return 2;
   for ( usize i = 1; i < 8192; ++i )
     if ( boot_bytes[i] != 0 ) return 2;

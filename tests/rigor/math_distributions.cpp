@@ -3,8 +3,8 @@
 //  Distributed under the Boost Software License, Version 1.0.
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
-#include "../../src/math/distributions.hpp"
 #include "../../src/math/discrete_distributions.hpp"
+#include "../../src/math/distributions.hpp"
 #include "../../src/math/inference.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -20,8 +20,7 @@ near(f64 result, f64 expected, f64 tolerance = 1e-13) noexcept
 
 }      // namespace
 
-__micron_math_precise_begin
-int
+__micron_math_precise_begin int
 main()
 {
   using namespace micron::math;
@@ -168,8 +167,7 @@ main()
           f64 sum = 0;
           for ( u32 hi = lo; hi <= n; ++hi ) {
             sum += mass[hi];
-            if ( n < 12 || n == 80 || hi == n )
-              sb::require(near(binomial_interval(n, p, lo, hi), sum));
+            if ( n < 12 || n == 80 || hi == n ) sb::require(near(binomial_interval(n, p, lo, hi), sum));
           }
         }
         for ( u32 j = n + 1; j; --j ) mass[j] = mass[j] * (1 - p) + mass[j - 1] * p;

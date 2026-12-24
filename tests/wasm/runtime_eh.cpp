@@ -27,26 +27,19 @@ struct virtual_base {
   virtual ~virtual_base() { }
 };
 
-struct virtual_left: virtual virtual_base {
-};
+struct virtual_left: virtual virtual_base { };
 
-struct virtual_right: virtual virtual_base {
-};
+struct virtual_right: virtual virtual_base { };
 
-struct diamond: virtual_left, virtual_right {
-};
+struct diamond: virtual_left, virtual_right { };
 
-struct private_base: private base {
-};
+struct private_base: private base { };
 
-struct ambiguous_left: base {
-};
+struct ambiguous_left: base { };
 
-struct ambiguous_right: base {
-};
+struct ambiguous_right: base { };
 
-struct ambiguous: ambiguous_left, ambiguous_right {
-};
+struct ambiguous: ambiguous_left, ambiguous_right { };
 
 static int destroyed = 0;
 

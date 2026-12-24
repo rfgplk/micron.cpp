@@ -35,8 +35,7 @@ prod(const T *first, const T *last) noexcept
 }
 
 // NOTE: we __must__ disable fast-math and associated opts since reordering/collapsing fp operations will yield *wrong* results
-__micron_math_precise_begin
-template<ieee754_floating F>
+__micron_math_precise_begin template<ieee754_floating F>
 [[nodiscard, gnu::flatten]] inline F
 kahan_sum(const F *first, const F *last) noexcept
 {
@@ -70,8 +69,7 @@ neumaier_sum(const F *first, const F *last) noexcept
   return s + c;
 }
 
-__micron_math_precise_end
-template<ieee754_floating F>
+__micron_math_precise_end template<ieee754_floating F>
 [[nodiscard, gnu::flatten]] inline constexpr F
 mean(const F *first, const F *last) noexcept
 {
@@ -256,10 +254,10 @@ nth_element(T *first, T *last, usize k) noexcept
 }
 
 __micron_math_precise_begin
-// lo <= hi; forming lo + hi overflows for integer values living in the top half of T's range
-template<typename T>
-[[nodiscard, gnu::always_inline]] inline constexpr T
-__mid2(T lo, T hi) noexcept
+    // lo <= hi; forming lo + hi overflows for integer values living in the top half of T's range
+    template<typename T>
+    [[nodiscard, gnu::always_inline]] inline constexpr T
+    __mid2(T lo, T hi) noexcept
 {
   if constexpr ( micron::is_integral_v<T> && !micron::is_same_v<T, bool> ) {
     using U = micron::make_unsigned_t<T>;
@@ -340,11 +338,12 @@ exclusive_quantile(F *first, F *last, F q) noexcept
   if ( q == highest ) return max<F>(first, last);
   return __select::quantile_at(first, last, q * intervals - F(1));
 }
+
 __micron_math_precise_end
 
-template<typename T>
-[[gnu::flatten]] inline constexpr void
-cumsum(const T *__restrict__ first, const T *__restrict__ last, T *__restrict__ out) noexcept
+    template<typename T>
+    [[gnu::flatten]] inline constexpr void
+    cumsum(const T *__restrict__ first, const T *__restrict__ last, T *__restrict__ out) noexcept
 {
   T acc{ 0 };
   for ( ; first != last; ++first, ++out ) {

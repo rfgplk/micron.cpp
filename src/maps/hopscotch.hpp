@@ -306,7 +306,8 @@ class hopscotch_map
 #if defined(__micron_compiler_gcc_compat)
     __micron_gcc_unroll_4
 #endif
-    for ( usize i = 0; i < MH + 1; ++i ) {
+        for ( usize i = 0; i < MH + 1; ++i )
+    {
       Nd *slot = entries.data() + ((home + i) & __bmask);
       if ( slot->key == hsh ) return slot;
     }

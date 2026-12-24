@@ -149,6 +149,7 @@ main()
       token(token &&) noexcept = default;
       token &operator=(token &&) noexcept = default;
     };
+
     token a[2], b[2];
     a[0].id = 1;
     b[1].id = 2;
@@ -163,6 +164,7 @@ main()
       int id;
       bool operator==(const symbol &) const = default;
     };
+
     symbol hay[320]{}, needle[257]{};
     hay[0].id = 1;
     require_true(micron::search(hay, hay + 320, needle, needle + 257) == hay + 1);

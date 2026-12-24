@@ -210,8 +210,7 @@ template<is_movable_object T> struct slice: public __immutable_memory_resource<T
     __mem::free();
   }
 
-  struct __uninit_t {
-  };
+  struct __uninit_t { };
 
   slice(__uninit_t, size_t cap) : __mem(cap) { __mem::length = 0; }
 

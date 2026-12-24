@@ -398,7 +398,9 @@ __clang_madd16(V a, V b) noexcept
 {
   Out out{};
   constexpr unsigned n = sizeof(Out) / sizeof(out[0]);
-  for ( unsigned i = 0; i < n; ++i ) out[i] = static_cast<__typeof__(out[0])>(static_cast<unsigned>(a[i * 2] * b[i * 2]) + static_cast<unsigned>(a[i * 2 + 1] * b[i * 2 + 1]));
+  for ( unsigned i = 0; i < n; ++i )
+    out[i]
+        = static_cast<__typeof__(out[0])>(static_cast<unsigned>(a[i * 2] * b[i * 2]) + static_cast<unsigned>(a[i * 2 + 1] * b[i * 2 + 1]));
   return out;
 }
 

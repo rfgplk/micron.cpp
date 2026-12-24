@@ -29,33 +29,26 @@ namespace coro
 namespace __impl
 {
 
-template<class F> struct __args_by_value: micron::true_type {
-};
+template<class F> struct __args_by_value: micron::true_type { };
 
-template<class R, class... P> struct __args_by_value<R (*)(P...)>: micron::bool_constant<(... && !micron::is_reference<P>::value)> {
-};
+template<class R, class... P> struct __args_by_value<R (*)(P...)>: micron::bool_constant<(... && !micron::is_reference<P>::value)> { };
 
 template<class R, class... P>
-struct __args_by_value<R (*)(P...) noexcept>: micron::bool_constant<(... && !micron::is_reference<P>::value)> {
-};
+struct __args_by_value<R (*)(P...) noexcept>: micron::bool_constant<(... && !micron::is_reference<P>::value)> { };
 
-template<class M> struct __mfn_byval: micron::true_type {
-};
-
-template<class R, class C, class... P> struct __mfn_byval<R (C::*)(P...)>: micron::bool_constant<(... && !micron::is_reference<P>::value)> {
-};
+template<class M> struct __mfn_byval: micron::true_type { };
 
 template<class R, class C, class... P>
-struct __mfn_byval<R (C::*)(P...) const>: micron::bool_constant<(... && !micron::is_reference<P>::value)> {
-};
+struct __mfn_byval<R (C::*)(P...)>: micron::bool_constant<(... && !micron::is_reference<P>::value)> { };
 
 template<class R, class C, class... P>
-struct __mfn_byval<R (C::*)(P...) noexcept>: micron::bool_constant<(... && !micron::is_reference<P>::value)> {
-};
+struct __mfn_byval<R (C::*)(P...) const>: micron::bool_constant<(... && !micron::is_reference<P>::value)> { };
 
 template<class R, class C, class... P>
-struct __mfn_byval<R (C::*)(P...) const noexcept>: micron::bool_constant<(... && !micron::is_reference<P>::value)> {
-};
+struct __mfn_byval<R (C::*)(P...) noexcept>: micron::bool_constant<(... && !micron::is_reference<P>::value)> { };
+
+template<class R, class C, class... P>
+struct __mfn_byval<R (C::*)(P...) const noexcept>: micron::bool_constant<(... && !micron::is_reference<P>::value)> { };
 
 template<class F>
 consteval bool
@@ -191,11 +184,9 @@ template<class T, class Maker> struct __call_awaitable {
 // WARNING: a forked callable must take its arguments by value
 namespace __impl
 {
-template<class> struct __is_eventual: micron::false_type {
-};
+template<class> struct __is_eventual: micron::false_type { };
 
-template<class T> struct __is_eventual<eventual<T>>: micron::true_type {
-};
+template<class T> struct __is_eventual<eventual<T>>: micron::true_type { };
 
 template<class Fn> struct __fork_binder {
   void *__dst;

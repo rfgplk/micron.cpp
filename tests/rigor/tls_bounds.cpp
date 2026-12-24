@@ -4,8 +4,8 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/linux/sys/micthread/tls.hpp"
 #include "../../src/linux/elf/tls.hpp"
+#include "../../src/linux/sys/micthread/tls.hpp"
 #if defined(MICRON_ENABLE_ATTACH)
 #include "../../src/thread/thread_types/auto_thread.hpp"
 #endif
@@ -186,12 +186,19 @@ check_attach()
 
 #if defined(__micron_eh)
   sb::test_case("an exception copying the launch payload retires its unused TLS frame");
+
   struct throw_on_copy {
     throw_on_copy() = default;
     throw_on_copy(throw_on_copy &&) = default;
+
     throw_on_copy(const throw_on_copy &) { throw 37; }
-    void operator()() const {}
+
+    void
+    operator()() const
+    {
+    }
   };
+
   bool caught = false;
   try {
     auto_thread<> unused(throw_on_copy{});

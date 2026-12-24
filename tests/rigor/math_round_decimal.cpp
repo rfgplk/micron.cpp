@@ -7,8 +7,7 @@
 
 #include "../snowball/snowball.hpp"
 
-__micron_math_precise_begin
-static f64
+__micron_math_precise_begin static f64
 from_cents(i32 cents)
 {
   // Keep the oracle independent of reciprocal multiplication under fast math.

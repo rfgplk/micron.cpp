@@ -14,10 +14,9 @@ near(f64 result, f64 expected, f64 tolerance = 2e-13)
 {
   return micron::math::mk::manip::fabs(result - expected) <= tolerance * (1 + micron::math::mk::manip::fabs(expected));
 }
-} // namespace
+}      // namespace
 
-__micron_math_precise_begin
-int
+__micron_math_precise_begin int
 main()
 {
   using namespace micron::math;
@@ -163,4 +162,5 @@ main()
   sb::end_test_case();
   return 1;
 }
+
 __micron_math_precise_end

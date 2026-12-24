@@ -1,9 +1,9 @@
 // copyright (c) 2026 david lucius severus
 // distributed under the boost software license, version 1.0
 
-#include <micron/std.hpp>
-#include <micron/linux/process/resource.hpp>
 #include <micron/linux/process/fork.hpp>
+#include <micron/linux/process/resource.hpp>
+#include <micron/std.hpp>
 #include <snowball/snowball.hpp>
 
 int

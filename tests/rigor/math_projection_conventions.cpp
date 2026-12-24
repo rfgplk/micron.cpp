@@ -172,8 +172,7 @@ main()
     for ( const F scale : { 0x1p600, 0x1p-600 } ) {
       const auto p = mg::perspective_projection(fovy, aspect, scale, 2 * scale);
       require_true(p.M.data[10] == -3 && p.M.data[11] == -4 * scale && p.M.data[14] == -1);
-      const auto off = mg::frustum<mg::handedness::left, mg::clip_depth::zero_to_one>(-scale, 3 * scale, -scale, scale, scale,
-                                                                                      2 * scale);
+      const auto off = mg::frustum<mg::handedness::left, mg::clip_depth::zero_to_one>(-scale, 3 * scale, -scale, scale, scale, 2 * scale);
       require_true(off.M.data[0] == 0.5 && off.M.data[2] == -0.5 && off.M.data[5] == 1);
       require_true(off.M.data[10] == 2 && off.M.data[11] == -2 * scale && off.M.data[14] == 1);
       require_true(is_identity4(mg::inv_perspective(off) * off, F(0)));

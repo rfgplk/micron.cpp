@@ -55,8 +55,7 @@ template<class R> struct __spin_result {
   bool __has = false;
 };
 
-template<> struct __spin_result<void> {
-};
+template<> struct __spin_result<void> { };
 
 template<class R, class F, class... A> struct __spin_block: __spin_ctl, __spin_result<R> {
   F __fn;

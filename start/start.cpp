@@ -143,7 +143,7 @@ __micron_startc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) 
 
   // threading and sig pipes
   if ( __boot_threadpool ) __boot_threadpool();      // __global_threadpool ready before any user micron::go()
-  __boot_io_sigpipe();      // SIG_IGN installed before any user write()
+  __boot_io_sigpipe();                               // SIG_IGN installed before any user write()
 
   // user / third-party global constructors
   __run_initializers(__preinit_array_start, __preinit_array_end);

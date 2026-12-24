@@ -75,8 +75,7 @@ is_nan_f(f64 v)
 // IEEE references for the __vsimd exact tier.
 //
 // Keep the reference operations independent of the fast-math caller.
-__micron_math_precise_begin
-[[gnu::noinline]] static float
+__micron_math_precise_begin [[gnu::noinline]] static float
 ieee_inv_sqrt_f(float n2)
 {
   const float s = __builtin_sqrtf(n2);
@@ -97,8 +96,8 @@ ieee_recip_f(float d)
 
 __micron_math_precise_end
 
-static u32
-ulp_gap_f(float a, float b)
+    static u32
+    ulp_gap_f(float a, float b)
 {
   u32 ia, ib;
   __builtin_memcpy(&ia, &a, 4);

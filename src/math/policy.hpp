@@ -22,17 +22,13 @@ namespace policy
 // faithful = default; error < 1 ulp
 // fast     = <= 4 ulp via bipartite tables mainly
 
-struct ieee_tag {
-};
+struct ieee_tag { };
 
-struct cr_tag {
-};
+struct cr_tag { };
 
-struct faithful_tag {
-};
+struct faithful_tag { };
 
-struct fast_tag {
-};
+struct fast_tag { };
 
 #if !defined(__micron_arch_wasm_any)
 template<typename F> using default_tag = faithful_tag;

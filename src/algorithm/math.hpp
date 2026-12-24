@@ -481,9 +481,9 @@ hessian(F f, const V &x, typename V::value_type h = typename V::value_type(1e-5)
   const T denom = T(4) * h * h;
   for ( usize i = 0; i < n; ++i ) {
     // The diagonal of the four-point stencil samples x +/- 2h and x twice.
-    at[i] = x[i] + T(2)*h;
+    at[i] = x[i] + T(2) * h;
     const auto plus = __impl::__evaluate_offset(f, x, at);
-    at[i] = x[i] - T(2)*h;
+    at[i] = x[i] - T(2) * h;
     const auto minus = __impl::__evaluate_offset(f, x, at);
     H[i][i] = ((plus - center) + (minus - center)) / denom;
     at[i] = x[i];

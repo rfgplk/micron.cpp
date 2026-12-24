@@ -34,8 +34,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") __m
 #endif
       ;
 
-  template<typename V> struct lanes_of {
-  };
+  template<typename V> struct lanes_of { };
 
 #if defined(__micron_arch_x86_any) || defined(__micron_arch_arm_any)
   template<> struct lanes_of<simd::f128> {
@@ -68,8 +67,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") __m
 
   template<typename V> inline constexpr usize lanes_v = lanes_of<V>::value;
 
-  template<typename V> struct elem_of {
-  };
+  template<typename V> struct elem_of { };
 #if defined(__micron_arch_x86_any) || defined(__micron_arch_arm_any)
   template<> struct elem_of<simd::f128> {
     using type = f32;

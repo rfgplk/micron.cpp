@@ -27,6 +27,7 @@ struct __hazard_owner {
   void *object;
   void (*destroy)(void *);
 };
+
 inline __hazard_owner __hazard_owners[__max_hazard_threads]{};
 
 inline __attribute__((always_inline)) usize
@@ -161,8 +162,8 @@ make_hazard(Args &&...args)
   hazard_pointer result;
   if ( result._id == hazard_pointer::_end ) exc<except::memory_error>("make_hazard: no free slot");
   Type *p = __internal_pointer_alloc<Type>::__impl_alloc(micron::forward<Args>(args)...);
-  __hazard_owners[result._id] = { const_cast<void *>(static_cast<const volatile void *>(p)),
-                                  [](void *ptr) { __delete(static_cast<Type *>(ptr)); } };
+  __hazard_owners[result._id]
+      = { const_cast<void *>(static_cast<const volatile void *>(p)), [](void *ptr) { __delete(static_cast<Type *>(ptr)); } };
   result.__update_seqcst(p);
   return result;
 }

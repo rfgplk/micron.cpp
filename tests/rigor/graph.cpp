@@ -102,6 +102,11 @@ main()
     mm::graph<> overflow;
     require_true(overflow.add_vertices(micron::numeric_limits<usize>::max()).empty());
     require_true(overflow.vertex_slots() == 0);
+    if constexpr ( sizeof(usize) == 4 ) {
+      require_true(overflow.add_vertices(usize(1) << 30).empty());
+      require_true(overflow.add_edge(0u, u32(1) << 30).status == mg::edge_insert_status::index_overflow);
+      require_true(overflow.vertex_slots() == 0 && overflow.edges_count() == 0);
+    }
 
     mm::graph<mm::empty_property, required_edge_property> required_edge;
     require_true(required_edge.add_edge(0u, 1u).status == mg::edge_insert_status::property_required);
@@ -346,6 +351,29 @@ main()
     auto flow = mg::dinic(network, mm::vertex_id<u32>(0), mm::vertex_id<u32>(3));
     require_true(flow.status == mg::algorithm_status::ok && flow.value == 5);
     require_true(mg::verify_flow(network, mm::vertex_id<u32>(0), mm::vertex_id<u32>(3), flow, mg::intrinsic_edge_weight{}));
+    for ( const auto endpoint : { 0u, 4u, ~u32{ 0 } } )
+      require_true(!mg::verify_flow(network, mm::vertex_id<u32>(0), mm::vertex_id<u32>(endpoint), flow, mg::intrinsic_edge_weight{}));
+    {
+      const auto from = mm::vertex_id<u32>(0), to = mm::vertex_id<u32>(3);
+      mg::max_flow_result<u32, u32> short_result;
+      require_true(!mg::verify_flow(network, from, to, short_result, mg::intrinsic_edge_weight{}));
+      short_result.flow.resize(4);
+      require_true(!mg::verify_flow(network, from, to, short_result, mg::intrinsic_edge_weight{}));
+      mm::weighted_digraph<u32> huge;
+      (void)huge.add_edge(0, 1, ~u32{ 0 });
+      (void)huge.add_edge(1, 3, ~u32{ 0 });
+      (void)huge.add_edge(0, 2, 1);
+      (void)huge.add_edge(2, 3, 1);
+      short_result.flow.data()[0] = short_result.flow.data()[1] = ~u32{ 0 };
+      short_result.flow.data()[2] = short_result.flow.data()[3] = 1;
+      require_true(!mg::verify_flow(huge, from, to, short_result, mg::intrinsic_edge_weight{}));
+      mm::weighted_digraph<f64> invalid;
+      (void)invalid.add_edge(0, 3, __builtin_nan(""));
+      mg::max_flow_result<u32, f64> empty;
+      empty.flow.resize(1);
+      empty.flow.data()[0] = 0;
+      require_true(!mg::verify_flow(invalid, from, to, empty, mg::intrinsic_edge_weight{}));
+    }
     auto augmenting = mg::edmonds_karp(network, mm::vertex_id<u32>(0), mm::vertex_id<u32>(3));
     require_true(augmenting.status == mg::algorithm_status::ok && augmenting.value == flow.value);
     require_true(mg::verify_flow(network, mm::vertex_id<u32>(0), mm::vertex_id<u32>(3), augmenting, mg::intrinsic_edge_weight{}));
@@ -427,6 +455,22 @@ main()
     require_true(shortest.status == mg::algorithm_status::ok && shortest.distance[3] == 1);
     auto longest = mg::dag_longest_paths(dag, mm::vertex_id<u32>(0));
     require_true(longest.status == mg::algorithm_status::ok && longest.distance[3] == 11);
+    // Every edge has positive weight. The tentative value for vertex 4
+    // drops six times, even though no path can have more than four edges.
+    mm::weighted_digraph<i32> improving;
+    (void)improving.add_edge(0, 1, 50);
+    (void)improving.add_edge(0, 2, 30);
+    (void)improving.add_edge(0, 3, 10);
+    (void)improving.add_edge(0, 4, 100);
+    (void)improving.add_edge(1, 4, 10);
+    (void)improving.add_edge(2, 1, 2);
+    (void)improving.add_edge(2, 4, 20);
+    (void)improving.add_edge(3, 2, 1);
+    (void)improving.add_edge(3, 4, 30);
+    const auto optimum = mg::spfa(improving, mm::vertex_id<u32>(0));
+    require_true(optimum.status == mg::algorithm_status::ok && optimum.distance[4] == 23);
+    (void)improving.add_edge(4, 1, -11);
+    require_true(mg::spfa(improving, mm::vertex_id<u32>(0)).status == mg::algorithm_status::negative_cycle);
     auto queue_paths = mg::spfa(dag, mm::vertex_id<u32>(0));
     require_true(queue_paths.status == mg::algorithm_status::ok && queue_paths.distance[3] == 1);
     auto all_pairs = mg::floyd_warshall(dag);

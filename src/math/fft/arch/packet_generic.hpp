@@ -65,6 +65,5 @@ template<fft_scalar F> struct __scalar_packet {
   }
 };
 
-template<fft_scalar F> struct __complex_packet: __scalar_packet<F> {
-};
+template<fft_scalar F> struct __complex_packet: __scalar_packet<F> { };
 }      // namespace micron::math::fft::__impl

@@ -79,8 +79,7 @@ class quake_heap
   static_assert(alignof(node) >= alignof(__pool_link));
   static_assert(alignof(entry) >= alignof(__pool_link));
 
-  struct __nokeys {
-  };
+  struct __nokeys { };
 
   using fkeys_t = micron::conditional_t<__simd_on, micron::fvector<T, Alloc>, __nokeys>;
 

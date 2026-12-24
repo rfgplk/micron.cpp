@@ -1,6 +1,6 @@
-#include "../../src/vector/pvector.hpp"
 #include "../../src/range.hpp"
 #include "../../src/std.hpp"
+#include "../../src/vector/pvector.hpp"
 #include "../../src/vector/vector.hpp"
 
 #include "../../src/io/console.hpp"

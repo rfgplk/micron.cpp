@@ -119,8 +119,7 @@ public:
   static constexpr usize __static_size = no_static_size;
   static constexpr bool __is_materializing = false;
 
-  struct sentinel {
-  };
+  struct sentinel { };
 
   class iterator
   {
@@ -281,8 +280,7 @@ public:
   static constexpr usize __static_size = no_static_size;
   static constexpr bool __is_materializing = false;
 
-  struct sentinel {
-  };
+  struct sentinel { };
 
   class iterator
   {

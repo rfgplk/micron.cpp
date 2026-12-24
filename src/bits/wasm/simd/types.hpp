@@ -71,8 +71,7 @@ template<> struct __wasm_packet_traits<b64> {
   using element = u8;
 };
 
-template<typename B, usize N> struct __wasm_packet_traits<__wasm_composite<B, N>>: __wasm_packet_traits<B> {
-};
+template<typename B, usize N> struct __wasm_packet_traits<__wasm_composite<B, N>>: __wasm_packet_traits<B> { };
 
 template<typename B>
 concept is_simd_type = requires { typename __wasm_packet_traits<B>::element; };

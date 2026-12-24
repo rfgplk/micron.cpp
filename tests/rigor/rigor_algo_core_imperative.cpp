@@ -28,8 +28,8 @@
 // end - 1.
 
 #include "../../src/algorithm/algorithm.hpp"
-#include "../../src/algorithm/find.hpp"
 #include "../../src/algorithm/filter.hpp"
+#include "../../src/algorithm/find.hpp"
 #include "../../src/array/bisect_array.hpp"
 #include "../../src/maps/heap_swiss.hpp"
 #include "../../src/maps/rb_map.hpp"

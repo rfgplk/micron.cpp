@@ -28,8 +28,7 @@ public:
   static constexpr usize __static_size = static_size_of<V>;
   static constexpr bool __is_materializing = false;
 
-  struct sentinel {
-  };
+  struct sentinel { };
 
   class iterator
   {

@@ -1622,6 +1622,7 @@ public:
     struct halves {
       i128 lo, hi;
     };
+
     const auto src = __builtin_bit_cast(halves, value), mask = __builtin_bit_cast(halves, control.value);
     const halves out = { __shuffle_bytes_128(src.lo, mask.lo), __shuffle_bytes_128(src.hi, mask.hi) };
     return __builtin_bit_cast(T, out);

@@ -553,7 +553,8 @@ class pmap
       if ( !__has(in->bitmap, idx) ) return nullptr;
       n = __children_of(in)[__phys_idx(in->bitmap, idx)];
       route >>= __log2B;
-      if ( ++depth == __natural_depth ) [[unlikely]] route = __mix_hash(h);
+      if ( ++depth == __natural_depth ) [[unlikely]]
+        route = __mix_hash(h);
     }
     const __leaf *l = __as_leaf(n);
     if ( l->h == h && l->key == k ) return micron::addressof(l->value);

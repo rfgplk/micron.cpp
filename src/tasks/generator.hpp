@@ -99,8 +99,7 @@ public:
     if ( __coro ) __coro.destroy();
   }
 
-  struct sentinel {
-  };
+  struct sentinel { };
 
   struct iterator {
     __handle __h{};

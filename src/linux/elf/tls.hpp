@@ -169,8 +169,7 @@ __tls_get_thread() noexcept
 inline usize
 __tls_mapping_size(const u8 *image, usize image_size, usize total_size, usize align) noexcept
 {
-  if ( image_size > total_size || (image_size && !image) || image_size > ~uintptr_t(0) - reinterpret_cast<uintptr_t>(image) )
-    return 0;
+  if ( image_size > total_size || (image_size && !image) || image_size > ~uintptr_t(0) - reinterpret_cast<uintptr_t>(image) ) return 0;
   if ( !align ) align = 8;
   if ( align & (align - 1) ) return 0;
   // Even on AArch64 mmap may only guarantee 4 KiB alignment.

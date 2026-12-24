@@ -4,9 +4,9 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/linux/users.hpp"
-#include "../../src/linux/sys/sysinfo.hpp"
 #include "../../src/linux/io/ext.hpp"
+#include "../../src/linux/sys/sysinfo.hpp"
+#include "../../src/linux/users.hpp"
 #include "../../src/memory/mman.hpp"
 
 namespace mc = micron;
@@ -31,7 +31,8 @@ main()
 
   const char last[] = "4294967295", bad[] = "10n", large[] = "4294967296";
   if ( px::__impl::__parse_long(last, last + 10) != 4294967295ll || px::__impl::__parse_long(bad, bad + 3) != -1
-       || px::__impl::__parse_long(large, large + 10) != -1 ) return 6;
+       || px::__impl::__parse_long(large, large + 10) != -1 )
+    return 6;
   const char record[] = "test:x:0:";
   const char *starts[4], *ends[4];
   if ( px::__impl::__split_fields(record, record + 9, starts, ends) != 4 || starts[3] != ends[3] ) return 6;

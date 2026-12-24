@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include "../namespace.hpp"
 #include "../__bits/__round_lane.hpp"
+#include "../namespace.hpp"
 
 #include "../../math/generic.hpp"
 #include "../../numerics.hpp"
@@ -967,7 +967,7 @@ __round_direction(int r)
 {
   if ( !(r & 4) ) return r & 3;
   u32 fpscr;
-  __asm__ volatile ("vmrs %0, fpscr" : "=r"(fpscr));
+  __asm__ volatile("vmrs %0, fpscr" : "=r"(fpscr));
   // VFP orders directed modes as +inf, -inf. The packet API uses -inf, +inf.
   return ((fpscr >> 23) & 1) | ((fpscr >> 21) & 2);
 }

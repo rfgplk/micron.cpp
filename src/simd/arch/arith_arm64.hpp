@@ -55,7 +55,6 @@ namespace micron
 namespace simd
 {
 
-
 #define _ri8(x) vreinterpretq_s8_s32(x)
 #define _ri16(x) vreinterpretq_s16_s32(x)
 #define _ri32(x) (x)
@@ -502,7 +501,8 @@ template<is_neon_simd_class T>
 inline T
 mullo(T &o, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::lane_width, __v8> ) return mullo_8(o, b);
+  if constexpr ( micron::is_same_v<typename T::lane_width, __v8> )
+    return mullo_8(o, b);
   else if constexpr ( micron::is_same_v<typename T::lane_width, __v16> )
     return mullo_16(o, b);
   else if constexpr ( micron::is_same_v<typename T::lane_width, __v32> )

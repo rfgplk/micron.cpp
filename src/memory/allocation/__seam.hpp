@@ -17,4 +17,4 @@ __heap_owns(const void *p) noexcept
 {
   return __heap_range && __heap_range(p, 1);
 }
-};
+};      // namespace micron

@@ -19,9 +19,7 @@ find_first_set_128(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i128 char_reg = _mm_set1_epi8(b);
   usize i = 0;
-  auto compare = [&](usize offset) {
-    return _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + offset)), char_reg);
-  };
+  auto compare = [&](usize offset) { return _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + offset)), char_reg); };
   for ( ; len - i >= 64; i += 64 ) {
     const auto lo = compare(i) | compare(i + 16);
     const auto hi = compare(i + 32) | compare(i + 48);
@@ -45,9 +43,8 @@ find_first_set_256(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i256 char_reg = _mm256_set1_epi8(b);
   usize i = 0;
-  auto compare = [&](usize offset) {
-    return _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + offset)), char_reg);
-  };
+  auto compare
+      = [&](usize offset) { return _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + offset)), char_reg); };
   for ( ; len - i >= 128; i += 128 ) {
     const auto lo = compare(i) | compare(i + 32);
     const auto hi = compare(i + 64) | compare(i + 96);
@@ -111,9 +108,7 @@ any_set_128(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i128 char_reg = _mm_set1_epi8(b);
   usize i = 0;
-  auto compare = [&](usize offset) {
-    return _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + offset)), char_reg);
-  };
+  auto compare = [&](usize offset) { return _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + offset)), char_reg); };
   for ( ; len - i >= 64; i += 64 ) {
     const auto lo = compare(i) | compare(i + 16);
     const auto hi = compare(i + 32) | compare(i + 48);
@@ -138,9 +133,8 @@ any_set_256(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i256 char_reg = _mm256_set1_epi8(b);
   usize i = 0;
-  auto compare = [&](usize offset) {
-    return _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + offset)), char_reg);
-  };
+  auto compare
+      = [&](usize offset) { return _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + offset)), char_reg); };
   for ( ; len - i >= 128; i += 128 ) {
     const auto lo = compare(i) | compare(i + 32);
     const auto hi = compare(i + 64) | compare(i + 96);
@@ -167,9 +161,7 @@ all_set_128(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i128 char_reg = _mm_set1_epi8(b);
   usize i = 0;
-  auto compare = [&](usize offset) {
-    return _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + offset)), char_reg);
-  };
+  auto compare = [&](usize offset) { return _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + offset)), char_reg); };
   for ( ; len - i >= 64; i += 64 ) {
     const auto lo = compare(i) & compare(i + 16);
     const auto hi = compare(i + 32) & compare(i + 48);
@@ -194,9 +186,8 @@ all_set_256(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i256 char_reg = _mm256_set1_epi8(b);
   usize i = 0;
-  auto compare = [&](usize offset) {
-    return _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + offset)), char_reg);
-  };
+  auto compare
+      = [&](usize offset) { return _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + offset)), char_reg); };
   for ( ; len - i >= 128; i += 128 ) {
     const auto lo = compare(i) & compare(i + 32);
     const auto hi = compare(i + 64) & compare(i + 96);

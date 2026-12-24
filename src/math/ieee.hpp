@@ -26,8 +26,7 @@ concept ieee754_floating = micron::is_floating_point_v<T>;
 namespace ieee
 {
 
-template<usize Sz> struct traits_n {
-};
+template<usize Sz> struct traits_n { };
 
 template<> struct traits_n<4> {
   using uint_type = u32;
@@ -56,12 +55,10 @@ template<> struct traits_n<8> {
 };
 
 #if defined(__micron_arch_wasm_any)
-template<> struct traits_n<16>: micron::wasm::math::ieee128_traits {
-};
+template<> struct traits_n<16>: micron::wasm::math::ieee128_traits { };
 #endif
 
-template<typename F> struct traits: traits_n<sizeof(F)> {
-};
+template<typename F> struct traits: traits_n<sizeof(F)> { };
 
 template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline constexpr auto

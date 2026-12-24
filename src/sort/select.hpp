@@ -127,7 +127,8 @@ typename T::value_type
 quickselect(T &arr, typename T::size_type k)
 {
   const typename T::size_type n = arr.size();
-  if ( !n ) [[unlikely]] exc<except::library_error>("micron::sort::quickselect() requires an element");
+  if ( !n ) [[unlikely]]
+    exc<except::library_error>("micron::sort::quickselect() requires an element");
   const typename T::size_type kk = k < n ? k : n - 1;
   __nth_element(arr, kk, [](const auto &a, const auto &b) { return a < b; });
   return arr[kk];
@@ -138,7 +139,8 @@ typename T::value_type
 quickselect(T &arr, typename T::size_type k, Cmp comp)
 {
   const typename T::size_type n = arr.size();
-  if ( !n ) [[unlikely]] exc<except::library_error>("micron::sort::quickselect() requires an element");
+  if ( !n ) [[unlikely]]
+    exc<except::library_error>("micron::sort::quickselect() requires an element");
   const typename T::size_type kk = k < n ? k : n - 1;
   __nth_element(arr, kk, comp);
   return arr[kk];

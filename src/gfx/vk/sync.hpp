@@ -119,8 +119,7 @@ public:
   }
 };
 
-struct timeline_t {
-};
+struct timeline_t { };
 
 inline constexpr timeline_t timeline_tag{};
 

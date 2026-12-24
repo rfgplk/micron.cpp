@@ -17,8 +17,8 @@
 #include "../math/generic.hpp"
 #include "../memory/addr.hpp"
 #include "../memory/memory.hpp"
-#include "../memory/placement_new.hpp"
 #include "../memory/new.hpp"
+#include "../memory/placement_new.hpp"
 #include "../type_traits.hpp"
 #include "../types.hpp"
 
@@ -61,8 +61,7 @@ template<typename V> union __sort_slot {
   }
 };
 
-template<typename K>
-using __radix_uint = micron::make_unsigned_t<micron::conditional_t<(sizeof(K) > sizeof(umax_t)), K, umax_t>>;
+template<typename K> using __radix_uint = micron::make_unsigned_t<micron::conditional_t<(sizeof(K) > sizeof(umax_t)), K, umax_t>>;
 
 template<typename V, typename Range, typename KeyFn>
 void

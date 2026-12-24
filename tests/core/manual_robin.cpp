@@ -5,9 +5,9 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/maps/robin.hpp"
 #include "../../src/io/console.hpp"
 #include "../../src/map.hpp"
+#include "../../src/maps/robin.hpp"
 #include "../../src/std.hpp"
 #include "../../src/string/strings.hpp"
 #include "../../src/string/unistring.hpp"

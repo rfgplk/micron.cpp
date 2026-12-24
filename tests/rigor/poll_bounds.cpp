@@ -4,8 +4,8 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/linux/poll.hpp"
 #include "../../src/linux/io.hpp"
+#include "../../src/linux/poll.hpp"
 
 namespace mc = micron;
 namespace px = micron::posix;

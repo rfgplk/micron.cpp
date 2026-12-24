@@ -75,8 +75,7 @@ template<micron::integral I> struct __graph_arc {
   I neighbor{};
 };
 
-struct __dead_graph_slot_t {
-};
+struct __dead_graph_slot_t { };
 
 template<typename P, micron::integral I, class Alloc> struct __graph_vertex_slot {
   using arc_type = __graph_arc<I>;
@@ -354,6 +353,14 @@ private:
     return static_cast<UI>(slot) < imax;
   }
 
+  [[nodiscard]] static constexpr bool
+  vertex_slot_fits(usize slot) noexcept
+  {
+    // At 32-bit pointer width the index can fit while its backing store
+    // would overflow. Check the last slot before adding one or reserving.
+    return __slot_fits(slot) && slot < micron::numeric_limits<usize>::max() / sizeof(vertex_slot);
+  }
+
   [[nodiscard]] bool
   __live_vertex(usize slot) const noexcept
   {
@@ -463,7 +470,8 @@ private:
     const usize v = static_cast<usize>(vi);
     const usize high = u > v ? u : v;
 
-    if ( !__slot_fits(high) || !__slot_fits(__edges.size()) )
+    if ( Index(u) != ui || Index(v) != vi || !vertex_slot_fits(high) || !__slot_fits(__edges.size())
+         || __edges.size() >= micron::numeric_limits<usize>::max() / sizeof(edge_slot) )
       return { graphs::edge_insert_status::index_overflow, edge_descriptor::invalid() };
     if constexpr ( !allows_loops ) {
       if ( u == v ) return { graphs::edge_insert_status::self_loop, edge_descriptor::invalid() };
@@ -1005,7 +1013,7 @@ public:
   add_vertex()
     requires micron::is_default_constructible_v<VertexProperty>
   {
-    if ( !__slot_fits(__vertices.size()) ) return vertex_descriptor::invalid();
+    if ( !vertex_slot_fits(__vertices.size()) ) return vertex_descriptor::invalid();
     const Index id = static_cast<Index>(__vertices.size());
     __vertices.emplace_back();
     ++__live_vertices;
@@ -1015,7 +1023,7 @@ public:
   [[nodiscard]] vertex_descriptor
   add_vertex(const VertexProperty &property)
   {
-    if ( !__slot_fits(__vertices.size()) ) return vertex_descriptor::invalid();
+    if ( !vertex_slot_fits(__vertices.size()) ) return vertex_descriptor::invalid();
     const Index id = static_cast<Index>(__vertices.size());
     __vertices.emplace_back(property);
     ++__live_vertices;
@@ -1025,7 +1033,7 @@ public:
   [[nodiscard]] vertex_descriptor
   add_vertex(VertexProperty &&property)
   {
-    if ( !__slot_fits(__vertices.size()) ) return vertex_descriptor::invalid();
+    if ( !vertex_slot_fits(__vertices.size()) ) return vertex_descriptor::invalid();
     const Index id = static_cast<Index>(__vertices.size());
     __vertices.emplace_back(micron::move(property));
     ++__live_vertices;
@@ -1036,7 +1044,7 @@ public:
   [[nodiscard]] vertex_descriptor
   emplace_vertex(Args &&...args)
   {
-    if ( !__slot_fits(__vertices.size()) ) return vertex_descriptor::invalid();
+    if ( !vertex_slot_fits(__vertices.size()) ) return vertex_descriptor::invalid();
     const Index id = static_cast<Index>(__vertices.size());
     VertexProperty property(micron::forward<Args>(args)...);
     __vertices.emplace_back(micron::move(property));
@@ -1068,7 +1076,7 @@ public:
     micron::vector<vertex_descriptor, Alloc, false> result;
     if ( count == 0 ) return result;
     if ( count > micron::numeric_limits<usize>::max() - __vertices.size() ) return result;
-    if ( !__slot_fits(__vertices.size()) || !__slot_fits(__vertices.size() + count - 1) ) return result;
+    if ( !vertex_slot_fits(__vertices.size()) || !vertex_slot_fits(__vertices.size() + count - 1) ) return result;
     result.reserve(count);
     __vertices.reserve(__vertices.size() + count);
     for ( usize i = 0; i < count; ++i ) result.push_back(add_vertex());
@@ -1333,7 +1341,7 @@ public:
   __import_dead_vertex_slot()
     requires(__stable)
   {
-    if ( !__slot_fits(__vertices.size()) ) return false;
+    if ( !vertex_slot_fits(__vertices.size()) ) return false;
     __vertices.emplace_back(graphs::__dead_graph_slot_t{});
     return true;
   }

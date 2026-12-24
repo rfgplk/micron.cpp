@@ -49,8 +49,7 @@ using false_type = __bool_constant<false>;
 
 template<bool V> using bool_constant = __bool_constant<V>;
 
-template<bool, typename T = void> struct enable_if {
-};
+template<bool, typename T = void> struct enable_if { };
 
 template<typename T> struct enable_if<true, T> {
   using type = T;
@@ -88,14 +87,11 @@ template<typename... B> auto __and_fn(int) -> __first_t<true_type, __enable_if_t
 template<typename... B> auto __and_fn(...) -> false_type;
 }      // namespace __impl
 
-template<typename... B> struct __or_: decltype(__impl::__or_fn<B...>(0)) {
-};
+template<typename... B> struct __or_: decltype(__impl::__or_fn<B...>(0)) { };
 
-template<typename... B> struct __and_: decltype(__impl::__and_fn<B...>(0)) {
-};
+template<typename... B> struct __and_: decltype(__impl::__and_fn<B...>(0)) { };
 
-template<typename P> struct __not_: __bool_constant<!bool(P::value)> {
-};
+template<typename P> struct __not_: __bool_constant<!bool(P::value)> { };
 
 template<typename... B> inline constexpr bool __or_v = __or_<B...>::value;
 template<typename... B> inline constexpr bool __and_v = __and_<B...>::value;
@@ -119,20 +115,15 @@ template<typename _B1, typename _B2, typename... B> struct __conjunction_impl<__
 };
 }      // namespace __impl
 
-template<typename... B> struct conjunction: __impl::__conjunction_impl<void, B...>::type {
-};
+template<typename... B> struct conjunction: __impl::__conjunction_impl<void, B...>::type { };
 
-template<> struct conjunction<>: true_type {
-};
+template<> struct conjunction<>: true_type { };
 
-template<typename... B> struct disjunction: __impl::__disjunction_impl<void, B...>::type {
-};
+template<typename... B> struct disjunction: __impl::__disjunction_impl<void, B...>::type { };
 
-template<> struct disjunction<>: false_type {
-};
+template<> struct disjunction<>: false_type { };
 
-template<typename P> struct negation: __not_<P>::type {
-};
+template<typename P> struct negation: __not_<P>::type { };
 
 template<typename... B> inline constexpr bool conjunction_v = conjunction<B...>::value;
 
@@ -165,194 +156,135 @@ constexpr
 
 template<typename T> using __remove_cv_t = typename remove_cv<T>::type;
 
-template<typename T> struct is_void: public false_type {
-};
+template<typename T> struct is_void: public false_type { };
 
-template<> struct is_void<void>: public true_type {
-};
+template<> struct is_void<void>: public true_type { };
 
-template<> struct is_void<const void>: public true_type {
-};
+template<> struct is_void<const void>: public true_type { };
 
-template<> struct is_void<volatile void>: public true_type {
-};
+template<> struct is_void<volatile void>: public true_type { };
 
-template<> struct is_void<const volatile void>: public true_type {
-};
+template<> struct is_void<const volatile void>: public true_type { };
 
-template<typename> struct __is_integral_helper: public false_type {
-};
+template<typename> struct __is_integral_helper: public false_type { };
 
-template<> struct __is_integral_helper<bool>: public true_type {
-};
+template<> struct __is_integral_helper<bool>: public true_type { };
 
-template<> struct __is_integral_helper<char>: public true_type {
-};
+template<> struct __is_integral_helper<char>: public true_type { };
 
-template<> struct __is_integral_helper<signed char>: public true_type {
-};
+template<> struct __is_integral_helper<signed char>: public true_type { };
 
-template<> struct __is_integral_helper<unsigned char>: public true_type {
-};
+template<> struct __is_integral_helper<unsigned char>: public true_type { };
 
-template<> struct __is_integral_helper<wchar_t>: public true_type {
-};
+template<> struct __is_integral_helper<wchar_t>: public true_type { };
 
 // NOTE: even though the standard doesn't say this, make char8 integral too
-template<> struct __is_integral_helper<char8_t>: public true_type {
-};
+template<> struct __is_integral_helper<char8_t>: public true_type { };
 
-template<> struct __is_integral_helper<char16_t>: public true_type {
-};
+template<> struct __is_integral_helper<char16_t>: public true_type { };
 
-template<> struct __is_integral_helper<char32_t>: public true_type {
-};
+template<> struct __is_integral_helper<char32_t>: public true_type { };
 
-template<> struct __is_integral_helper<short>: public true_type {
-};
+template<> struct __is_integral_helper<short>: public true_type { };
 
-template<> struct __is_integral_helper<unsigned short>: public true_type {
-};
+template<> struct __is_integral_helper<unsigned short>: public true_type { };
 
-template<> struct __is_integral_helper<int>: public true_type {
-};
+template<> struct __is_integral_helper<int>: public true_type { };
 
-template<> struct __is_integral_helper<unsigned int>: public true_type {
-};
+template<> struct __is_integral_helper<unsigned int>: public true_type { };
 
-template<> struct __is_integral_helper<long>: public true_type {
-};
+template<> struct __is_integral_helper<long>: public true_type { };
 
-template<> struct __is_integral_helper<unsigned long>: public true_type {
-};
+template<> struct __is_integral_helper<unsigned long>: public true_type { };
 
-template<> struct __is_integral_helper<long long>: public true_type {
-};
+template<> struct __is_integral_helper<long long>: public true_type { };
 
-template<> struct __is_integral_helper<unsigned long long>: public true_type {
-};
+template<> struct __is_integral_helper<unsigned long long>: public true_type { };
 #if defined(__micron_has_int128)
-__extension__ template<> struct __is_integral_helper<__int128>: public true_type {
-};
+__extension__ template<> struct __is_integral_helper<__int128>: public true_type { };
 
-__extension__ template<> struct __is_integral_helper<unsigned __int128>: public true_type {
-};
+__extension__ template<> struct __is_integral_helper<unsigned __int128>: public true_type { };
 #endif
-template<typename T> struct is_integral: public __is_integral_helper<__remove_cv_t<T>>::type {
-};
+template<typename T> struct is_integral: public __is_integral_helper<__remove_cv_t<T>>::type { };
 
-template<typename> struct __is_floating_point_helper: public false_type {
-};
+template<typename> struct __is_floating_point_helper: public false_type { };
 
-template<> struct __is_floating_point_helper<float>: public true_type {
-};
+template<> struct __is_floating_point_helper<float>: public true_type { };
 
-template<> struct __is_floating_point_helper<double>: public true_type {
-};
+template<> struct __is_floating_point_helper<double>: public true_type { };
 
-template<> struct __is_floating_point_helper<long double>: public true_type {
-};
+template<> struct __is_floating_point_helper<long double>: public true_type { };
 
 #if defined(__micron_arch_amd64)
 #if defined(__GNUC__) && !defined(__clang__) && defined(__cplusplus) && __cplusplus >= 202300L
 
-template<> struct __is_floating_point_helper<_Float16>: public true_type {
-};
+template<> struct __is_floating_point_helper<_Float16>: public true_type { };
 
-template<> struct __is_floating_point_helper<_Float32>: public true_type {
-};
+template<> struct __is_floating_point_helper<_Float32>: public true_type { };
 
-template<> struct __is_floating_point_helper<_Float64>: public true_type {
-};
+template<> struct __is_floating_point_helper<_Float64>: public true_type { };
 
-template<> struct __is_floating_point_helper<_Float128>: public true_type {
-};
+template<> struct __is_floating_point_helper<_Float128>: public true_type { };
 
 #endif
-template<> struct __is_floating_point_helper<__float128>: public true_type {
-};
+template<> struct __is_floating_point_helper<__float128>: public true_type { };
 #endif
-template<typename T> struct is_floating_point: public __is_floating_point_helper<__remove_cv_t<T>>::type {
-};
+template<typename T> struct is_floating_point: public __is_floating_point_helper<__remove_cv_t<T>>::type { };
 
-template<typename T> struct is_array: public __bool_constant<__is_array(T)> {
-};
+template<typename T> struct is_array: public __bool_constant<__is_array(T)> { };
 
-template<typename T> struct is_pointer: public __bool_constant<__is_pointer(T)> {
-};
+template<typename T> struct is_pointer: public __bool_constant<__is_pointer(T)> { };
 
-template<typename> struct is_lvalue_reference: public false_type {
-};
+template<typename> struct is_lvalue_reference: public false_type { };
 
-template<typename T> struct is_lvalue_reference<T &>: public true_type {
-};
+template<typename T> struct is_lvalue_reference<T &>: public true_type { };
 
-template<typename> struct is_rvalue_reference: public false_type {
-};
+template<typename> struct is_rvalue_reference: public false_type { };
 
-template<typename T> struct is_rvalue_reference<T &&>: public true_type {
-};
+template<typename T> struct is_rvalue_reference<T &&>: public true_type { };
 
-template<typename T> struct is_member_object_pointer: public __bool_constant<__is_member_object_pointer(T)> {
-};
+template<typename T> struct is_member_object_pointer: public __bool_constant<__is_member_object_pointer(T)> { };
 
-template<typename T> struct is_member_function_pointer: public __bool_constant<__is_member_function_pointer(T)> {
-};
+template<typename T> struct is_member_function_pointer: public __bool_constant<__is_member_function_pointer(T)> { };
 
-template<typename T> struct is_enum: public __bool_constant<__is_enum(T)> {
-};
+template<typename T> struct is_enum: public __bool_constant<__is_enum(T)> { };
 
-template<typename T> struct is_union: public __bool_constant<__is_union(T)> {
-};
+template<typename T> struct is_union: public __bool_constant<__is_union(T)> { };
 
-template<typename T> struct is_class: public __bool_constant<__is_class(T)> {
-};
+template<typename T> struct is_class: public __bool_constant<__is_class(T)> { };
 
-template<typename T> struct is_function: public __bool_constant<__is_function(T)> {
-};
+template<typename T> struct is_function: public __bool_constant<__is_function(T)> { };
 
-template<typename T> struct is_null_pointer: public false_type {
-};
+template<typename T> struct is_null_pointer: public false_type { };
 
-template<> struct is_null_pointer<__tt_nullptr_t>: public true_type {
-};
+template<> struct is_null_pointer<__tt_nullptr_t>: public true_type { };
 
-template<> struct is_null_pointer<const __tt_nullptr_t>: public true_type {
-};
+template<> struct is_null_pointer<const __tt_nullptr_t>: public true_type { };
 
-template<> struct is_null_pointer<volatile __tt_nullptr_t>: public true_type {
-};
+template<> struct is_null_pointer<volatile __tt_nullptr_t>: public true_type { };
 
-template<> struct is_null_pointer<const volatile __tt_nullptr_t>: public true_type {
-};
+template<> struct is_null_pointer<const volatile __tt_nullptr_t>: public true_type { };
 
 template<typename T> struct __is_nullptr_t: public is_null_pointer<T> {
 } __attribute__((__deprecated__("use '"
                                 "micron::is_null_pointer"
                                 "' instead")));
 
-template<typename T> struct is_reference: public __bool_constant<__is_reference(T)> {
-};
+template<typename T> struct is_reference: public __bool_constant<__is_reference(T)> { };
 
-template<typename T> struct is_arithmetic: public __or_<is_integral<T>, is_floating_point<T>>::type {
-};
+template<typename T> struct is_arithmetic: public __or_<is_integral<T>, is_floating_point<T>>::type { };
 
-template<typename T> struct is_fundamental: public __or_<is_arithmetic<T>, is_void<T>, is_null_pointer<T>>::type {
-};
+template<typename T> struct is_fundamental: public __or_<is_arithmetic<T>, is_void<T>, is_null_pointer<T>>::type { };
 
-template<typename T> struct is_object: public __bool_constant<__is_object(T)> {
-};
+template<typename T> struct is_object: public __bool_constant<__is_object(T)> { };
 template<typename> struct is_member_pointer;
 
 template<typename T>
-struct is_scalar: public __or_<is_arithmetic<T>, is_enum<T>, is_pointer<T>, is_member_pointer<T>, is_null_pointer<T>>::type {
-};
+struct is_scalar: public __or_<is_arithmetic<T>, is_enum<T>, is_pointer<T>, is_member_pointer<T>, is_null_pointer<T>>::type { };
 
-template<typename T> struct is_compound: public __bool_constant<!is_fundamental<T>::value> {
-};
+template<typename T> struct is_compound: public __bool_constant<!is_fundamental<T>::value> { };
 
-template<typename T> struct is_member_pointer: public __bool_constant<__is_member_pointer(T)> {
-};
+template<typename T> struct is_member_pointer: public __bool_constant<__is_member_pointer(T)> { };
 template<typename, typename> struct is_same;
 
 template<typename T, typename... _Types> using __is_one_of = __or_<is_same<T, _Types>...>;
@@ -384,11 +316,9 @@ template<typename T> using __is_standard_integer = __or_<__is_signed_integer<T>,
 
 template<typename...> using Void_t = void;
 
-template<typename T> struct is_const: public __bool_constant<__is_const(T)> {
-};
+template<typename T> struct is_const: public __bool_constant<__is_const(T)> { };
 
-template<typename T> struct is_volatile: public __bool_constant<__is_volatile(T)> {
-};
+template<typename T> struct is_volatile: public __bool_constant<__is_volatile(T)> { };
 
 template<typename T>
 struct
@@ -426,29 +356,21 @@ struct
                 "template argument must be a complete class or an unbounded array");
 };
 
-template<typename T> struct is_empty: public __bool_constant<__is_empty(T)> {
-};
+template<typename T> struct is_empty: public __bool_constant<__is_empty(T)> { };
 
-template<typename T> struct is_polymorphic: public __bool_constant<__is_polymorphic(T)> {
-};
+template<typename T> struct is_polymorphic: public __bool_constant<__is_polymorphic(T)> { };
 
-template<typename T> struct is_final: public __bool_constant<__is_final(T)> {
-};
+template<typename T> struct is_final: public __bool_constant<__is_final(T)> { };
 
-template<typename T> struct is_abstract: public __bool_constant<__is_abstract(T)> {
-};
+template<typename T> struct is_abstract: public __bool_constant<__is_abstract(T)> { };
 
-template<typename T, bool = is_arithmetic<T>::value> struct __is_signed_helper: public false_type {
-};
+template<typename T, bool = is_arithmetic<T>::value> struct __is_signed_helper: public false_type { };
 
-template<typename T> struct __is_signed_helper<T, true>: public __bool_constant<T(-1) < T(0)> {
-};
+template<typename T> struct __is_signed_helper<T, true>: public __bool_constant<T(-1) < T(0)> { };
 
-template<typename T> struct is_signed: public __is_signed_helper<T>::type {
-};
+template<typename T> struct is_signed: public __is_signed_helper<T>::type { };
 
-template<typename T> struct is_unsigned: public __and_<is_arithmetic<T>, __not_<is_signed<T>>>::type {
-};
+template<typename T> struct is_unsigned: public __and_<is_arithmetic<T>, __not_<is_signed<T>>>::type { };
 
 template<typename T, typename Uxp = T &&> Uxp __declval(int);
 
@@ -458,17 +380,13 @@ template<typename T> auto declval() noexcept -> decltype(__declval<T>(0));
 
 template<typename> struct remove_all_extents;
 
-template<typename T> struct __is_array_known_bounds: public false_type {
-};
+template<typename T> struct __is_array_known_bounds: public false_type { };
 
-template<typename T, __tt_size_t _Size> struct __is_array_known_bounds<T[_Size]>: public true_type {
-};
+template<typename T, __tt_size_t _Size> struct __is_array_known_bounds<T[_Size]>: public true_type { };
 
-template<typename T> struct __is_array_unknown_bounds: public false_type {
-};
+template<typename T> struct __is_array_unknown_bounds: public false_type { };
 
-template<typename T> struct __is_array_unknown_bounds<T[]>: public true_type {
-};
+template<typename T> struct __is_array_unknown_bounds<T[]>: public true_type { };
 
 struct __do_is_destructible_impl {
   template<typename T, typename = decltype(declval<T &>().~T())> static true_type __test(int);
@@ -485,14 +403,11 @@ template<typename T, bool = __or_<is_void<T>, __is_array_unknown_bounds<T>, is_f
 struct __is_destructible_safe;
 
 template<typename T>
-struct __is_destructible_safe<T, false, false>: public __is_destructible_impl<typename remove_all_extents<T>::type>::type {
-};
+struct __is_destructible_safe<T, false, false>: public __is_destructible_impl<typename remove_all_extents<T>::type>::type { };
 
-template<typename T> struct __is_destructible_safe<T, true, false>: public false_type {
-};
+template<typename T> struct __is_destructible_safe<T, true, false>: public false_type { };
 
-template<typename T> struct __is_destructible_safe<T, false, true>: public true_type {
-};
+template<typename T> struct __is_destructible_safe<T, false, true>: public true_type { };
 
 template<typename T> struct is_destructible: public __is_destructible_safe<T>::type {
   static_assert(micron::__is_complete_or_unbounded(__type_identity<T>{}),
@@ -514,14 +429,11 @@ template<typename T, bool = __or_<is_void<T>, __is_array_unknown_bounds<T>, is_f
 struct __is_nt_destructible_safe;
 
 template<typename T>
-struct __is_nt_destructible_safe<T, false, false>: public __is_nt_destructible_impl<typename remove_all_extents<T>::type>::type {
-};
+struct __is_nt_destructible_safe<T, false, false>: public __is_nt_destructible_impl<typename remove_all_extents<T>::type>::type { };
 
-template<typename T> struct __is_nt_destructible_safe<T, true, false>: public false_type {
-};
+template<typename T> struct __is_nt_destructible_safe<T, true, false>: public false_type { };
 
-template<typename T> struct __is_nt_destructible_safe<T, false, true>: public true_type {
-};
+template<typename T> struct __is_nt_destructible_safe<T, false, true>: public true_type { };
 
 template<typename T> struct is_nothrow_destructible: public __is_nt_destructible_safe<T>::type {
   static_assert(micron::__is_complete_or_unbounded(__type_identity<T>{}),
@@ -635,13 +547,11 @@ template<typename T> struct __is_implicitly_default_constructible_impl: public _
   using type = decltype(__test(declval<T>()));
 };
 
-template<typename T> struct __is_implicitly_default_constructible_safe: public __is_implicitly_default_constructible_impl<T>::type {
-};
+template<typename T> struct __is_implicitly_default_constructible_safe: public __is_implicitly_default_constructible_impl<T>::type { };
 
 template<typename T>
 struct __is_implicitly_default_constructible
-    : public __and_<__is_constructible_impl<T>, __is_implicitly_default_constructible_safe<T>>::type {
-};
+    : public __and_<__is_constructible_impl<T>, __is_implicitly_default_constructible_safe<T>>::type { };
 
 template<typename T> struct is_trivially_copy_constructible: public __is_trivially_constructible_impl<T, __add_lval_ref_t<const T>> {
   static_assert(micron::__is_complete_or_unbounded(__type_identity<T>{}),
@@ -688,39 +598,29 @@ template<typename T> struct alignment_of: public integral_constant<__tt_size_t, 
                 "template argument must be a complete class or an unbounded array");
 };
 
-template<typename T> struct rank: public integral_constant<__tt_size_t, __array_rank(T)> {
-};
+template<typename T> struct rank: public integral_constant<__tt_size_t, __array_rank(T)> { };
 
-template<typename, unsigned Uxint = 0> struct extent: public integral_constant<__tt_size_t, 0> {
-};
+template<typename, unsigned Uxint = 0> struct extent: public integral_constant<__tt_size_t, 0> { };
 
-template<typename T, __tt_size_t _Size> struct extent<T[_Size], 0>: public integral_constant<__tt_size_t, _Size> {
-};
+template<typename T, __tt_size_t _Size> struct extent<T[_Size], 0>: public integral_constant<__tt_size_t, _Size> { };
 
-template<typename T, unsigned Uxint, __tt_size_t _Size> struct extent<T[_Size], Uxint>: public extent<T, Uxint - 1>::type {
-};
+template<typename T, unsigned Uxint, __tt_size_t _Size> struct extent<T[_Size], Uxint>: public extent<T, Uxint - 1>::type { };
 
-template<typename T> struct extent<T[], 0>: public integral_constant<__tt_size_t, 0> {
-};
+template<typename T> struct extent<T[], 0>: public integral_constant<__tt_size_t, 0> { };
 
-template<typename T, unsigned Uxint> struct extent<T[], Uxint>: public extent<T, Uxint - 1>::type {
-};
+template<typename T, unsigned Uxint> struct extent<T[], Uxint>: public extent<T, Uxint - 1>::type { };
 
-template<typename T, typename Uxp> struct is_same: public __bool_constant<__is_same(T, Uxp)> {
-};
+template<typename T, typename Uxp> struct is_same: public __bool_constant<__is_same(T, Uxp)> { };
 
-template<typename _Base, typename _Derived> struct is_base_of: public __bool_constant<__is_base_of(_Base, _Derived)> {
-};
+template<typename _Base, typename _Derived> struct is_base_of: public __bool_constant<__is_base_of(_Base, _Derived)> { };
 
-template<typename F, typename U> struct is_convertible: public __bool_constant<__is_convertible(F, U)> {
-};
+template<typename F, typename U> struct is_convertible: public __bool_constant<__is_convertible(F, U)> { };
 
 template<typename UElementType, typename FElementType>
 using __is_array_convertible = is_convertible<FElementType (*)[], UElementType (*)[]>;
 
 template<typename T, typename... Args>
-struct __is_nothrow_new_constructible_impl: __bool_constant<noexcept(::new (micron::declval<void *>()) T(micron::declval<Args>()...))> {
-};
+struct __is_nothrow_new_constructible_impl: __bool_constant<noexcept(::new (micron::declval<void *>()) T(micron::declval<Args>()...))> { };
 
 template<typename T, typename... Args>
 
@@ -877,8 +777,7 @@ public:
 class __make_unsigned_selector_base
 {
 protected:
-  template<typename...> struct _List {
-  };
+  template<typename...> struct _List { };
 
   template<typename T, typename... Uxp> struct _List<T, Uxp...>: _List<Uxp...> {
     static constexpr __tt_size_t __size = sizeof(T);
@@ -891,8 +790,7 @@ protected:
   };
 
   template<__tt_size_t _Sz, typename Uxint, typename... UxInts>
-  struct __select<_Sz, _List<Uxint, UxInts...>, false>: __select<_Sz, _List<UxInts...>> {
-  };
+  struct __select<_Sz, _List<Uxint, UxInts...>, false>: __select<_Sz, _List<UxInts...>> { };
 };
 
 template<typename T> class __make_unsigned_selector<T, false, true>: __make_unsigned_selector_base
@@ -1034,8 +932,7 @@ template<typename T> using remove_pointer_t = typename remove_pointer<T>::type;
 
 template<typename T> using add_pointer_t = typename add_pointer<T>::type;
 
-struct __attribute__((__aligned__)) __aligned_storage_max_align_t {
-};
+struct __attribute__((__aligned__)) __aligned_storage_max_align_t { };
 
 constexpr __tt_size_t
 __aligned_storage_default_alignment([[__maybe_unused__]] __tt_size_t __len)
@@ -1117,8 +1014,7 @@ template<typename T> struct __success_type {
   using type = T;
 };
 
-struct __failure_type {
-};
+struct __failure_type { };
 
 struct __do_common_type_impl {
   template<typename T, typename Uxp> using __cond_t = decltype(true ? micron::declval<T>() : micron::declval<Uxp>());
@@ -1129,11 +1025,9 @@ struct __do_common_type_impl {
   template<typename T, typename Uxp> static decltype(_S_test_2<T, Uxp>(0)) _S_test(...);
 };
 
-template<> struct common_type<> {
-};
+template<> struct common_type<> { };
 
-template<typename T0> struct common_type<T0>: public common_type<T0, T0> {
-};
+template<typename T0> struct common_type<T0>: public common_type<T0, T0> { };
 
 template<typename T1, typename T2, typename _Dp1 = __decay_t<T1>, typename _Dp2 = __decay_t<T2>> struct __common_type_impl {
 
@@ -1145,34 +1039,28 @@ template<typename T1, typename T2> struct __common_type_impl<T1, T2, T1, T2>: pr
   using type = decltype(_S_test<T1, T2>(0));
 };
 
-template<typename T1, typename T2> struct common_type<T1, T2>: public __common_type_impl<T1, T2>::type {
-};
+template<typename T1, typename T2> struct common_type<T1, T2>: public __common_type_impl<T1, T2>::type { };
 
-template<typename...> struct __common_type_pack {
-};
+template<typename...> struct __common_type_pack { };
 
 template<typename, typename, typename = void> struct __common_type_fold;
 
 template<typename T1, typename T2, typename... _Rp>
-struct common_type<T1, T2, _Rp...>: public __common_type_fold<common_type<T1, T2>, __common_type_pack<_Rp...>> {
-};
+struct common_type<T1, T2, _Rp...>: public __common_type_fold<common_type<T1, T2>, __common_type_pack<_Rp...>> { };
 
 template<typename _CTp, typename... _Rp>
 struct __common_type_fold<_CTp, __common_type_pack<_Rp...>, Void_t<typename _CTp::type>>: public common_type<typename _CTp::type, _Rp...> {
 };
 
-template<typename _CTp, typename _Rp> struct __common_type_fold<_CTp, _Rp, void> {
-};
+template<typename _CTp, typename _Rp> struct __common_type_fold<_CTp, _Rp, void> { };
 
 template<typename T, bool = __is_enum(T)> struct __underlying_type_impl {
   using type = __underlying_type(T);
 };
 
-template<typename T> struct __underlying_type_impl<T, false> {
-};
+template<typename T> struct __underlying_type_impl<T, false> { };
 
-template<typename T> struct underlying_type: public __underlying_type_impl<T> {
-};
+template<typename T> struct underlying_type: public __underlying_type_impl<T> { };
 
 template<typename T> struct __declval_protector {
   static const bool __stop = false;
@@ -1188,20 +1076,15 @@ declval() noexcept -> decltype(__declval<T>(0))
 
 template<typename _Signature> struct result_of;
 
-struct __invoke_memfun_ref {
-};
+struct __invoke_memfun_ref { };
 
-struct __invoke_memfun_deref {
-};
+struct __invoke_memfun_deref { };
 
-struct __invoke_memobj_ref {
-};
+struct __invoke_memobj_ref { };
 
-struct __invoke_memobj_deref {
-};
+struct __invoke_memobj_deref { };
 
-struct __invoke_other {
-};
+struct __invoke_other { };
 
 template<typename T, typename _Tag> struct __result_of_success: __success_type<T> {
   using __invoke_type = _Tag;
@@ -1285,13 +1168,11 @@ template<bool, bool, typename Fnc, typename... _ArgTypes> struct __result_of_imp
 };
 
 template<typename Ptr, typename _Arg>
-struct __result_of_impl<true, false, Ptr, _Arg>: public __result_of_memobj<__decay_t<Ptr>, typename __inv_unwrap<_Arg>::type> {
-};
+struct __result_of_impl<true, false, Ptr, _Arg>: public __result_of_memobj<__decay_t<Ptr>, typename __inv_unwrap<_Arg>::type> { };
 
 template<typename Ptr, typename _Arg, typename... Args>
 struct __result_of_impl<false, true, Ptr, _Arg, Args...>
-    : public __result_of_memfun<__decay_t<Ptr>, typename __inv_unwrap<_Arg>::type, Args...> {
-};
+    : public __result_of_memfun<__decay_t<Ptr>, typename __inv_unwrap<_Arg>::type, Args...> { };
 
 struct __result_of_other_impl {
   template<typename Fn, typename... Args>
@@ -1307,8 +1188,7 @@ template<typename Fnc, typename... _ArgTypes> struct __result_of_impl<false, fal
 template<typename Fnc, typename... _ArgTypes>
 struct __invoke_result
     : public __result_of_impl<is_member_object_pointer<typename remove_reference<Fnc>::type>::value,
-                              is_member_function_pointer<typename remove_reference<Fnc>::type>::value, Fnc, _ArgTypes...>::type {
-};
+                              is_member_function_pointer<typename remove_reference<Fnc>::type>::value, Fnc, _ArgTypes...>::type { };
 
 template<typename Fn, typename... Args> using __invoke_result_t = typename __invoke_result<Fn, Args...>::type;
 
@@ -1354,11 +1234,9 @@ template<typename T> struct __is_swappable;
 
 template<typename T> struct __is_nothrow_swappable;
 
-template<typename> struct __is_tuple_like_impl: false_type {
-};
+template<typename> struct __is_tuple_like_impl: false_type { };
 
-template<typename T> struct __is_tuple_like: public __is_tuple_like_impl<__remove_cvref_t<T>>::type {
-};
+template<typename T> struct __is_tuple_like: public __is_tuple_like_impl<__remove_cvref_t<T>>::type { };
 
 template<typename T>
 inline _Require<__not_<__is_tuple_like<T>>, is_move_constructible<T>, is_move_assignable<T>>
@@ -1403,11 +1281,9 @@ template<typename T> struct __is_nothrow_swappable_impl: public __impl::__do_is_
   using type = decltype(__test<T>(0));
 };
 
-template<typename T> struct __is_swappable: public __is_swappable_impl<T>::type {
-};
+template<typename T> struct __is_swappable: public __is_swappable_impl<T>::type { };
 
-template<typename T> struct __is_nothrow_swappable: public __is_nothrow_swappable_impl<T>::type {
-};
+template<typename T> struct __is_nothrow_swappable: public __is_nothrow_swappable_impl<T>::type { };
 
 template<typename T> struct is_swappable: public __is_swappable_impl<T>::type {
   static_assert(micron::__is_complete_or_unbounded(__type_identity<T>{}),
@@ -1522,8 +1398,7 @@ public:
 };
 
 __micron_diagnostic_pop template<typename Fn, typename... _ArgTypes>
-struct __is_invocable: __is_invocable_impl<__invoke_result<Fn, _ArgTypes...>, void>::type {
-};
+struct __is_invocable: __is_invocable_impl<__invoke_result<Fn, _ArgTypes...>, void>::type { };
 
 template<typename Fn, typename T, typename... Args>
 constexpr bool
@@ -1563,18 +1438,15 @@ __call_is_nt(__invoke_other)
 }
 
 template<typename _Result, typename Fn, typename... Args>
-struct __call_is_nothrow: __bool_constant<micron::__call_is_nt<Fn, Args...>(typename _Result::__invoke_type{})> {
-};
+struct __call_is_nothrow: __bool_constant<micron::__call_is_nt<Fn, Args...>(typename _Result::__invoke_type{})> { };
 
 template<typename Fn, typename... Args> using __call_is_nothrow_ = __call_is_nothrow<__invoke_result<Fn, Args...>, Fn, Args...>;
 
 template<typename Fn, typename... Args>
-struct __is_nothrow_invocable: __and_<__is_invocable<Fn, Args...>, __call_is_nothrow_<Fn, Args...>>::type {
-};
+struct __is_nothrow_invocable: __and_<__is_invocable<Fn, Args...>, __call_is_nothrow_<Fn, Args...>>::type { };
 
 __micron_diagnostic_push
-__micron_diagnostic_ignored("-Wctor-dtor-privacy") struct __nonesuchbase {
-};
+__micron_diagnostic_ignored("-Wctor-dtor-privacy") struct __nonesuchbase { };
 
 struct __nonesuch: private __nonesuchbase {
   ~__nonesuch() = delete;
@@ -1756,8 +1628,7 @@ struct has_unique_object_representations: bool_constant<__has_unique_object_repr
 
 template<typename T> inline constexpr bool has_unique_object_representations_v = has_unique_object_representations<T>::value;
 
-template<typename T> struct is_aggregate: bool_constant<__is_aggregate(remove_cv_t<T>)> {
-};
+template<typename T> struct is_aggregate: bool_constant<__is_aggregate(remove_cv_t<T>)> { };
 
 template<typename T> inline constexpr bool is_aggregate_v = __is_aggregate(remove_cv_t<T>);
 
@@ -1810,16 +1681,13 @@ template<typename T> using remove_cvref_t = __remove_cvref_t<T>;
 template<typename F> struct arg_type;      // primary
 
 // strip pointers
-template<typename F> struct arg_type<F *>: arg_type<F> {
-};
+template<typename F> struct arg_type<F *>: arg_type<F> { };
 
 // strip lvalue references
-template<typename F> struct arg_type<F &>: arg_type<F> {
-};
+template<typename F> struct arg_type<F &>: arg_type<F> { };
 
 // strip rvalue references
-template<typename F> struct arg_type<F &&>: arg_type<F> {
-};
+template<typename F> struct arg_type<F &&>: arg_type<F> { };
 
 // free function
 template<typename R, typename T> struct arg_type<R(T)> {

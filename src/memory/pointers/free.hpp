@@ -31,8 +31,8 @@ public:
   template<is_nullptr V> constexpr free_pointer(V) : internal_pointer(nullptr) { };
   free_pointer(Type *raw_ptr) : internal_pointer(raw_ptr) { };
   free_pointer(void *raw_ptr) : internal_pointer(reinterpret_cast<Type *>(raw_ptr)) { };
-  template<class... Args>
-  free_pointer(Args &&...args)
+
+  template<class... Args> free_pointer(Args &&...args)
   {
     if constexpr ( sizeof...(Args) == 1 && (micron::is_same_v<micron::remove_cvref_t<Args>, free_pointer> && ...) )
       internal_pointer = (args.internal_pointer, ...);
@@ -179,8 +179,8 @@ public:
   free_pointer(Type *raw_ptr) : internal_pointer(raw_ptr) { };
   template<is_nullptr V> constexpr free_pointer(V) : internal_pointer(nullptr) { };
   free_pointer(void *raw_ptr) : internal_pointer(reinterpret_cast<Type *>(raw_ptr)) { };
-  template<class... Args>
-  free_pointer(Args &&...args)
+
+  template<class... Args> free_pointer(Args &&...args)
   {
     if constexpr ( sizeof...(Args) == 1 && (micron::is_same_v<micron::remove_cvref_t<Args>, free_pointer> && ...) )
       internal_pointer = (args.internal_pointer, ...);

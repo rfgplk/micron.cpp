@@ -29,8 +29,7 @@ namespace platform
 struct wayland_lib_t {
   host_dso host;
 
-  struct supplied_api {
-  };
+  struct supplied_api { };
 
   // Embedders may supply an already resolved ABI table without acquiring a host DSO.
   explicit wayland_lib_t(supplied_api) noexcept { }

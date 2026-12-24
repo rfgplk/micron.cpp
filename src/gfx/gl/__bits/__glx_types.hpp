@@ -68,8 +68,8 @@ inline constexpr int GLX_CONTEXT_DEBUG_BIT_ARB = 0x00000001;
 inline constexpr int GLX_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB = 0x00000002;
 
 using PFN_glXGetProcAddress = void (*(*)(const GLubyte *))();
-using PFN_glXChooseFBConfig = GLXFBConfig *(*)(XDisplay * dpy, int screen, const int *attrib_list, int *nelements);
-using PFN_glXGetVisualFromFBConfig = XVisualInfo *(*)(XDisplay * dpy, GLXFBConfig config);
+using PFN_glXChooseFBConfig = GLXFBConfig *(*)(XDisplay *dpy, int screen, const int *attrib_list, int *nelements);
+using PFN_glXGetVisualFromFBConfig = XVisualInfo *(*)(XDisplay *dpy, GLXFBConfig config);
 using PFN_glXGetFBConfigAttrib = int (*)(XDisplay *dpy, GLXFBConfig config, int attrib, int *value);
 using PFN_glXCreateNewContext = GLXContext (*)(XDisplay *dpy, GLXFBConfig config, int render_type, GLXContext share, XBool direct);
 using PFN_glXCreateContextAttribsARB
@@ -81,7 +81,7 @@ using PFN_glXSwapBuffers = void (*)(XDisplay *dpy, GLXDrawable drawable);
 using PFN_glXSwapIntervalEXT = void (*)(XDisplay *dpy, GLXDrawable drawable, int interval);
 using PFN_glXQueryExtension = XBool (*)(XDisplay *dpy, int *error_base, int *event_base);
 using PFN_glXQueryVersion = XBool (*)(XDisplay *dpy, int *major, int *minor);
-using PFN_glXQueryExtensionsString = const char *(*)(XDisplay * dpy, int screen);
+using PFN_glXQueryExtensionsString = const char *(*)(XDisplay *dpy, int screen);
 using PFN_glXGetCurrentContext = GLXContext (*)(void);
 using PFN_glXGetCurrentDrawable = GLXDrawable (*)(void);
 

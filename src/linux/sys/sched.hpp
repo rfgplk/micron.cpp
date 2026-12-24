@@ -5,9 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../errno.hpp"
 #include "../../linux/sys/types.hpp"
 #include "../../types.hpp"
-#include "../../errno.hpp"
 #include "cpu.hpp"
 
 #ifndef _BITS_TYPES_STRUCT_SCHED_PARAM

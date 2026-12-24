@@ -198,19 +198,15 @@ template<typename R, typename... Args> struct function_traits<R(Args...)> {
 };
 
 // function pointers
-template<typename R, typename... Args> struct function_traits<R (*)(Args...)>: function_traits<R(Args...)> {
-};
+template<typename R, typename... Args> struct function_traits<R (*)(Args...)>: function_traits<R(Args...)> { };
 
 // member functions
-template<typename C, typename R, typename... Args> struct function_traits<R (C::*)(Args...)>: function_traits<R(Args...)> {
-};
+template<typename C, typename R, typename... Args> struct function_traits<R (C::*)(Args...)>: function_traits<R(Args...)> { };
 
-template<typename C, typename R, typename... Args> struct function_traits<R (C::*)(Args...) const>: function_traits<R(Args...)> {
-};
+template<typename C, typename R, typename... Args> struct function_traits<R (C::*)(Args...) const>: function_traits<R(Args...)> { };
 
 // callable objects (functors/lambdas)
-template<typename F> struct function_traits: function_traits<decltype(&F::operator())> {
-};
+template<typename F> struct function_traits: function_traits<decltype(&F::operator())> { };
 
 template<typename Tuple, typename F, size_t... I>
 constexpr void

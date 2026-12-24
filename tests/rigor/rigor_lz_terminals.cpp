@@ -700,7 +700,10 @@ main()
   {
     int calls = 0;
     vec_i v{ -5, -3, -1 };
-    auto flow = v | lz::filter([&](int) { ++calls; return true; });
+    auto flow = v | lz::filter([&](int) {
+                  ++calls;
+                  return true;
+                });
     require((flow | lz::take(0) | lz::collect<vec_i>()).size(), usize(0));
     require(calls, 0);
     require((flow | lz::safe_min()).cast<int>(), -5);
@@ -719,12 +722,18 @@ main()
   {
     vec_d values{ 1e308, 0., 0., 0., 1e308, 0., 0., 0. };
     int calls = 0;
-    auto flow = values | lz::filter([&](f64) { ++calls; return true; });
+    auto flow = values | lz::filter([&](f64) {
+                  ++calls;
+                  return true;
+                });
     const auto total = flow | lz::sum();
     require(calls, 8);
     if constexpr ( sizeof(f128) > sizeof(f64) ) require_true(total == f128(1e308) * 2);
     calls = 0;
-    auto exact = values | lz::fmap([&](f64 x) { ++calls; return x; });
+    auto exact = values | lz::fmap([&](f64 x) {
+                   ++calls;
+                   return x;
+                 });
     const auto mean = exact | lz::safe_mean();
     require(calls, 8);
     require(__builtin_bit_cast(u64, mean.cast<f64>()), __builtin_bit_cast(u64, 2.5e307));
@@ -749,7 +758,13 @@ main()
     vec_i a{ 100000, 2, 3 }, b{ 100000, 5 };
     require_true(micron::fp::inner_product(a, b, i64(0)) == 10000000010LL);
     int calls = 0;
-    auto seq = micron::fp::iterate<vec_i>(4, [&](int x) { ++calls; return x + 1; }, 10);
+    auto seq = micron::fp::iterate<vec_i>(
+        4,
+        [&](int x) {
+          ++calls;
+          return x + 1;
+        },
+        10);
     require(seq[3], 13);
     require(calls, 3);
   }

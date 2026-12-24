@@ -36,8 +36,7 @@ concept __awaitable = __plain_awaitable<A> || __member_co_await<A>;
 namespace __impl
 {
 
-template<class A> struct __await_result {
-};
+template<class A> struct __await_result { };
 
 template<__plain_awaitable A> struct __await_result<A> {
   using type = decltype(micron::declval<A &>().await_resume());

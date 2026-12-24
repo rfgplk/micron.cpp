@@ -34,27 +34,29 @@ main(void)
     int x = 0;
     mc::console("Maximum threads = ", mc::maximum_threads);
     mc::standard_arena arena;
-  redo_fs: {
-    for ( size_t i = 0; i < 10; i++ ) {
-      arena.create_at(0, fn);
+  redo_fs:
+    {
+      for ( size_t i = 0; i < 10; i++ ) {
+        arena.create_at(0, fn);
+      }
+      if ( x++ < 50 ) goto redo_fs;
+      mc::sleep(250);
+      arena.force_clean();
     }
-    if ( x++ < 50 ) goto redo_fs;
-    mc::sleep(250);
-    arena.force_clean();
-  }
   }
   disable_scope()
   {
     int x = 0;
     mc::console("Maximum threads = ", mc::maximum_threads);
     mc::standard_arena arena;
-  redo: {
-    for ( size_t i = 0; i < 10; i++ ) {
-      arena.create_at(0, fn);
+  redo:
+    {
+      for ( size_t i = 0; i < 10; i++ ) {
+        arena.create_at(0, fn);
+      }
+      if ( x++ < 50 ) goto redo;
+      arena.clean();
     }
-    if ( x++ < 50 ) goto redo;
-    arena.clean();
-  }
   }
 
   disable_scope()

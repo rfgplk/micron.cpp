@@ -24,8 +24,7 @@ namespace sec
 #define __micron_sec_has_groups_kernel_debug 1
 #define __micron_sec_has_groups_uring 1
 
-struct syscall_group_tag {
-};
+struct syscall_group_tag { };
 
 template<typename T>
 concept is_syscall_group = requires {

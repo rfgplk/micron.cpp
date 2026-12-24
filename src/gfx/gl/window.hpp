@@ -30,8 +30,7 @@ protected:
   micron::aligned_storage_t<sizeof(__display_t), alignof(__display_t)> __dpy_storage;
   bool __owns_dpy = false;
 
-  struct own_tag {
-  };
+  struct own_tag { };
 
   owned_display_base() noexcept = default;
 

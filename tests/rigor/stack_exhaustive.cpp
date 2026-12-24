@@ -86,19 +86,24 @@ main(void)
   {
     struct element {
       int value;
+
       explicit element(int x) : value(x)
       {
         if ( x < 0 ) throw x;
       }
+
       element(const element &) { throw 1; }
+
       element &operator=(const element &) = default;
       element &operator=(element &&) = default;
+
       element(element &&o) : value(o.value)
       {
         if ( o.value < 0 ) throw 2;
         o.value = -1;
       }
     };
+
     micron::stack<element> s;
     s.emplace(17);
     element copy(4);

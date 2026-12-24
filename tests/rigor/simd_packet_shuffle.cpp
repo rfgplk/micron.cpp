@@ -13,9 +13,11 @@ bool
 shuffle_bytes()
 {
   using V = typename P::bit_width;
+
   struct block {
     u8 data[sizeof(V)];
   };
+
   block input{}, mask{};
   for ( usize i = 0; i < sizeof(V); ++i ) input.data[i] = static_cast<u8>(i + 1);
   const P src(__builtin_bit_cast(V, input));

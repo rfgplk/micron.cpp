@@ -266,6 +266,10 @@ main()
   measure("BFS/CSR", vertices, 40, [&] { return mg::bfs(frozen.value, mm::vertex_id<u32>(0)).order.size(); });
   measure("DFS", vertices, 40, [&] { return mg::dfs(topology, 0u).order.size(); });
   measure("connected components", vertices, 30, [&] { return mg::connected_components(topology).count; });
+  measure("SPFA", vertices, 10, [&] {
+    auto result = mg::spfa(weighted, mm::vertex_id<u32>(0));
+    return result.distance[vertices - 1];
+  });
   measure("Dijkstra", vertices, 10, [&] {
     auto result = mg::dijkstra(weighted, 0u);
     return result.distance[vertices - 1];
@@ -278,6 +282,10 @@ main()
   measure("dense adjacency conversion", matrix_graph.vertices_count() * matrix_graph.vertices_count(), 8,
           [&] { return mg::adjacency_matrix<>(matrix_graph).value.rows; });
   measure("Hopcroft-Karp", matching_graph.vertices_count(), 10, [&] { return mg::hopcroft_karp(matching_graph).cardinality; });
+  const auto flow_source = mm::vertex_id<u32>(0), flow_target = mm::vertex_id<u32>(129);
+  const auto routed = mg::dinic(network, flow_source, flow_target);
+  measure("flow conservation", network.edges_count(), 100,
+          [&] { return mg::verify_flow(network, flow_source, flow_target, routed, mg::intrinsic_edge_weight{}); });
   measure("Dinic", network.edges_count(), 10, [&] { return mg::dinic(network, mm::vertex_id<u32>(0), mm::vertex_id<u32>(129)).value; });
 
   measure("Johnson signed APSP", signed_paths.vertices_count() * signed_paths.vertices_count(), 3,

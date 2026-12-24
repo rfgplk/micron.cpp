@@ -4,12 +4,12 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/sync/promises.hpp"
 #include "../../src/algorithm/algorithm.hpp"
 #include "../../src/io/console.hpp"
 #include "../../src/iterator.hpp"
 #include "../../src/numerics.hpp"
 #include "../../src/std.hpp"
+#include "../../src/sync/promises.hpp"
 #include "../../src/vector/vector.hpp"
 
 void

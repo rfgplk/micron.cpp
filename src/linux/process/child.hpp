@@ -115,7 +115,8 @@ class child
     if ( rc == 0 && !posix::sigismember(pending, posix::sig_pipe)
          && (n == -error::broken_pipe || (n > 0 && static_cast<usize>(n) < len)) ) {
       long zero[2]{};      // rt_sigtimedwait uses native longs for a zero timeout
-      while ( micron::syscall(SYS_rt_sigtimedwait, &mask, nullptr, zero, posix::__sig_syscall_size) == -error::interrupted ) { }
+      while ( micron::syscall(SYS_rt_sigtimedwait, &mask, nullptr, zero, posix::__sig_syscall_size) == -error::interrupted ) {
+      }
     }
     posix::sigprocmask(posix::sig_setmask, saved, nullptr);
     return n;
@@ -488,7 +489,7 @@ template<typename... A>
 inline auto
 args(A... a)
 {
-  return [...values = micron::string(a)](child_spec s) -> child_spec {
+  return [... values = micron::string(a)](child_spec s) -> child_spec {
     (s.argv.push_back(values), ...);
     return s;
   };

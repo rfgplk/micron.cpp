@@ -58,7 +58,8 @@ public:
 
 namespace __impl
 {
-template<typename C> inline constexpr usize __source_extent = [] {
+template<typename C>
+inline constexpr usize __source_extent = [] {
   using B = micron::remove_cvref_t<C>;
   if constexpr ( micron::static_extent<B> ) return static_cast<usize>(B::static_size);
   return no_static_size;
@@ -74,8 +75,8 @@ public:
   using __borrowed_tag = void;
   using value_type = micron::ranges::range_value_t<C>;
 
-  static constexpr size_kind __kind = micron::ranges::view<micron::remove_cvref_t<C>> ? kind_of<C>
-                                                                                      : (cheaply_sized<C> ? size_kind::exact : size_kind::unknown);
+  static constexpr size_kind __kind
+      = micron::ranges::view<micron::remove_cvref_t<C>> ? kind_of<C> : (cheaply_sized<C> ? size_kind::exact : size_kind::unknown);
   static constexpr usize __static_size = static_size_of<C> ? static_size_of<C> : __impl::__source_extent<C>;
   static constexpr bool __is_materializing = materializes<C>;
 

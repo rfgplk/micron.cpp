@@ -1697,15 +1697,27 @@ main()
     int a[1024];
     for ( int i = 0; i < 1024; ++i ) a[i] = (i % 64) != 63;
     int calls = 0;
-    require_true(micron::search_n(a, a + 1024, 64, 1, [&](const int *x, const int *y) {
-      ++calls;
-      return *x == *y;
-    }) == nullptr);
+    require_true(micron::search_n(a, a + 1024, 64, 1,
+                                  [&](const int *x, const int *y) {
+                                    ++calls;
+                                    return *x == *y;
+                                  })
+                 == nullptr);
     require_true(calls <= 1024);
     calls = 0;
-    require_true(micron::find_last_if(a, a + 1024, [&](auto x) { ++calls; return x == 0; }) == a + 1023);
+    require_true(micron::find_last_if(a, a + 1024,
+                                      [&](auto x) {
+                                        ++calls;
+                                        return x == 0;
+                                      })
+                 == a + 1023);
     require(calls, 1);
-    require_true(micron::find_last_if_not(a, a + 1024, [&](auto x) { ++calls; return x > 0; }) == a + 1023);
+    require_true(micron::find_last_if_not(a, a + 1024,
+                                          [&](auto x) {
+                                            ++calls;
+                                            return x > 0;
+                                          })
+                 == a + 1023);
     require(calls, 2);
     constexpr auto positive = [](auto x) { return x > 0; };
     require_true(micron::find_last_if<positive>(a, a + 1024) == a + 1022);

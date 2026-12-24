@@ -5,9 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../chrono/clock.hpp"
 #include "../../errno.hpp"      // error::interrupted
 #include "../../except.hpp"
-#include "../../chrono/clock.hpp"
 #include "../sys/poll.hpp"
 #include "../sys/time.hpp"
 

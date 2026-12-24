@@ -71,8 +71,8 @@ inline void
 write8(u8 *destination, u32 value) noexcept
 {
   const u32 high = value / 10000, low = value % 10000;
-  const auto pairs = sse::set_i16(0, 0, 0, 0, static_cast<i16>(low % 100), static_cast<i16>(low / 100),
-                                  static_cast<i16>(high % 100), static_cast<i16>(high / 100));
+  const auto pairs = sse::set_i16(0, 0, 0, 0, static_cast<i16>(low % 100), static_cast<i16>(low / 100), static_cast<i16>(high % 100),
+                                  static_cast<i16>(high / 100));
   const auto tens = sse::shr_i16(sse::mul_hi_u16(pairs, sse::splat_i16(static_cast<i16>(52429))), 3);
   const auto ones = sse::sub_i16(pairs, sse::mul_lo_i16(tens, sse::splat_i16(10)));
   const auto digits = sse::pack_satu_i16(sse::unpack_lo_i16(tens, ones), sse::zero_i128());

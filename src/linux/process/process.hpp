@@ -364,7 +364,8 @@ get_proc_info(pid_t pid)
   info.resources.limits = posix::limits_t(pid);
   info.resources.usage = __impl::__proc_usage(info.stat, info.status);
 
-  info.caps = ucap_set_t::from_masks(info.status.cap_eff, info.status.cap_prm, info.status.cap_inh, info.status.cap_bnd, info.status.cap_amb);
+  info.caps
+      = ucap_set_t::from_masks(info.status.cap_eff, info.status.cap_prm, info.status.cap_inh, info.status.cap_bnd, info.status.cap_amb);
 
   info.runtime = load_stack_heap_pid(pid);
   __impl::read_exe(pid, info.exe, sizeof(info.exe));

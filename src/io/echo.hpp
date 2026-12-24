@@ -536,11 +536,9 @@ printkn(S &s, const T &x)
 namespace __echo_impl
 {
 
-template<typename T> struct is_stream_inst: micron::false_type {
-};
+template<typename T> struct is_stream_inst: micron::false_type { };
 
-template<int SZ, int CK, bool IS> struct is_stream_inst<io::stream<SZ, CK, IS>>: micron::true_type {
-};
+template<int SZ, int CK, bool IS> struct is_stream_inst<io::stream<SZ, CK, IS>>: micron::true_type { };
 
 };      // namespace __echo_impl
 

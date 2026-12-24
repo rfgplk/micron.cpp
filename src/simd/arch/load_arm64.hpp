@@ -5,8 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../types.hpp"
 #include "../__bits/__masked_load.hpp"
+#include "../types.hpp"
 
 namespace micron
 {

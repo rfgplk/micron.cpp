@@ -430,8 +430,7 @@ private:
   node_idx leaf_list_head_;
   bool __rehashing;      // re-entrance guard
 
-  struct __rehash_tag {
-  };
+  struct __rehash_tag { };
 
   static constexpr usize __min_buckets = 16;
   static constexpr usize __load_num = 7;

@@ -5,8 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #define MICRON_ABC_MT 1
-#include "../../src/thread/thread_types/group_thread.hpp"
 #include "../../src/sync/pause.hpp"
+#include "../../src/thread/thread_types/group_thread.hpp"
 #include "../snowball/snowball.hpp"
 
 #ifndef MICRON_STACK_ROUNDS
@@ -14,6 +14,7 @@
 #endif
 
 namespace mc = micron;
+
 namespace
 {
 constexpr usize kib = 1024;
@@ -24,6 +25,7 @@ mc::atomic_token<u32> completed{ 0 }, bad_destructors{ 0 };
 
 struct lifetime {
   u32 expected = 0;
+
   ~lifetime()
   {
     if ( !expected || expected != stamp || scratch[4095] != static_cast<byte>(expected) )
@@ -69,8 +71,7 @@ worker(wave *w, record *r)
   scratch[0] = scratch[4095] = static_cast<byte>(r->id);
   w->ready.fetch_add(1, mc::memory_order_acq_rel);
   while ( !w->go.get(mc::memory_order_acquire) ) mc::yield();
-  for ( usize offset = 0; offset < depth; offset += 4096 )
-    r->clean &= (space[offset] == static_cast<byte>(r->id + offset / 4096));
+  for ( usize offset = 0; offset < depth; offset += 4096 ) r->clean &= (space[offset] == static_cast<byte>(r->id + offset / 4096));
   r->clean &= scratch[0] == static_cast<byte>(r->id);
   return stamp;
 }

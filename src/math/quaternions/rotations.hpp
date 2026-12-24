@@ -30,9 +30,9 @@ namespace quaternions
 #if defined(__FAST_MATH__)
 __micron_math_precise_begin
 #endif
-template<ieee754_floating T>
-[[nodiscard]] inline constexpr quaternion<T>
-from_axis_angle(T ax, T ay, T az, T angle) noexcept
+    template<ieee754_floating T>
+    [[nodiscard]] inline constexpr quaternion<T>
+    from_axis_angle(T ax, T ay, T az, T angle) noexcept
 {
   [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   const T aax = math::fabs(ax);
@@ -77,8 +77,7 @@ to_axis_angle(const quaternion<T> &q) noexcept
   const T x = q.x / m, y = q.y / m, z = q.z / m;
   const T length = math::fsqrt(x * x + y * y + z * z);
   const T w = math::fabs(q.w);
-  const T angle = w > m ? math::atan2<T>((m / w) * length, q.w < T(0) ? T(-1) : T(1))
-                        : math::atan2<T>(length, q.w / m);
+  const T angle = w > m ? math::atan2<T>((m / w) * length, q.w < T(0) ? T(-1) : T(1)) : math::atan2<T>(length, q.w / m);
   const T inv = T(1) / length;
   return { { x * inv, y * inv, z * inv }, T(2) * angle };
 }
@@ -86,10 +85,10 @@ to_axis_angle(const quaternion<T> &q) noexcept
 __micron_math_precise_end
 #endif
 
-// NOTE: faster acos(w)-based decomposition
-template<ieee754_floating T>
-[[nodiscard]] inline constexpr axis_angle_t<T>
-to_axis_angle_fast(const quaternion<T> &q) noexcept
+    // NOTE: faster acos(w)-based decomposition
+    template<ieee754_floating T>
+    [[nodiscard]] inline constexpr axis_angle_t<T>
+    to_axis_angle_fast(const quaternion<T> &q) noexcept
 {
   T w_clamped = q.w;
   if ( w_clamped > T(1) ) w_clamped = T(1);
@@ -241,8 +240,7 @@ from_unit_vectors(const micron::vector_3<T> &a, const micron::vector_3<T> &b) no
   return quaternion<T>{ axis.x, axis.y, axis.z, T(0) };
 }
 
-__micron_math_precise_begin
-template<ieee754_floating T>
+__micron_math_precise_begin template<ieee754_floating T>
 [[nodiscard]] inline constexpr quaternion<T>
 from_two_vectors(const micron::vector_3<T> &a, const micron::vector_3<T> &b) noexcept
 {
@@ -262,6 +260,7 @@ from_two_vectors(const micron::vector_3<T> &a, const micron::vector_3<T> &b) noe
   const micron::vector_3<T> axis = __orthonormal_axis<T>(sa);
   return quaternion<T>{ axis.x, axis.y, axis.z, T(0) };
 }
+
 __micron_math_precise_end
 
 };      // namespace quaternions

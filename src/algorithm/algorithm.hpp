@@ -525,86 +525,76 @@ rotate_right(C &c, usize n) noexcept
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // sums/fills
 //
-__micron_push_options
-__micron_optimize_no_fast_math
-namespace __impl
+__micron_push_options __micron_optimize_no_fast_math namespace __impl
 {
-[[gnu::always_inline]] constexpr void
-__neumaier_add(f64 &acc, f64 &comp, f64 v) noexcept
-{
-  const f64 t = acc + v;
-  comp += (__builtin_fabs(acc) >= __builtin_fabs(v)) ? ((acc - t) + v) : ((v - t) + acc);
-  acc = t;
-}
-
-// On ARMv7 and GCC i386 f128 has the same exponent range as f64.
-// Reserve one bit per doubling of the maximum input length on this slow
-// path. Dividing before rescaling also keeps a finite mean representable.
-struct __wide_total {
-  static constexpr f128 scale = sizeof(f128) > sizeof(f64) ? 1 : (sizeof(usize) == 4 ? 0x1p32 : 0x1p64);
-  f128 sum = 0;
-
-  constexpr void
-  add(f128 x) noexcept
+  [[gnu::always_inline]] constexpr void __neumaier_add(f64 & acc, f64 & comp, f64 v) noexcept
   {
-    sum += x / scale;
+    const f64 t = acc + v;
+    comp += (__builtin_fabs(acc) >= __builtin_fabs(v)) ? ((acc - t) + v) : ((v - t) + acc);
+    acc = t;
   }
 
-  constexpr f128
-  get(usize divisor = 1) const noexcept
+  // On ARMv7 and GCC i386 f128 has the same exponent range as f64.
+  // Reserve one bit per doubling of the maximum input length on this slow
+  // path. Dividing before rescaling also keeps a finite mean representable.
+  struct __wide_total {
+    static constexpr f128 scale = sizeof(f128) > sizeof(f64) ? 1 : (sizeof(usize) == 4 ? 0x1p32 : 0x1p64);
+    f128 sum = 0;
+
+    constexpr void
+    add(f128 x) noexcept
+    {
+      sum += x / scale;
+    }
+
+    constexpr f128
+    get(usize divisor = 1) const noexcept
+    {
+      return (sum / static_cast<f128>(divisor)) * scale;
+    }
+  };
+
+  [[gnu::always_inline]] constexpr bool __f64_finite(f64 v) noexcept
   {
-    return (sum / static_cast<f128>(divisor)) * scale;
+    return (__builtin_bit_cast(u64, v) & 0x7ff0000000000000ull) != 0x7ff0000000000000ull;
   }
-};
 
-[[gnu::always_inline]] constexpr bool
-__f64_finite(f64 v) noexcept
-{
-  return (__builtin_bit_cast(u64, v) & 0x7ff0000000000000ull) != 0x7ff0000000000000ull;
-}
+  template<typename A> constexpr f64 __sum_lanes(const A &a, usize n) noexcept
+  {
+    f64 s[4] = { 0, 0, 0, 0 };
+    f64 c[4] = { 0, 0, 0, 0 };
 
-template<typename A>
-constexpr f64
-__sum_lanes(const A &a, usize n) noexcept
-{
-  f64 s[4] = { 0, 0, 0, 0 };
-  f64 c[4] = { 0, 0, 0, 0 };
+    usize i = 0;
+    for ( ; i + 4 <= n; i += 4 ) {
+      __neumaier_add(s[0], c[0], static_cast<f64>(a[i + 0]));
+      __neumaier_add(s[1], c[1], static_cast<f64>(a[i + 1]));
+      __neumaier_add(s[2], c[2], static_cast<f64>(a[i + 2]));
+      __neumaier_add(s[3], c[3], static_cast<f64>(a[i + 3]));
+    }
+    for ( ; i < n; ++i ) __neumaier_add(s[0], c[0], static_cast<f64>(a[i]));
 
-  usize i = 0;
-  for ( ; i + 4 <= n; i += 4 ) {
-    __neumaier_add(s[0], c[0], static_cast<f64>(a[i + 0]));
-    __neumaier_add(s[1], c[1], static_cast<f64>(a[i + 1]));
-    __neumaier_add(s[2], c[2], static_cast<f64>(a[i + 2]));
-    __neumaier_add(s[3], c[3], static_cast<f64>(a[i + 3]));
+    f64 acc = 0, comp = 0;
+    for ( usize k = 0; k < 4; ++k ) {
+      __neumaier_add(acc, comp, s[k]);
+      comp += c[k];
+    }
+    return acc + comp;
   }
-  for ( ; i < n; ++i ) __neumaier_add(s[0], c[0], static_cast<f64>(a[i]));
 
-  f64 acc = 0, comp = 0;
-  for ( usize k = 0; k < 4; ++k ) {
-    __neumaier_add(acc, comp, s[k]);
-    comp += c[k];
+  template<typename A> constexpr f128 __sum_wide(const A &a, usize n) noexcept
+  {
+    __wide_total total;
+    for ( usize i = 0; i < n; ++i ) total.add(static_cast<f128>(a[i]));
+    return total.get();
   }
-  return acc + comp;
-}
 
-template<typename A>
-constexpr f128
-__sum_wide(const A &a, usize n) noexcept
-{
-  __wide_total total;
-  for ( usize i = 0; i < n; ++i ) total.add(static_cast<f128>(a[i]));
-  return total.get();
-}
-
-template<typename A>
-constexpr f128
-__sum_fp(const A &a, usize n) noexcept
-{
-  const f64 fast = __sum_lanes(a, n);
-  if ( __f64_finite(fast) ) return static_cast<f128>(fast);
-  // overflowed an f64 lane
-  return __sum_wide(a, n);
-}
+  template<typename A> constexpr f128 __sum_fp(const A &a, usize n) noexcept
+  {
+    const f64 fast = __sum_lanes(a, n);
+    if ( __f64_finite(fast) ) return static_cast<f128>(fast);
+    // overflowed an f64 lane
+    return __sum_wide(a, n);
+  }
 }      // namespace __impl
 
 template<is_iterable_container T>
@@ -630,7 +620,7 @@ for ( ; i + 4 <= n; i += 4 ) {
 }
 for ( ; i < n; ++i ) w += static_cast<umax_t>(a[i]);
 return (w + x) + (y + z);
-}
+}      // namespace micron
 }
 ;      // namespace __impl
 
@@ -799,7 +789,8 @@ reverse(C &c) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires(!micron::invocable<Fn, typename C::value_type, typename C::value_type>) && micron::invocable<Fn, const typename C::value_type *, const typename C::value_type *>
+  requires(!micron::invocable<Fn, typename C::value_type, typename C::value_type>)
+          && micron::invocable<Fn, const typename C::value_type *, const typename C::value_type *>
 constexpr C &
 reverse(C &c, Fn fn) noexcept
 {

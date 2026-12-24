@@ -404,7 +404,8 @@ i64
 rsbytecmp(const byte &src, const byte &dest, const u64 cnt) noexcept
 {
   if ( !__is_aligned_to_r(src, alignment) or !__is_aligned_to_r(dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(__builtin_addressof(src), cnt) or !__is_valid_address(__builtin_addressof(dest), cnt) ) return numeric_limits<i64>::min();
+  if ( !__is_valid_address(__builtin_addressof(src), cnt) or !__is_valid_address(__builtin_addressof(dest), cnt) )
+    return numeric_limits<i64>::min();
   return __memcmp_bytes(&src, &dest, cnt);
 };
 
@@ -437,7 +438,8 @@ i64
 rscbytecmp_safe(const byte &src, const byte &dest) noexcept
 {
   if ( !__is_aligned_to_r(src, alignment) or !__is_aligned_to_r(dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(__builtin_addressof(src), N) or !__is_valid_address(__builtin_addressof(dest), N) ) return numeric_limits<i64>::min();
+  if ( !__is_valid_address(__builtin_addressof(src), N) or !__is_valid_address(__builtin_addressof(dest), N) )
+    return numeric_limits<i64>::min();
   return __memcmp_bytes(&src, &dest, N);
 };
 
@@ -464,7 +466,8 @@ template<typename T, typename F>
 i64
 rtypecmp(const F &_src, const F &_dest, const u64 cnt) noexcept
 {
-  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(_src)), reinterpret_cast<const byte *>(__builtin_addressof(_dest)), cnt * sizeof(T));
+  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(_src)),
+                        reinterpret_cast<const byte *>(__builtin_addressof(_dest)), cnt * sizeof(T));
 };
 
 template<u64 M, typename T, typename F>
@@ -478,7 +481,8 @@ template<u64 M, typename T, typename F>
 i64
 rctypecmp(const F &_src, const F &_dest) noexcept
 {
-  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(_src)), reinterpret_cast<const byte *>(__builtin_addressof(_dest)), M * sizeof(T));
+  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(_src)),
+                        reinterpret_cast<const byte *>(__builtin_addressof(_dest)), M * sizeof(T));
 };
 
 template<typename T, typename F, u64 alignment = alignof(T)>
@@ -529,7 +533,8 @@ wordcmp(const word *__restrict src, const word *__restrict dest, const u64 cnt) 
 inline i64
 rwordcmp(const word &src, const word &dest, const u64 cnt) noexcept
 {
-  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(src)), reinterpret_cast<const byte *>(__builtin_addressof(dest)), cnt * sizeof(word));
+  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(src)), reinterpret_cast<const byte *>(__builtin_addressof(dest)),
+                        cnt * sizeof(word));
 };
 
 template<u64 M>
@@ -543,7 +548,8 @@ template<u64 M>
 i64
 rcwordcmp(const word &src, const word &dest) noexcept
 {
-  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(src)), reinterpret_cast<const byte *>(__builtin_addressof(dest)), M * sizeof(word));
+  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(src)), reinterpret_cast<const byte *>(__builtin_addressof(dest)),
+                        M * sizeof(word));
 };
 
 inline i64
@@ -585,8 +591,10 @@ i64
 rswordcmp(const word &src, const word &dest, const u64 cnt) noexcept
 {
   if ( !__is_aligned_to_r(src, alignment) or !__is_aligned_to_r(dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_elements<word>(__builtin_addressof(src), cnt) or !__is_valid_elements<word>(__builtin_addressof(dest), cnt) ) return numeric_limits<i64>::min();
-  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(src)), reinterpret_cast<const byte *>(__builtin_addressof(dest)), cnt * sizeof(word));
+  if ( !__is_valid_elements<word>(__builtin_addressof(src), cnt) or !__is_valid_elements<word>(__builtin_addressof(dest), cnt) )
+    return numeric_limits<i64>::min();
+  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(src)), reinterpret_cast<const byte *>(__builtin_addressof(dest)),
+                        cnt * sizeof(word));
 };
 
 // SAFE COMPILE-TIME CONSTANT WORDCMP - TEMPLATE COUNT ONLY

@@ -6,8 +6,8 @@
 
 // Use -k with a single thread and no registered destructors. Eight iterations
 // exceed the number of GDT TLS slots Linux allows to one i386 thread.
-#include "../../start/__tls.hpp"
 #include "../../start/__stack.hpp"
+#include "../../start/__tls.hpp"
 
 thread_local volatile int sample = 45;
 

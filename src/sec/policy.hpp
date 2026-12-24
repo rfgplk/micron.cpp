@@ -79,23 +79,17 @@ inline constexpr u64 __bind_default_attrs = posix::mount_attr_nosuid | posix::mo
 };      // namespace __impl
 
 // tags
-struct seccomp_policy_tag {
-};
+struct seccomp_policy_tag { };
 
-struct capability_policy_tag {
-};
+struct capability_policy_tag { };
 
-struct rlimit_policy_tag {
-};
+struct rlimit_policy_tag { };
 
-struct filesystem_policy_tag {
-};
+struct filesystem_policy_tag { };
 
-struct namespace_policy_tag {
-};
+struct namespace_policy_tag { };
 
-struct landlock_policy_tag {
-};
+struct landlock_policy_tag { };
 
 template<typename T>
 concept is_policy = requires { typename T::policy_tag; };

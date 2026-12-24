@@ -16,26 +16,19 @@ namespace math
 namespace solver
 {
 
-struct automatic {
-};
+struct automatic { };
 
-struct basecase {
-};
+struct basecase { };
 
-struct comba {
-};
+struct comba { };
 
-struct karatsuba {
-};
+struct karatsuba { };
 
-struct toom {
-};
+struct toom { };
 
-struct nussbaumer {
-};
+struct nussbaumer { };
 
-struct fft {
-};
+struct fft { };
 
 };      // namespace solver
 

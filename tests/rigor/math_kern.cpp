@@ -212,6 +212,32 @@ main()
   }
   end_test_case();
 
+  test_case("ldexp rounds once at the subnormal boundary and modf preserves the sign of zero");
+  {
+    require_true(math::ldexp(0x1.7ffffffffffffp-1, -1073) == 0x1p-1074);
+    require_true(math::ldexp(0x1.8p-1, -1073) == 0x1p-1073);
+    require_true(math::ldexp(-0x1.0000000000001p-1, -1074) == -0x1p-1074);
+    require_true(math::ldexp(0x1.7ffffep-1f, -148) == 0x1p-149f);
+    require_true(math::ldexp(0x1.8p-1f, -148) == 0x1p-148f);
+    require_true(math::ldexp(-0x1.000002p-1f, -149) == -0x1p-149f);
+    for ( int shift = -1074; shift <= 1023; ++shift ) {
+      int n = 0;
+      const double x = math::ldexp(-1., shift);
+      require_true(math::frexp(x, &n) == -.5 && n == shift + 1);
+      if ( shift >= -149 && shift <= 127 ) {
+        const float y = math::ldexp(-1.f, shift);
+        require_true(math::frexp(y, &n) == -.5f && n == shift + 1);
+      }
+    }
+    double integral = 1;
+    float whole = 1;
+    require_true(math::ieee::to_bits(f64(math::modf(-3., &integral))) == 0x8000000000000000ull && integral == -3.);
+    require_true(math::ieee::to_bits(f32(math::modf(-0.f, &whole))) == 0x80000000u && math::ieee::to_bits(f32(whole)) == 0x80000000u);
+    require_true(math::modf(-1.75, &integral) == -.75 && integral == -1.);
+    require_true(math::ieee::to_bits(f32(math::modf(-__builtin_inff(), &whole))) == 0x80000000u && whole == -__builtin_inff());
+  }
+  end_test_case();
+
   test_case("math::mk::manip — frexp / ldexp / copysign");
   {
     int e = 0;

@@ -20,14 +20,18 @@ main()
   if ( parse::__parse_i64(" -9223372036854775808") != -9223372036854775807LL - 1 ) return 6;
   if ( parse::__parse_i64("9223372036854775807") != 9223372036854775807LL ) return 6;
   if ( parse::__parse_i64("-9223372036854775809") || parse::__parse_i64("9223372036854775808") ) return 6;
-  if ( parse::__parse_size(" 16K") != 16384 || parse::__parse_size("2G") != (u64(2) << 30) || parse::__parse_size("17179869185G") ) return 6;
-  if ( parse::__parse_range_count("0-4, 6,8-9\n") != 8 || parse::__parse_range_count("1,2-") || parse::__parse_range_count("1,7-5") ) return 6;
+  if ( parse::__parse_size(" 16K") != 16384 || parse::__parse_size("2G") != (u64(2) << 30) || parse::__parse_size("17179869185G") )
+    return 6;
+  if ( parse::__parse_range_count("0-4, 6,8-9\n") != 8 || parse::__parse_range_count("1,2-") || parse::__parse_range_count("1,7-5") )
+    return 6;
   if ( parse::__parse_range_count("0-4294967295,1") || parse::__parse_range_count("4294967296") ) return 6;
   if ( cpu_cache::read_all(0, nullptr) ) return 6;
+
   struct {
     cpu_cache::info_t slot[1];
     u64 guard = 0xaafecafe;
   } one{};
+
   if ( cpu_cache::read_all(0, one.slot) > 1 || one.guard != 0xaafecafe ) return 6;
   return 1;
 }

@@ -449,13 +449,16 @@ __micron_diagnostic_pop namespace micron
     {
       // Only publish fully constructed copies. A later copy can throw.
       auto *p = new __clone_payload{};
+
       struct rollback {
         __clone_payload *payload;
+
         ~rollback()
         {
           if ( payload ) __clone_payload::destroy(payload);
         }
       } guard{ p };
+
       if constexpr ( sizeof...(Args) ) {
         usize i = 0;
         ((p->args[i++] = new Args(static_cast<Values &&>(values))), ...);

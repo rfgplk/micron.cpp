@@ -208,13 +208,12 @@ __mc_arm_binary(__builtin_aarch64_fmaxv2df, __builtin_elementwise_max(a, b))
 #define __mc_arm_fp_extrema(name, op, lanes)                                                                                               \
   __mc_arm_binary(name, __builtin_bit_cast(V, op(__builtin_bit_cast(int8x16_t, a), __builtin_bit_cast(int8x16_t, b), lanes)))
 __mc_arm_fp_extrema(__builtin_aarch64_fmin_nanv4sf, __builtin_neon_vminq_v, 41)
-__mc_arm_fp_extrema(__builtin_aarch64_fmin_nanv2df, __builtin_neon_vminq_v, 42)
-__mc_arm_fp_extrema(__builtin_aarch64_fmax_nanv4sf, __builtin_neon_vmaxq_v, 41)
-__mc_arm_fp_extrema(__builtin_aarch64_fmax_nanv2df, __builtin_neon_vmaxq_v, 42)
+    __mc_arm_fp_extrema(__builtin_aarch64_fmin_nanv2df, __builtin_neon_vminq_v, 42)
+        __mc_arm_fp_extrema(__builtin_aarch64_fmax_nanv4sf, __builtin_neon_vmaxq_v, 41)
+            __mc_arm_fp_extrema(__builtin_aarch64_fmax_nanv2df, __builtin_neon_vmaxq_v, 42)
 #undef __mc_arm_fp_extrema
 
-[[gnu::always_inline]] static inline __Int8x16_t
-__builtin_aarch64_uminv16qi(__Int8x16_t a, __Int8x16_t b) noexcept
+                [[gnu::always_inline]] static inline __Int8x16_t __builtin_aarch64_uminv16qi(__Int8x16_t a, __Int8x16_t b) noexcept
 {
   return (__Int8x16_t)__builtin_elementwise_min((uint8x16_t)a, (uint8x16_t)b);
 }

@@ -384,34 +384,29 @@ svd3(const mat<F, 3, 3> &A) noexcept
   return r;
 }
 
-__micron_math_precise_begin
-namespace detail
+__micron_math_precise_begin namespace detail
 {
-template<ieee754_floating F>
-inline bool
-valid_storage(const dynmat<F> &a) noexcept
-{
-  return !a.rows || !a.cols || (a.ld >= a.cols && a.rows <= a.size() / a.ld && a.data());
-}
+  template<ieee754_floating F> inline bool valid_storage(const dynmat<F> &a) noexcept
+  {
+    return !a.rows || !a.cols || (a.ld >= a.cols && a.rows <= a.size() / a.ld && a.data());
+  }
 
-// Compare a / scale with best / base without losing the pivot decision when
-// both products overflow or both round to the same subnormal.
-template<ieee754_floating F>
-inline bool
-larger_scaled_pivot(F a, F scale, F best, F base) noexcept
-{
-  if ( !a || !best ) return a > best;
-  const F left = a * base, right = best * scale;
-  if ( left != right ) return left > right;
-  if ( ieee::is_finite(left) && left >= mkbits::manip::scalbn(F(1), 1 - ieee::traits<F>::exp_bias) ) return false;
-  using mkbits::manip::ilogb;
-  using mkbits::manip::scalbn;
-  if ( !ieee::is_finite(a) || !ieee::is_finite(best) ) return a > best;
-  const int p = ilogb(a), q = ilogb(scale), r = ilogb(best), t = ilogb(base);
-  const int distance = (p - q) - (r - t);
-  if ( distance < -1 || distance > 1 ) return distance > 0;
-  return scalbn(a, distance - p) * scalbn(base, -t) > scalbn(best, -r) * scalbn(scale, -q);
-}
+  // Compare a / scale with best / base without losing the pivot decision when
+  // both products overflow or both round to the same subnormal.
+  template<ieee754_floating F> inline bool larger_scaled_pivot(F a, F scale, F best, F base) noexcept
+  {
+    if ( !a || !best ) return a > best;
+    const F left = a * base, right = best * scale;
+    if ( left != right ) return left > right;
+    if ( ieee::is_finite(left) && left >= mkbits::manip::scalbn(F(1), 1 - ieee::traits<F>::exp_bias) ) return false;
+    using mkbits::manip::ilogb;
+    using mkbits::manip::scalbn;
+    if ( !ieee::is_finite(a) || !ieee::is_finite(best) ) return a > best;
+    const int p = ilogb(a), q = ilogb(scale), r = ilogb(best), t = ilogb(base);
+    const int distance = (p - q) - (r - t);
+    if ( distance < -1 || distance > 1 ) return distance > 0;
+    return scalbn(a, distance - p) * scalbn(base, -t) > scalbn(best, -r) * scalbn(scale, -q);
+  }
 }      // namespace detail
 
 template<ieee754_floating F, usize N> struct lu_pivot_result {
@@ -560,11 +555,12 @@ lu_pivot(const dynmat<F> &A) noexcept
   }
   return r;
 }
+
 __micron_math_precise_end
 
-template<ieee754_floating F, usize N>
-inline void
-lu_solve(const lu_pivot_result<F, N> &lu, vec<F, N> &x_inout) noexcept
+    template<ieee754_floating F, usize N>
+    inline void
+    lu_solve(const lu_pivot_result<F, N> &lu, vec<F, N> &x_inout) noexcept
 {
   vec<F, N> b{};
   for ( usize i = 0; i < N; ++i ) b.data[i] = x_inout.data[lu.perm[i]];
@@ -605,8 +601,7 @@ lu_solve(const lu_pivot_result_dyn<F> &lu, dynvec<F> &x_inout) noexcept
 
 namespace detail
 {
-__micron_math_precise_begin
-template<ieee754_floating F, typename Matrix>
+__micron_math_precise_begin template<ieee754_floating F, typename Matrix>
 inline F
 diagonal_product(const Matrix &lu, usize n, int sign) noexcept
 {
@@ -629,6 +624,7 @@ diagonal_product(const Matrix &lu, usize n, int sign) noexcept
   constexpr int bound = 2 * ieee::traits<F>::exp_bias;
   return scalbn(product, exponent > bound ? bound : exponent < -bound ? -bound : int(exponent));
 }
+
 __micron_math_precise_end
 }      // namespace detail
 
@@ -801,8 +797,7 @@ template<ieee754_floating F, usize N> struct lu_full_result {
   usize rank;
 };
 
-__micron_math_precise_begin
-template<ieee754_floating F, usize N>
+__micron_math_precise_begin template<ieee754_floating F, usize N>
 [[nodiscard]] inline lu_full_result<F, N>
 lu_pivot_full(const mat<F, N, N> &A, F tol = F(0)) noexcept
 {
@@ -946,11 +941,12 @@ lu_pivot_full(const dynmat<F> &A, F tol = F(0)) noexcept
   }
   return r;
 }
+
 __micron_math_precise_end
 
-template<ieee754_floating F, usize N>
-[[nodiscard]] inline vec<F, N>
-lu_full_solve(const lu_full_result<F, N> &lu, const vec<F, N> &b) noexcept
+    template<ieee754_floating F, usize N>
+    [[nodiscard]] inline vec<F, N>
+    lu_full_solve(const lu_full_result<F, N> &lu, const vec<F, N> &b) noexcept
 {
   // y = P_r * b
   vec<F, N> y{};
@@ -1579,8 +1575,7 @@ namespace detail
 {
 // The reciprocal 1-norm condition number is invariant under uniform scaling.
 // Leave enough exponent range in the inverse for subnormal reciprocals.
-__micron_math_precise_begin
-template<ieee754_floating F, typename Matrix>
+__micron_math_precise_begin template<ieee754_floating F, typename Matrix>
 inline F
 scaled_rcond(const Matrix &input, usize n) noexcept
 {
@@ -1596,8 +1591,7 @@ scaled_rcond(const Matrix &input, usize n) noexcept
   const int shift = ieee::traits<F>::mant_bits + 3 - mkbits::manip::ilogb(peak);
   Matrix scaled(input);
   for ( usize i = 0; i < n; ++i )
-    for ( usize j = 0; j < n; ++j )
-      scaled.at(i, j) = mkbits::manip::scalbn(input.at(i, j), shift);
+    for ( usize j = 0; j < n; ++j ) scaled.at(i, j) = mkbits::manip::scalbn(input.at(i, j), shift);
   const auto inverse = inv(scaled);
   if ( inverse.singular ) return F(0);
   const auto norm_one = [n](const Matrix &matrix) {
@@ -1613,6 +1607,7 @@ scaled_rcond(const Matrix &input, usize n) noexcept
   const F reciprocal = norm_one(inverse.X);
   return reciprocal ? (F(1) / reciprocal) / norm_one(scaled) : F(0);
 }
+
 __micron_math_precise_end
 }      // namespace detail
 

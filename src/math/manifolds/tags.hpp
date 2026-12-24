@@ -14,32 +14,23 @@ namespace math
 namespace manifolds
 {
 
-struct manifold_tag {
-};
+struct manifold_tag { };
 
-struct euclidean_tag: manifold_tag {
-};
+struct euclidean_tag: manifold_tag { };
 
-struct lie_group_tag: manifold_tag {
-};
+struct lie_group_tag: manifold_tag { };
 
-struct sphere_tag: manifold_tag {
-};
+struct sphere_tag: manifold_tag { };
 
-struct torus_tag: manifold_tag {
-};
+struct torus_tag: manifold_tag { };
 
-struct stiefel_tag: manifold_tag {
-};
+struct stiefel_tag: manifold_tag { };
 
-struct grassmann_tag: manifold_tag {
-};
+struct grassmann_tag: manifold_tag { };
 
-struct spd_tag: manifold_tag {
-};
+struct spd_tag: manifold_tag { };
 
-struct hyperbolic_tag: manifold_tag {
-};
+struct hyperbolic_tag: manifold_tag { };
 
 template<typename M> struct traits;
 

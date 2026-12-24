@@ -77,7 +77,7 @@ public:
   unique_lock &
   operator=(unique_lock &&o)
   {
-    if ( this == &o ) return *this;         // self-move must not discard our own lock
+    if ( this == &o ) return *this;                              // self-move must not discard our own lock
     if ( rptr && mtx ) __impl::__guard_release(*mtx, rptr);      // release the lock we currently hold before taking over o's
     mtx = o.mtx;
     rptr = o.rptr;

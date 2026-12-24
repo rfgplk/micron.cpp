@@ -90,14 +90,12 @@ __safe_min_n2() noexcept
 #if defined(__FAST_MATH__)
 __micron_math_precise_begin
 #endif
-namespace detail
+    namespace detail
 {
-template<ieee754_floating T>
-[[nodiscard]] inline constexpr T
-quaternion_scale(T x, T y, T z, T w) noexcept
-{
-  return math::fmax(math::fmax(math::fabs(x), math::fabs(y)), math::fmax(math::fabs(z), math::fabs(w)));
-}
+  template<ieee754_floating T> [[nodiscard]] inline constexpr T quaternion_scale(T x, T y, T z, T w) noexcept
+  {
+    return math::fmax(math::fmax(math::fabs(x), math::fabs(y)), math::fmax(math::fabs(z), math::fabs(w)));
+  }
 }      // namespace detail
 
 template<ieee754_floating T> struct alignas(micron::math::vec_align_v<T, 4>) quaternion {
@@ -206,9 +204,9 @@ template<ieee754_floating T> struct alignas(micron::math::vec_align_v<T, 4>) qua
 __micron_math_precise_end
 #endif
 
-template<ieee754_floating T>
-[[nodiscard, gnu::always_inline]] inline constexpr quaternion<T>
-identity() noexcept
+    template<ieee754_floating T>
+    [[nodiscard, gnu::always_inline]] inline constexpr quaternion<T>
+    identity() noexcept
 {
   return quaternion<T>::identity();
 }
@@ -302,9 +300,9 @@ conjugate(const quaternion<T> &q) noexcept
 #if defined(__FAST_MATH__)
 __micron_math_precise_begin
 #endif
-template<ieee754_floating T>
-[[nodiscard]] inline constexpr quaternion<T>
-inverse(const quaternion<T> &q) noexcept
+    template<ieee754_floating T>
+    [[nodiscard]] inline constexpr quaternion<T>
+    inverse(const quaternion<T> &q) noexcept
 {
   [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   const T n2 = q.squared_norm();
@@ -323,9 +321,9 @@ inverse(const quaternion<T> &q) noexcept
 __micron_math_precise_end
 #endif
 
-template<ieee754_floating T>
-[[nodiscard, gnu::always_inline]] inline constexpr quaternion<T>
-inverse_unit(const quaternion<T> &q) noexcept
+    template<ieee754_floating T>
+    [[nodiscard, gnu::always_inline]] inline constexpr quaternion<T>
+    inverse_unit(const quaternion<T> &q) noexcept
 {
   return conjugate<T>(q);
 }

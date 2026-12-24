@@ -1565,7 +1565,7 @@ __micron_diagnostic_push __micron_diagnostic_nan
   };
 
   template<class T>
-    requires (__is_same(T, float) || __is_same(T, f32))
+    requires(__is_same(T, float) || __is_same(T, f32))
   class numeric_limits<T>
   {
   public:
@@ -1653,7 +1653,7 @@ __micron_diagnostic_push __micron_diagnostic_nan
   };
 
   template<class T>
-    requires (__is_same(T, double) || __is_same(T, f64))
+    requires(__is_same(T, double) || __is_same(T, f64))
   class numeric_limits<T>
   {
   public:

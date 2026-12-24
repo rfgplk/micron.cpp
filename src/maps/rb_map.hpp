@@ -122,8 +122,7 @@ class rb_map
     __allocator_deallocate_array<Alloc>(tree);
   }
 
-  struct __raw_bins_tag {
-  };
+  struct __raw_bins_tag { };
 
   rb_map(__raw_bins_tag, usize count) { __alloc_bins(count); }
 

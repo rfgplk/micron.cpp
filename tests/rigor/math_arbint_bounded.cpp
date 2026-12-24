@@ -19,8 +19,7 @@ using micron::math::arbuint;
 using mtest::prng;
 namespace mpn = micron::math::mpn;
 
-struct poison_allocator {
-};
+struct poison_allocator { };
 
 using PU = arbuint<256, micron::math::solver::automatic, poison_allocator>;
 using PZ = arbint<512, micron::math::solver::automatic, poison_allocator>;

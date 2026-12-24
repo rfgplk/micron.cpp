@@ -16,6 +16,7 @@
 #include "../src/math/splines/piecewise_1d.hpp"
 #include "../src/math/student.hpp"
 #include "../src/math/symbolic.hpp"
+#include "../src/vector/vector.hpp"
 #include "_math_bench.hpp"
 
 namespace
@@ -43,6 +44,16 @@ statistics_bench()
   for ( unsigned type = 1; type <= 3; ++type )
     measure(names[type - 1], 256, [&](usize) { return st::student_test(a, b, 2, st::student_samples(type)); });
   measure("f_test[256]", 256, [&](usize) { return st::f_test(a, b); });
+  const micron::vector<f64> samples(n, -1.);
+  micron::vector<f64> result(n, 0.);
+  measure("elu.container[256]", 2048, [&](usize i) {
+    activation::elu(samples, result, .5);
+    return result[i];
+  });
+  measure("leaky_relu.container[256]", 2048, [&](usize i) {
+    activation::leaky_relu(samples, result, .5);
+    return result[i];
+  });
   measure("gelu[256]", 256, [](usize i) {
     activation::gelu(y, output, n);
     return output[i];
@@ -50,6 +61,18 @@ statistics_bench()
   measure("gelu_approx[256]", 256, [](usize i) {
     activation::gelu_approx(y, output, n);
     return output[i];
+  });
+  measure("ldexp.subnormal[256]", 2048, [](usize i) {
+    for ( usize j = 0; j < n; ++j ) output[j] = micron::math::ldexp(double(y[j]), -1073);
+    return output[i];
+  });
+  measure("modf[256]", 2048, [](usize i) {
+    for ( usize j = 0; j < n; ++j ) {
+      double whole;
+      output[j] = micron::math::modf(double(y[j]), &whole);
+      output[n + j] = whole;
+    }
+    return output[i] + output[n + i];
   });
   measure("gradient[256]", 4096, [](usize i) {
     gradient(y, n, output);

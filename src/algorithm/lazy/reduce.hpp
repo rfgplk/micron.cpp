@@ -233,66 +233,60 @@ count_of(T __val)
   return __count_of_fn<T>{ __val };
 }
 
-__micron_push_options
-__micron_optimize_no_fast_math
-namespace __impl
+__micron_push_options __micron_optimize_no_fast_math namespace __impl
 {
-template<bool Mean, typename V>
-constexpr f128
-__reduce_lanes_stream(const V &__v, usize &__count) noexcept
-{
-  f64 sums[4] = {}, corrections[4] = {}, stage[4];
-  usize have = 0;
-  __count = 0;
-  micron::__impl::__wide_total wide;
-  bool promoted = false;
-  auto promote = [&] {
+  template<bool Mean, typename V> constexpr f128 __reduce_lanes_stream(const V &__v, usize &__count) noexcept
+  {
+    f64 sums[4] = {}, corrections[4] = {}, stage[4];
+    usize have = 0;
+    __count = 0;
+    micron::__impl::__wide_total wide;
+    bool promoted = false;
+    auto promote = [&] {
+      for ( usize k = 0; k < 4; ++k ) {
+        wide.add(static_cast<f128>(sums[k]));
+        wide.add(static_cast<f128>(corrections[k]));
+      }
+      promoted = true;
+    };
+    auto add = [&](usize k, f64 x) {
+      // A pull source may be single-pass. Once a lane overflows, keep the prefix and
+      // accumulate the rest at full width without starting the generator again.
+      if ( !promoted && micron::__impl::__f64_finite(sums[k] + x) ) {
+        micron::__impl::__neumaier_add(sums[k], corrections[k], x);
+        return;
+      }
+      if ( !promoted ) promote();
+      wide.add(static_cast<f128>(x));
+    };
+    __each(__v, [&](auto &&x) {
+      stage[have++] = static_cast<f64>(x);
+      if ( have == 4 ) {
+        for ( usize k = 0; k < 4; ++k ) add(k, stage[k]);
+        have = 0;
+        __count += 4;
+      }
+    });
+    __count += have;
+    for ( usize k = 0; k < have; ++k ) add(0, stage[k]);
+    if ( !__count ) return 0;
+    const usize divisor = Mean ? __count : 1;
+    if ( promoted ) return wide.get(divisor);
+    f64 acc = 0, comp = 0;
     for ( usize k = 0; k < 4; ++k ) {
-      wide.add(static_cast<f128>(sums[k]));
-      wide.add(static_cast<f128>(corrections[k]));
+      micron::__impl::__neumaier_add(acc, comp, sums[k]);
+      comp += corrections[k];
     }
-    promoted = true;
-  };
-  auto add = [&](usize k, f64 x) {
-    // A pull source may be single-pass. Once a lane overflows, keep the prefix and
-    // accumulate the rest at full width without starting the generator again.
-    if ( !promoted && micron::__impl::__f64_finite(sums[k] + x) ) {
-      micron::__impl::__neumaier_add(sums[k], corrections[k], x);
-      return;
-    }
-    if ( !promoted ) promote();
-    wide.add(static_cast<f128>(x));
-  };
-  __each(__v, [&](auto &&x) {
-    stage[have++] = static_cast<f64>(x);
-    if ( have == 4 ) {
-      for ( usize k = 0; k < 4; ++k ) add(k, stage[k]);
-      have = 0;
-      __count += 4;
-    }
-  });
-  __count += have;
-  for ( usize k = 0; k < have; ++k ) add(0, stage[k]);
-  if ( !__count ) return 0;
-  const usize divisor = Mean ? __count : 1;
-  if ( promoted ) return wide.get(divisor);
-  f64 acc = 0, comp = 0;
-  for ( usize k = 0; k < 4; ++k ) {
-    micron::__impl::__neumaier_add(acc, comp, sums[k]);
-    comp += corrections[k];
+    const f64 result = acc + comp;
+    if ( micron::__impl::__f64_finite(result) ) return static_cast<f128>(result) / static_cast<f128>(divisor);
+    promote();
+    return wide.get(divisor);
   }
-  const f64 result = acc + comp;
-  if ( micron::__impl::__f64_finite(result) ) return static_cast<f128>(result) / static_cast<f128>(divisor);
-  promote();
-  return wide.get(divisor);
-}
 
-template<typename V>
-constexpr f128
-__sum_lanes_stream(const V &v, usize &count) noexcept
-{
-  return __reduce_lanes_stream<false>(v, count);
-}
+  template<typename V> constexpr f128 __sum_lanes_stream(const V &v, usize &count) noexcept
+  {
+    return __reduce_lanes_stream<false>(v, count);
+  }
 }      // namespace __impl
 
 template<typename V>
@@ -309,32 +303,29 @@ sum_fp_into(V &&__v) noexcept
   }
 }
 
-__micron_pop_options
-namespace __impl
+__micron_pop_options namespace __impl
 {
-template<typename V>
-constexpr umax_t
-__sum_int_stream(const V &__v) noexcept
-{
-  umax_t __w = 0, __x = 0, __y = 0, __z = 0;
-  auto __i = micron::ranges::begin(__v);
-  const auto __e = micron::ranges::end(__v);
-  for ( ;; ) {
-    if ( __i == __e ) break;
-    __w += static_cast<umax_t>(*__i);
-    ++__i;
-    if ( __i == __e ) break;
-    __x += static_cast<umax_t>(*__i);
-    ++__i;
-    if ( __i == __e ) break;
-    __y += static_cast<umax_t>(*__i);
-    ++__i;
-    if ( __i == __e ) break;
-    __z += static_cast<umax_t>(*__i);
-    ++__i;
+  template<typename V> constexpr umax_t __sum_int_stream(const V &__v) noexcept
+  {
+    umax_t __w = 0, __x = 0, __y = 0, __z = 0;
+    auto __i = micron::ranges::begin(__v);
+    const auto __e = micron::ranges::end(__v);
+    for ( ;; ) {
+      if ( __i == __e ) break;
+      __w += static_cast<umax_t>(*__i);
+      ++__i;
+      if ( __i == __e ) break;
+      __x += static_cast<umax_t>(*__i);
+      ++__i;
+      if ( __i == __e ) break;
+      __y += static_cast<umax_t>(*__i);
+      ++__i;
+      if ( __i == __e ) break;
+      __z += static_cast<umax_t>(*__i);
+      ++__i;
+    }
+    return (__w + __x) + (__y + __z);
   }
-  return (__w + __x) + (__y + __z);
-}
 }      // namespace __impl
 
 template<typename V>
@@ -781,7 +772,5 @@ safe_inner_product(Other &&__o, R __init = R{})
   auto __w = __as_view(micron::forward<Other>(__o));
   return __safe_inner_product_fn<R, decltype(__w)>{ micron::move(__w), __init };
 }
-}
-;      // namespace lz
-}
-;      // namespace micron
+};      // namespace lz
+};      // namespace micron

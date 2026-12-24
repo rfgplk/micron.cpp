@@ -6,8 +6,8 @@
 
 #define MICRON_ABC_MT 1
 
-#include "../../src/pointer.hpp"
 #include "../../src/memory/pointers/hazard.hpp"
+#include "../../src/pointer.hpp"
 #include "../../src/sync/yield.hpp"
 #include "../../src/thread/thread.hpp"
 #include "../../src/thread/thread_types/auto_thread.hpp"
@@ -21,7 +21,9 @@ struct item {
   int value;
 
   explicit item(int v = 0) : value(v) { ++alive; }
+
   item(const item &other) : value(other.value) { ++alive; }
+
   ~item() { --alive; }
 };
 
