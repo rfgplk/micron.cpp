@@ -65,7 +65,7 @@ template<is_policy P = serial_allocation_policy> class allocator_retiring: publi
   {
     if ( memory == nullptr ) return;
 #if defined(__micron_sanitizer_owns_heap)
-    base::template destroy<Alignment>(memory);
+    micron::abc_allocator<byte>::dealloc_aligned(memory, Alignment);
 #else
     abc::aligned_retire(memory, Alignment);
 #endif
@@ -76,7 +76,7 @@ template<is_policy P = serial_allocation_policy> class allocator_retiring: publi
   {
     if ( memory == nullptr ) return;
 #if defined(__micron_sanitizer_owns_heap)
-    base::destroy(memory, alignment);
+    micron::abc_allocator<byte>::dealloc_aligned(memory, alignment);
 #else
     abc::aligned_retire(memory, alignment);
 #endif
