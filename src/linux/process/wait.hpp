@@ -8,6 +8,7 @@
 #include "../../errno.hpp"
 #include "../../syscall.hpp"
 #include "../sys/resource.hpp"
+#include "../sys/signal.hpp"
 
 namespace micron
 {
@@ -50,7 +51,7 @@ wifexited(int status) noexcept
 constexpr bool
 wifsignaled(int status) noexcept
 {
-  return static_cast<signed char>(((status & 0x7f) + 1) >> 1) > 0;
+  return wtermsig(status) != 0 && wtermsig(status) != 0x7f;
 }
 
 constexpr bool
@@ -123,7 +124,7 @@ wifexited(status_t status) noexcept
 constexpr bool
 wifsignaled(status_t status) noexcept
 {
-  return static_cast<signed char>(((status.status & 0x7f) + 1) >> 1) > 0;
+  return wifsignaled(status.status);
 }
 
 constexpr bool

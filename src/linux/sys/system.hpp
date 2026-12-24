@@ -122,12 +122,17 @@ set_scheduler(pid_t pid, int sched, sched_param &prio) -> i32
 inline auto
 get_affinity(pid_t pid, cpu_set_t &mask) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_sched_getaffinity, pid, sizeof(mask), &mask));
+  return sched_getaffinity(pid, sizeof(mask), mask);
 }
 
 inline auto
 set_attrs(pid_t pid, sched_attr &mask, int options) -> i32
 {
+  // Linux inspects all extension bytes up to size. The reference owns only this layout.
+  if ( mask.size > sizeof(mask) ) {
+    mask.size = sizeof(mask);
+    return -error::arguments_too_big;
+  }
   return static_cast<i32>(micron::syscall(SYS_sched_setattr, pid, &mask, options));
 }
 
@@ -146,6 +151,7 @@ set_affinity(pid_t pid, cpu_set_t &mask) -> i32
 inline auto
 get_priority(int which, pid_t pid) -> i32
 {
+  // Raw Linux priority is 20 - nice, preserving the negative errno range.
   return static_cast<i32>(micron::syscall(SYS_getpriority, which, pid));
 }
 

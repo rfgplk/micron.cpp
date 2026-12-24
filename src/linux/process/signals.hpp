@@ -7,6 +7,7 @@
 
 #include "../../type_traits.hpp"
 #include "../sys/signal.hpp"
+#include "../sys/system.hpp"
 
 #include "../../array/arrays.hpp"
 #include "../../types.hpp"
@@ -125,7 +126,7 @@ signal_name(signal sig) noexcept
 inline constexpr bool
 signal_maskable(signal sig) noexcept
 {
-  return sig != signal::kill9 && sig != signal::stop;
+  return static_cast<int>(sig) >= 1 && static_cast<int>(sig) <= 64 && sig != signal::kill9 && sig != signal::stop;
 }
 
 // does the sig produce a coredump or not
@@ -157,6 +158,7 @@ send(signal sig, posix::pid_t who = posix::getpid())
 inline auto
 send_group(signal sig, posix::pid_t pgid)
 {
+  if ( pgid < 0 || pgid == 1 ) return -error::invalid_arg;
   return posix::kill(-pgid, static_cast<int>(sig));
 }
 
@@ -232,12 +234,7 @@ inline posix::sigaction_t
 query_handler(signal sig)
 {
   posix::sigaction_t old = {};
-  posix::sigaction_t dummy = {};
-  dummy.sigaction_handler.sa_handler = reinterpret_cast<posix::sighandler_t>(1);
-  micron::posix::sigemptyset(dummy.sa_mask);
-  dummy.sa_flags = 0;
-  micron::posix::sigaction(static_cast<int>(sig), dummy, &old);
-  micron::posix::sigaction(static_cast<int>(sig), old, nullptr);
+  micron::posix::__sigaction(static_cast<int>(sig), nullptr, &old);
   return old;
 }
 
@@ -274,8 +271,7 @@ struct signal_mask_guard {
   void
   block(const posix::sigset_t &mask)
   {
-    micron::posix::sigprocmask(posix::sig_block, mask, &saved);
-    active = true;
+    if ( micron::posix::sigprocmask(posix::sig_block, mask, active ? nullptr : &saved) == 0 ) active = true;
   }
 
   void
@@ -344,13 +340,14 @@ sig_wait_for(const posix::sigset_t &set, signal &out)
 {
   int raw = 0;
   int err = micron::posix::sigwait(set, raw);
-  out = static_cast<signal>(raw);
+  if ( !err ) out = static_cast<signal>(raw);
   return err;
 }
 
 inline int
 sig_wait_for(signal sig)
 {
+  if ( !signal_maskable(sig) ) return error::invalid_arg;
   posix::sigset_t m = {};
   micron::posix::sigemptyset(m);
   micron::posix::sigaddset(m, static_cast<int>(sig));
@@ -420,24 +417,60 @@ public:
     posix::sigemptyset(__signal);
     (posix::sigaddset(__signal, (i32)sig), ...);
     if constexpr ( M ) {
-      posix::sigprocmask(posix::sig_block, __signal, &__saved_mask);      // save old mask for the dtor to restore
-      __mask_saved = true;
+      __mask_saved = posix::sigprocmask(posix::sig_block, __signal, &__saved_mask) == 0;
     }
     __sig = 0;
   }
 
-  signal_t(const signal_t &) = default;
-  signal_t(signal_t &&) = default;
-  signal_t &operator=(const signal_t &) = default;
-  signal_t &operator=(signal_t &&) = default;
+  // Copy the signal configuration. Only one object owns a saved thread mask.
+  signal_t(const signal_t &o) : __signal(o.__signal), __acts(o.__acts), __sig(o.__sig) { }
+
+  signal_t(signal_t &&o)
+      : __signal(o.__signal), __acts(micron::move(o.__acts)), __sig(o.__sig), __saved_mask(o.__saved_mask), __mask_saved(o.__mask_saved)
+  {
+    o.__mask_saved = false;
+  }
+
+  signal_t &
+  operator=(const signal_t &o)
+  {
+    if ( this == &o ) return *this;
+    if ( __mask_saved ) {
+      if ( o.__mask_saved ) {
+        // For nested blockers the intersection is the mask before either block.
+        // Leave the source active, without briefly unblocking its pending signals.
+        o.__saved_mask = posix::sigandset(__saved_mask, o.__saved_mask);
+        posix::sigprocmask(posix::sig_setmask, posix::sigorset(o.__saved_mask, o.__signal), nullptr);
+      } else {
+        posix::sigprocmask(posix::sig_setmask, __saved_mask, nullptr);
+      }
+    }
+    __mask_saved = false;
+    __signal = o.__signal;
+    __acts = o.__acts;
+    __sig = o.__sig;
+    return *this;
+  }
+
+  signal_t &
+  operator=(signal_t &&o)
+  {
+    if ( this == &o ) return *this;
+    *this = static_cast<const signal_t &>(o);
+    __saved_mask = o.__saved_mask;
+    __mask_saved = o.__mask_saved;
+    o.__mask_saved = false;
+    return *this;
+  }
 
   // mask masks the signals, to be caugh via operator()
   int
   mask(void) const
   {
     if ( !__mask_saved ) {      // remember the pre-block mask the first time so the dtor can restore it
-      __mask_saved = true;
-      return posix::sigprocmask(posix::sig_block, __signal, &__saved_mask);
+      const int rc = posix::sigprocmask(posix::sig_block, __signal, &__saved_mask);
+      __mask_saved = rc == 0;
+      return rc;
     }
     return posix::sigprocmask(posix::sig_block, __signal, nullptr);
   }
@@ -447,6 +480,7 @@ public:
   on_signal(const micron::signal s, void (*fhandler)(int))
   {
     if ( (u64)s == 0 || (u64)s >= __acts.size() ) return -1;
+    __acts[(i32)s] = {};
     __acts[(i32)s].sigaction_handler.sa_handler = fhandler;
     return posix::sigaction((i32)s, __acts[(i32)s], nullptr);
   }

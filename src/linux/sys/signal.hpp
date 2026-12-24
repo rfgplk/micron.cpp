@@ -1,3 +1,8 @@
+//  Copyright (c) 2024- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
 #include "../../errno.hpp"
@@ -34,6 +39,16 @@ restore_rt(void)
                "udf #0\n\t");
 }
 #elif defined(__micron_arch_x86)
+// i386 one-argument handlers receive a legacy signal frame even with rt_sigaction.
+[[maybe_unused]] static naked_fn
+__micron_restore_legacy(void)
+{
+  asm volatile("popl %eax\n\t"
+               "movl $119, %eax\n\t"
+               "int $0x80\n\t"
+               "ud2\n\t");
+}
+
 [[maybe_unused]] static naked_fn
 restore_rt(void)
 {
@@ -206,20 +221,13 @@ struct siginfo_t {
   } _sifields;
 };
 
-#if defined(__micron_syscall_generic)
-struct __syscall_sigaction_t {
-  sighandler_t k_sa_handler;
-  unsigned long sa_flags;
-  posix::sigset_t sa_mask;
-};
-#else
+// AArch64 reserves the restorer slot too, even when the kernel supplies the trampoline.
 struct __syscall_sigaction_t {
   sighandler_t k_sa_handler;
   unsigned long sa_flags;
   void (*sa_restorer)(void);
   posix::sigset_t sa_mask;
 };
-#endif
 
 struct sigaction_t {
   union {
@@ -247,7 +255,7 @@ sigmask(const u64 mask)
 inline constexpr int
 sigword(const int mask)
 {
-  return (mask - 1) / static_cast<int>(8 * sizeof(unsigned long));
+  return mask > 0 ? (mask - 1) / static_cast<int>(8 * sizeof(unsigned long)) : 0;
 }
 
 inline void
@@ -260,6 +268,7 @@ sigemptyset(posix::sigset_t &set)
 inline void
 sigfillset(posix::sigset_t &set)
 {
+  sigemptyset(set);
   auto cnt = __sigwords;
   while ( --cnt >= 0 ) set.__val[cnt] = ~0UL;
 }
@@ -276,7 +285,7 @@ sigisemptyset(const posix::sigset_t &set)
 inline posix::sigset_t
 sigandset(const posix::sigset_t &a, const posix::sigset_t &b)
 {
-  posix::sigset_t ret;
+  posix::sigset_t ret{};
   auto cnt = __sigwords;
   while ( --cnt >= 0 ) ret.__val[cnt] = a.__val[cnt] & b.__val[cnt];
   return ret;
@@ -285,7 +294,7 @@ sigandset(const posix::sigset_t &a, const posix::sigset_t &b)
 inline posix::sigset_t
 sigorset(const posix::sigset_t &a, const posix::sigset_t &b)
 {
-  posix::sigset_t ret;
+  posix::sigset_t ret{};
   auto cnt = __sigwords;
   while ( --cnt >= 0 ) ret.__val[cnt] = a.__val[cnt] | b.__val[cnt];
   return ret;
@@ -294,6 +303,7 @@ sigorset(const posix::sigset_t &a, const posix::sigset_t &b)
 inline int
 sigismember(const posix::sigset_t &a, int sig)
 {
+  if ( sig < 1 || sig > 64 ) return -1;
   unsigned long int mask = sigmask(static_cast<u64>(sig));
   int word = sigword(sig);
   return a.__val[word] & mask ? 1 : 0;
@@ -302,6 +312,7 @@ sigismember(const posix::sigset_t &a, int sig)
 inline void
 sigaddset(posix::sigset_t &a, int sig)
 {
+  if ( sig < 1 || sig > 64 ) return;
   unsigned long int mask = sigmask(static_cast<u64>(sig));
   int word = sigword(sig);
   a.__val[word] |= mask;
@@ -310,6 +321,7 @@ sigaddset(posix::sigset_t &a, int sig)
 inline void
 sigdelset(posix::sigset_t &a, int sig)
 {
+  if ( sig < 1 || sig > 64 ) return;
   unsigned long int mask = sigmask(static_cast<u64>(sig));
   int word = sigword(sig);
   a.__val[word] &= ~mask;
@@ -323,44 +335,54 @@ constexpr usize __sig_syscall_size = __kernel_sigset_bytes;      // size_t-typed
 inline int
 sigprocmask(int how, const posix::sigset_t &set, posix::sigset_t *old)
 {
-  return static_cast<int>(micron::syscall(SYS_rt_sigprocmask, how, &set, old, __sig_syscall_size));
+  int rc = static_cast<int>(micron::syscall(SYS_rt_sigprocmask, how, &set, old, __sig_syscall_size));
+  if ( rc == 0 && old )
+    for ( int i = __sigwords; i < __sigsize; ++i ) old->__val[i] = 0;
+  return rc;
 }
 
 inline int
-sigaction(int sig, const sigaction_t &action, sigaction_t *old)
+__sigaction(int sig, const sigaction_t *action, sigaction_t *old)
 {
-  __syscall_sigaction_t __system_action = {};
-  __syscall_sigaction_t __system_oldaction = {};
-
-  __system_action.k_sa_handler = action.sigaction_handler.sa_handler;
-  micron::voidcpy(&__system_action.sa_mask, &action.sa_mask, sizeof(posix::sigset_t));
-  __system_action.sa_flags = (u32)action.sa_flags;
-#if !defined(__micron_syscall_generic) && !defined(__micron_arch_arm32)
-  // WARNING: amd64/i386 have no kernel-provided default restorer, so a userspace SA_RESTORER
-  // trampoline is mandatory; arm32 (and arm64) GET a kernel restorer via the sigpage/vDSO;
-  // installing a user Thumb restorer there is BROKEN
-  __system_action.sa_flags |= 0x04000000;      // SA_RESTORER
-  __system_action.sa_restorer = &restore_rt;
-#endif
-  // restorer
-  int result
-      = static_cast<int>(micron::syscall(SYS_rt_sigaction, sig, &__system_action, old ? &__system_oldaction : nullptr, __sig_syscall_size));
-  if ( old && result >= 0 ) {
-    old->sigaction_handler.sa_handler = __system_oldaction.k_sa_handler;
-    micron::voidcpy(&old->sa_mask, &__system_oldaction.sa_mask, sizeof(posix::sigset_t));
-    old->sa_flags = static_cast<u32>(__system_oldaction.sa_flags);
-#if !defined(__micron_syscall_generic)
-    old->sa_restorer = __system_action.sa_restorer;
+  __syscall_sigaction_t act{}, prev{};
+  if ( action ) {
+    micron::voidcpy(&act.k_sa_handler, &action->sigaction_handler, sizeof(sighandler_t));
+    micron::voidcpy(&act.sa_mask, &action->sa_mask, __sig_syscall_size);
+    act.sa_flags = action->sa_flags;
+#if defined(__micron_arch_x86_any)
+    act.sa_flags |= 0x04000000;      // SA_RESTORER
+#if defined(__micron_arch_x86)
+    act.sa_restorer = (act.sa_flags & sa_siginfo) ? &restore_rt : &__micron_restore_legacy;
 #else
-    old->sa_restorer = nullptr;
+    act.sa_restorer = &restore_rt;
 #endif
+#else
+    if ( act.sa_flags & 0x04000000 ) act.sa_restorer = action->sa_restorer;
+#endif
+  }
+  int result = static_cast<int>(micron::syscall(SYS_rt_sigaction, sig, action ? &act : nullptr, old ? &prev : nullptr, __sig_syscall_size));
+  if ( old && result >= 0 ) {
+    micron::voidcpy(&old->sigaction_handler, &prev.k_sa_handler, sizeof(sighandler_t));
+    old->sa_mask = prev.sa_mask;
+    old->sa_flags = static_cast<u32>(prev.sa_flags);
+    old->sa_restorer = prev.sa_restorer;
   }
   return result;
 }
 
 inline int
+sigaction(int sig, const sigaction_t &action, sigaction_t *old)
+{
+  return __sigaction(sig, &action, old);
+}
+
+inline int
 sigwait(const posix::sigset_t &set, int &sig)
 {
+  auto waitable = set;
+  sigdelset(waitable, sig_kill);
+  sigdelset(waitable, sig_stop);
+  if ( sigisemptyset(waitable) ) return error::invalid_arg;
   siginfo_t info = {};
   long ret = 0;
   do {
@@ -390,7 +412,10 @@ sigaltstack(const stack_t *ss, stack_t *old_ss)
 inline int
 sigpending(posix::sigset_t &set)
 {
-  return static_cast<int>(micron::syscall(SYS_rt_sigpending, &set, __sig_syscall_size));
+  int rc = static_cast<int>(micron::syscall(SYS_rt_sigpending, &set, __sig_syscall_size));
+  if ( rc == 0 )
+    for ( int i = __sigwords; i < __sigsize; ++i ) set.__val[i] = 0;
+  return rc;
 }
 
 inline int
@@ -406,7 +431,11 @@ sigqueue(posix::pid_t pid, int sig, const sigval_t &value)
   info.si_signo = sig;
   info.si_code = -1;      // SI_QUEUE
   info._sifields._rt.si_pid = static_cast<posix::pid_t>(micron::syscall(SYS_getpid));
+#if defined(__micron_arch_width_32)
+  info._sifields._rt.si_uid = static_cast<posix::uid_t>(micron::syscall(SYS_getuid32));
+#else
   info._sifields._rt.si_uid = static_cast<posix::uid_t>(micron::syscall(SYS_getuid));
+#endif
   info._sifields._rt.si_sigval = value;
   return static_cast<int>(micron::syscall(SYS_rt_sigqueueinfo, pid, sig, &info));
 }

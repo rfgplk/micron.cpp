@@ -4,6 +4,7 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
+#include "../../errno.hpp"
 #include "../../syscall.hpp"
 #include "../../types.hpp"
 #include "../sys/types.hpp"
@@ -239,15 +240,22 @@ timerfd_gettime(i32 fd, itimerspec_t &cur)
 inline i32
 timer_create(clockid_t clockid, sigevent_t *sevp, timer_t &timerid)
 {
-  timerid = nullptr;
-  return static_cast<i32>(micron::syscall(SYS_timer_create, clockid, sevp, &timerid));
+  // Linux copies a full 64-byte sigevent and writes a kernel int timer ID.
+  struct {
+    sigevent_t event;
+    byte pad[64 - sizeof(sigevent_t)];
+  } kernel_event{};
+  if ( sevp ) kernel_event.event = *sevp;
+  i32 id = 0;
+  const auto r = static_cast<i32>(micron::syscall(SYS_timer_create, clockid, sevp ? &kernel_event : nullptr, &id));
+  timerid = r < 0 ? nullptr : reinterpret_cast<timer_t>(static_cast<uintptr_t>(id));
+  return r;
 }
 
 inline i32
 timer_create(clockid_t clockid, timer_t &timerid)
 {
-  timerid = nullptr;
-  return static_cast<i32>(micron::syscall(SYS_timer_create, clockid, nullptr, &timerid));
+  return timer_create(clockid, nullptr, timerid);
 }
 
 inline i32
@@ -309,13 +317,17 @@ alarm(u32 seconds)
 #else
   itimerval_t nv{};
   itimerval_t ov{};
+#if defined(__micron_arch_width_32)
+  if ( seconds > 0x7fffffffu ) seconds = 0x7fffffffu;
+#endif
   nv.it_value.tv_sec = static_cast<decltype(nv.it_value.tv_sec)>(seconds);
   nv.it_value.tv_usec = 0;
   nv.it_interval.tv_sec = 0;
   nv.it_interval.tv_usec = 0;
   if ( setitimer(itimer_real, nv, &ov) < 0 ) return 0;
   u32 rem = static_cast<u32>(ov.it_value.tv_sec);
-  if ( ov.it_value.tv_usec != 0 ) ++rem;
+  // Match Linux alarm_setitimer's rounding, including a pending subsecond alarm.
+  if ( (!rem && ov.it_value.tv_usec) || ov.it_value.tv_usec >= 500000 ) ++rem;
   return rem;
 #endif
 }
@@ -323,10 +335,14 @@ alarm(u32 seconds)
 inline i32
 clock_getcpuclockid(posix::pid_t pid, clockid_t &clc)
 {
-  clc = static_cast<clockid_t>(((~static_cast<u32>(pid)) << 3) | 2u);
+  // The encoded clock ID must remain negative. Reject IDs that would alias a different clock.
+  if ( pid < 0 || static_cast<u32>(pid) > 0x0fffffffu ) return error::no_process;
+  const auto id = static_cast<clockid_t>(((~static_cast<u32>(pid)) << 3) | 2u);
   timespec_t probe;
-  long r = micron::syscall(__sys_clock_gettime, clc, &probe);
+  const long r = micron::syscall(__sys_clock_gettime, id, &probe);
+  if ( r == -error::invalid_arg ) return error::no_process;
   if ( r != 0 ) return static_cast<i32>(-r); /* return positive errno */
+  clc = id;
   return 0;
 }
 
@@ -334,8 +350,11 @@ inline u64
 timerfd_read(i32 fd)
 {
   u64 count = 0;
-  micron::syscall(SYS_read, fd, &count, sizeof(count));
-  return count;
+  long r;
+  do {
+    r = micron::syscall(SYS_read, fd, &count, sizeof(count));
+  } while ( r == -error::interrupted );
+  return r == static_cast<long>(sizeof(count)) ? count : 0;
 }
 
 // legacy wall-clock
