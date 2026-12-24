@@ -399,6 +399,7 @@ template<__nr_t __nr_Base = 0> struct amd64_syscalls {
     static constexpr __nr_t file_setattr = __nr_Base + 469;
     static constexpr __nr_t listns = __nr_Base + 470;
     static constexpr __nr_t rseq_slice_yield = __nr_Base + 471;
+    static constexpr __nr_t fchroot = __nr_Base + 472;
   };
 };
 
@@ -775,3 +776,4 @@ inline constexpr __nr_t SYS_file_getattr = amd64_native::nr::file_getattr;
 inline constexpr __nr_t SYS_file_setattr = amd64_native::nr::file_setattr;
 inline constexpr __nr_t SYS_listns = amd64_native::nr::listns;
 inline constexpr __nr_t SYS_rseq_slice_yield = amd64_native::nr::rseq_slice_yield;
+inline constexpr __nr_t SYS_fchroot = amd64_native::nr::fchroot;
