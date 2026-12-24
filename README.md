@@ -61,19 +61,16 @@ Run `python3 scripts/provision_externals.py` from the repository root before usi
 
 ###### the Duck build tool
 
-The authoritative build tool for micron (and micron powered projects) is `duck`. Duck itself is a no-build tool, inspired by Alexey Kutepov's (better known as Tsoding) nob idea. Duck does not read any build files (except for .duck batch command files), instead it orchestrates and marshalls compiler flags directly to the compiler.
+Duck reads the build and test commands in [duckfiles/](duckfiles/). From the repository root, build Duck and run the local checks.
 
-To build it run:
+```bash
+sh scripts/bootstap_duck.sh
+bin/duck batch duckfiles/build.duck
+bin/duck batch duckfiles/test.duck
+```
 
-`sh scripts/bootstap_duck.sh` 
-
-or
-
-`/usr/bin/g++ -std=c++26 -Ofast -fmodulo-sched -fmodulo-sched-allow-regmoves -fgcse-sm -fgcse-las -march=native -ffreestanding -nostdlib -nostdlib++ -fno-stack-protector -fexceptions -frtti -fasynchronous-unwind-tables -D__micron_eh -Wl,--eh-frame-hdr -m64 -Wall -Wextra -Wpedantic -Wno-variadic-macros -Wno-inline -fext-numeric-literals -Wno-odr -Wno-lto-type-mismatch -fdiagnostics-color=always -fconcepts-diagnostics-depth=2 tools/src/main.cc ./start/start.s ./start/start.cpp ./start/eh_runtime.cpp -I./src -L./libs/ -o bin/duck`
-
-and then compile any one of our examples tests, ie:
-
-`duck run tests/rigor/vector.cpp`
+The build links hosted and freestanding examples. The default tests run the short smoke suite.
+Use `bin/duck splat duckfiles/build.duck` to see the compiler commands.
 
 ###### amd64 / x86_64 / i386 (x86)
 
@@ -95,15 +92,16 @@ For browser integration and build profiles, see the [WebAssembly reference](docs
 
 ###### Freestanding builds
  
-For freestanding Linux builds, `scripts/install_start.py` copies the startup files, including `_start`, to `/usr/src/mc_start`.
-
-Neither the path nor the `sudo` is mandatory: `install_start.py <dir>` takes a destination, and duck finds the crt via `--start <dir>`, else `$MICRON_START`, else `/usr/src/mc_start`. To build straight out of a clone with no install at all, use `duck build x.cpp -k --start ./start -i .` -- the `-i .` matters, because the crt sources pull `<micron/...>` off the include path and the repo-root `micron -> src` symlink is what resolves it in-tree.
+The manifests select this checkout’s CRT with `--start ./start` and resolve `<micron/...>` through
+the root `micron` symlink. Use `-k` for freestanding Linux or `-ke` to include exception handling.
 
 ```bash
-/usr/bin/g++ -std=c++26 -Ofast -march=native -fmodulo-sched -fmodulo-sched-allow-regmoves -fgcse-sm -fgcse-las -ffreestanding -nostdlib -nostdlib++ -fno-stack-protector -fno-exceptions -fno-rtti -m64 -Wall -Wextra -Wpedantic -Wno-variadic-macros -Wno-inline -flto=8 -Wno-odr -Wno-lto-type-mismatch -Wno-variadic-macros -Wno-inline tools/src/main.cc /usr/src/mc_start/start.s /usr/src/mc_start/start.cpp -I./src -L./libs/ -o bin/duck
+bin/duck build examples/array.cpp -k --start ./start -i . -i src
+bin/duck batch duckfiles/freestanding.duck
 ```
 
-This installation guide serves only as a rough suggestion, exact paths may depend on your use case and configuration.
+For an installed CRT use `scripts/install_start.py [dir]`. Duck looks for the CRT in the explicit
+`--start` directory, then `$MICRON_START`, then `/usr/src/mc_start`.
 
 ###### GCC and Clang
 
@@ -112,7 +110,7 @@ warning, LTO, freestanding, and cross-compilation flags are translated to Clang 
 
 ```bash
 CXX=clang++ sh scripts/bootstap_duck.sh
-duck compile examples/ --clang -O2 -o bin/examples-clang
+bin/duck compile examples/ --clang -O2 -i . -i src -o bin/examples-clang
 ```
 
 The Linux compile matrices are compiler-specific. The Clang matrix covers amd64, i386, ARMv7,
@@ -130,11 +128,11 @@ micron's x86 floor is **SSE2**, it runs on any amd64 CPU, back to 2003.
 Tiers are natively dispatched via `duck --isa`:
 
 ```bash
-duck compile src/ --x86 --isa base    # -march=x86-64      SSE2                  any x86-64 (2003+)
-duck compile src/ --x86 --isa v2      # -march=x86-64-v2   +SSE4.2, POPCNT       Nehalem  (2008+)
-duck compile src/ --x86 --isa v3      # -march=x86-64-v3   +AVX2, BMI1/2, FMA    Haswell  (2013+)
-duck compile src/ --x86 --isa v4      # -march=x86-64-v4   +AVX-512              Skylake-X (2017+)
-duck compile src/ --x86               # -march=native (default) -- whatever this box is
+bin/duck compile tests/compiletests/ --raw-obj -i . -i src -i tests --x86 --isa base    # -march=x86-64      SSE2                  any x86-64 (2003+)
+bin/duck compile tests/compiletests/ --raw-obj -i . -i src -i tests --x86 --isa v2      # -march=x86-64-v2   +SSE4.2, POPCNT       Nehalem  (2008+)
+bin/duck compile tests/compiletests/ --raw-obj -i . -i src -i tests --x86 --isa v3      # -march=x86-64-v3   +AVX2, BMI1/2, FMA    Haswell  (2013+)
+bin/duck compile tests/compiletests/ --raw-obj -i . -i src -i tests --x86 --isa v4      # -march=x86-64-v4   +AVX-512              Skylake-X (2017+)
+bin/duck compile tests/compiletests/ --raw-obj -i . -i src -i tests --x86               # -march=native (default) -- whatever this box is
 ```
 
 The invariant is that **no function emits an instruction its build flags did not authorize**, so an
@@ -213,7 +211,10 @@ To build it you need to pass `-freflection` + `-std=c++26`, have at least gcc 16
 
 ##### Code Coverage & Validation
 
-The micron library has an extensive testing suite located at `tests/`. As of 1.9, it's approaching near 100% code coverage, as well as providing extensive fuzzing and cross-validation suites. 
+See the [test guide](tests/README.md) for smoke, deterministic fuzz, sanitizer, runtime and
+cross-compiler suites. For a single test, run
+`bin/duck test tests/rigor/vector.cpp -i . -i src -i tests --timeout 120`. Duck grades an
+executable exit code of 1 as a pass and returns 0 when the suite succeeds.
 
 ###### Conformance with the STL
 
