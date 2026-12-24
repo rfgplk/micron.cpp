@@ -1,4 +1,4 @@
-# Known Issues (as of 2026-08-14)
+# Known Issues
 
 ## Hashing
 
@@ -22,12 +22,9 @@
 
 ## Known-failing tests
 
-- **An ASAN-detected error grades as PASS.** AddressSanitizer's default error exit code is `1`, and `1` is exactly snowball's success sentinel (`tools/src/recipes/gnu/qemu.hh`)
-
 `tests/rigor/FAILING.md` is the current baseline of rigor tests that fail on a stock amd64 hosted
 run
 
-- `tests/rigor/memcmp.cpp` and `tests/rigor/memory.cpp` do not link
 - **`tests/rigor/rigor_algo_core_imperative.cpp` returns 6 FAIL (require) on `--arm`**, in the
 
 ## Building / optimizations
@@ -35,7 +32,6 @@ run
 - `src/__special/compare` hosted build uses libstdc++'s real `<compare>` rather than declaring the comparison categories itself. `<compare>` is not a leaf; libstdc++'s `<bits/stl_iterator.h>` uses it for `three_way_comparable_with`; freestanding self-hosts
 - under `-Ofast`/`-ffast-math` + LTO, `micron::numeric_limits<F>::max()` / `-max()` / `infinity()` can constant-fold to 0/-0 when used as a sentinel
 - `[[gnu::flatten]]` transitively inlines all fns and blows up LTO compile time
-- the `-flto` flag is still mandatory under ASan testing
 - `-DMICRON_ABCMALLOC_DISABLE_STD` **does not build**
 - **ASan still cannot see container out-of-bounds**, only double-free/UAF
   `allocator_types/serial_allocator.hpp:32` rounds every request through

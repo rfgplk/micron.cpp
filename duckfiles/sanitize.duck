@@ -1,4 +1,6 @@
 # Hosted bounds, lifetime, algorithm and SIMD checks with ASan and UBSan.
+test tests/build/sanitizer_env.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 120 -o bin/sanitize/clang
+test tests/build/sanitizer_env.cpp --gcc -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 120 -o bin/sanitize/gcc
 test tests/rigor/simd_bitwise.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
 test tests/rigor/simd_find_lanes.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
 test tests/rigor/rigor_algo_search.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize

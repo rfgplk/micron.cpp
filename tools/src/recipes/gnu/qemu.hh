@@ -109,11 +109,68 @@ run_command(const config_t &conf)
   return command;
 }
 
-template<bool Wait = mc::exec_wait>
+// Snowball uses 1 for success. Sanitizer runtimes can also use 1 for a
+// diagnostic, so set a distinct exit code in the graded child only.
+template<bool Wait>
+inline mc::status_t
+__sanitized_test(const config_t &conf)
+{
+  const char *names[] = { "ASAN_OPTIONS", "UBSAN_OPTIONS", "LSAN_OPTIONS", "TSAN_OPTIONS" };
+  const bool active[] = { conf.asan, conf.ubsan, conf.lsan || conf.asan, conf.tsan };
+  mc::string settings[4];
+  mc::vector<char *> env;
+  for ( char **v = environ; v && *v; ++v ) {
+    bool replace = false;
+    for ( usize i = 0; i < 4; ++i ) {
+      if ( !active[i] ) continue;
+      usize j = 0;
+      while ( names[i][j] && names[i][j] == (*v)[j] ) ++j;
+      if ( !names[i][j] && (*v)[j] == '=' ) replace = true;
+    }
+    if ( !replace ) env.push_back(*v);
+  }
+  for ( usize i = 0; i < 4; ++i ) {
+    if ( !active[i] ) continue;
+    auto &s = settings[i];
+    s += names[i];
+    s += '=';
+    if ( const char *old = mc::env_get(names[i]); old && *old ) {
+      s += old;
+      s += ':';
+    }
+    if ( i != 2 ) s += "halt_on_error=1:";
+    s += "exitcode=97";
+    env.push_back(const_cast<char *>(s.c_str()));
+  }
+  env.push_back(nullptr);
+
+  const emu_t emu = emulator_for(conf);
+  char *args[5]{};
+  usize n = 0;
+  if ( emu.qemu ) {
+    args[n++] = const_cast<char *>(emu.qemu);
+    args[n++] = const_cast<char *>("-L");
+    args[n++] = const_cast<char *>(emu.sysroot);
+  }
+  args[n] = const_cast<char *>(conf.target_out.c_str());
+  mc::status_t st{};
+  if ( mc::spawn(st.pid, args[0], args, &env[0]) || st.pid <= 0 ) {
+    st.pid = -1;
+    st.status = mc::w_exitcode(127, 0);
+  } else if constexpr ( Wait ) {
+    if ( mc::waitpid(st) < 0 ) st.status = mc::w_exitcode(127, 0);
+  }
+  return st;
+}
+
+template<bool Wait = mc::exec_wait, bool Graded = false>
 inline mc::status_t
 run_target(const config_t &conf)
 {
   __suppress_core_dumps();
+  if constexpr ( Graded ) {
+    if ( conf.arch != __arch::wasm32 && (conf.asan || conf.ubsan || conf.tsan || conf.lsan) ) return __sanitized_test<Wait>(conf);
+  }
   if ( conf.arch == __arch::wasm32 ) {
     string_type node{ "/usr/bin/node" };
     string_type command = run_command(conf);
@@ -137,18 +194,24 @@ run_target(const config_t &conf)
 inline constexpr int __snowball_pass = 1;
 inline constexpr int __snowball_timeout = 124;
 
-template<bool Wait = mc::exec_wait>
+template<bool Wait = mc::exec_wait, bool Graded = false>
 inline mc::status_t
 run_target_timed(const config_t &conf)
 {
-  if ( conf.timeout == 0 ) return run_target<Wait>(conf);
+  if ( conf.timeout == 0 ) return run_target<Wait, Graded>(conf);
 
-  mc::status_t st = run_target<mc::exec_continue>(conf);      // spawn, don't block
+  mc::status_t st = run_target<mc::exec_continue, Graded>(conf);
+  if ( st.pid <= 0 ) return st;
   const auto deadline = mc::now() + static_cast<mc::fduration_t>(conf.timeout) * 1'000.0;      // now() is ms
 
   for ( ;; ) {
     int ws = 0;
-    if ( mc::wait4(st.pid, &ws, mc::wnohang, nullptr) == st.pid ) {      // exited on its own
+    const auto pid = mc::wait4(st.pid, &ws, mc::wnohang, nullptr);
+    if ( pid < 0 ) {
+      st.status = mc::w_exitcode(127, 0);
+      return st;
+    }
+    if ( pid == st.pid ) {
       st.status = ws;
       return st;
     }
