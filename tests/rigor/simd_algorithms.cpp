@@ -294,6 +294,35 @@ main()
 #endif
   sb::end_test_case();
 
+#if defined(__micron_arm_neon) && defined(__micron_arch_arm64) && !defined(__FAST_MATH__)
+  sb::test_case("AArch64 NEON extrema, reductions and absolute differences");
+  {
+    namespace arm = s::__bits;
+    volatile float nan = __builtin_nanf("");
+    const arm::float32x4_t a{ nan, 7, -0.0f, 0.0f }, b{ 5, nan, 0.0f, -0.0f };
+    const auto lo = arm::vminq_f32(a, b), hi = arm::vmaxq_f32(a, b);
+    for ( int i = 0; i < 2; ++i ) {
+      sb::require(__builtin_isnan(lo[i]) && __builtin_isnan(hi[i]));
+      sb::require(__builtin_signbit(lo[2 + i]) && !__builtin_signbit(hi[2 + i]));
+    }
+    sb::require(__builtin_isnan(arm::vminvq_f32(a)) && __builtin_isnan(arm::vmaxvq_f32(b)));
+    const arm::float64x2_t c{ nan, -0.0 }, d{ 2, 0.0 };
+    const auto lower = arm::vminq_f64(c, d), upper = arm::vmaxq_f64(d, c);
+    sb::require(__builtin_isnan(lower[0]) && __builtin_isnan(upper[0]));
+    sb::require(__builtin_signbit(lower[1]) && !__builtin_signbit(upper[1]));
+    sb::require(__builtin_isnan(arm::vminvq_f64(c)) && __builtin_isnan(arm::vmaxvq_f64(c)));
+    const arm::int32x4_t low{ -0x7fffffff - 1, 0, 0, 0 }, high{ 0x7fffffff, 0, 0, 0 };
+    sb::require(static_cast<u32>(arm::vabdq_s32(low, high)[0]) == 0xffffffffu);
+    sb::require(!__builtin_signbit(arm::vabdq_f32(a, b)[2]) && !__builtin_signbit(arm::vabdq_f64(c, d)[1]));
+    // FADDP adds adjacent pairs before combining them.
+    sb::require(arm::vaddvq_f32(arm::float32x4_t{ 0x1p30f, 1, -0x1p30f, 1 }) == 0);
+    volatile float large = 0x1p30f;
+    sb::require(arm::vaddvq_f32(arm::float32x4_t{ large, 1, -large, 1 }) == 0);
+    sb::require(arm::vaddvq_s32(arm::int32x4_t{ 0x7fffffff, 2, 1, -2 }) == (-0x7fffffff - 1));
+  }
+  sb::end_test_case();
+#endif
+
   sb::test_case("packet alignment across both inputs and zero fill");
   sb::require(aligned_bytes<0>() && aligned_bytes<3>() && aligned_bytes<15>() && aligned_bytes<16>());
   sb::require(aligned_bytes<17>() && aligned_bytes<31>() && aligned_bytes<32>());
