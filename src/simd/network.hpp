@@ -26,6 +26,7 @@ template<typename K>
 consteval bool
 __net_has_simd() noexcept
 {
+  if constexpr ( micron::is_same_v<K, bool> ) return false;
 #if defined(__micron_x86_avx2)
   return (micron::is_integral_v<K> && sizeof(K) <= 4) || micron::is_same_v<K, float> || micron::is_same_v<K, double>;
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
@@ -58,17 +59,16 @@ __block_cmpswap(T *lo, T *hi, bool asc) noexcept
 {
 #if defined(__micron_x86_avx2)
   if constexpr ( micron::is_floating_point_v<T> ) {
-    if constexpr ( sizeof(T) == 4 ) {
-      __m256 A = _mm256_loadu_ps(lo), B = _mm256_loadu_ps(hi);
-      __m256 mn = _mm256_min_ps(A, B), mx = _mm256_max_ps(A, B);
-      _mm256_storeu_ps(lo, asc ? mn : mx);
-      _mm256_storeu_ps(hi, asc ? mx : mn);
-    } else {
-      __m256d A = _mm256_loadu_pd(lo), B = _mm256_loadu_pd(hi);
-      __m256d mn = _mm256_min_pd(A, B), mx = _mm256_max_pd(A, B);
-      _mm256_storeu_pd(lo, asc ? mn : mx);
-      _mm256_storeu_pd(hi, asc ? mx : mn);
-    }
+    // MIN/MAX can both choose the second operand on equality or NaN.
+    // A single compare and two complementary selects retain both inputs.
+    typedef T V __attribute__((vector_size(32)));
+    V a, b;
+    __builtin_memcpy(&a, lo, sizeof(V));
+    __builtin_memcpy(&b, hi, sizeof(V));
+    const auto swap = asc ? (b < a) : (a < b);
+    const V l = swap ? b : a, h = swap ? a : b;
+    __builtin_memcpy(lo, &l, sizeof(V));
+    __builtin_memcpy(hi, &h, sizeof(V));
   } else {
     __m256i A = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(lo));
     __m256i B = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(hi));
@@ -88,20 +88,14 @@ __block_cmpswap(T *lo, T *hi, bool asc) noexcept
   }
 #elif (defined(__micron_arch_arm64) || defined(__micron_arch_arm32)) && defined(__micron_arm_neon)
   if constexpr ( micron::is_floating_point_v<T> ) {
-    if constexpr ( sizeof(T) == 4 ) {
-      float32x4_t A = vld1q_f32(lo), B = vld1q_f32(hi);
-      float32x4_t mn = vminq_f32(A, B), mx = vmaxq_f32(A, B);
-      vst1q_f32(lo, asc ? mn : mx);
-      vst1q_f32(hi, asc ? mx : mn);
-    }
-#if defined(__micron_arch_arm64)
-    else {
-      float64x2_t A = vld1q_f64(lo), B = vld1q_f64(hi);
-      float64x2_t mn = vminq_f64(A, B), mx = vmaxq_f64(A, B);
-      vst1q_f64(lo, asc ? mn : mx);
-      vst1q_f64(hi, asc ? mx : mn);
-    }
-#endif
+    typedef T V __attribute__((vector_size(16)));
+    V a, b;
+    __builtin_memcpy(&a, lo, sizeof(V));
+    __builtin_memcpy(&b, hi, sizeof(V));
+    const auto swap = asc ? (b < a) : (a < b);
+    const V l = swap ? b : a, h = swap ? a : b;
+    __builtin_memcpy(lo, &l, sizeof(V));
+    __builtin_memcpy(hi, &h, sizeof(V));
   } else if constexpr ( sizeof(T) == 1 ) {
     if constexpr ( micron::is_signed_v<T> ) {
       int8x16_t A = vld1q_s8(reinterpret_cast<const signed char *>(lo)), B = vld1q_s8(reinterpret_cast<const signed char *>(hi));
@@ -155,16 +149,47 @@ template<typename T>
 [[gnu::always_inline]] inline void
 __scalar_stage(T *a, usize n, usize j, usize k) noexcept
 {
-  for ( usize i = 0; i < n; ++i ) {
-    const usize l = i ^ j;
-    if ( l > i ) {
-      const bool asc = ((i & k) == 0);
-      if ( (asc && a[l] < a[i]) || (!asc && a[i] < a[l]) ) {
-        T t = a[i];
-        a[i] = a[l];
-        a[l] = t;
-      }
+  // Every 2*j run contains j disjoint pairs, all in the same direction.
+  for ( usize base = 0; base < n; base += 2 * j ) {
+    const bool asc = (base & k) == 0;
+    for ( usize i = base; i < base + j; ++i ) {
+      const T x = a[i], y = a[i + j];
+      const bool swap = asc ? y < x : x < y;
+      a[i] = swap ? y : x;
+      a[i + j] = swap ? x : y;
     }
+  }
+}
+
+// Once partners fit within a register, the remaining compare-exchanges
+// need no intermediate stores. Lane i compares with i xor J.
+template<usize J, bool Asc, typename V, usize... I>
+[[gnu::always_inline]] inline V
+__merge_lanes(V x, micron::index_sequence<I...> lanes) noexcept
+{
+  const V other = __builtin_shufflevector(x, x, (I ^ J)...);
+  using M = decltype(x < other);
+  const M low{ -static_cast<int>(((I & J) == 0) == Asc)... };
+  const V minimum = (other < x) ? other : x;
+  const V maximum = (other > x) ? other : x;
+  const V merged = low ? minimum : maximum;
+  if constexpr ( J > 1 )
+    return __merge_lanes<J / 2, Asc>(merged, lanes);
+  else
+    return merged;
+}
+
+template<typename T, usize W>
+[[gnu::always_inline]] inline void
+__finish_merge(T *a, usize n, usize k) noexcept
+{
+  typedef T V __attribute__((vector_size(sizeof(T) * W)));
+  constexpr auto lanes = micron::make_index_sequence<W>{};
+  for ( usize i = 0; i < n; i += W ) {
+    V v;
+    __builtin_memcpy(&v, a + i, sizeof(V));
+    v = (i & k) ? __merge_lanes<W / 2, false>(v, lanes) : __merge_lanes<W / 2, true>(v, lanes);
+    __builtin_memcpy(a + i, &v, sizeof(V));
   }
 }
 
@@ -175,20 +200,21 @@ bitonic_sort_pow2(T *a, usize n) noexcept
   if ( n < 2 ) return;
   if constexpr ( __net_has_simd<T>() ) {
     constexpr usize W = __net_lanes<T>();
-    for ( usize k = 2; k <= n; k <<= 1 ) {
+    for ( usize k = 2; k && k <= n; k <<= 1 ) {
       for ( usize j = k >> 1; j > 0; j >>= 1 ) {
         if ( j >= W ) {
-          for ( usize i = 0; i < n; i += W ) {
-            if ( i & j ) continue;      // high side of the pair; handled from the low side
-            __block_cmpswap<T>(a + i, a + (i + j), (i & k) == 0);
-          }
+          for ( usize base = 0; base < n; base += 2 * j )
+            for ( usize i = base; i < base + j; i += W ) __block_cmpswap<T>(a + i, a + i + j, (base & k) == 0);
+        } else if ( j == W / 2 ) {
+          __finish_merge<T, W>(a, n, k);
+          break;
         } else {
           __scalar_stage<T>(a, n, j, k);
         }
       }
     }
   } else {
-    for ( usize k = 2; k <= n; k <<= 1 )
+    for ( usize k = 2; k && k <= n; k <<= 1 )
       for ( usize j = k >> 1; j > 0; j >>= 1 ) __scalar_stage<T>(a, n, j, k);
   }
 }
