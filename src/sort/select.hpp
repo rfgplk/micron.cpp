@@ -14,6 +14,7 @@
 
 #include "../algorithm/memory.hpp"
 #include "../concepts.hpp"
+#include "../except.hpp"
 #include "../types.hpp"
 
 #include "quick.hpp"
@@ -89,7 +90,10 @@ __quickselect(It a, max_t lo, max_t hi, max_t k, Cmp comp)
     if ( k == p ) return;
     if ( k < p )
       hi = p - 1;
-    else
+    else if ( p == lo ) {
+      lo = __q_skip_min(a, lo, hi, comp);
+      if ( k < lo ) return;
+    } else
       lo = p + 1;
   }
 }
@@ -99,7 +103,7 @@ T &
 __nth_element(T &arr, typename T::size_type k, Cmp comp)
 {
   const max_t n = static_cast<max_t>(arr.size());
-  if ( n < 2 || static_cast<max_t>(k) >= n ) return arr;
+  if ( n < 2 || k >= arr.size() ) return arr;
   __quickselect(arr.begin(), 0, n - 1, static_cast<max_t>(k), comp);
   return arr;
 }
@@ -123,7 +127,8 @@ typename T::value_type
 quickselect(T &arr, typename T::size_type k)
 {
   const typename T::size_type n = arr.size();
-  const typename T::size_type kk = k < n ? k : (n ? n - 1 : 0);
+  if ( !n ) [[unlikely]] exc<except::library_error>("micron::sort::quickselect() requires an element");
+  const typename T::size_type kk = k < n ? k : n - 1;
   __nth_element(arr, kk, [](const auto &a, const auto &b) { return a < b; });
   return arr[kk];
 }
@@ -133,7 +138,8 @@ typename T::value_type
 quickselect(T &arr, typename T::size_type k, Cmp comp)
 {
   const typename T::size_type n = arr.size();
-  const typename T::size_type kk = k < n ? k : (n ? n - 1 : 0);
+  if ( !n ) [[unlikely]] exc<except::library_error>("micron::sort::quickselect() requires an element");
+  const typename T::size_type kk = k < n ? k : n - 1;
   __nth_element(arr, kk, comp);
   return arr[kk];
 }
@@ -143,7 +149,7 @@ T &
 __partial_sort(T &arr, typename T::size_type k, Cmp comp)
 {
   const max_t n = static_cast<max_t>(arr.size());
-  const max_t m = static_cast<max_t>(k) < n ? static_cast<max_t>(k) : n;
+  const max_t m = k < arr.size() ? static_cast<max_t>(k) : n;
   if ( m < 1 || n < 2 ) return arr;
   if ( m < n ) __quickselect(arr.begin(), 0, n - 1, m - 1, comp);      // [0, m) are the m smallest
   __quick<T>(arr.begin(), 0, m - 1, comp);                             // order that prefix

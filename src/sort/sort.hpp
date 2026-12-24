@@ -57,6 +57,10 @@ __introsort(It a, max_t lo, max_t hi, max_t depth, Cmp comp)
     --depth;
     if ( hi - lo >= 2 ) __q_med3_to_high(a, lo, hi, comp);
     max_t p = __q_partition(a, lo, hi, comp);
+    if ( p == lo ) {
+      lo = __q_skip_min(a, lo, hi, comp);
+      continue;
+    }
     if ( p - lo < hi - p ) {
       if ( lo < p - 1 ) __introsort(a, lo, p - 1, depth, comp);
       lo = p + 1;

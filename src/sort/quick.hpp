@@ -8,12 +8,11 @@
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // quicksort
 //   time:  O(n log n) average
-//   O(n^2) worst (low-cardinality / adversarial)
+//   O(n^2) worst (adversarial pivots)
 //   space: O(log n) stack (depth-bounded)
 //   stable: no
 //   in-place: yes
 //
-//   WARNING: degrades to ~O(n^2) on many equal keys
 //  prefer sort::sort (introsort) as the default;
 //   raw quick is here for the introsort core and explicit use on known-random data
 
@@ -45,7 +44,7 @@ template<typename It, typename Cmp>
 static inline max_t
 __q_partition(It a, max_t lo, max_t hi, Cmp comp)
 {
-  auto pivot = a[hi];
+  const auto &pivot = a[hi];
   max_t i = lo - 1;
   for ( max_t j = lo; j < hi; ++j )
     if ( comp(a[j], pivot) ) {
@@ -57,6 +56,21 @@ __q_partition(It a, max_t lo, max_t hi, Cmp comp)
   return i;
 }
 
+// A minimum pivot leaves no smaller partition. Compact all equivalent items
+// in one scan so a run of equal keys costs linear work even for quickselect.
+template<typename It, typename Cmp>
+static inline max_t
+__q_skip_min(It a, max_t lo, max_t hi, Cmp comp)
+{
+  max_t next = lo + 1;
+  for ( max_t j = next; j <= hi; ++j ) {
+    if ( comp(a[lo], a[j]) ) continue;
+    if ( next != j ) micron::swap(a[next], a[j]);
+    ++next;
+  }
+  return next;
+}
+
 template<is_iterable_container T, is_valid_comp<T> Cmp>
 void
 __quick(typename T::iterator start, max_t low, max_t high, Cmp comp)
@@ -64,6 +78,10 @@ __quick(typename T::iterator start, max_t low, max_t high, Cmp comp)
   while ( low < high ) {
     if ( high - low >= 2 ) __q_med3_to_high(start, low, high, comp);
     max_t p = __q_partition(start, low, high, comp);
+    if ( p == low ) {
+      low = __q_skip_min(start, low, high, comp);
+      continue;
+    }
     if ( p - low < high - p ) {
       if ( low < p - 1 ) __quick<T>(start, low, p - 1, comp);
       low = p + 1;
