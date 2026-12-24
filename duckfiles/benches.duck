@@ -8,3 +8,4 @@ build benches/allocator_types_bench.cpp --perf --fp --no-ssp --no-lto -i . -i sr
 build benches/memory_detail_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
 build benches/math_mat4_simd_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
 batch duckfiles/math_review.duck
+build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --gcc -o bin/benches/simd/gcc
