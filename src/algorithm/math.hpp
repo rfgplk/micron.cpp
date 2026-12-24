@@ -18,7 +18,7 @@
 #include "../types.hpp"
 
 #include "../bits/__visit_kv.hpp"
-#include "../concepts.hpp"
+#include "../vector/vector.hpp"
 
 namespace micron
 {
@@ -137,7 +137,7 @@ template<is_iterable_container T>
 constexpr T &
 cbrt(T &cont) noexcept
 {
-  for ( auto *it = cont.begin(); it != cont.end(); ++it ) *it = math::cbrt(static_cast<double>(*it));
+  for ( auto *it = cont.begin(); it != cont.end(); ++it ) *it = math::mkbits::sqrt_ns::cbrt(static_cast<f64>(*it));
   return cont;
 }
 
@@ -146,8 +146,10 @@ constexpr T &
 absolute(T &cont) noexcept
 {
   for ( auto *it = cont.begin(); it != cont.end(); ++it ) {
-    auto v = *it;
-    *it = v < typename T::value_type{} ? -v : v;
+    if constexpr ( micron::is_integral_v<typename T::value_type> && micron::is_signed_v<typename T::value_type> )
+      *it = math::abs(*it);
+    else if ( *it < typename T::value_type{} )
+      *it = -*it;
   }
   return cont;
 }
@@ -188,10 +190,7 @@ template<is_iterable_container T>
 constexpr T &
 asinh(T &cont) noexcept
 {
-  for ( auto *it = cont.begin(); it != cont.end(); ++it ) {
-    double x = static_cast<double>(*it);
-    *it = math::log(x + math::sqrt(x * x + 1.0));
-  }
+  for ( auto *it = cont.begin(); it != cont.end(); ++it ) *it = math::mkbits::hyp_ns::asinh(static_cast<f64>(*it));
   return cont;
 }
 
@@ -199,10 +198,7 @@ template<is_iterable_container T>
 constexpr T &
 acosh(T &cont) noexcept
 {
-  for ( auto *it = cont.begin(); it != cont.end(); ++it ) {
-    double x = static_cast<double>(*it);
-    *it = math::log(x + math::sqrt(x * x - 1.0));
-  }
+  for ( auto *it = cont.begin(); it != cont.end(); ++it ) *it = math::mkbits::hyp_ns::acosh(static_cast<f64>(*it));
   return cont;
 }
 
@@ -210,10 +206,7 @@ template<is_iterable_container T>
 constexpr T &
 atanh(T &cont) noexcept
 {
-  for ( auto *it = cont.begin(); it != cont.end(); ++it ) {
-    double x = static_cast<double>(*it);
-    *it = 0.5 * math::log((1.0 + x) / (1.0 - x));
-  }
+  for ( auto *it = cont.begin(); it != cont.end(); ++it ) *it = math::mkbits::hyp_ns::atanh(static_cast<f64>(*it));
   return cont;
 }
 
@@ -340,7 +333,7 @@ template<is_mutable_map M>
 constexpr M &
 cbrt(M &m) noexcept
 {
-  __impl::visit_kv(m, [](const auto &, auto &v) { v = math::cbrt(static_cast<double>(v)); });
+  __impl::visit_kv(m, [](const auto &, auto &v) { v = math::mkbits::sqrt_ns::cbrt(static_cast<f64>(v)); });
   return m;
 }
 
@@ -350,8 +343,10 @@ constexpr M &
 absolute(M &m) noexcept
 {
   __impl::visit_kv(m, [](const auto &, auto &v) {
-    auto x = v;
-    v = x < typename M::mapped_type{} ? -x : x;
+    if constexpr ( micron::is_integral_v<typename M::mapped_type> && micron::is_signed_v<typename M::mapped_type> )
+      v = math::abs(v);
+    else if ( v < typename M::mapped_type{} )
+      v = -v;
   });
   return m;
 }
@@ -397,10 +392,7 @@ template<is_mutable_map M>
 constexpr M &
 asinh(M &m) noexcept
 {
-  __impl::visit_kv(m, [](const auto &, auto &v) {
-    double x = static_cast<double>(v);
-    v = math::log(x + math::sqrt(x * x + 1.0));
-  });
+  __impl::visit_kv(m, [](const auto &, auto &v) { v = math::mkbits::hyp_ns::asinh(static_cast<f64>(v)); });
   return m;
 }
 
@@ -409,10 +401,7 @@ template<is_mutable_map M>
 constexpr M &
 acosh(M &m) noexcept
 {
-  __impl::visit_kv(m, [](const auto &, auto &v) {
-    double x = static_cast<double>(v);
-    v = math::log(x + math::sqrt(x * x - 1.0));
-  });
+  __impl::visit_kv(m, [](const auto &, auto &v) { v = math::mkbits::hyp_ns::acosh(static_cast<f64>(v)); });
   return m;
 }
 
@@ -421,10 +410,7 @@ template<is_mutable_map M>
 constexpr M &
 atanh(M &m) noexcept
 {
-  __impl::visit_kv(m, [](const auto &, auto &v) {
-    double x = static_cast<double>(v);
-    v = 0.5 * math::log((1.0 + x) / (1.0 - x));
-  });
+  __impl::visit_kv(m, [](const auto &, auto &v) { v = math::mkbits::hyp_ns::atanh(static_cast<f64>(v)); });
   return m;
 }
 
@@ -438,26 +424,39 @@ derivative(F f, T x, T h = T(1e-6)) noexcept
   return (f(x + h) - f(x - h)) / (T(2) * h);
 }
 
+namespace __impl
+{
+// A callable accepting a mutable vector can change every coordinate.
+template<typename F, typename V>
+auto
+__evaluate_offset(F &f, const V &x, V &at)
+{
+  if constexpr ( micron::is_invocable_v<F &, const V &> ) {
+    return f(static_cast<const V &>(at));
+  } else {
+    auto result = f(at);
+    at = x;
+    return result;
+  }
+}
+}      // namespace __impl
+
 // gradient of function f: R^n -> R
 template<typename F, typename V>
 V
 jacobian(F f, const V &x, typename V::value_type h = typename V::value_type(1e-6)) noexcept
 {
   using T = typename V::value_type;
-
   V grad = x;
-  const usize n = x.size();
-
-  for ( usize i = 0; i < n; ++i ) {
-    V xp = x;
-    V xm = x;
-
-    xp[i] += h;
-    xm[i] -= h;
-
-    grad[i] = (f(xp) - f(xm)) / (T(2) * h);
+  V at = x;
+  for ( usize i = 0; i < x.size(); ++i ) {
+    at[i] = x[i] + h;
+    const auto plus = __impl::__evaluate_offset(f, x, at);
+    at[i] = x[i] - h;
+    const auto minus = __impl::__evaluate_offset(f, x, at);
+    at[i] = x[i];
+    grad[i] = (plus - minus) / (T(2) * h);
   }
-
   return grad;
 }
 
@@ -468,30 +467,41 @@ hessian(F f, const V &x, typename V::value_type h = typename V::value_type(1e-5)
 {
   using T = typename V::value_type;
   const usize n = x.size();
-
-  typename V::template rebind<V>::type H(n, V(n));
-
+  auto H = [&] {
+    if constexpr ( requires { typename V::template rebind<V>::type; } ) {
+      using Matrix = typename V::template rebind<V>::type;
+      return Matrix(n, V(n));
+    } else {
+      return micron::vector<V>(n, x);
+    }
+  }();
+  if ( !n ) return H;
+  V at = x;
+  const auto center = __impl::__evaluate_offset(f, x, at);
+  const T denom = T(4) * h * h;
   for ( usize i = 0; i < n; ++i ) {
-    for ( usize j = 0; j < n; ++j ) {
-
-      V xpp = x;
-      V xpm = x;
-      V xmp = x;
-      V xmm = x;
-
-      xpp[i] += h;
-      xpp[j] += h;
-      xpm[i] += h;
-      xpm[j] -= h;
-      xmp[i] -= h;
-      xmp[j] += h;
-      xmm[i] -= h;
-      xmm[j] -= h;
-
-      H[i][j] = (f(xpp) - f(xpm) - f(xmp) + f(xmm)) / (T(4) * h * h);
+    // The diagonal of the four-point stencil samples x +/- 2h and x twice.
+    at[i] = x[i] + T(2)*h;
+    const auto plus = __impl::__evaluate_offset(f, x, at);
+    at[i] = x[i] - T(2)*h;
+    const auto minus = __impl::__evaluate_offset(f, x, at);
+    H[i][i] = ((plus - center) + (minus - center)) / denom;
+    at[i] = x[i];
+    for ( usize j = i + 1; j < n; ++j ) {
+      auto eval = [&](T di, T dj) {
+        at[i] = x[i] + di;
+        at[j] = x[j] + dj;
+        return __impl::__evaluate_offset(f, x, at);
+      };
+      const auto pp = eval(h, h);
+      const auto pm = eval(h, -h);
+      const auto mp = eval(-h, h);
+      const auto mm = eval(-h, -h);
+      H[i][j] = H[j][i] = ((pp - pm) - (mp - mm)) / denom;
+      at[i] = x[i];
+      at[j] = x[j];
     }
   }
-
   return H;
 }
 }      // namespace micron

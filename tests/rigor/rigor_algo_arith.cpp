@@ -88,6 +88,16 @@ main()
   }
   end_test_case();
 
+  test_case("pow on a floating pointer range with an integer exponent");
+  {
+    f64 a[] = { -2., 4., 8. };
+    micron::pow(a, a + 3, -2);
+    require_true(near<f64>(a[0], 0.25, 1e-12));
+    require_true(near<f64>(a[1], 0.0625, 1e-12));
+    require_true(near<f64>(a[2], 0.015625, 1e-12));
+  }
+  end_test_case();
+
   test_case("pow[ptr,int] adversarial sizes");
   {
     for ( usize n : kAdversarialSizes ) {
