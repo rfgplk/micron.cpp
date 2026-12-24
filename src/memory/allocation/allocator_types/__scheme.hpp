@@ -645,8 +645,24 @@ __allocator_allocate_array(usize count, usize alignment)
 {
   allocation_validate_alignment(alignment);
   if ( alignment < alignof(T) ) alignment = alignof(T);
-  if ( alignment < alignof(__allocator_array_header) ) alignment = alignof(__allocator_array_header);
   const usize bytes = allocation_multiply_or_throw(count, sizeof(T));
+  if constexpr ( allocator_traits<Alloc>::template has_unsized_deallocate<alignof(T)> ) {
+    // The matching unsized delete receives no header and only knows alignof(T).
+    // Only an alignment-independent deleter can take an arbitrary runtime grant.
+    if constexpr ( !requires(byte *p) { Alloc::template deallocate<alignof(T)>(p); }
+                   && !requires(byte *p) { Alloc::template destroy<alignof(T)>(p); } ) {
+      return micron::ptr_cast<T *>(__allocator_create<Alloc>(bytes, alignment).ptr);
+    } else {
+      auto storage = __allocator_create<Alloc, alignof(T)>(bytes);
+      if ( (reinterpret_cast<uintptr_t>(storage.ptr) & (alignment - 1)) != 0 ) {
+        allocator_traits<Alloc>::template deallocate<alignof(T)>(storage.ptr);
+        exc<except::memory_error_core_unaligned>("allocator: unsized array cannot meet runtime alignment");
+      }
+      return micron::ptr_cast<T *>(storage.ptr);
+    }
+  }
+
+  if ( alignment < alignof(__allocator_array_header) ) alignment = alignof(__allocator_array_header);
   const usize overhead = allocation_add_or_throw(sizeof(__allocator_array_header), alignment - 1);
   chunk<byte> storage = __allocator_create<Alloc>(allocation_add_or_throw(bytes, overhead), alignment);
   const uintptr_t first = reinterpret_cast<uintptr_t>(storage.ptr) + sizeof(__allocator_array_header);

@@ -39,19 +39,19 @@ template<typename T> struct abc_allocator {
   {
     if ( ptr == nullptr ) [[unlikely]]
       return;
-    return abc::__abc_allocator<byte>::dealloc(ptr, sz);
+    return abc::__abc_allocator<byte>::dealloc(reinterpret_cast<byte *>(ptr), sz);
   }
 
   static void
   dealloc(T *ptr)
   {
-    abc::__abc_allocator<byte>::dealloc(ptr);
+    abc::__abc_allocator<byte>::dealloc(reinterpret_cast<byte *>(ptr));
   }
 
   static void
   dealloc_aligned(T *ptr, usize alignment)
   {
-    abc::__abc_allocator<byte>::dealloc_aligned(ptr, alignment);
+    abc::__abc_allocator<byte>::dealloc_aligned(reinterpret_cast<byte *>(ptr), alignment);
   }
 
   static T *
@@ -65,7 +65,7 @@ template<typename T> struct abc_allocator {
   {
     if ( ptr == nullptr ) [[unlikely]]
       return;
-    return abc::__abc_allocator<byte>::dealloc(ptr, sz);
+    return abc::__abc_allocator<byte>::dealloc(reinterpret_cast<byte *>(ptr), sz);
   }
 
   static T *
@@ -86,7 +86,7 @@ template<typename T> struct abc_allocator {
 #if defined(__micron_arch_wasm32)
     abc::__abc_allocator<byte>::dealloc(reinterpret_cast<byte *>(ptr), sz);
 #else
-    return micron::sys_allocator<byte>::dealloc(ptr, sz);
+    return micron::sys_allocator<byte>::dealloc(reinterpret_cast<byte *>(ptr), sz);
 #endif
   }
 };

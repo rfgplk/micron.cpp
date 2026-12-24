@@ -41,13 +41,13 @@ template<typename T = byte> struct alignas(16) __chunk {      // total memory al
   bool
   failed_allocation(void) const noexcept
   {
-    return ((ptr == micron::numeric_limits<byte *>::max()) and len == 0xFF);
+    return (invalid() and len == 0xFF);
   }
 
   bool
   invalid(void) const noexcept
   {
-    return (ptr == (byte *)-1);
+    return reinterpret_cast<uintptr_t>(ptr) == static_cast<uintptr_t>(-1);
   }
 };
 

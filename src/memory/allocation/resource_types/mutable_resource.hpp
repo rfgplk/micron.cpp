@@ -147,7 +147,16 @@ public:
   void
   accept(chunk<byte> &&memory)
   {
-    __core::accept(__adopt_checked(memory));
+    (void)__adopt_checked(memory);
+    if ( memory.ptr == reinterpret_cast<byte *>(__core::memory) ) {
+      if ( memory.len != data().len ) exc<except::memory_error>("allocator: conflicting extent for owned allocation");
+      memory = nullptr;
+      return;
+    }
+    __destroy_range(__core::memory, length);
+    __release_raw();
+    length = 0;
+    __core::accept(micron::move(memory));
   }
 
   __owned_memory_resource(__owned_memory_resource &&other) noexcept : __core(micron::move(other)), length(other.length)

@@ -282,6 +282,8 @@ private:
   __init_external(chunk<byte> storage)
   {
     if ( storage.ptr == nullptr || storage.len == 0 ) exc<except::invalid_argument>("arena_resource: external span must be non-empty");
+    if ( storage.len > micron::numeric_limits<uintptr_t>::max() - reinterpret_cast<uintptr_t>(storage.ptr) )
+      exc<except::invalid_argument>("arena_resource: external span overflows address space");
     __first = { storage, nullptr, storage.ptr, storage.ptr + storage.len, storage.ptr, 1, true, false };
     __head = __tail = __current = &__first;
     __external_origin = true;
@@ -314,7 +316,7 @@ private:
     }
     const usize padding = static_cast<usize>(-current) & (Alignment - 1);
     const uintptr_t aligned = current + padding;
-    if ( aligned > end || bytes > end - aligned ) return false;
+    if ( aligned < current || aligned > end || bytes > end - aligned ) return false;
     result = reinterpret_cast<byte *>(aligned);
     block->cursor = result + bytes;
     return true;
@@ -596,7 +598,13 @@ public:
     allocation_validate_alignment(alignment);
     __guard guard(this);
     if ( old.ptr == nullptr ) return __allocate_locked(bytes, alignment);
-    if ( !__owns_locked(old.ptr) ) exc<except::invalid_argument>("arena_resource: resize pointer is not owned by this arena");
+    const uintptr_t start = reinterpret_cast<uintptr_t>(old.ptr);
+    const __block *owner = __head;
+    for ( ; owner; owner = owner->next ) {
+      const uintptr_t cursor = reinterpret_cast<uintptr_t>(owner->cursor);
+      if ( start >= reinterpret_cast<uintptr_t>(owner->begin) && start < cursor && old.len <= cursor - start ) break;
+    }
+    if ( !owner ) exc<except::invalid_argument>("arena_resource: resize range is outside allocated storage");
 
     __block *last_block = __current;
     if ( old.ptr == __last_ptr && last_block && (reinterpret_cast<uintptr_t>(old.ptr) & (alignment - 1)) == 0 ) {

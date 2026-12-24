@@ -38,8 +38,8 @@ class __abc_policy_allocator: private abc_allocator<byte>, public allocator_tele
   static chunk<byte>
   __create_capacity(usize capacity, usize alignment)
   {
-    if ( capacity == 0 ) return { nullptr, 0 };
     allocation_validate_alignment(alignment);
+    if ( capacity == 0 ) return { nullptr, 0 };
 #if defined(__micron_sanitizer_owns_heap)
     chunk<byte> memory = abc_allocator<byte>::allocate_aligned(capacity, alignment);
 #else
@@ -139,6 +139,7 @@ public:
   [[nodiscard]] static chunk<byte>
   resize(chunk<byte> old, usize bytes, usize preserve_bytes, usize alignment)
   {
+    allocation_validate_alignment(alignment);
     const usize capacity = __allocation_policy_capacity<P>(bytes);
     if ( old.ptr == nullptr ) {
       chunk<byte> next = __create_capacity(capacity, alignment);

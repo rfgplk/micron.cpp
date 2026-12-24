@@ -41,6 +41,7 @@ public:
   [[nodiscard]] static chunk<byte>
   create(usize bytes, usize alignment)
   {
+    allocation_validate_alignment(alignment);
     const usize capacity = allocation_round_up_or_throw(__allocation_policy_capacity<P>(bytes), page_size);
     if ( capacity == 0 ) return { nullptr, 0 };
     chunk<byte> memory = __map_create_aligned(capacity, alignment);

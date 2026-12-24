@@ -110,9 +110,7 @@ namespace __aligned_new
 [[nodiscard, gnu::always_inline]] inline void *
 __do_alloc(usize size, usize align)
 {
-#if defined(__micron_arch_wasm32)
   if ( align == 0 || (align & (align - 1)) != 0 || size > static_cast<usize>(-1) - (align - 1) ) return nullptr;
-#endif
   const usize padded = (size + align - 1) & ~(align - 1);
   return micron::__alloc_aligned(align, padded ? padded : align);
 }

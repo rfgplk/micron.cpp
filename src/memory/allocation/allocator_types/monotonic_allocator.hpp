@@ -116,7 +116,7 @@ template<class Tag, usize BlockBytes = page_size, class Upstream = allocator_ser
     const uintptr_t end = reinterpret_cast<uintptr_t>(block->end);
     const usize padding = static_cast<usize>(-current) & (Alignment - 1);
     const uintptr_t aligned = current + padding;
-    if ( aligned > end || bytes > end - aligned ) return false;
+    if ( aligned < current || aligned > end || bytes > end - aligned ) return false;
     result = reinterpret_cast<byte *>(aligned);
     block->cursor = result + bytes;
     return true;
@@ -230,6 +230,7 @@ public:
           usize used = 0;
           for ( __block *it = __head; it; it = it->next ) used += static_cast<usize>(it->cursor - it->begin);
           __stats.current_bytes = used;
+          if ( used > __stats.peak_bytes ) __stats.peak_bytes = used;
 #endif
           if ( bytes == 0 ) {
             __last_ptr = nullptr;

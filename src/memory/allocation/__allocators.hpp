@@ -35,9 +35,9 @@ concept is_policy = requires {
 #include "allocator_types/exact_allocator.hpp"
 #if !defined(__micron_arch_wasm32)
 #include "allocator_types/fixed_map_allocator.hpp"
+#include "allocator_types/map_allocator.hpp"
 #include "allocator_types/guarded_allocator.hpp"
 #include "allocator_types/huge_allocator.hpp"
-#include "allocator_types/map_allocator.hpp"
 #include "allocator_types/immutable_allocator.hpp"
 #include "allocator_types/secure_allocator.hpp"
 #endif

@@ -10,6 +10,7 @@
 #include "kmemory.hpp"
 
 #include "../../memory/actions.hpp"
+#include "../addr.hpp"
 
 #include "../../except.hpp"
 
@@ -51,13 +52,7 @@ template<typename T> struct __core_memory_resource {
 
   explicit __core_memory_resource(chunk<byte> &&b) : memory(nullptr), capacity(0)
   {
-    auto addr = reinterpret_cast<uintptr_t>(b.ptr);
-    if ( addr % alignof(T) != 0 ) {
-      exc<except::memory_error_core_unaligned>("__core_memory_resource, address isn't aligned");
-    }
-    memory = micron::ptr_cast<T *>(b.ptr);
-    capacity = b.len / sizeof(T);
-    b = nullptr;
+    accept(micron::move(b));
   }
 
   __core_memory_resource &operator=(const __core_memory_resource &) = delete;
@@ -65,6 +60,7 @@ template<typename T> struct __core_memory_resource {
   __core_memory_resource &
   operator=(__core_memory_resource &&o) noexcept
   {
+    if ( this == micron::addressof(o) ) return *this;
     memory = o.memory;
     capacity = o.capacity;
     o.memory = nullptr;
@@ -85,6 +81,7 @@ template<typename T> struct __core_memory_resource {
   void
   accept(chunk<byte> &&o)
   {
+    if ( !o.ptr && o.len ) exc<except::memory_error>("__core_memory_resource: null storage has a nonzero length");
     auto addr = reinterpret_cast<uintptr_t>(o.ptr);
     if ( addr % alignof(T) != 0 ) exc<except::memory_error_core_unaligned>("__core_memory_resource, address isn't aligned");
 
