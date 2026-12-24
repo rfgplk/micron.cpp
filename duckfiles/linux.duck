@@ -1,0 +1,21 @@
+# Requires Linux procfs, eventfd and memfd. Filesystem fixtures are read from the project root.
+test tests/rigor/linux_io_bounds.cpp --gcc --x86 -O1 --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/amd64
+test tests/rigor/poll_bounds.cpp --gcc --x86 -O1 --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/amd64
+test tests/rigor/linux_system.cpp --gcc --x86 -O1 --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/amd64
+test tests/rigor/sysfs_bounds.cpp --gcc --x86 -O1 --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/amd64
+test tests/rigor/linux_io_bounds.cpp --gcc --i386 -O1 --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/i386
+test tests/rigor/poll_bounds.cpp --gcc --i386 -O1 --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/i386
+test tests/rigor/linux_system.cpp --gcc --i386 -O1 --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/i386
+test tests/rigor/sysfs_bounds.cpp --gcc --i386 -O1 --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/i386
+test tests/rigor/linux_io_bounds.cpp --gcc --arm -O1 -s --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/arm32
+test tests/rigor/poll_bounds.cpp --gcc --arm -O1 -s --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/arm32
+test tests/rigor/linux_system.cpp --gcc --arm -O1 -s --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/arm32
+test tests/rigor/sysfs_bounds.cpp --gcc --arm -O1 -s --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/arm32
+test tests/rigor/linux_io_bounds.cpp --gcc --arm64 -O1 -s --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/arm64
+test tests/rigor/poll_bounds.cpp --gcc --arm64 -O1 -s --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/arm64
+test tests/rigor/linux_system.cpp --gcc --arm64 -O1 -s --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/arm64
+test tests/rigor/sysfs_bounds.cpp --gcc --arm64 -O1 -s --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/gcc/arm64
+test tests/rigor/linux_io_bounds.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/clang/asan
+test tests/rigor/poll_bounds.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/clang/asan
+test tests/rigor/linux_system.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/clang/asan
+test tests/rigor/sysfs_bounds.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 180 -o bin/linux/clang/asan
