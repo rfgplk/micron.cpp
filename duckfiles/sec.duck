@@ -10,46 +10,46 @@
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # default build (-Ofast, native ISA)
-test tests/rigor/sec_bpf_encode.cpp   -o bin/sec --timeout 300 -f
-test tests/rigor/sec_policy.cpp       -o bin/sec --timeout 300 -f
-test tests/rigor/sec_fp.cpp           -o bin/sec --timeout 300 -f
-test tests/rigor/sec_seccomp_live.cpp -o bin/sec --timeout 300 -f
-test tests/rigor/sec_landlock.cpp     -o bin/sec --timeout 300 -f
-test tests/rigor/sec_namespaces.cpp   -o bin/sec --timeout 300 -f
-test tests/rigor/sec_sandbox.cpp      -o bin/sec --timeout 300 -f
-test tests/rigor/sec_fail_closed.cpp  -o bin/sec --timeout 300 -f
-test tests/rigor/sec_pivot_root.cpp   -o bin/sec --timeout 300 -f
-test tests/rigor/sec_descriptors.cpp  -o bin/sec --timeout 300 -f
-test tests/rigor/sec_selinux.cpp      -o bin/sec --timeout 300 -f
+test tests/rigor/sec_bpf_encode.cpp   -i . -i src -i tests -o bin/sec --timeout 300 -f
+test tests/rigor/sec_policy.cpp       -i . -i src -i tests -o bin/sec --timeout 300 -f
+test tests/rigor/sec_fp.cpp           -i . -i src -i tests -o bin/sec --timeout 300 -f
+test tests/rigor/sec_seccomp_live.cpp -i . -i src -i tests -o bin/sec --timeout 300 -f
+test tests/rigor/sec_landlock.cpp     -i . -i src -i tests -o bin/sec --timeout 300 -f
+test tests/rigor/sec_namespaces.cpp   -i . -i src -i tests -o bin/sec --timeout 300 -f
+test tests/rigor/sec_sandbox.cpp      -i . -i src -i tests -o bin/sec --timeout 300 -f
+test tests/rigor/sec_fail_closed.cpp  -i . -i src -i tests -o bin/sec --timeout 300 -f
+test tests/rigor/sec_pivot_root.cpp   -i . -i src -i tests -o bin/sec --timeout 300 -f
+test tests/rigor/sec_descriptors.cpp  -i . -i src -i tests -o bin/sec --timeout 300 -f
+test tests/rigor/sec_selinux.cpp      -i . -i src -i tests -o bin/sec --timeout 300 -f
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # -O2: the encoder's jump ladders are pure integer control flow, so this is where a miscompile
 # under -Ofast's reassociation would show up as a DIFFERENT verdict rather than a crash
-test tests/rigor/sec_bpf_encode.cpp   -o bin/sec/o2 -O2 --timeout 300 -f
-test tests/rigor/sec_policy.cpp       -o bin/sec/o2 -O2 --timeout 300 -f
-test tests/rigor/sec_fp.cpp           -o bin/sec/o2 -O2 --timeout 300 -f
-test tests/rigor/sec_seccomp_live.cpp -o bin/sec/o2 -O2 --timeout 300 -f
-test tests/rigor/sec_sandbox.cpp      -o bin/sec/o2 -O2 --timeout 300 -f
-test tests/rigor/sec_fail_closed.cpp  -o bin/sec/o2 -O2 --timeout 300 -f
-test tests/rigor/sec_pivot_root.cpp   -o bin/sec/o2 -O2 --timeout 300 -f
-test tests/rigor/sec_descriptors.cpp  -o bin/sec/o2 -O2 --timeout 300 -f
+test tests/rigor/sec_bpf_encode.cpp   -i . -i src -i tests -o bin/sec/o2 -O2 --timeout 300 -f
+test tests/rigor/sec_policy.cpp       -i . -i src -i tests -o bin/sec/o2 -O2 --timeout 300 -f
+test tests/rigor/sec_fp.cpp           -i . -i src -i tests -o bin/sec/o2 -O2 --timeout 300 -f
+test tests/rigor/sec_seccomp_live.cpp -i . -i src -i tests -o bin/sec/o2 -O2 --timeout 300 -f
+test tests/rigor/sec_sandbox.cpp      -i . -i src -i tests -o bin/sec/o2 -O2 --timeout 300 -f
+test tests/rigor/sec_fail_closed.cpp  -i . -i src -i tests -o bin/sec/o2 -O2 --timeout 300 -f
+test tests/rigor/sec_pivot_root.cpp   -i . -i src -i tests -o bin/sec/o2 -O2 --timeout 300 -f
+test tests/rigor/sec_descriptors.cpp  -i . -i src -i tests -o bin/sec/o2 -O2 --timeout 300 -f
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # SSE2 floor: the selinux context parser and the group scans take their scalar arms here
-test tests/rigor/sec_bpf_encode.cpp   -o bin/sec/base --isa base --timeout 300 -f
-test tests/rigor/sec_fail_closed.cpp  -o bin/sec/base --isa base --timeout 300 -f
-test tests/rigor/sec_selinux.cpp      -o bin/sec/base --isa base --timeout 300 -f
-test tests/rigor/sec_policy.cpp       -o bin/sec/base --isa base --timeout 300 -f
+test tests/rigor/sec_bpf_encode.cpp   -i . -i src -i tests -o bin/sec/base --isa base --timeout 300 -f
+test tests/rigor/sec_fail_closed.cpp  -i . -i src -i tests -o bin/sec/base --isa base --timeout 300 -f
+test tests/rigor/sec_selinux.cpp      -i . -i src -i tests -o bin/sec/base --isa base --timeout 300 -f
+test tests/rigor/sec_policy.cpp       -i . -i src -i tests -o bin/sec/base --isa base --timeout 300 -f
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # sanitizers. the sandbox writes a fixed-size record into a pipe from a forked child and the
 # selinux parser indexes a char buffer by parsed offsets -- both are exactly what these catch
-test tests/rigor/sec_bpf_encode.cpp   -o bin/sec/asan --asan --timeout 600 -f
-test tests/rigor/sec_pivot_root.cpp   -o bin/sec/asan --asan --timeout 600 -f
-test tests/rigor/sec_fail_closed.cpp  -o bin/sec/asan --asan --timeout 600 -f
-test tests/rigor/sec_selinux.cpp      -o bin/sec/asan --asan --timeout 600 -f
-test tests/rigor/sec_policy.cpp       -o bin/sec/asan --asan --timeout 600 -f
+test tests/rigor/sec_bpf_encode.cpp   -i . -i src -i tests -o bin/sec/asan --asan --timeout 600 -f
+test tests/rigor/sec_pivot_root.cpp   -i . -i src -i tests -o bin/sec/asan --asan --timeout 600 -f
+test tests/rigor/sec_fail_closed.cpp  -i . -i src -i tests -o bin/sec/asan --asan --timeout 600 -f
+test tests/rigor/sec_selinux.cpp      -i . -i src -i tests -o bin/sec/asan --asan --timeout 600 -f
+test tests/rigor/sec_policy.cpp       -i . -i src -i tests -o bin/sec/asan --asan --timeout 600 -f
 
-test tests/rigor/sec_bpf_encode.cpp   -o bin/sec/ubsan --ubsan --timeout 600 -f
-test tests/rigor/sec_selinux.cpp      -o bin/sec/ubsan --ubsan --timeout 600 -f
-test tests/rigor/sec_policy.cpp       -o bin/sec/ubsan --ubsan --timeout 600 -f
+test tests/rigor/sec_bpf_encode.cpp   -i . -i src -i tests -o bin/sec/ubsan --ubsan --timeout 600 -f
+test tests/rigor/sec_selinux.cpp      -i . -i src -i tests -o bin/sec/ubsan --ubsan --timeout 600 -f
+test tests/rigor/sec_policy.cpp       -i . -i src -i tests -o bin/sec/ubsan --ubsan --timeout 600 -f

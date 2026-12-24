@@ -7,4 +7,4 @@
 # #else, so below that the family does not exist and the tests gate on __micron_hash_zzz.
 # rapidhash / murmur / xxhash / crc / fnv are the genuinely arch-independent ones.
 
-test tests/hash/ -o bin/hash/x64
+test tests/hash/ -i . -i src -i tests -o bin/hash/x64 --timeout 300

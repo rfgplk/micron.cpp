@@ -22,19 +22,19 @@
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # the tier, at the default recipe (-Ofast, native ISA)
 
-test tests/adv/adv_cve_2019_9893_arg64_split.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2019_10063_tiocsti.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2017_5206_tsync.cpp -o bin/adv --timeout 300 -f
-test tests/adv/adv_cve_2025_68736_ll_widening.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2024_42318_keyctl.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2026_63917_nested_userns.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2026_63921_netns_crossing.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2019_12589_filter_immutable.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2019_5736_procexe.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2024_21626_leaked_dirfd.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2022_0185_fsconfig.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2026_72183_signal_scope.cpp -o bin/adv --timeout 180 -f
-test tests/adv/adv_cve_2026_15226_setuid_bind.cpp -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2019_9893_arg64_split.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2019_10063_tiocsti.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2017_5206_tsync.cpp -i . -i src -i tests -o bin/adv --timeout 300 -f
+test tests/adv/adv_cve_2025_68736_ll_widening.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2024_42318_keyctl.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2026_63917_nested_userns.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2026_63921_netns_crossing.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2019_12589_filter_immutable.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2019_5736_procexe.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2024_21626_leaked_dirfd.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2022_0185_fsconfig.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2026_72183_signal_scope.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
+test tests/adv/adv_cve_2026_15226_setuid_bind.cpp -i . -i src -i tests -o bin/adv --timeout 180 -f
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # -O2
@@ -44,12 +44,12 @@ test tests/adv/adv_cve_2026_15226_setuid_bind.cpp -o bin/adv --timeout 180 -f
 # failure mode the oracle differential cannot distinguish from a real encoder bug. Same reasoning as
 # duckfiles/sec.duck:26-27.
 
-test tests/adv/adv_cve_2019_9893_arg64_split.cpp -o bin/adv/o2 -O2 --timeout 180 -f
-test tests/adv/adv_cve_2019_10063_tiocsti.cpp -o bin/adv/o2 -O2 --timeout 180 -f
-test tests/adv/adv_cve_2026_63917_nested_userns.cpp -o bin/adv/o2 -O2 --timeout 180 -f
-test tests/adv/adv_cve_2026_63921_netns_crossing.cpp -o bin/adv/o2 -O2 --timeout 180 -f
-test tests/adv/adv_cve_2022_0185_fsconfig.cpp -o bin/adv/o2 -O2 --timeout 180 -f
-test tests/adv/adv_cve_2019_12589_filter_immutable.cpp -o bin/adv/o2 -O2 --timeout 180 -f
+test tests/adv/adv_cve_2019_9893_arg64_split.cpp -i . -i src -i tests -o bin/adv/o2 -O2 --timeout 180 -f
+test tests/adv/adv_cve_2019_10063_tiocsti.cpp -i . -i src -i tests -o bin/adv/o2 -O2 --timeout 180 -f
+test tests/adv/adv_cve_2026_63917_nested_userns.cpp -i . -i src -i tests -o bin/adv/o2 -O2 --timeout 180 -f
+test tests/adv/adv_cve_2026_63921_netns_crossing.cpp -i . -i src -i tests -o bin/adv/o2 -O2 --timeout 180 -f
+test tests/adv/adv_cve_2022_0185_fsconfig.cpp -i . -i src -i tests -o bin/adv/o2 -O2 --timeout 180 -f
+test tests/adv/adv_cve_2019_12589_filter_immutable.cpp -i . -i src -i tests -o bin/adv/o2 -O2 --timeout 180 -f
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # --isa base  (SSE2 floor, -march=x86-64)
@@ -58,10 +58,10 @@ test tests/adv/adv_cve_2019_12589_filter_immutable.cpp -o bin/adv/o2 -O2 --timeo
 # tables and the BPF encoder are ISA-independent, so a difference here would mean something in
 # src/sec had picked up a dependency on -march that nobody intended.
 
-test tests/adv/adv_cve_2019_9893_arg64_split.cpp -o bin/adv/base --isa base --timeout 180 -f
-test tests/adv/adv_cve_2019_10063_tiocsti.cpp -o bin/adv/base --isa base --timeout 180 -f
-test tests/adv/adv_cve_2022_0185_fsconfig.cpp -o bin/adv/base --isa base --timeout 180 -f
-test tests/adv/adv_cve_2024_42318_keyctl.cpp -o bin/adv/base --isa base --timeout 180 -f
+test tests/adv/adv_cve_2019_9893_arg64_split.cpp -i . -i src -i tests -o bin/adv/base --isa base --timeout 180 -f
+test tests/adv/adv_cve_2019_10063_tiocsti.cpp -i . -i src -i tests -o bin/adv/base --isa base --timeout 180 -f
+test tests/adv/adv_cve_2022_0185_fsconfig.cpp -i . -i src -i tests -o bin/adv/base --isa base --timeout 180 -f
+test tests/adv/adv_cve_2024_42318_keyctl.cpp -i . -i src -i tests -o bin/adv/base --isa base --timeout 180 -f
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # --asan
@@ -70,7 +70,7 @@ test tests/adv/adv_cve_2024_42318_keyctl.cpp -o bin/adv/base --isa base --timeou
 # adv_cve_2019_12589 in particular copies a BPF program through a pipe into a fixed array, which is
 # exactly the shape asan exists for.
 
-test tests/adv/adv_cve_2019_12589_filter_immutable.cpp -o bin/adv/asan --asan --timeout 600 -f
-test tests/adv/adv_cve_2024_21626_leaked_dirfd.cpp -o bin/adv/asan --asan --timeout 600 -f
-test tests/adv/adv_cve_2019_5736_procexe.cpp -o bin/adv/asan --asan --timeout 600 -f
-test tests/adv/adv_cve_2019_9893_arg64_split.cpp -o bin/adv/asan --asan --timeout 600 -f
+test tests/adv/adv_cve_2019_12589_filter_immutable.cpp -i . -i src -i tests -o bin/adv/asan --asan --timeout 600 -f
+test tests/adv/adv_cve_2024_21626_leaked_dirfd.cpp -i . -i src -i tests -o bin/adv/asan --asan --timeout 600 -f
+test tests/adv/adv_cve_2019_5736_procexe.cpp -i . -i src -i tests -o bin/adv/asan --asan --timeout 600 -f
+test tests/adv/adv_cve_2019_9893_arg64_split.cpp -i . -i src -i tests -o bin/adv/asan --asan --timeout 600 -f
