@@ -1,4 +1,9 @@
 {
+  "bbench": {
+    "result": "sort_keys.bbench",
+    "command": "taskset -c 4 bbench -n 3 -x , -o sort_keys.bbench ./sort_keys",
+    "method": "Separate whole-process measurement with the bbench CLI compiled against external/bbench."
+  },
   "benchmark": "benches/sort_keys.cpp",
   "reference": "2481c28",
   "cpu": "Intel Core i7-5960X",
