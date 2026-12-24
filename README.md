@@ -233,7 +233,7 @@ All headers live under `src/` and may be included directly. Each top-level modul
 - **`heap/`** -- heap and priority structures (binary, binomial, fibonacci, quake, bloom filter, heapq)
 - **`queue/`** -- FIFO queues (`queue`, `conqueue`, `iqueue`, `lambda_queue`, `spsc_queue`)
 - **`stacks/`** -- LIFO stacks (`stack`, `fstack`, `istack`, `sstack`, `constack`, `cactus`)
-- **`linux/`** -- Linux/POSIX layer covering syscalls, sysctl, polling, users and ELF
+- **`linux/`** -- Linux/POSIX layer covering syscalls, sysctl, polling, users and ELF. See the [Linux API gap report](docs/LINUX_API_GAPS.md) for the process and I/O interfaces.
 - **`dynamic/`** -- dynamic loading
 - **`elf/`** -- ELF loader and related functionality
 - **`hash/`** -- hash function family (`zzz`, `xxhash`, `fnv`, `murmur`, `crc`, `bernstein`, `fib`, `checksum`).

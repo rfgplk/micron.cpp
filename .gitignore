@@ -28,6 +28,7 @@
 !/src/memory/allocation/README.md
 !/benches/micro/README.rst
 !/docs/DYNAMIC_HOST.md
+!/docs/LINUX_API_GAPS.md
 !/docs/reference/README.md
 
 /benches/versus/*
