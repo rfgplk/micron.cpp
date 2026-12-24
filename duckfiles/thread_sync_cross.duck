@@ -1,0 +1,19 @@
+# i386 runs locally. ARM hosted rows use static binaries under QEMU.
+test tests/rigor/thread_native.cpp --clang --i386 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/i386/hosted
+test tests/rigor/thread_invariants.cpp --clang --i386 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/i386/hosted
+test tests/rigor/sync_publication.cpp --clang --i386 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/i386/hosted
+test tests/rigor/thread_native.cpp --clang --i386 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/i386/freestanding
+test tests/rigor/thread_invariants.cpp --clang --i386 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/i386/freestanding
+test tests/rigor/sync_publication.cpp --clang --i386 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/i386/freestanding
+test tests/rigor/thread_native.cpp --clang --arm --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -s -o bin/thread_sync/clang/arm/hosted
+test tests/rigor/thread_invariants.cpp --clang --arm --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -s -o bin/thread_sync/clang/arm/hosted
+test tests/rigor/sync_publication.cpp --clang --arm --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -s -o bin/thread_sync/clang/arm/hosted
+test tests/rigor/thread_native.cpp --clang --arm --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/arm/freestanding
+test tests/rigor/thread_invariants.cpp --clang --arm --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/arm/freestanding
+test tests/rigor/sync_publication.cpp --clang --arm --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/arm/freestanding
+test tests/rigor/thread_native.cpp --clang --arm64 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -s -o bin/thread_sync/clang/arm64/hosted
+test tests/rigor/thread_invariants.cpp --clang --arm64 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -s -o bin/thread_sync/clang/arm64/hosted
+test tests/rigor/sync_publication.cpp --clang --arm64 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -s -o bin/thread_sync/clang/arm64/hosted
+test tests/rigor/thread_native.cpp --clang --arm64 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/arm64/freestanding
+test tests/rigor/thread_invariants.cpp --clang --arm64 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/arm64/freestanding
+test tests/rigor/sync_publication.cpp --clang --arm64 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/arm64/freestanding

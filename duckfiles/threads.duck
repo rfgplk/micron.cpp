@@ -9,3 +9,18 @@ test tests/rigor/thread_void.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src
 test tests/rigor/thread_patches.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
 test tests/rigor/tls_dtor_thread.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
 test tests/rigor/thread_hosted_allocator.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
+# The hosted status API declines raw-clone launches. The freestanding row above exercises the live backend.
+test tests/rigor/thread_status.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted
+test tests/rigor/thread_pool.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted
+test tests/rigor/thread_stress.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted
+# Repeat lifecycle and stress tests on the local freestanding CRT.
+test tests/rigor/thread_solo_api.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_auto.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_reg.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_group.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_async.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_void.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_patches.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/tls_dtor_thread.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_pool.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_stress.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding

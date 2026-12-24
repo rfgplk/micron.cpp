@@ -1,0 +1,42 @@
+# Focused lifetime, publication, deadline and cancellation gates on amd64.
+test tests/rigor/thread_native.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted
+test tests/rigor/thread_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted
+test tests/rigor/thread_arena_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted
+test tests/rigor/thread_adapters.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted
+test tests/rigor/sync_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted
+test tests/rigor/sync_publication.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted
+test tests/rigor/thread_native.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_arena_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_adapters.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/sync_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/sync_publication.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/clang/x86/freestanding
+test tests/rigor/thread_native.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/gcc/x86/hosted
+test tests/rigor/thread_invariants.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/gcc/x86/hosted
+test tests/rigor/thread_arena_invariants.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/gcc/x86/hosted
+test tests/rigor/thread_adapters.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/gcc/x86/hosted
+test tests/rigor/sync_invariants.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/gcc/x86/hosted
+test tests/rigor/sync_publication.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/gcc/x86/hosted
+test tests/rigor/thread_native.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/gcc/x86/freestanding
+test tests/rigor/thread_invariants.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/gcc/x86/freestanding
+test tests/rigor/thread_arena_invariants.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/gcc/x86/freestanding
+test tests/rigor/thread_adapters.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/gcc/x86/freestanding
+test tests/rigor/sync_invariants.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/gcc/x86/freestanding
+test tests/rigor/sync_publication.cpp --gcc --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/thread_sync/gcc/x86/freestanding
+# Keep the throwing controls enabled on the freestanding CRT.
+test tests/rigor/thread_native.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -ke --start ./start -o bin/thread_sync/clang/x86/eh
+test tests/rigor/thread_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -ke --start ./start -o bin/thread_sync/clang/x86/eh
+test tests/rigor/thread_arena_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -ke --start ./start -o bin/thread_sync/clang/x86/eh
+test tests/rigor/sync_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -ke --start ./start -o bin/thread_sync/clang/x86/eh
+test tests/rigor/sync_publication.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -ke --start ./start -o bin/thread_sync/clang/x86/eh
+# Hosted instrumentation. Do not mix the address and thread sanitizers.
+test tests/rigor/thread_native.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --asan --ubsan -o bin/thread_sync/clang/x86/asan
+test tests/rigor/thread_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --asan --ubsan -o bin/thread_sync/clang/x86/asan
+test tests/rigor/sync_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --asan --ubsan -o bin/thread_sync/clang/x86/asan
+test tests/rigor/sync_publication.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --asan --ubsan -o bin/thread_sync/clang/x86/asan
+test tests/rigor/sync_publication.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --tsan -o bin/thread_sync/clang/x86/tsan
+# A raw checkpoint exit bypasses hosted TSan teardown. Run that control separately.
+test tests/rigor/thread_pool.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -ke --start ./start -o bin/thread_sync/clang/x86/eh
+test tests/rigor/thread_pool.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --asan --ubsan -o bin/thread_sync/clang/x86/asan
+test tests/rigor/thread_arena_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --asan --ubsan -o bin/thread_sync/clang/x86/asan
+test tests/rigor/thread_arena_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --tsan -o bin/thread_sync/clang/x86/tsan

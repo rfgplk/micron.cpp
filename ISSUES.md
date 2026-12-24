@@ -35,7 +35,6 @@ individual suite on the current checkout before relying on an old verdict.
   `allocator_types/serial_allocator.hpp:32` rounds every request through
   `to_granularity<page_size>` (`policies.hpp:27`), containers issue `malloc(4096)` and an overflow past the logical end never reaches a redzone. Needs either a
   sanitizer-time granularity of 1 or `__asan_poison_memory_region`
-- **`--tsan` / `--asan` cannot compile ANY TU that reaches `src/thread/thread.hpp`** — 26
 - **`duck` rejects a multi-token flag string passed as one argv entry**
 - certain heavy abc tests need `vm.overcommit_memory=0|1` otherwise they'll fail at RUNTIME with `critical_error` (mmap refused)
 
@@ -78,9 +77,30 @@ individual suite on the current checkout before relying on an old verdict.
   `cap * 2 * sizeof(void*)` of `.tbss` per thread.
 - freestanding: nothing joins `__global_threadpool` at process exit, so a pool worker's
   `thread_local`s are never destroyed
-- hosted cooperative cancellation exits abruptly and skips native C++ `thread_local`
-  destructors and automatic-object unwinding. Normal worker return runs native TLS
-  destructors before reclaiming dynamic TLS mappings.
+
+## Worker lifecycle
+
+- `terminate()` requests a cooperative stop. If a running worker misses its
+  one-second checkpoint budget, the call returns `-error::timed_out` and the
+  owner retains the join handle. The stop stays pending. Destruction, `cancel()`
+  and `force_clean()` can still wait indefinitely for an uncooperative worker.
+- A cancellation checkpoint releases launch captures and runs Micron exit hooks.
+  Its raw per-thread exit bypasses automatic-object unwinding and hosted pthread
+  key and C++ TLS destructors. Return normally when those destructors must run.
+  TSan can hang while joining a raw exit. Its ordinary arena and publication tests
+  run separately. The cancellation regressions run hosted, under ASan/UBSan and on
+  the freestanding CRT.
+- Hosted arenas instrumented with TSan reserve at least 256 KiB above the guard
+  for each worker. The default 128 KiB mapping left 126,976 usable bytes on a
+  4 KiB-page host where the runtime requested 137,408. Borrowed stacks retain
+  their supplied extents.
+- `end_concurrent_pools()` drains accepted work and releases the worker mappings.
+  A worker submitting to its own full queue runs the job inline. Cyclic waits
+  across workers can still deadlock. Native owners do not implement detached
+  execution.
+- A custom `broken_promise` message survives through a catch by reference.
+  The public exception remains a non-owning pointer. Copy the text before
+  leaving the handler if it must remain available.
 
 ## Small worker stacks
 
