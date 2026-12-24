@@ -42,12 +42,6 @@ template<usize Stack_Size = thread_stack_size> class void_thread
 {
   using thread_type = thread_tag;
 
-  void
-  thread_handler()
-  {
-    micron::create_handler(__thread_sigchld, signal::child);
-  }
-
   inline __attribute__((always_inline)) void
   __adopt(const thread_attr_t &a)
   {
@@ -63,9 +57,8 @@ template<usize Stack_Size = thread_stack_size> class void_thread
     if ( attributes.stack_addr == nullptr ) {
       micron::exc<except::thread_error>("micron thread::__impl_preparethread(): a stack isn't allocated");
     }
-    thread_handler();
-    __link_launch_sized<&__worker_kernel>(attributes.pid, attributes.ctid, attributes.tls, attributes.pth, &payload,
-                                                 attributes.stack_addr, attributes.stack_size);
+    __link_launch_sized<&__worker_kernel>(attributes.pid, attributes.ctid, attributes.tls, attributes.pth, &payload, attributes.stack_addr,
+                                          attributes.stack_size);
   }
 
   template<typename Fn, typename... Args>
@@ -76,9 +69,7 @@ template<usize Stack_Size = thread_stack_size> class void_thread
     if ( attributes.stack_addr == nullptr ) {
       micron::exc<except::thread_error>("micron thread::__impl_runthread(): a stack isn't allocated");
     }
-    auto __fn = [f = micron::forward<Fn>(fn), ... a = micron::forward<Args>(args)] { f(a...); };
-    payload.queue.push(micron::move(__fn));
-    micron::release_futex(payload.has_work.ptr(), 1);
+    payload.submit(micron::forward<Fn>(fn), micron::forward<Args>(args)...);
   }
 
   void
@@ -88,6 +79,7 @@ template<usize Stack_Size = thread_stack_size> class void_thread
     micthread::__restore_guard(attributes.stack_addr);
     micron::__tls_release_frame(attributes.tls);
     attributes.clear();
+    payload.has_work.store(0, memory_order_release);
   }
 
   void
@@ -159,18 +151,7 @@ public:
   inline posix::rusage_t
   stats(void) const
   {
-    posix::rusage_t copy{};
-    for ( ;; ) {
-      u32 s1 = payload.usage_seq.get(memory_order_acquire);
-      if ( s1 & 1u ) {
-        __cpu_pause();
-        continue;
-      }
-      copy = payload.usage;
-      u32 s2 = payload.usage_seq.get(memory_order_acquire);
-      if ( s1 == s2 ) break;
-    }
-    return copy;
+    return payload.stats();
   }
 
   template<typename F, typename... Args>
@@ -193,7 +174,7 @@ public:
   bool
   is_working(void) const
   {
-    return payload.has_work.get(memory_order_acquire);
+    return payload.has_work.get(memory_order_acquire) || !payload.queue.empty() || payload.has_work.get(memory_order_acquire);
   }
 
   inline bool
@@ -218,6 +199,7 @@ public:
   auto
   join(void) -> int      // worker
   {
+    if ( __thread_owns(&payload) ) return error::deadlock;
     if ( !__link_valid(attributes.pid, attributes.pth) ) return 0;
     stop();
     auto r = __link_join(attributes.pid, &attributes.ctid, attributes.pth);
@@ -228,6 +210,7 @@ public:
   auto
   try_join(void) -> int
   {
+    if ( __thread_owns(&payload) ) return error::deadlock;
     if ( !__link_valid(attributes.pid, attributes.pth) ) return 0;
     int r = __link_try_join(attributes.pid, &attributes.ctid, attributes.pth);
     if ( r == 0 ) {
@@ -260,8 +243,7 @@ public:
   void
   stop(void)
   {
-    payload.should_die.store(1, memory_order_seq_cst);
-    micron::release_futex(payload.has_work.ptr(), 1);
+    if ( __link_valid(attributes.pid, attributes.pth) ) payload.stop();
   }
 
   const auto &

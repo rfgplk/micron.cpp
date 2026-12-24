@@ -44,44 +44,11 @@ template<usize Stack_Size = auto_thread_stack_size> class auto_thread
 {
   using thread_type = thread_tag;
 
-  struct __launch_rollback {
-    addr_t *&stack;
-    atomic_token<bool> &alive;
-    bool armed = true;
-
-    ~__launch_rollback()
-    {
-      if ( !armed ) return;
-      micron::try_unmap(stack, Stack_Size);
-      stack = nullptr;
-      alive.store(false, micron::memory_order_release);
-    }
-
-    void
-    commit() noexcept
-    {
-      armed = false;
-    }
-  };
-
-  addr_t *
-  __stack_base() noexcept
-  {
-    return fstack;
-  }
-
-  void
-  thread_handler()
-  {
-    micron::create_handler(__thread_sigchld, signal::child);
-  }
-
   template<typename F, typename... Args>
     requires(micron::is_invocable_v<micron::decay_t<F>, micron::decay_t<Args> &...>)
   inline __attribute__((always_inline)) void
-  __impl_makethread(F f, Args &&...args)
+  __impl_makethread(F &&f, Args &&...args)
   {
-    thread_handler();
     parent_pid = micron::posix::getpid();
     // NOTE: auto_thread used to allocate it's stack on the parent stack, this was technically correct but caused issues with
     // valgrind/debugging PLUS it also caused massive issues with stack overflowing; so we've now swapped it back to a more standard mmapped
@@ -92,12 +59,13 @@ template<usize Stack_Size = auto_thread_stack_size> class auto_thread
       fstack = nullptr;
       micron::exc<except::thread_error>("micron auto_thread: failed to allocate stack");
     }
-    __launch_rollback rollback{ fstack, payload.alive };
+    __owned_stack_rollback rollback{ fstack, Stack_Size, &payload };
     // WARNING: alive must be set to true before invoking the kernel, else we risk a race (rare but happens)
+    payload.clear();
     payload.alive.store(true, micron::memory_order_seq_cst);
     __link_launch<Stack_Size, &__thread_kernel<micron::decay_t<F> &&, micron::decay_t<Args> &&...>>(
-        pid, __ctid, __tls, __pth, &payload, __stack_base(), f, micron::forward<Args>(args)...);
-    rollback.commit();
+        pid, __ctid, __tls, __pth, &payload, fstack, micron::forward<F>(f), micron::forward<Args>(args)...);
+    rollback.armed = false;
   }
 
   void
@@ -113,21 +81,16 @@ template<usize Stack_Size = auto_thread_stack_size> class auto_thread
     // NOTE: do NOT zero parent_pid here; tt is the tgid used to signal the thread and must stay valid for
     // the object's whole life
     pid = 0;
-    payload.alive.store(false, micron::memory_order_seq_cst);
-    if ( static_cast<__thread_payload::tag>(payload.tag_val.get(memory_order_acquire)) == __thread_payload::tag::heap ) {
-      byte *ptr = payload.ret_val.exchange(nullptr, memory_order_acq_rel);
-      auto del = payload.deleter;
-      payload.deleter = nullptr;
-      if ( ptr && del ) del(ptr);
-    }
-    payload.tag_val.store((u8)__thread_payload::tag::none, memory_order_release);
+    payload.release();
   }
 
   void
   __safe_release(void)
   {
-    if ( alive() ) micron::exc<except::thread_error>("micron thread::__safe_release(): tried to release a running thread");
+    // The native join token was consumed even if the worker bypassed its epilogue.
+    const bool abrupt = alive();
     __release();
+    if ( abrupt ) micron::exc<except::thread_error>("micron thread: worker exited without completing");
   }
 
   auto
@@ -148,9 +111,10 @@ template<usize Stack_Size = auto_thread_stack_size> class auto_thread
 public:
   ~auto_thread()
   {
-    // join iff a thread is actually live; guard on pid AND alive
-    if ( !__link_valid(pid, __pth) && !payload.alive.get(micron::memory_order_acquire) ) return;
-    __join();
+    if ( __link_valid(pid, __pth) ) {
+      __link_join(pid, &__ctid, __pth);
+      __release();
+    }
   }
 
   auto_thread(const auto_thread &o) = delete;
@@ -172,8 +136,9 @@ public:
   auto_thread &
   operator[](F f, Args &&...args)
   {
+    if ( __thread_owns(&payload) ) micron::exc<except::thread_error>("micron thread: cannot replace self");
     join();
-    __impl_makethread(f, micron::forward<Args>(args)...);
+    __impl_makethread(micron::move(f), micron::forward<Args>(args)...);
     return *this;
   }
 
@@ -209,6 +174,7 @@ public:
   auto
   dismiss(void) -> int      // auto_thread
   {
+    if ( __thread_owns(&payload) ) return error::deadlock;
     if ( !__link_valid(pid, __pth) ) return 1;
     __link_join(pid, &__ctid, __pth);      // futex-wait on the CHILD_CLEARTID word
     __release();
@@ -218,6 +184,7 @@ public:
   auto
   join(void) -> int      // auto_thread
   {
+    if ( __thread_owns(&payload) ) return error::deadlock;
     if ( !__link_valid(pid, __pth) ) return 1;
     __link_join(pid, &__ctid, __pth);
     __safe_release();
@@ -227,12 +194,14 @@ public:
   auto
   try_join(void) -> int
   {
+    if ( __thread_owns(&payload) ) return error::deadlock;
     if ( !__link_valid(pid, __pth) ) return 1;      // already joined/released, idempotent
-    if ( __link_try_join(pid, &__ctid, __pth) == 0 ) {
+    const int status = __link_try_join(pid, &__ctid, __pth);
+    if ( status == 0 ) {
       __safe_release();
       return 1;
     }
-    return error::busy;
+    return status;
   }
 
   auto
@@ -263,51 +232,42 @@ public:
     return sleep();
   }
 
-  // native per-thread suspend: set the control word PARKED; the target blocks at its next checkpoint
   int
   sleep(void)
   {
-    if ( !alive() ) return -1;
-    payload.park.store(__park_parked, micron::memory_order_release);
-    return 0;
+    return payload.set_park(__park_parked);
   }
 
   int
   awaken(void)
   {
-    if ( !alive() ) return -1;
-    payload.park.store(__park_run, micron::memory_order_release);
-    micron::wake_futex(payload.park.ptr(), 1);      // wake the parked checkpoint (private futex)
-    return 0;
+    return payload.set_park(__park_run);
   }
 
   int
   cancel(void)
   {
+    if ( __thread_owns(&payload) ) return -error::deadlock;
     if ( !alive() ) return -1;
-    payload.park.store(__park_dying, micron::memory_order_release);
+    payload.park.store(__park_dying, memory_order_release);
     micron::wake_futex(payload.park.ptr(), 1);
     __link_join(pid, &__ctid, __pth);
-    payload.alive.store(false, micron::memory_order_seq_cst);
-    __safe_release();
+    __release();
     return 0;
   }
 
+  // SIGKILL targets the entire process even via tgkill. A missed checkpoint
+  // leaves the stop request pending and the stack owned until an actual join.
   int
   terminate(void)
   {
+    if ( __thread_owns(&payload) ) return -error::deadlock;
     if ( !alive() ) return -1;
-    payload.park.store(__park_dying, micron::memory_order_release);
+    payload.park.store(__park_dying, memory_order_release);
     micron::wake_futex(payload.park.ptr(), 1);
-    if ( micron::until_timeout(__thread_term_timeout_ms, [this]() noexcept { return !alive(); }) ) {
-      __link_join(pid, &__ctid, __pth);      // cooperative exit observed; reap
-      __release();
-    } else {
-      // runaway thread missed the checkpoint within budget: last-resort hard kill
-      micthread::thread_kill(parent_pid, __link_tid(pid, __pth), (int)signal::kill9);
-      __link_join(pid, &__ctid, __pth);
-      __release();
-    }
+    if ( !micron::until_timeout(__thread_term_timeout_ms, [this]() noexcept { return !alive(); }) ) return -error::timed_out;
+    __link_join(pid, &__ctid, __pth);
+    __release();
     return 0;
   }
 
@@ -320,7 +280,7 @@ public:
   void
   wait_for(void) const
   {
-    // until(true, &auto_thread<Stack_Size>::active, this);
+    if ( __thread_owns(&payload) ) micron::exc<except::thread_error>("micron thread: cannot wait for self");
     until(false, &auto_thread<Stack_Size>::alive, this);
   }
 
@@ -330,13 +290,7 @@ public:
   result(void)
   {
     wait_for();
-    R val{};
-    if ( static_cast<__thread_payload::tag>(payload.tag_val.get(memory_order_acquire)) == __thread_payload::tag::literal ) {
-      byte *p = payload.ret_val.get(memory_order_acquire);
-      u64 raw = reinterpret_cast<u64>(p);
-      micron::cbytecpy<sizeof(R)>(reinterpret_cast<byte *>(&val), reinterpret_cast<const byte *>(&raw));
-    }
-    return val;
+    return payload.result<R>();
   }
 
   constexpr usize

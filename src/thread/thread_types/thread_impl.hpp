@@ -23,13 +23,13 @@
 #include "../../new.hpp"
 #include "../../queue/lambda_queue.hpp"
 #include "../../sync/futex.hpp"
+#include "../../sync/invoke.hpp"
 
 #include "../../except.hpp"
 
 #include "../../atomic/atomic.hpp"
 #include "../../bits/__thread_exit_hook.hpp"
 #include "../../memory/cmemory.hpp"
-#include "../../tuple.hpp"
 
 #if defined(__micron_attach_capable)
 #include "../../attach/info.hpp"
@@ -54,6 +54,7 @@ inline void
 __tls_release_frame(const micron::__tls_frame &f) noexcept
 {
 #if defined(__micron_attach_capable)
+  if ( !f.base ) return;
   if ( micron::__micron_attach_info != nullptr ) {
     micron::__micron_attach_info->free_frame(&f);
     return;
@@ -62,13 +63,13 @@ __tls_release_frame(const micron::__tls_frame &f) noexcept
   micron::__tls_free_frame(f);
 }
 
-// bounded budget for a hard-stopped (SIGTERM) thread to publish alive=false before it gets reaped
+// A cooperative stop leaves the handle intact if the worker misses this budget.
 inline constexpr f64 __thread_term_timeout_ms = 1000.0;
 
 template<typename T> struct __async_payload {
   atomic_token<bool> alive;
   atomic_token<u64> ret_val;
-  posix::rusage_t usage;      // non atomic
+  posix::rusage_t usage{};
 
   void
   clear(void)
@@ -85,21 +86,12 @@ struct __thread_payload {
   atomic_token<bool> started{ false };
   // native park/sleep/awake/terminate control word
   atomic_token<u32> park{ __park_run };
-  // NOTE:
-  // the pointer is used as the operand of a static_cast (7.6.1.8), except when the conversion is to pointer
-  // to cv void, or to pointer to cv void and subsequently to pointer to cv char, cv unsigned char, or
-  // cv std::byte (17.2.1)....
-  // If a program attempts to access (3.1) the stored value of an object through a glvalue whose type is not
-  // similar (7.3.5) to one of the following types the behavior is undefined:51
-  //(11.1) — the dynamic type of the object,
-  //(11.2) — a type that is the signed or unsigned type corresponding to the dynamic type of the object, or
-  //(11.3) — a char, unsigned char, or std::byte type.
-  atomic_ptr<byte *> ret_val;      // stop gap measure for returning arbitrary return types
+  atomic_ptr<byte *> ret_val;
   enum class tag : u8 { none = 0, literal, heap, __end };
   atomic_token<u8> tag_val{ (u8)tag::none };
   void (*deleter)(byte *) = nullptr;
 
-  posix::rusage_t usage;      // non atomic
+  posix::rusage_t usage{};
 
   void
   clear(void)
@@ -112,14 +104,74 @@ struct __thread_payload {
     deleter = nullptr;
     usage = posix::rusage_t{};
   }
+
+  void
+  release() noexcept
+  {
+    alive.store(false, memory_order_release);
+    // Inline results stay readable after join, until the next launch.
+    if ( tag_val.get(memory_order_acquire) != static_cast<u8>(tag::heap) ) return;
+    auto *ptr = ret_val.exchange(nullptr, memory_order_acq_rel);
+    auto del = deleter;
+    deleter = nullptr;
+    tag_val.store(static_cast<u8>(tag::none), memory_order_release);
+    if ( ptr && del ) del(ptr);
+  }
+
+  template<typename R>
+  R
+  result() const
+  {
+    R val{};
+    if ( tag_val.get(memory_order_acquire) == static_cast<u8>(tag::literal) ) {
+      const auto raw = reinterpret_cast<uintptr_t>(ret_val.get(memory_order_acquire));
+      micron::cbytecpy<sizeof(R)>(reinterpret_cast<byte *>(micron::addr(val)), reinterpret_cast<const byte *>(&raw));
+    }
+    return val;
+  }
+
+  int
+  set_park(u32 to)
+  {
+    if ( !alive.get(memory_order_acquire) ) return -1;
+    u32 current = park.get(memory_order_acquire);
+    do {
+      // A late resume must not revoke a stop request that timed out.
+      if ( current == __park_dying ) return -1;
+    } while ( !park.compare_exchange_weak(current, to, memory_order_acq_rel, memory_order_acquire) );
+    if ( to == __park_run ) micron::wake_futex(park.ptr(), 1);
+    return 0;
+  }
 };
 
-// The launch payload and its captured arguments may still use the arena.
-// Release it after their destructors and the thread-local destructors have run.
+// The checkpoint exits directly, bypassing normal return through the launch box.
+// Keep its cleanup on this thread's stack so both paths can retire it exactly once.
+struct __thread_exit_context {
+  const void *payload;
+  void *box = nullptr;
+  void (*destroy)(void *) = nullptr;
+  atomic_token<bool> *alive = nullptr;
+};
+
+inline bool
+__thread_owns(const void *payload) noexcept
+{
+  auto *context = static_cast<__thread_exit_context *>(micron::__micron_thread_alive_word);
+  return context && context->payload == payload;
+}
+
 template<bool Forced = false>
 inline void
 __finish_thread() noexcept
 {
+  auto *context = static_cast<__thread_exit_context *>(micron::__micron_thread_alive_word);
+  micron::__micron_thread_die = nullptr;
+  micron::__micron_thread_park = nullptr;
+  if ( context && context->destroy ) {
+    auto destroy = context->destroy;
+    context->destroy = nullptr;
+    destroy(context->box);
+  }
   micron::__run_thread_dtors();
 #if !defined(__micron_freestanding)
   // On normal hosted exits pthread key destructors run after C++ TLS destructors.
@@ -131,8 +183,8 @@ __finish_thread() noexcept
   // The forced exit path bypasses pthread's native cleanup.
   if ( __attach_host_tls_ready() ) __attach_frame_unregister(__attach_pthread_base());
 #endif
-  if ( micron::__micron_thread_alive_word )
-    static_cast<atomic_token<bool> *>(micron::__micron_thread_alive_word)->store(false, memory_order_seq_cst);
+  micron::__micron_thread_alive_word = nullptr;
+  if ( context && context->alive ) context->alive->store(false, memory_order_release);
 }
 
 [[noreturn]] inline void
@@ -143,107 +195,185 @@ __micron_thread_die_impl() noexcept
 }
 
 struct __worker_payload {
-  atomic_token<u32> has_work{ 0 };             // for futex compat.
-  atomic_token<bool> should_die{ false };      // rude :/
+  // Bit 0 wakes the futex, bits 1..30 count publishers, and bit 31
+  // protects the worker's own nonblocking capacity check.
+  static constexpr u32 __recursive = u32{ 1 } << 31;
+  atomic_token<u32> has_work{ 0 };
+  atomic_token<bool> should_die{ false };
   micron::lambda_queue<256> queue;
-  atomic_token<u32> usage_seq{ 0 };
-  posix::rusage_t usage;      // non atomic
+  mutable atomic_token<u32> usage_seq{ 0 };
+  posix::rusage_t usage{};
+
+  void
+  complete_publish() noexcept
+  {
+    has_work.fetch_or(1, memory_order_release);
+    has_work.fetch_sub(2, memory_order_seq_cst);
+    micron::wake_futex(has_work.ptr(), 1);
+  }
+
+  void
+  reserve()
+  {
+    if ( should_die.get(memory_order_acquire) ) micron::exc<except::thread_error>("micron worker: submit after stop");
+    has_work.fetch_add(2, memory_order_seq_cst);
+    if ( should_die.get(memory_order_seq_cst) ) {
+      complete_publish();
+      micron::exc<except::thread_error>("micron worker: submit after stop");
+    }
+  }
+
+  template<typename Fn, typename... Args>
+  void
+  publish(Fn &&fn, Args &&...args)
+  {
+    struct __publish {
+      __worker_payload &worker;
+
+      ~__publish() { worker.complete_publish(); }
+    } guard{ *this };
+
+    auto job = [f = micron::forward<Fn>(fn), ... a = micron::forward<Args>(args)]() mutable { micron::invoke(micron::move(f), a...); };
+    if ( !__thread_owns(this) ) {
+      while ( has_work.get(memory_order_acquire) & __recursive ) __cpu_pause();
+      queue.push(micron::move(job));
+      return;
+    }
+
+    // The executing task occupies one slot until this call returns. Count
+    // earlier publishers as well, and keep later ones out until we push.
+    const u32 before = has_work.fetch_or(__recursive, memory_order_acq_rel);
+    if ( !(before & __recursive) ) {
+      struct __unlock {
+        atomic_token<u32> &word;
+
+        ~__unlock() { word.fetch_and(~__recursive, memory_order_release); }
+      } unlock{ has_work };
+
+      if ( queue.size() + (before >> 1) < queue.max_size() ) {
+        queue.push(micron::move(job));
+        return;
+      }
+    }
+    // A worker cannot wait for itself to free a slot. Run this job inline.
+    job();
+  }
+
+  template<typename Fn, typename... Args>
+  void
+  submit(Fn &&fn, Args &&...args)
+  {
+    reserve();
+    publish(micron::forward<Fn>(fn), micron::forward<Args>(args)...);
+  }
+
+  void
+  stop()
+  {
+    if ( should_die.swap(true, memory_order_seq_cst) ) return;
+    has_work.fetch_or(1, memory_order_seq_cst);
+    micron::wake_futex(has_work.ptr(), 1);
+  }
+
+  // A sequence check after a plain struct copy still races with the writer.
+  // Exclude the short copies themselves, and do the syscall outside the lock.
+  void
+  lock_usage() const noexcept
+  {
+    while ( usage_seq.swap(1, memory_order_acquire) ) __cpu_pause();
+  }
+
+  posix::rusage_t
+  stats() const noexcept
+  {
+    lock_usage();
+    auto copy = usage;
+    usage_seq.store(0, memory_order_release);
+    return copy;
+  }
 };
 
-// The kernel of the thread, encapsulating the req'd function
-// status flags if the thread is running or not
-// The launch box owns the decayed arguments until the call returns. Bind to them directly
-// so a large capture or a reference parameter needs no second copy on the worker stack.
+// A checkpoint can exit while the callable is still constructing a heap result.
+// The joiner owns the allocation from the outset and destroys only a complete object.
+template<typename T> struct __thread_return_storage {
+  union {
+    T value;
+  };
+
+  bool constructed = false;
+
+  __thread_return_storage() noexcept { }
+
+  ~__thread_return_storage()
+  {
+    if ( constructed ) value.~T();
+  }
+};
+
+// Bind arguments to the launch box so large captures stay off the worker stack.
 template<typename Fn, typename... Args>
   requires(micron::is_invocable_v<Fn, Args &...>)
 i32
 __thread_kernel(__thread_payload *payload, Fn fn, Args... args)
 {
-  // prologue
-  using ret_t = micron::invoke_result_t<Fn, Args &...>;
-  __thread_handler();
-  payload->alive.store(true, memory_order_seq_cst);
-  // Publish the control words before acknowledging startup.
-  micron::__micron_thread_alive_word = static_cast<void *>(&payload->alive);
+  using result_t = micron::invoke_result_t<Fn, Args &...>;
+  using ret_t = micron::remove_cvref_t<result_t>;
+  auto *context = static_cast<__thread_exit_context *>(micron::__micron_thread_alive_word);
+  context->alive = &payload->alive;
   micron::__micron_thread_park = payload->park.ptr();
   micron::__micron_thread_die = &__micron_thread_die_impl;
-  // A parent may request a park or cancellation as soon as the constructor returns.
   payload->started.store(true, memory_order_release);
 
-  // work
-
   if constexpr ( micron::is_void_v<ret_t> ) {
-    fn(args...);
-    // function has _no_ return value, signal that it returned successfully (1)
-    // NOTE: this may cause erronous behavior if 1 happens to be a valid pointer on your platform. be careful!
-    payload->deleter = nullptr;
-    payload->tag_val.store((u8)__thread_payload::tag::none, memory_order_release);
+    micron::invoke(micron::forward<Fn>(fn), args...);
     payload->ret_val.store(reinterpret_cast<byte *>(1), memory_order_release);
-  } else if constexpr ( micron::is_class_v<ret_t> and !micron::is_trivially_constructible_v<ret_t> and !micron::is_literal_type_v<ret_t> ) {
-    // NOTE: IMPORTANT
-    // make sure this is freed either by the calling thread, or whatever handles returns
-    ret_t *ret = new ret_t(fn(args...));
-    payload->deleter = +[](byte *p) { delete reinterpret_cast<ret_t *>(p); };
-    payload->tag_val.store((u8)__thread_payload::tag::heap, memory_order_release);
-    payload->ret_val.store(reinterpret_cast<byte *>(ret), memory_order_release);
-  } else if constexpr ( sizeof(ret_t) > sizeof(byte *) ) {
-    // bigger than a pointer (8B on 64-bit, 4B on 32-bit): cannot be packed into ret_val, use new
-    // NOTE: the bound is sizeof(byte*), NOT a hard-coded 8
-    ret_t *ret = new ret_t(fn(args...));
-    payload->deleter = +[](byte *p) { delete reinterpret_cast<ret_t *>(p); };
-    payload->tag_val.store((u8)__thread_payload::tag::heap, memory_order_release);
-    payload->ret_val.store(reinterpret_cast<byte *>(ret), memory_order_release);
+  } else if constexpr ( micron::is_trivially_copyable_v<ret_t> && sizeof(ret_t) <= sizeof(byte *) ) {
+    ret_t value = micron::invoke(micron::forward<Fn>(fn), args...);
+    uintptr_t raw = 0;
+    micron::cbytecpy<sizeof(ret_t)>(reinterpret_cast<byte *>(&raw), reinterpret_cast<const byte *>(micron::addr(value)));
+    payload->ret_val.store(reinterpret_cast<byte *>(raw), memory_order_release);
+    payload->tag_val.store(static_cast<u8>(__thread_payload::tag::literal), memory_order_release);
+  } else if constexpr ( micron::is_reference_v<result_t> ) {
+    // A reference to a non-inline result remains owned by the caller.
+    (void)micron::invoke(micron::forward<Fn>(fn), args...);
   } else {
-    // type is literal, can be stored.
-    ret_t __ret_val_storage = fn(args...);
-    u64 __ret_raw = 0;
-    micron::cbytecpy<sizeof(ret_t)>(reinterpret_cast<byte *>(&__ret_raw), reinterpret_cast<const byte *>(&__ret_val_storage));
-    payload->deleter = nullptr;
-    payload->tag_val.store((u8)__thread_payload::tag::literal, memory_order_release);
-    payload->ret_val.store(reinterpret_cast<byte *>(__ret_raw), memory_order_release);
+    using storage = __thread_return_storage<ret_t>;
+    auto *ret = new storage();
+    payload->deleter = +[](byte *p) { delete reinterpret_cast<storage *>(p); };
+    payload->ret_val.store(reinterpret_cast<byte *>(ret), memory_order_release);
+    payload->tag_val.store(static_cast<u8>(__thread_payload::tag::heap), memory_order_release);
+    ::new (static_cast<void *>(micron::addr(ret->value))) ret_t(micron::invoke(micron::forward<Fn>(fn), args...));
+    ret->constructed = true;
   }
   posix::getrusage(posix::rusage_thread, payload->usage);
   return return_success;
 }
-
-// worker kernel, for concurrent arenas and parallelism
-// main difference compared to a regular kernel is that this function NEVER returns, instead constantly loops checking
-// for new work
 
 inline i32
 __worker_loop(__worker_payload *payload)
 {
   for ( ;; ) {
     while ( payload->queue.empty() ) {
-      if ( payload->should_die.get(memory_order_acquire) ) return return_force;
-      // WARNING: consume a pending wake token via CAS 1->0 instead of an unconditional store(0)
-      // an unconditional clear races the producer/stop() path: if our store(0) lands __AFTER__
-      // the producer's store(1) and the wake fired before we reach wait_futex, the wakeup is
-      // lost and we sleep on 0 forever
-      u32 __hw_token = 1;
-      payload->has_work.compare_exchange_strong(__hw_token, 0u, memory_order_acq_rel, memory_order_acquire);
-      if ( !payload->queue.empty() ) break;      // a producer raced the clear; don't sleep
-      if ( payload->should_die.get(memory_order_acquire) ) return return_force;
+      u32 token = 1;
+      payload->has_work.compare_exchange_strong(token, 0u, memory_order_acq_rel, memory_order_acquire);
+      if ( payload->should_die.get(memory_order_seq_cst) && payload->has_work.get(memory_order_seq_cst) == 0 && payload->queue.empty() )
+        return return_force;
+      if ( !payload->queue.empty() ) break;
       wait_futex(payload->has_work.ptr(), 0);
     }
-    if ( payload->should_die.get(memory_order_acquire) ) return return_force;
-    while ( !payload->queue.empty() ) {
-      payload->queue.execute();
-      if ( payload->should_die.get(memory_order_acquire) ) return return_force;
-    }
-    // epilogue (seqlock-protected usage snapshot)
-    payload->usage_seq.add_fetch(1, memory_order_acq_rel);
-    posix::getrusage(posix::rusage_thread, payload->usage);
-    payload->usage_seq.add_fetch(1, memory_order_acq_rel);
+    payload->has_work.fetch_or(1, memory_order_release);
+    while ( !payload->queue.empty() ) payload->queue.execute();
+    posix::rusage_t snapshot{};
+    posix::getrusage(posix::rusage_thread, snapshot);
+    payload->lock_usage();
+    payload->usage = snapshot;
+    payload->usage_seq.store(0, memory_order_release);
   }
-  return return_success;
 }
 
 inline i32
 __worker_kernel(__worker_payload *payload)
 {
-  // prologue
-  __thread_handler();
   return __worker_loop(payload);
 }
 
@@ -260,10 +390,14 @@ template<auto KFn, typename... Args> struct __launch_box {
   entry(void *p)
   {
     auto *self = static_cast<__launch_box *>(p);
-    const int rc = __invoke(self, micron::make_index_sequence<sizeof...(Args)>{});
-    delete self;
-    __finish_thread();
-    return rc;
+    __thread_exit_context context{ micron::get<0>(self->args), self, [](void *box) { delete static_cast<__launch_box *>(box); } };
+    micron::__micron_thread_alive_word = &context;
+
+    struct __exit_guard {
+      ~__exit_guard() { __finish_thread(); }
+    } cleanup;
+
+    return __invoke(self, micron::make_index_sequence<sizeof...(Args)>{});
   }
 
   static void *
@@ -338,14 +472,15 @@ __link_ready([[maybe_unused]] pid_t tid, [[maybe_unused]] int *ctid, [[maybe_unu
 struct __owned_stack_rollback {
   addr_t *&base;
   usize size;
+  __thread_payload *payload = nullptr;
   bool armed = true;
 
   ~__owned_stack_rollback()
   {
-    if ( armed && base ) {
-      micron::try_unmap(base, size);
-      base = nullptr;
-    }
+    if ( !armed ) return;
+    if ( base ) micron::try_unmap(base, size);
+    base = nullptr;
+    if ( payload ) payload->clear();
   }
 };
 
@@ -355,18 +490,31 @@ __link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[m
                     [[maybe_unused]] unsigned long &pth, P *payload, addr_t *fstack, usize bytes, KArgs &&...kargs)
 {
   if ( payload == nullptr || fstack == nullptr ) micron::exc<except::thread_error>("micron thread::__link_launch(): invalid arguments");
+  __thread_handler();
   const auto reg = micthread::guard_stack(fstack, bytes);
   if ( !reg.low ) micron::exc<except::thread_error>("micron thread: invalid stack extent or guard page");
+
   struct __guard_rollback {
     addr_t *base;
+
     ~__guard_rollback()
     {
       if ( base ) micthread::__restore_guard(base);
     }
   } protection{ reg.low != fstack ? fstack : nullptr };
+
   using box_t = __launch_box<KFn, P *, micron::decay_t<KArgs>...>;
 #if defined(__micron_freestanding)
   micron::__tls_frame frame{};
+
+  struct __frame_rollback {
+    micron::__tls_frame &frame;
+
+    ~__frame_rollback()
+    {
+      if ( frame.base ) micron::__tls_release_frame(frame);
+    }
+  } rollback{ frame };
 #if defined(__micron_attach_capable)
   // a guest (attached) thread's frame must be built by the host
   if ( micron::__micron_attach_info != nullptr ) {
@@ -378,13 +526,6 @@ __link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[m
     frame = micron::__tls_make_child_frame();
     if ( frame.base == nullptr ) micron::exc<except::thread_error>("micron thread::__link_launch(): failed to build thread TLS");
   }
-  struct __frame_rollback {
-    micron::__tls_frame &frame;
-    ~__frame_rollback()
-    {
-      if ( frame.base ) micron::__tls_release_frame(frame);
-    }
-  } rollback{ frame };
   auto *box = new box_t(payload, static_cast<KArgs &&>(kargs)...);
   pid_t t = posix::clone3_spawn(&box_t::entry, box, reg.low, reg.usable, reinterpret_cast<unsigned long>(frame.tp), nullptr, &ctid);
   if ( micron::syscall_failed(t) ) {
@@ -421,7 +562,7 @@ __link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[m
   protection.base = nullptr;
 }
 
-template<int Stack_Size, auto KFn, typename P, typename... KArgs>
+template<usize Stack_Size, auto KFn, typename P, typename... KArgs>
 void
 __link_launch(pid_t &tid, int &ctid, micron::__tls_frame &tls, unsigned long &pth, P *payload, addr_t *fstack, KArgs &&...kargs)
 {
@@ -433,7 +574,8 @@ __link_join([[maybe_unused]] pid_t tid, [[maybe_unused]] int *ctid, [[maybe_unus
 {
   if ( !__link_valid(tid, pth) ) return 0;
 #if defined(__micron_freestanding)
-  micthread::join(ctid);
+  if ( (micron::__micron_thread_alive_word && tid == micthread::self()) || micthread::join(ctid) != 0 )
+    micron::exc<except::thread_error>("micron thread: failed to join worker before releasing its stack");
 #else
   if ( pthread_join(static_cast<pthread_t>(pth), nullptr) != 0 )
     micron::exc<except::thread_error>("micron thread: failed to join worker before releasing its stack");
@@ -447,9 +589,9 @@ __link_try_join([[maybe_unused]] pid_t tid, [[maybe_unused]] int *ctid, [[maybe_
 {
   if ( !__link_valid(tid, pth) ) return 0;
 #if defined(__micron_freestanding)
-  return micthread::try_join(ctid) == 0 ? 0 : static_cast<int>(error::busy);
+  return micthread::try_join(ctid);
 #else
-  return pthread_tryjoin_np(static_cast<pthread_t>(pth), nullptr) == 0 ? 0 : static_cast<int>(error::busy);
+  return pthread_tryjoin_np(static_cast<pthread_t>(pth), nullptr);
 #endif
 }
 

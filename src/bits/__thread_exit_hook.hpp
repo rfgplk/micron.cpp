@@ -105,7 +105,7 @@ __run_thread_dtors() noexcept
 }
 #endif
 
-// set by the thread kernel to point at its __thread_payload::alive atomic_token<bool>
+// Native workers point this at their launch cleanup context until teardown.
 // WARNING: these are the ONLY per-thread (thread_local) vars the threading core may add
 inline thread_local void *__micron_thread_alive_word = nullptr;
 

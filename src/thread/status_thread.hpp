@@ -16,6 +16,7 @@ template<usize Stack_Size = auto_thread_stack_size, usize TLS_Limit = 1024 * 102
 {
   static_assert(Stack_Size >= 4 * __micron_page_size_default && Stack_Size % __micron_page_size_default == 0);
   static_assert(TLS_Limit >= __micron_page_size_default && TLS_Limit <= 16 * 1024 * 1024);
+  static_assert(Stack_Size <= ~usize{ 0 } - TLS_Limit);
   addr_t *__stack = nullptr;
   __tls_frame __tls{};
   int __ctid = 0;
@@ -28,6 +29,8 @@ template<usize Stack_Size = auto_thread_stack_size, usize TLS_Limit = 1024 * 102
   __entry(void *opaque)
   {
     auto &self = *static_cast<status_thread *>(opaque);
+    __thread_exit_context context{ &self.__payload };
+    micron::__micron_thread_alive_word = &context;
     const int rc = __thread_kernel(&self.__payload, self.__callback, self.__context);
     __finish_thread();
     return rc;
@@ -89,6 +92,7 @@ public:
       __release();
       return -error::out_of_memory;
     }
+    __thread_handler();
     __callback = callback;
     __context = context;
     __payload.alive.store(true, memory_order_release);
@@ -109,6 +113,7 @@ public:
   [[nodiscard]] int
   try_join() noexcept
   {
+    if ( __thread_owns(&__payload) ) return -error::deadlock;
     if ( !__tid ) return 0;
     if ( micthread::try_join(&__ctid) != 0 ) return -error::busy;
     __release();
@@ -118,8 +123,10 @@ public:
   int
   join() noexcept
   {
+    if ( __thread_owns(&__payload) ) return -error::deadlock;
     if ( __tid ) {
-      micthread::join(&__ctid);
+      const int status = micthread::join(&__ctid);
+      if ( status ) return status;
       __release();
     }
     return 0;

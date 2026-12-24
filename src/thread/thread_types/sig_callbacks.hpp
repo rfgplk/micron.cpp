@@ -56,9 +56,13 @@ __thread_resume_handler(int)
 inline void
 __thread_handler()
 {
-  static atomic_token<bool> __installed{ false };
-  bool expected = false;
-  if ( !__installed.compare_exchange_strong(expected, true, memory_order_acq_rel, memory_order_acquire) ) return;
+  static atomic_token<u8> installed{ 0 };
+  if ( installed.get(memory_order_acquire) == 2 ) return;
+  u8 expected = 0;
+  if ( !installed.compare_exchange_strong(expected, 1, memory_order_acq_rel, memory_order_acquire) ) {
+    while ( installed.get(memory_order_acquire) != 2 ) __cpu_pause();
+    return;
+  }
   // SIGALRM -> cooperative yield: the only app-facing signal the core still installs
   micron::create_handler(__thread_yield, signal::alarm);
   // WARNING: NEVER install a handler for signal::terminate (SIGTERM)
@@ -74,6 +78,7 @@ __thread_handler()
     micron::posix::sigaction((int)signal::thread_suspend, ssa, nullptr);
   }
   micron::create_handler(__thread_resume_handler, signal::thread_resume);
+  installed.store(2, memory_order_release);
 }
 
 };      // namespace micron

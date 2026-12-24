@@ -41,8 +41,9 @@ int
 main()
 {
   using namespace micron;
-  sb::test_case("recoverable threads preserve TLS, join ownership and repeated allocator lifetime");
   static_assert(!micron::is_move_constructible_v<status_thread<>>);
+#if defined(__micron_freestanding)
+  sb::test_case("recoverable threads preserve TLS, join ownership and repeated allocator lifetime");
   tls_value = 99;
   for ( u32 pass = 0; pass < 8; ++pass ) {
     thread_state s;
@@ -79,6 +80,20 @@ main()
     sb::require_true(micron::waitpid(pid, &result, 0) == pid && micron::wifexited(result) && micron::wexitstatus(result) == 1);
   }
   sb::end_test_case();
+#else
+  sb::test_case("hosted status threads reject a raw clone and keep the owner reusable");
+  {
+    status_thread<> thread;
+    thread_state state;
+    sb::require_true(thread.start(nullptr, nullptr) == -error::invalid_arg);
+    sb::require_true(thread.start(work, &state) == -error::op_not_supported);
+    sb::require_true(thread.start(empty, nullptr) == -error::op_not_supported);
+    sb::require_true(!thread.id() && !thread.mapped_bytes() && !state.entered.get());
+    sb::require_true(thread.try_join() == 0 && thread.join() == 0);
+  }
+  sb::end_test_case();
+#endif
+
   sb::test_case("single futex waits expose kernel failure without aborting or pretending to acquire a permit");
   const int pid = micron::try_fork();
   sb::require_true(pid >= 0);

@@ -47,7 +47,7 @@ template<typename Tr = auto_thread<>, typename Func, typename... Args>
 auto
 spawn(Func f, Args &&...args) -> __thread_pointer<Tr>
 {
-  return __thread_pointer<Tr>(f, micron::forward<Args>(args)...);
+  return __thread_pointer<Tr>(micron::move(f), micron::forward<Args>(args)...);
 }
 
 // joining functions
@@ -86,7 +86,7 @@ dismiss(__thread_pointer<Tr> &t)
   if ( !micron::is_alive_ptr(t) ) return -1;
   int r = 0;
   r = t->dismiss();
-  t.clear();
+  if ( r == 0 || r == 1 ) t.clear();
   return r;
 }
 
@@ -113,7 +113,7 @@ join(__thread_pointer<Tr> &t)
   if ( !micron::is_alive_ptr(t) ) return -1;
   int r = 0;
   r = t->join();
-  t.clear();
+  if ( r == 0 || r == 1 ) t.clear();
   return r;
 }
 
@@ -140,7 +140,7 @@ try_join(__thread_pointer<Tr> &t)
   if ( !micron::is_alive_ptr(t) ) return -1;
   int r = 0;
   r = t->try_join();
-  if ( r == 1 ) t.clear();
+  if ( r == 0 || r == 1 ) t.clear();
   return r;
 }
 
@@ -179,7 +179,7 @@ template<typename Tr = auto_thread<>>
 inline __attribute__((always_inline)) int
 throttle(Tr &t)
 {
-  return t.sleep_second();      // throttle == the USR1 pseudo-sleep; no thread type defines throttle()
+  return t.sleep_second();      // PARK at the next checkpoint
 }
 
 template<typename Tr = auto_thread<>>
@@ -187,7 +187,7 @@ inline __attribute__((always_inline)) int
 throttle(__thread_pointer<Tr> &t)
 {
   if ( !micron::is_alive_ptr(t) ) return -1;
-  return t->sleep_second();      // throttle == the USR1 pseudo-sleep; no thread type defines throttle()
+  return t->sleep_second();      // PARK at the next checkpoint
 }
 
 template<typename... Args>
@@ -275,14 +275,16 @@ inline __attribute__((always_inline)) void
 park(posix::cpu_set_t &set, __thread_pointer<Tr> &t)
 {
   if ( !micron::is_alive_ptr(t) ) return;
-  park_cpu(t->thread_id(), set);
+  const auto tid = t->thread_id();
+  if ( tid > 0 ) posix::sched_setaffinity(tid, sizeof(set), set);
 }
 
 template<typename Tr = auto_thread<>>
 inline __attribute__((always_inline)) void
 park(posix::cpu_set_t &set, Tr &t)
 {
-  park_cpu(t.thread_id(), set);
+  const auto tid = t.thread_id();
+  if ( tid > 0 ) posix::sched_setaffinity(tid, sizeof(set), set);
 }
 
 template<typename Tr = auto_thread<>>
@@ -314,7 +316,7 @@ inline __attribute__((always_inline)) int
 force_stop(__thread_pointer<Tr> &t)
 {
   if ( !micron::is_alive_ptr(t) ) return -1;
-  return t->terminate();      // self-reaping hard stop
+  return t->terminate();      // timeout retains ownership
 }
 
 template<typename Tr = auto_thread<>>
@@ -339,7 +341,7 @@ inline __attribute__((always_inline)) int
 terminate(__thread_pointer<Tr> &t)
 {
   if ( !micron::is_alive_ptr(t) ) return -1;
-  return t->terminate();      // self-reaping hard stop
+  return t->terminate();      // timeout retains ownership
 }
 
 template<typename Tr = auto_thread<>>
