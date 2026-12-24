@@ -4,19 +4,13 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-// Exercises Fix #1: src/sync/channel.hpp `__wait()` returned a lock_guard
-// by value via implicit copy; the inner-scope dtor released the lock
-// before the caller's consume executed, racing against concurrent pushes.
-// The fix inlines the wait-and-pop so the guard's lifetime brackets the
-// `to = obj()` call. Pre-fix MPMC stress lost / duplicated items;
-// post-fix every produced value is consumed exactly once.
+// A receive blocks until an item arrives. Give each consumer a fixed quota
+// so two readers cannot both claim the last item. Verify all IDs after join.
 
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
 #include "../../src/sync/channel.hpp"
 
-#include "../../src/atomic/atomic.hpp"
-#include "../../src/atomic/flag.hpp"
 #include "../../src/std.hpp"
 
 #include "../../src/thread/thread.hpp"
@@ -50,18 +44,26 @@ producer(ProdArgs *p)
 
 struct ConsArgs {
   micron::channel<int> *ch;
-  micron::atomic_token<int> *seen;
-  int total;
+  int *values;
+  int count;
 };
 
 void
 consumer(ConsArgs *p)
 {
-  while ( p->seen->get(micron::memory_order::acquire) < p->total ) {
-    int v = 0;
-    *p->ch << v;
-    p->seen->fetch_add(1, micron::memory_order::acq_rel);
+  for ( int i = 0; i < p->count; ++i ) *p->ch << p->values[i];
+}
+
+template<usize N>
+bool
+permutation(const int (&values)[N])
+{
+  bool seen[N]{};
+  for ( int v : values ) {
+    if ( v < 0 || static_cast<usize>(v) >= N || seen[v] ) return false;
+    seen[v] = true;
   }
+  return true;
 }
 
 }      // namespace
@@ -119,13 +121,13 @@ main(void)
     channel<int> c;
     constexpr int N = 1000;
     ProdArgs pa{ &c, 0, N };
-    atomic_token<int> seen(0);
-    ConsArgs ca{ &c, &seen, N };
+    int values[N]{};
+    ConsArgs ca{ &c, values, N };
     {
       auto_thread<> p(producer, &pa);
       auto_thread<> q(consumer, &ca);
     }
-    require(seen.get() == N);
+    require(permutation(values));
     require_true(!c);
   }
   end_test_case();
@@ -139,19 +141,21 @@ main(void)
     constexpr int TOTAL = PER_PROD * N_PROD;
 
     ProdArgs pa1{ &c, 0, PER_PROD };
-    ProdArgs pa2{ &c, 1000, PER_PROD };
+    ProdArgs pa2{ &c, PER_PROD, PER_PROD };
 
-    atomic_token<int> seen(0);
-    ConsArgs ca{ &c, &seen, TOTAL };
+    constexpr int quota = TOTAL / N_CONS;
+    int values[TOTAL]{};
+    ConsArgs ca1{ &c, values, quota };
+    ConsArgs ca2{ &c, values + quota, TOTAL - quota };
 
     {
       auto_thread<> p1(producer, &pa1);
       auto_thread<> p2(producer, &pa2);
-      auto_thread<> c1(consumer, &ca);
-      auto_thread<> c2(consumer, &ca);
+      auto_thread<> c1(consumer, &ca1);
+      auto_thread<> c2(consumer, &ca2);
     }
 
-    require(seen.get() == TOTAL);
+    require(permutation(values));
     require_true(!c);      // channel must be drained
   }
   end_test_case();
