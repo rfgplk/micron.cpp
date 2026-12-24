@@ -19,6 +19,8 @@
 // arg 6: ebp        (reserved as frame ptr under -fno-omit-frame-pointer)
 // return:  eax
 // clob: memory, cc
+// The EBX exchange writes its temporary before the kernel reads any other
+// argument. The temporary must not alias an input, including an equal value.
 
 namespace micron
 {
@@ -98,7 +100,7 @@ __do_syscall(long int __n, long int __a1) noexcept
   asm volatile("xchgl %%ebx, %[a1]\n\t"
                "int   $0x80\n\t"
                "xchgl %%ebx, %[a1]"
-               : "=a"(__r), [a1] "+r"(__a1)
+               : "=a"(__r), [a1] "+&r"(__a1)
                : "0"(__n)
                : "memory", "cc");
   return __r;
@@ -112,7 +114,7 @@ __do_syscall(long int __n, long int __a1, long int __a2) noexcept
   asm volatile("xchgl %%ebx, %[a1]\n\t"
                "int   $0x80\n\t"
                "xchgl %%ebx, %[a1]"
-               : "=a"(__r), [a1] "+r"(__a1)
+               : "=a"(__r), [a1] "+&r"(__a1)
                : "0"(__n), "r"(__r2)
                : "memory", "cc");
   return __r;
@@ -127,7 +129,7 @@ __do_syscall(long int __n, long int __a1, long int __a2, long int __a3) noexcept
   asm volatile("xchgl %%ebx, %[a1]\n\t"
                "int   $0x80\n\t"
                "xchgl %%ebx, %[a1]"
-               : "=a"(__r), [a1] "+r"(__a1)
+               : "=a"(__r), [a1] "+&r"(__a1)
                : "0"(__n), "r"(__r2), "r"(__r3)
                : "memory", "cc");
   return __r;
@@ -143,7 +145,7 @@ __do_syscall(long int __n, long int __a1, long int __a2, long int __a3, long int
   asm volatile("xchgl %%ebx, %[a1]\n\t"
                "int   $0x80\n\t"
                "xchgl %%ebx, %[a1]"
-               : "=a"(__r), [a1] "+r"(__a1)
+               : "=a"(__r), [a1] "+&r"(__a1)
                : "0"(__n), "r"(__r2), "r"(__r3), "r"(__r4)
                : "memory", "cc");
   return __r;
@@ -160,7 +162,7 @@ __do_syscall(long int __n, long int __a1, long int __a2, long int __a3, long int
   asm volatile("xchgl %%ebx, %[a1]\n\t"
                "int   $0x80\n\t"
                "xchgl %%ebx, %[a1]"
-               : "=a"(__r), [a1] "+r"(__a1)
+               : "=a"(__r), [a1] "+&r"(__a1)
                : "0"(__n), "r"(__r2), "r"(__r3), "r"(__r4), "r"(__r5)
                : "memory", "cc");
   return __r;
