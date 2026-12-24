@@ -21,6 +21,7 @@
 *.rst
 *.txt
 !/README.md
+!/CONTRIBUTING.md
 !/ISSUES.md
 !/LICENSE_1_0.txt
 !/tests/README.md
