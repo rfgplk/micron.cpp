@@ -16,16 +16,26 @@
 #include "../src/string/string.hpp"
 
 #include "../snowball/snowball.hpp"
+#include "../support/oracles.hpp"
 
-#include <algorithm>
 #include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
-#include <random>
 #include <set>
 #include <unordered_map>
 #include <vector>
+
+static void
+shuffle_keys(std::vector<int> &keys, mtest::prng &rng)
+{
+  for ( usize n = keys.size(); n > 1; --n ) {
+    const usize i = rng.next_in(n);
+    const int tmp = keys[n - 1];
+    keys[n - 1] = keys[i];
+    keys[i] = tmp;
+  }
+}
 
 static micron::hstring<char>
 make_skey(int i)
@@ -820,14 +830,14 @@ main(void)
 
   sb::test_case("heavy - 20000-op mix vs std::unordered_map ground truth");
   {
-    std::mt19937 rng(0xCAFEFACEu);
+    mtest::prng rng(0xCAFEFACEu);
     micron::robin_map<int, int> m(8192);
     std::unordered_map<int, int> truth;
     const int OPS = 20000;
     for ( int op = 0; op < OPS; ++op ) {
-      int k = std::uniform_int_distribution<int>(0, 1499)(rng);
-      int v = std::uniform_int_distribution<int>(0, 1'000'000)(rng);
-      int choice = std::uniform_int_distribution<int>(0, 3)(rng);
+      int k = static_cast<int>(rng.next_in(1500));
+      int v = static_cast<int>(rng.next_in(1000001));
+      int choice = static_cast<int>(rng.next_in(4));
       if ( choice == 0 ) {
         m.insert(k, v);
         truth[k] = v;
@@ -877,10 +887,10 @@ main(void)
     micron::robin_map<int, int> m(8192);
     for ( int i = 0; i < N; ++i ) m.insert(i, i ^ 0xBEEF);
 
-    std::mt19937 rng(12345);
+    mtest::prng rng(0x3039);
     std::vector<int> order(N);
     for ( int i = 0; i < N; ++i ) order[i] = i;
-    std::shuffle(order.begin(), order.end(), rng);
+    shuffle_keys(order, rng);
 
     for ( int j = 0; j < N / 2; ++j ) {
       sb::require(m.erase(order[j]) == true);
@@ -899,7 +909,7 @@ main(void)
   sb::test_case("heavy - churn 100 cycles, alternating insert/erase batches");
   {
     micron::robin_map<int, int> m(4096);
-    std::mt19937 rng(42);
+    mtest::prng rng(0x2a);
     int next_key = 0;
     std::vector<int> live;
     for ( int cycle = 0; cycle < 100; ++cycle ) {
@@ -908,7 +918,7 @@ main(void)
         m.insert(k, k * 7);
         live.push_back(k);
       }
-      std::shuffle(live.begin(), live.end(), rng);
+      shuffle_keys(live, rng);
       for ( int i = 0; i < 25; ++i ) {
         sb::require(m.erase(live.back()) == true);
         live.pop_back();
@@ -1066,10 +1076,10 @@ main(void)
   {
     micron::robin_map<int, int> m(256);
     for ( int i = 0; i < 100; ++i ) m.insert(i, i);
-    std::mt19937 rng(99);
+    mtest::prng rng(0x63);
     std::vector<int> keys(100);
     for ( int i = 0; i < 100; ++i ) keys[i] = i;
-    std::shuffle(keys.begin(), keys.end(), rng);
+    shuffle_keys(keys, rng);
     for ( int i = 0; i < 50; ++i ) m.erase(keys[i]);
 
     usize count = 0;
@@ -1143,11 +1153,11 @@ main(void)
     counted::reset();
     {
       micron::robin_map<int, counted> m(2048);
-      std::mt19937 rng(0xC0FFEEu);
+      mtest::prng rng(0xC0FFEEu);
       const int OPS = 2000;
       for ( int i = 0; i < OPS; ++i ) {
-        int k = std::uniform_int_distribution<int>(0, 299)(rng);
-        int c = std::uniform_int_distribution<int>(0, 2)(rng);
+        int k = static_cast<int>(rng.next_in(300));
+        int c = static_cast<int>(rng.next_in(3));
         if ( c == 0 )
           m.insert(k, counted(k * 11));
         else if ( c == 1 )
@@ -1179,7 +1189,7 @@ main(void)
   sb::test_case("invariant - ctrl byte 0/!0 matches occupancy after churn");
   {
     micron::robin_map<int, int> m(2048);
-    std::mt19937 rng(7);
+    mtest::prng rng(0x7);
     std::vector<int> live;
     for ( int i = 0; i < 600; ++i ) {
       m.insert(i, i);
@@ -1187,7 +1197,7 @@ main(void)
     }
     int next_new = 1'000'000;
     for ( int cycle = 0; cycle < 5; ++cycle ) {
-      std::shuffle(live.begin(), live.end(), rng);
+      shuffle_keys(live, rng);
       for ( int i = 0; i < 200; ++i ) sb::require(m.erase(live[i]) == true);
       live.erase(live.begin(), live.begin() + 200);
       for ( int i = 0; i < 200; ++i ) {

@@ -13,6 +13,7 @@
 #include "../snowball/snowball.hpp"
 
 #include <climits>
+#include <cstdio>
 #include <vector>
 
 // NOTE: these tests highly depend on the hash used (ie collision specific - beware!)
