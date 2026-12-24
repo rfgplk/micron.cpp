@@ -27,6 +27,17 @@ main()
     sb::require_true(live.cpus > 0 && live.total_bytes > 0 && live.available_bytes <= live.total_bytes);
   }
   sb::end_test_case();
+  sb::test_case("a missing optional process file has no descriptor to close");
+  {
+    auto absent = mc::io::open_file("/proc/self/no-such-capacity-field");
+    sb::require_true(!absent.valid() && absent.raw_fd() == -mc::error::no_entry);
+    sb::require_true(absent.try_close() == 0 && absent.raw_fd() == -1);
+    sb::require_true(absent.try_close() == 0);
+    auto present = mc::io::open_file("/proc/self/status");
+    sb::require_true(present.valid() && present.try_close() == 0 && !present.valid());
+    sb::require_true(present.try_close() == 0);
+  }
+  sb::end_test_case();
   sb::test_case("process children can be sampled before reaping");
   {
     int barrier[2];

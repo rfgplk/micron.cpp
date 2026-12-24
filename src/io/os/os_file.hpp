@@ -604,10 +604,9 @@ public:
   max_t
   try_close(void)
   {
-    if ( __handle.closed() ) return 0;
     const auto fd = __handle.fd;
     __handle.fd = posix::invalid_fd.fd;
-    return posix::close(fd);
+    return fd < 0 ? 0 : posix::close(fd);
   }
 
   void
