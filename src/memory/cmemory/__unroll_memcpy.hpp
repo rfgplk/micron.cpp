@@ -120,8 +120,12 @@ __memcpy_32(T *__restrict d, const F *__restrict s, const S n) noexcept
     return __memcpy_ur<31>(d, s);
   case 32:
     return __memcpy_ur<32>(d, s);
-  default:
+  default: {
+    byte *dest = reinterpret_cast<byte *>(d);
+    const byte *src = reinterpret_cast<const byte *>(s);
+    for ( S i = 0; i < n; ++i ) dest[i] = src[i];
     return d;
+  }
   }
 }
 
@@ -129,7 +133,7 @@ template<typename T, typename F, typename S = u64>
 T *
 _rmemcpy_32(T &restrict _d, const F &restrict _s, const S n) noexcept
 {
-  return __memcpy_32(&_d, &_s, n);
+  return __memcpy_32(__builtin_addressof(_d), __builtin_addressof(_s), n);
 }
 
 template<typename F, typename D>
@@ -401,6 +405,10 @@ template<typename F, typename D>
 constexpr F *
 constexpr_bytecpy(F *restrict _dest, const D *restrict _src, const u64 cnt) noexcept
 {
+  if consteval {
+    __ct_memory::copy(_dest, _src, cnt, false);
+    return _dest;
+  }
   byte *dest = reinterpret_cast<byte *>(_dest);
   const byte *src = reinterpret_cast<const byte *>(_src);
   if ( cnt % 4 == 0 )
@@ -527,7 +535,7 @@ rscbytecpy(F &restrict _dest, const D &restrict _src) noexcept
   return true;
 }
 
-void *
+[[gnu::used]] inline void *
 voidcpy(void *restrict _dest, const void *restrict _src, const u64 cnt) noexcept
 {
   byte *dest = reinterpret_cast<byte *>(_dest);

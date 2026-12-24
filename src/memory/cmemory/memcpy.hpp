@@ -360,7 +360,7 @@ constexpr_bytecpy(F *restrict _dest, const D *restrict _src, const u64 cnt) noex
 
     return _dest;
   }
-  for ( u64 n = 0; n < cnt / sizeof(F); ++n ) _dest[n] = static_cast<F>(_src[n]);
+  __ct_memory::copy(_dest, _src, cnt, false);
   return _dest;
 };
 

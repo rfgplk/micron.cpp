@@ -44,6 +44,51 @@ broadcast_byte(byte b) noexcept
   }
 }
 
+// During constant evaluation byte pointers cannot alias an arbitrary object.
+// Assemble each destination element in its native object representation.
+namespace __ct_memory
+{
+template<typename T> struct representation {
+  byte data[sizeof(T)];
+};
+
+template<typename F, typename D>
+constexpr bool
+backwards(F *dest, D *src, u64 count) noexcept
+{
+  if constexpr ( micron::is_same_v<micron::remove_cv_t<F>, micron::remove_cv_t<D>> ) {
+    for ( u64 i = 1; i < count; ++i )
+      if ( dest == src + i ) return true;
+  }
+  return false;
+}
+
+template<typename F, typename Get>
+constexpr void
+write(F *dest, u64 bytes, Get read, bool reverse = false) noexcept
+{
+  const u64 full = bytes / sizeof(F);
+  const u64 tail = bytes % sizeof(F);
+  const u64 count = full + (tail != 0);
+  for ( u64 pos = 0; pos < count; ++pos ) {
+    const u64 i = reverse ? count - 1 - pos : pos;
+    representation<F> value{};
+    if ( i == full ) value = __builtin_bit_cast(representation<F>, dest[i]);
+    const u64 n = i == full ? tail : sizeof(F);
+    for ( u64 j = 0; j < n; ++j ) value.data[j] = read(i * sizeof(F) + j);
+    dest[i] = __builtin_bit_cast(F, value);
+  }
+}
+
+template<typename F, typename D>
+constexpr void
+copy(F *dest, const D *src, u64 bytes, bool overlap) noexcept
+{
+  const bool reverse = overlap && backwards(dest, src, bytes / sizeof(D) + (bytes % sizeof(D) != 0));
+  write(dest, bytes, [src](u64 i) { return __builtin_bit_cast(representation<D>, src[i / sizeof(D)]).data[i % sizeof(D)]; }, reverse);
+}
+}      // namespace __ct_memory
+
 // %%%%%%%%%%%%%%%%%%%%%%%%
 // mem* dispatch
 
