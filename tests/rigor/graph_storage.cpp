@@ -187,6 +187,23 @@ main()
   }
   end_test_case();
 
+  test_case("bulk bit adjacency growth remaps directed rows once across word boundaries");
+  {
+    mm::bit_adjacency_graph<mm::empty_property, mm::empty_property, u32, mg::directed_t> graph;
+    auto first = graph.add_vertices(63);
+    require_true(first.size() == 63 && first.data()[62].value == 62 && graph.add_edge(62, 1));
+    require_true(graph.add_vertices(0).empty() && graph.edges_count() == 1 && graph.vertices_count() == 63);
+    auto added = graph.add_vertices(67);
+    require_true(added.size() == 67 && added.data()[0].value == 63 && added.data()[66].value == 129);
+    require_true(graph.vertices_count() == 130 && graph.edges_count() == 1 && graph.find_edge(62u, 1u) == mm::edge_id<u32>(8061));
+    require_true(!graph.has_edge(first.data()[1], first.data()[62]) && graph.add_edge(129, 128));
+    const auto row = graph.neighbor_words(added.data()[66]);
+    require_true(row.words == 3 && !row.data[0] && !row.data[1] && row.data[2] == 1);
+    require_true(graph.add_vertices(micron::numeric_limits<usize>::max()).empty());
+    require_true(graph.vertices_count() == 130 && graph.edges_count() == 2);
+  }
+  end_test_case();
+
   test_case("dense and bit matrices rebuild descriptors and match the oracle");
   {
     mm::dense_adjacency_graph<> dense;

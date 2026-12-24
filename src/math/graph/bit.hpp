@@ -298,8 +298,17 @@ public:
   {
     micron::vector<vertex_descriptor, Alloc, false> result;
     if ( count > micron::numeric_limits<usize>::max() - __vertices.size() || !__matrix_fits(__vertices.size() + count) ) return result;
+    if ( !count ) return result;
     result.reserve(count);
-    for ( usize i = 0; i < count; ++i ) result.push_back(add_vertex());
+    // Edge descriptors depend on the final order. Remap the existing
+    // adjacency rows once, even when crossing several word boundaries.
+    const usize first = __vertices.size(), past = first + count;
+    __vertices.reserve(past);
+    __rebuild(past);
+    for ( usize i = first; i < past; ++i ) {
+      __vertices.emplace_back();
+      result.push_back(vertex_descriptor(static_cast<Index>(i)));
+    }
     return result;
   }
 
