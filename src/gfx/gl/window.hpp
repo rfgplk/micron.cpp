@@ -112,13 +112,20 @@ class window: private __impl::owned_display_base, public platform::window
 
 public:
   window(platform::display &dpy, i32 width, i32 height, const char *title, const context_hints &hints = {})
-      : platform::window(dpy, width, height, title, __build_hooks(hints)), __hints(hints)
+      : window(dpy, width, height, title, hints, 0)
   {
   }
 
-  window(i32 width, i32 height, const char *title, const context_hints &hints = {})
+  window(platform::display &dpy, i32 width, i32 height, const char *title, const context_hints &hints, long x11_event_mask)
+      : platform::window(dpy, width, height, title, __build_hooks(hints), x11_event_mask), __hints(hints)
+  {
+  }
+
+  window(i32 width, i32 height, const char *title, const context_hints &hints = {}) : window(width, height, title, hints, 0) { }
+
+  window(i32 width, i32 height, const char *title, const context_hints &hints, long x11_event_mask)
       : __impl::owned_display_base(__impl::owned_display_base::own_tag{}),
-        platform::window(__owned_ref(), width, height, title, __build_hooks(hints)), __hints(hints)
+        platform::window(__owned_ref(), width, height, title, __build_hooks(hints), x11_event_mask), __hints(hints)
   {
   }
 

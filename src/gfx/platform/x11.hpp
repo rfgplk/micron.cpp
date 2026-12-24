@@ -285,6 +285,12 @@ public:
   void
   create(x11_display_t &dpy, XVisualInfo *vi, i32 w, i32 h, const char *title)
   {
+    create_with_mask(dpy, vi, w, h, title, 0);
+  }
+
+  void
+  create_with_mask(x11_display_t &dpy, XVisualInfo *vi, i32 w, i32 h, const char *title, long event_mask)
+  {
     if ( !vi || !vi->visual ) throw except::invalid_argument("x11_window: null visual");
     __disp = &dpy;
     __width = w;
@@ -295,7 +301,7 @@ public:
 
     XSetWindowAttributes attrs{};
     attrs.colormap = __cmap;
-    attrs.event_mask = StructureNotifyMask | ExposureMask | PropertyChangeMask | FocusChangeMask;
+    attrs.event_mask = StructureNotifyMask | ExposureMask | PropertyChangeMask | FocusChangeMask | event_mask;
     attrs.background_pixel = 0;
     attrs.border_pixel = 0;
 

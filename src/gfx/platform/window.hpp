@@ -35,6 +35,10 @@ struct window_hooks {
   void *wl_user = nullptr;
 };
 
+struct x11_window_options {
+  long x11_event_mask = 0;
+};
+
 class window
 {
 protected:
@@ -109,6 +113,12 @@ protected:
   void
   __build_x11(i32 width, i32 height, const char *title)
   {
+    __build_x11(width, height, title, 0);
+  }
+
+  void
+  __build_x11(i32 width, i32 height, const char *title, long event_mask)
+  {
     auto *xd = __dpy->as_x11();
     if ( !xd ) throw except::logic_error("gfx::window: display is not x11 but backend says x11");
 
@@ -130,7 +140,7 @@ protected:
     }
     if ( !__x11_visual ) throw except::library_error("gfx::window: no X11 visual picked");
 
-    __x11.create(*xd, __x11_visual, width, height, title);
+    __x11.create_with_mask(*xd, __x11_visual, width, height, title, event_mask);
   }
 
   void
@@ -169,11 +179,24 @@ public:
     __wl_native = nullptr;
   }
 
-  window(display &dpy, i32 width, i32 height, const char *title, const window_hooks &hooks = {}) : __dpy(&dpy), __hooks(hooks)
+  window(display &dpy, i32 width, i32 height, const char *title, const window_hooks &hooks = {})
+      : window(dpy, width, height, title, hooks, 0)
+  {
+  }
+
+  // Prefer the original non-template overload for an empty hook list.
+  template<typename Options = x11_window_options>
+    requires micron::same_as<Options, x11_window_options>
+  window(display &dpy, i32 width, i32 height, const char *title, const Options &options)
+      : window(dpy, width, height, title, {}, options.x11_event_mask)
+  {
+  }
+
+  window(display &dpy, i32 width, i32 height, const char *title, const window_hooks &hooks, long event_mask) : __dpy(&dpy), __hooks(hooks)
   {
     switch ( dpy.backend() ) {
     case backend_tag_t::x11:
-      __build_x11(width, height, title);
+      __build_x11(width, height, title, event_mask);
       break;
     case backend_tag_t::wayland:
       __build_wayland(width, height, title);
