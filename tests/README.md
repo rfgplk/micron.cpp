@@ -30,8 +30,9 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `fuzz` | Fixed-seed cases from `tests/fuzz/`. The aggregate generator needs GCC with C++26 reflection. |
 | `maps`, `vectors`, `strings`, `queues`, `hash` | Container and hashing suites. |
 | `math`, `math_portable`, `graph` | Numerical, portable math and graph tests. |
+| `memory_checks` | Checked operations, ownership, alignment, allocator boundaries and mapping offsets on four targets. |
 | `memory`, `simd` | Native and target-specific memory and vector checks. Some rows use QEMU. |
-| `sanitize` | Hosted Clang AddressSanitizer and UndefinedBehaviorSanitizer runs. |
+| `sanitize` | Hosted Clang and GCC AddressSanitizer and UndefinedBehaviorSanitizer runs. |
 | `tls` | CRT and worker TLS, static PIE, descriptor reuse, attachment lifetime and clone stack checks. |
 | `freestanding`, `cross` | Linux entry shapes and TLS, including GCC and Clang on amd64, i386, ARMv7-A and AArch64. |
 | `compile` | Native GCC and Clang object generation for `tests/compiletests/`. |
