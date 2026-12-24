@@ -152,8 +152,8 @@ struct __worker_payload {
 
 // The kernel of the thread, encapsulating the req'd function
 // status flags if the thread is running or not
-// NOTE: args is always instantiated with decayed (value) types by __as_*_thread_attached
-// taking args by value gives the kernel local storage; invoking fn(args...) passes lvalues
+// The launch box owns the decayed arguments until the call returns. Bind to them directly
+// so a large capture or a reference parameter needs no second copy on the worker stack.
 template<typename Fn, typename... Args>
   requires(micron::is_invocable_v<Fn, Args &...>)
 i32
@@ -163,12 +163,12 @@ __thread_kernel(__thread_payload *payload, Fn fn, Args... args)
   using ret_t = micron::invoke_result_t<Fn, Args &...>;
   __thread_handler();
   payload->alive.store(true, memory_order_seq_cst);
-  // confirm to the spawner that we actually reached our kernel
-  payload->started.store(true, memory_order_seq_cst);
-  // publish this thread's native control state: alive flag + park word + self-exit routine, consumed by
+  // Publish the control words before acknowledging startup.
   micron::__micron_thread_alive_word = static_cast<void *>(&payload->alive);
   micron::__micron_thread_park = payload->park.ptr();
   micron::__micron_thread_die = &__micron_thread_die_impl;
+  // A parent may request a park or cancellation as soon as the constructor returns.
+  payload->started.store(true, memory_order_release);
 
   // work
 
@@ -324,12 +324,46 @@ __link_tid([[maybe_unused]] pid_t tid, [[maybe_unused]] unsigned long pth) noexc
 #endif
 }
 
-template<int Stack_Size, auto KFn, typename P, typename... KArgs>
+// A readiness check leaves the native join token for join() or try_join().
+inline int
+__link_ready([[maybe_unused]] pid_t tid, [[maybe_unused]] int *ctid, [[maybe_unused]] unsigned long pth) noexcept
+{
+#if defined(__micron_freestanding)
+  return micthread::try_join(ctid);
+#else
+  return __link_tid(tid, pth) > 0 ? static_cast<int>(error::busy) : 0;
+#endif
+}
+
+struct __owned_stack_rollback {
+  addr_t *&base;
+  usize size;
+  bool armed = true;
+
+  ~__owned_stack_rollback()
+  {
+    if ( armed && base ) {
+      micron::try_unmap(base, size);
+      base = nullptr;
+    }
+  }
+};
+
+template<auto KFn, typename P, typename... KArgs>
 void
-__link_launch([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[maybe_unused]] micron::__tls_frame &tls,
-              [[maybe_unused]] unsigned long &pth, P *payload, addr_t *fstack, KArgs &&...kargs)
+__link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[maybe_unused]] micron::__tls_frame &tls,
+                    [[maybe_unused]] unsigned long &pth, P *payload, addr_t *fstack, usize bytes, KArgs &&...kargs)
 {
   if ( payload == nullptr || fstack == nullptr ) micron::exc<except::thread_error>("micron thread::__link_launch(): invalid arguments");
+  const auto reg = micthread::guard_stack(fstack, bytes);
+  if ( !reg.low ) micron::exc<except::thread_error>("micron thread: invalid stack extent or guard page");
+  struct __guard_rollback {
+    addr_t *base;
+    ~__guard_rollback()
+    {
+      if ( base ) micthread::__restore_guard(base);
+    }
+  } protection{ reg.low != fstack ? fstack : nullptr };
   using box_t = __launch_box<KFn, P *, micron::decay_t<KArgs>...>;
 #if defined(__micron_freestanding)
   micron::__tls_frame frame{};
@@ -352,12 +386,10 @@ __link_launch([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[maybe_u
     }
   } rollback{ frame };
   auto *box = new box_t(payload, static_cast<KArgs &&>(kargs)...);
-  auto reg = micthread::guard_stack(fstack, static_cast<usize>(Stack_Size));
   pid_t t = posix::clone3_spawn(&box_t::entry, box, reg.low, reg.usable, reinterpret_cast<unsigned long>(frame.tp), nullptr, &ctid);
   if ( micron::syscall_failed(t) ) {
     box_t::destroy(box);
     errno = static_cast<int>(micron::syscall_errno(t));
-    if ( reg.low != fstack ) micron::mprotect(fstack, __micron_page_size_default, micron::prot_read | micron::prot_write);
     micron::exc<except::thread_error>("micron thread::__link_launch(): thread failed to spawn");
   }
   tls = frame;
@@ -371,12 +403,9 @@ __link_launch([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[maybe_u
     box_t::destroy(box);
     micron::exc<except::thread_error>("micron thread::__link_launch(): failed to initialize pthread attributes");
   }
-  auto reg = micthread::guard_stack(fstack, static_cast<usize>(Stack_Size));
   err = pthread_attr_setstack(&attr, reg.low, reg.usable);
   if ( err != 0 ) {
     pthread_attr_destroy(&attr);
-    if ( reg.low != reinterpret_cast<addr_t *>(fstack) )
-      micron::mprotect(reinterpret_cast<addr_t *>(fstack), __micron_page_size_default, micron::prot_read | micron::prot_write);
     box_t::destroy(box);
     micron::exc<except::thread_error>("micron thread::__link_launch(): invalid pthread stack");
   }
@@ -384,13 +413,19 @@ __link_launch([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[maybe_u
   err = pthread_create(&th, &attr, &box_t::trampoline, box);
   pthread_attr_destroy(&attr);
   if ( err != 0 ) {
-    if ( reg.low != reinterpret_cast<addr_t *>(fstack) )
-      micron::mprotect(reinterpret_cast<addr_t *>(fstack), __micron_page_size_default, micron::prot_read | micron::prot_write);
     box_t::destroy(box);
     micron::exc<except::thread_error>("micron thread::__link_launch(): thread failed to spawn");
   }
   pth = static_cast<unsigned long>(th);
 #endif
+  protection.base = nullptr;
+}
+
+template<int Stack_Size, auto KFn, typename P, typename... KArgs>
+void
+__link_launch(pid_t &tid, int &ctid, micron::__tls_frame &tls, unsigned long &pth, P *payload, addr_t *fstack, KArgs &&...kargs)
+{
+  __link_launch_sized<KFn>(tid, ctid, tls, pth, payload, fstack, static_cast<usize>(Stack_Size), micron::forward<KArgs>(kargs)...);
 }
 
 inline int
@@ -400,7 +435,8 @@ __link_join([[maybe_unused]] pid_t tid, [[maybe_unused]] int *ctid, [[maybe_unus
 #if defined(__micron_freestanding)
   micthread::join(ctid);
 #else
-  pthread_join(static_cast<pthread_t>(pth), nullptr);
+  if ( pthread_join(static_cast<pthread_t>(pth), nullptr) != 0 )
+    micron::exc<except::thread_error>("micron thread: failed to join worker before releasing its stack");
 #endif
   return 0;
 }

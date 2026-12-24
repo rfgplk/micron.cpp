@@ -64,8 +64,8 @@ template<usize Stack_Size = thread_stack_size> class void_thread
       micron::exc<except::thread_error>("micron thread::__impl_preparethread(): a stack isn't allocated");
     }
     thread_handler();
-    __link_launch<Stack_Size, &__worker_kernel>(attributes.pid, attributes.ctid, attributes.tls, attributes.pth, &payload,
-                                                attributes.stack_addr);
+    __link_launch_sized<&__worker_kernel>(attributes.pid, attributes.ctid, attributes.tls, attributes.pth, &payload,
+                                                 attributes.stack_addr, attributes.stack_size);
   }
 
   template<typename Fn, typename... Args>
@@ -85,6 +85,7 @@ template<usize Stack_Size = thread_stack_size> class void_thread
   __release(void)
   {
     // void_thread does NOT own its stack (the arena does); it DOES own its from-scratch TLS block
+    micthread::__restore_guard(attributes.stack_addr);
     micron::__tls_release_frame(attributes.tls);
     attributes.clear();
   }
@@ -133,8 +134,9 @@ public:
   void_thread(const thread_attr_t &_attrs, Fn &&fn, Args &&...args) : attributes(posix::getpid()), payload{}
   {
     __adopt(_attrs);
-    __impl_preparethread();
+    // Capturing the initial job can throw. Finish it before a worker can observe this object.
     __impl_runthread(micron::forward<Fn>(fn), micron::forward<Args>(args)...);
+    __impl_preparethread();
   }
 
   void_thread &
@@ -205,7 +207,7 @@ public:
   can_join(void) -> int
   {
     if ( !__link_valid(attributes.pid, attributes.pth) ) return 0;
-    int r = __link_try_join(attributes.pid, &attributes.ctid, attributes.pth);
+    int r = __link_ready(attributes.pid, &attributes.ctid, attributes.pth);
     if ( r == 0 ) {
       return 1;
     }
@@ -277,7 +279,7 @@ public:
   constexpr usize
   stack_size() const
   {
-    return Stack_Size;
+    return attributes.stack_addr ? attributes.stack_size : Stack_Size;
   }
 };
 };      // namespace micron

@@ -27,6 +27,9 @@
 #include "../cpu.hpp"
 #include "../prctl.hpp"
 #include "../system.hpp"
+#if defined(__micron_arch_arm64) && !defined(MICRON_TLS_NO_PROC)
+#include "../sysinfo.hpp"
+#endif
 
 #include "../../io/sys.hpp"
 
@@ -121,19 +124,45 @@ struct stack_region {
   usize usable;      // bytes the kernel may use (it computes the top)
 };
 
+inline usize
+__guard_size() noexcept
+{
+#if defined(__micron_arch_arm64)
+  if ( __micron_tls_template_state.get(memory_order_acquire) == __tls_tmpl_ready ) return __micron_tls_template.pagesz;
+#if !defined(MICRON_TLS_NO_PROC)
+  return micron::getpagesizelive();
+#endif
+#endif
+  return __micron_page_size_default;
+}
+
+inline bool
+__stack_extent_valid(const void *region, usize size) noexcept
+{
+  const auto addr = reinterpret_cast<uintptr_t>(region);
+  const usize guard = __guard_size();
+  // Keep at least 16 KiB above a guard. A hosted runtime may require additional space.
+  return addr && !micron::mmap_failed(region) && size <= ~uintptr_t(0) - addr && size >= guard && size - guard >= 16384;
+}
+
 template<typename T>
 inline stack_region
 guard_stack(T *region, usize size) noexcept
 {
-  constexpr usize guard = __micron_page_size_default;
-  addr_t *base = reinterpret_cast<addr_t *>(region);
-  usize usable = size;
-  // mprotect needs a page-aligned addr; if the region isn't aligned (e.g. an in-object stack), skip
-  if ( size > guard && micron::mprotect(reinterpret_cast<addr_t *>(region), guard, micron::prot_none) == 0 ) {
-    base = micron::ptr_cast<addr_t *>(reinterpret_cast<char *>(region) + guard);
-    usable = size - guard;
-  }
-  return { base, usable };
+  if ( !__stack_extent_valid(region, size) ) return {};
+  const usize guard = __guard_size();
+  auto *base = reinterpret_cast<addr_t *>(region);
+  // A borrowed, unaligned in-object stack has no exclusive page to protect.
+  if ( reinterpret_cast<uintptr_t>(base) % guard ) return { base, size };
+  if ( micron::mprotect(base, guard, micron::prot_none) != 0 ) return {};
+  return { reinterpret_cast<addr_t *>(reinterpret_cast<byte *>(base) + guard), size - guard };
+}
+
+inline void
+__restore_guard(addr_t *base) noexcept
+{
+  if ( base && !(reinterpret_cast<uintptr_t>(base) % __guard_size()) )
+    micron::mprotect(base, __guard_size(), micron::prot_read | micron::prot_write);
 }
 
 template<auto KFn, typename... KArgs>

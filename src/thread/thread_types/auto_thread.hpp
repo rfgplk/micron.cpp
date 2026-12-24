@@ -95,7 +95,7 @@ template<usize Stack_Size = auto_thread_stack_size> class auto_thread
     __launch_rollback rollback{ fstack, payload.alive };
     // WARNING: alive must be set to true before invoking the kernel, else we risk a race (rare but happens)
     payload.alive.store(true, micron::memory_order_seq_cst);
-    __link_launch<Stack_Size, &__thread_kernel<micron::decay_t<F>, micron::decay_t<Args>...>>(
+    __link_launch<Stack_Size, &__thread_kernel<micron::decay_t<F> &&, micron::decay_t<Args> &&...>>(
         pid, __ctid, __tls, __pth, &payload, __stack_base(), f, micron::forward<Args>(args)...);
     rollback.commit();
   }
@@ -203,7 +203,7 @@ public:
   can_join(void) -> int
   {
     if ( !__link_valid(pid, __pth) ) return 0;
-    return __link_try_join(pid, &__ctid, __pth) == 0 ? 1 : (int)error::busy;
+    return __link_ready(pid, &__ctid, __pth) == 0 ? 1 : (int)error::busy;
   }
 
   auto

@@ -60,11 +60,14 @@ template<usize Stack_Size = thread_stack_size> class thread
     if ( micron::mmap_failed(attributes.stack_addr) )
       micron::exc<except::thread_error>("micron thread::__impl_makethread(): failed to allocate stack");
 
+    attributes.stack_size = Stack_Size;
+    __owned_stack_rollback rollback{ attributes.stack_addr, attributes.stack_size };
     thread_handler();
     payload.alive.store(true, memory_order_seq_cst);
-    __link_launch<Stack_Size, &__thread_kernel<micron::decay_t<F>, micron::decay_t<Args>...>>(
+    __link_launch<Stack_Size, &__thread_kernel<micron::decay_t<F> &&, micron::decay_t<Args> &&...>>(
         attributes.pid, attributes.ctid, attributes.tls, attributes.pth, &payload, attributes.stack_addr, f,
         micron::forward<Args>(args)...);
+    rollback.armed = false;
   }
 
   void
@@ -178,7 +181,7 @@ public:
   can_join(void) -> int
   {
     if ( !__link_valid(attributes.pid, attributes.pth) ) return 0;
-    return __link_try_join(attributes.pid, &attributes.ctid, attributes.pth) == 0 ? 1 : (int)error::busy;
+    return __link_ready(attributes.pid, &attributes.ctid, attributes.pth) == 0 ? 1 : (int)error::busy;
   }
 
   auto

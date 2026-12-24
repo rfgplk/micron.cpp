@@ -64,8 +64,8 @@ template<usize Stack_Size = thread_stack_size> class group_thread
     thread_handler();
     payload.alive.store(true, memory_order_seq_cst);
     payload.started.store(false, memory_order_seq_cst);
-    __link_launch<Stack_Size, &__thread_kernel<micron::decay_t<F>, micron::decay_t<Args>...>>(
-        attributes.pid, attributes.ctid, attributes.tls, attributes.pth, &payload, attributes.stack_addr, f,
+    __link_launch_sized<&__thread_kernel<micron::decay_t<F> &&, micron::decay_t<Args> &&...>>(
+        attributes.pid, attributes.ctid, attributes.tls, attributes.pth, &payload, attributes.stack_addr, attributes.stack_size, f,
         micron::forward<Args>(args)...);
 
     // bounded start handshake
@@ -91,7 +91,7 @@ template<usize Stack_Size = thread_stack_size> class group_thread
   __release(void) noexcept
   {
     if ( attributes.stack_addr != nullptr ) {
-      micron::try_unmap(attributes.stack_addr, Stack_Size);
+      micron::try_unmap(attributes.stack_addr, attributes.stack_size);
     }
     micron::__tls_release_frame(attributes.tls);      // free this thread's from-scratch TLS block
     attributes.clear();
@@ -142,12 +142,17 @@ public:
     requires(micron::is_invocable_v<micron::decay_t<Fn>, micron::decay_t<Args> &...>)
   group_thread(const thread_attr_t &_attrs, Fn &&fn, Args &&...args) : attributes(posix::getpid()), payload{}
   {
-    // adopt the caller-allocated stack + scheduling intent (group owns the stack now)
+    if ( !micthread::__stack_extent_valid(_attrs.stack_addr, _attrs.stack_size)
+         || reinterpret_cast<uintptr_t>(_attrs.stack_addr) % micthread::__guard_size() )
+      micron::exc<except::thread_error>("micron group_thread: invalid stack mapping");
+    // All paths after adoption own exactly the mapping specified by the caller.
     attributes.stack_addr = _attrs.stack_addr;
     attributes.stack_size = _attrs.stack_size;
     attributes.sched_policy = _attrs.sched_policy;
     attributes.sched_priority = _attrs.sched_priority;
+    __owned_stack_rollback rollback{ attributes.stack_addr, attributes.stack_size };
     __impl_preparethread(micron::forward<Fn>(fn), micron::forward<Args>(args)...);
+    rollback.armed = false;
   }
 
   group_thread &
@@ -189,7 +194,7 @@ public:
   can_join(void) -> int
   {
     if ( !__link_valid(attributes.pid, attributes.pth) ) return 0;
-    int r = __link_try_join(attributes.pid, &attributes.ctid, attributes.pth);
+    int r = __link_ready(attributes.pid, &attributes.ctid, attributes.pth);
     if ( r == 0 ) {
       return 1;
     }
@@ -343,7 +348,7 @@ public:
   constexpr usize
   stack_size() const
   {
-    return Stack_Size;
+    return attributes.stack_addr ? attributes.stack_size : Stack_Size;
   }
 };
 };      // namespace micron
