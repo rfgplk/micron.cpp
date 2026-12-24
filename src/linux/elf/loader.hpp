@@ -149,14 +149,42 @@ struct module_t {
 inline module_t *__loaded_modules = nullptr;
 inline micron::mutex __loaded_modules_mtx;
 
+#if defined(__micron_arch_x86)
+// The i386 GNU TLS model passes the index in EAX.
+inline __attribute__((regparm(1))) void *
+__tls_get_addr_i386(tls_index_t *idx) noexcept
+{
+  return ::__tls_get_addr(idx);
+}
+#endif
+
+inline void *
+__module_tls_resolver(const char *name) noexcept
+{
+#if defined(__micron_arch_x86)
+  if ( micron::strcmp(name, "___tls_get_addr") == 0 ) return reinterpret_cast<void *>(&__tls_get_addr_i386);
+#endif
+  if ( micron::strcmp(name, "__tls_get_addr") == 0 ) return reinterpret_cast<void *>(&::__tls_get_addr);
+  return nullptr;
+}
+
+inline void *
+__module_tls_symbol(const module_t &m, const nsym_t &sym) noexcept
+{
+  tls_index_t idx{ static_cast<unsigned long>(m.tls_modid), static_cast<unsigned long>(sym.value) };
+  return ::__tls_get_addr(&idx);
+}
+
 inline void *
 __resolve_across_loaded(void *user, const char *name, u32 sym_index) noexcept
 {
   (void)user;
   (void)sym_index;
+  if ( void *resolver = __module_tls_resolver(name) ) return resolver;
   for ( module_t *m = __loaded_modules; m; m = m->next ) {
     const nsym_t *s = lookup_sym(m->dyn, name);
     if ( s && s->shndx != shn_undef ) {
+      if ( elf_st_type(s->info) == stt_tls ) return __module_tls_symbol(*m, *s);
       void *a = reinterpret_cast<void *>(m->load_base + s->value);
       if ( elf_st_type(s->info) == stt_gnu_ifunc ) {
         using ifn = void *(*)();
@@ -535,13 +563,15 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
     exc<except::library_error>("elf: short phdr read");
   }
 
-  usize vaddr_min = ~usize(0);
   usize vaddr_max = 0;
   const nphdr_t *dyn_ph = nullptr;
   const nphdr_t *tls_ph = nullptr;
   for ( half i = 0; i < eh.phnum; ++i ) {
     if ( phdrs[i].type == pt_load ) {
-      if ( phdrs[i].vaddr < vaddr_min ) vaddr_min = phdrs[i].vaddr;
+      if ( phdrs[i].filesz > phdrs[i].memsz ) {
+        posix::close(fd);
+        exc<except::library_error>("elf: PT_LOAD file image exceeds its memory size");
+      }
       const usize end = phdrs[i].vaddr + phdrs[i].memsz;
       if ( end < phdrs[i].vaddr ) {      // vaddr + memsz overflow on a crafted/corrupt phdr
         posix::close(fd);
@@ -551,16 +581,40 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
     } else if ( phdrs[i].type == pt_dynamic ) {
       dyn_ph = &phdrs[i];
     } else if ( phdrs[i].type == pt_tls ) {
+      if ( tls_ph ) {
+        posix::close(fd);
+        exc<except::library_error>("elf: multiple PT_TLS headers");
+      }
       tls_ph = &phdrs[i];
     }
   }
-  if ( vaddr_min == ~usize(0) || !dyn_ph ) {
+  if ( !vaddr_max || !dyn_ph ) {
     posix::close(fd);
     exc<except::library_error>("elf: no PT_LOAD / PT_DYNAMIC");
   }
-  vaddr_min = __page_floor(vaddr_min);
-  vaddr_max = __page_ceil(vaddr_max);
-  const usize span = vaddr_max - vaddr_min;
+  if ( tls_ph && tls_ph->filesz ) {
+    bool mapped = false;
+    for ( half i = 0; i < eh.phnum; ++i ) {
+      const auto &ph = phdrs[i];
+      if ( ph.type != pt_load || !(ph.flags & pf_r) || ph.vaddr > tls_ph->vaddr ) continue;
+      const auto delta = tls_ph->vaddr - ph.vaddr;
+      if ( delta <= ph.filesz && tls_ph->filesz <= ph.filesz - delta ) {
+        mapped = true;
+        break;
+      }
+    }
+    if ( !mapped ) {
+      posix::close(fd);
+      exc<except::library_error>("elf: PT_TLS image outside readable PT_LOAD data");
+    }
+  }
+  // Reserve from virtual zero so the relocation bias is the mapping base.
+  // A nonzero first PT_LOAD leaves an inaccessible prefix in this reservation.
+  const usize span = __page_ceil(vaddr_max);
+  if ( span < vaddr_max ) {
+    posix::close(fd);
+    exc<except::library_error>("elf: PT_LOAD page rounding overflow");
+  }
 
   u8 *base = reinterpret_cast<u8 *>(micron::mmap(nullptr, span, prot_none, map_private | map_anonymous, -1, 0));
   if ( mmap_failed(base) ) {
@@ -582,7 +636,7 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
       }
     }
     const usize segoff = phdrs[i].vaddr - vstart;
-    u8 *target = base + (vstart - vaddr_min);
+    u8 *target = base + vstart;
 
     const i32 prot = __prot_from_phdr(phdrs[i].flags);
 
@@ -631,17 +685,21 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
   posix::close(fd);
 
   module_t m;
-  m.load_base = base - vaddr_min;      // bias so load_base + vaddr == actual VA
+  if ( tls_ph ) {
+    const u8 *image = tls_ph->filesz ? base + tls_ph->vaddr : nullptr;
+    m.tls_modid = tls_register(image, tls_ph->filesz, tls_ph->memsz, tls_ph->align);
+    if ( !m.tls_modid ) {
+      micron::munmap(micron::ptr_cast<addr_t *>(base), span);
+      exc<except::library_error>("elf: failed to register PT_TLS image");
+    }
+  }
+  m.load_base = base;
   m.load_span = span;
   for ( usize i = 0; path[i] && m.path.size() + 1 < m.path.max_size(); ++i ) m.path += path[i];
   m.path.null_term();
 
   const ndyn_t *dyn = micron::ptr_cast<const ndyn_t *>(m.load_base + dyn_ph->vaddr);
   __build_dyn_info(m.dyn, m.load_base, dyn);
-
-  if ( tls_ph ) {
-    m.tls_modid = tls_register(m.load_base + tls_ph->vaddr, tls_ph->filesz, tls_ph->memsz, tls_ph->align);
-  }
 
   __record_relro(m, phdrs, eh.phnum);
 
@@ -666,7 +724,6 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
 
   if ( !__apply_all_relocs(m, opts.reloc, opts.resolve, opts.resolve_user) ) {
     __loaded_modules = m.next;      // unlink the partially-relocated module before unwinding
-    micron::munmap(micron::ptr_cast<addr_t *>(base), span);
     exc<except::library_error>("elf: unsupported relocation (static TLS / TLSDESC / COPY) — refusing to load module with corrupt TLS");
   }
 

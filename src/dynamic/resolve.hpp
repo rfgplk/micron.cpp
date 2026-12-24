@@ -48,6 +48,7 @@ __lookup_one(dl_module *m, const char *name, const char *want) noexcept
   if ( !m || !m->mod.load_base ) return {};
   const nsym_t *s = lookup_versioned(m->mod.dyn, name, want);
   if ( !s || s->shndx == shn_undef ) return {};
+  if ( elf_st_type(s->info) == stt_tls ) return found_t{ __module_tls_symbol(m->mod, *s), m };
   void *a = reinterpret_cast<void *>(m->mod.load_base + s->value);
   if ( elf_st_type(s->info) == stt_gnu_ifunc ) {
     using ifn = void *(*)();
@@ -118,6 +119,9 @@ __resolve_for_module(void *user, const char *name, u32 sym_index) noexcept
 
   if ( self->options.resolve )
     if ( void *p = self->options.resolve(self->options.context, name, want) ) return p;
+
+  // Micron-assigned module IDs are private to the Micron loader.
+  if ( void *resolver = __module_tls_resolver(name) ) return resolver;
 
   const bool symbolic = self->deepbind || (d.flags & df_symbolic) != 0;
   if ( symbolic ) {

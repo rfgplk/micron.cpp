@@ -166,9 +166,26 @@ __tls_get_thread() noexcept
   return t;
 }
 
+inline usize
+__tls_mapping_size(const u8 *image, usize image_size, usize total_size, usize align) noexcept
+{
+  if ( image_size > total_size || (image_size && !image) || image_size > ~uintptr_t(0) - reinterpret_cast<uintptr_t>(image) )
+    return 0;
+  if ( !align ) align = 8;
+  if ( align & (align - 1) ) return 0;
+  // Even on AArch64 mmap may only guarantee 4 KiB alignment.
+  const usize slack = align > 4096 ? align - 1 : 0;
+  const usize bytes = total_size ? total_size : 1;
+  if ( bytes > ~usize(0) - slack ) return 0;
+  const usize length = bytes + slack;
+  if ( length > ~usize(0) - 4095 ) return 0;
+  return length;
+}
+
 inline u64
 tls_register(const u8 *image, usize image_size, usize total_size, usize align) noexcept
 {
+  if ( !__tls_mapping_size(image, image_size, total_size, align) ) return 0;
   __tls_lock();
   u64 mid = 0;
   for ( u64 i = 1; i < tls_max_modules; ++i ) {      // reuse the first inactive slot (modid free-list)
@@ -212,15 +229,13 @@ inline tls_block_t
 tls_alloc_block_for(const tls_module_t &m) noexcept
 {
   const usize align = m.align ? m.align : 8;
-  usize sz = (m.total_size + align - 1) & ~(align - 1);
-  if ( sz == 0 ) sz = 16;
-  const usize extra = (align > __micron_page_size_default) ? align : 0;
-  const usize map_sz = sz + extra;
+  const usize map_sz = __tls_mapping_size(m.image, m.image_size, m.total_size, align);
+  if ( !map_sz ) return {};
   u8 *base = reinterpret_cast<u8 *>(micron::mmap(nullptr, map_sz, prot_read | prot_write, map_private | map_anonymous, -1, 0));
   if ( mmap_failed(base) ) return tls_block_t{};
-  u8 *aligned = extra ? reinterpret_cast<u8 *>((reinterpret_cast<uintptr_t>(base) + align - 1) & ~static_cast<uintptr_t>(align - 1)) : base;
+  u8 *aligned = base + ((0 - reinterpret_cast<uintptr_t>(base)) & (align - 1));
   if ( m.image_size ) micron::memcpy(aligned, m.image, m.image_size);
-  if ( m.total_size > m.image_size ) micron::memset(aligned + m.image_size, byte{ 0 }, m.total_size - m.image_size);
+  // MAP_ANONYMOUS supplies a fresh, zeroed .tbss without touching every page.
   return tls_block_t{ aligned, base, map_sz };
 }
 
@@ -232,7 +247,13 @@ struct tls_index_t {
 };      // namespace elf
 };      // namespace micron
 
-// must be ext C
+// A hosted PIC object may itself call the native loader's __tls_get_addr. A distinct
+// assembler name keeps those compiler-generated calls and unrelated DSOs native.
+#if !defined(__micron_freestanding)
+extern "C" inline void *__tls_get_addr(micron::elf::tls_index_t *) noexcept __asm__("__micron_tls_get_addr")
+    __attribute__((visibility("hidden")));
+#endif
+
 extern "C" inline void *
 __tls_get_addr(micron::elf::tls_index_t *ti) noexcept
 {
@@ -242,7 +263,7 @@ __tls_get_addr(micron::elf::tls_index_t *ti) noexcept
   if ( !t ) return nullptr;
   __tls_lock();
   const tls_module_t &m = __tls_modules[ti->ti_module];
-  if ( !m.active ) {
+  if ( !m.active || ti->ti_offset >= m.total_size ) {
     __tls_unlock();
     return nullptr;
   }
