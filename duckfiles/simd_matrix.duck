@@ -1,0 +1,25 @@
+# The x86 runtime rows use the native ISA. The last two builds never run on a pre-AVX-512 CPU.
+test tests/rigor/simd_algorithms.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --x86 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/gcc/amd64
+test tests/rigor/simd_packet_shuffle.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --x86 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/gcc/amd64
+test tests/rigor/simd_algorithms.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --i386 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/gcc/i386
+test tests/rigor/simd_packet_shuffle.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --i386 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/gcc/i386
+test tests/rigor/simd_algorithms.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --arm --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/gcc/arm32
+test tests/rigor/simd_packet_shuffle.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --arm --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/gcc/arm32
+test tests/rigor/simd_algorithms.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --arm64 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/gcc/arm64
+test tests/rigor/simd_packet_shuffle.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --arm64 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/gcc/arm64
+test tests/rigor/simd_algorithms.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --x86 --isa base --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/gcc/base
+test tests/rigor/simd_packet_shuffle.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --x86 --isa base --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/gcc/base
+build tests/rigor/simd_algorithms.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --x86 --isa v4 --no-lto -i . -i src -i tests -o bin/simd/gcc/v4
+build tests/rigor/test_avx512.cpp --gcc --std c++23 -k --start ./start --no-ssp -O2 --x86 --isa v4 --no-lto -i . -i src -i tests -o bin/simd/gcc/v4
+test tests/rigor/simd_algorithms.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --x86 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/clang/amd64
+test tests/rigor/simd_packet_shuffle.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --x86 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/clang/amd64
+test tests/rigor/simd_algorithms.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --i386 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/clang/i386
+test tests/rigor/simd_packet_shuffle.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --i386 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/clang/i386
+test tests/rigor/simd_algorithms.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --arm --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/clang/arm32
+test tests/rigor/simd_packet_shuffle.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --arm --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/clang/arm32
+test tests/rigor/simd_algorithms.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --arm64 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/clang/arm64
+test tests/rigor/simd_packet_shuffle.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --arm64 --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/clang/arm64
+test tests/rigor/simd_algorithms.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --x86 --isa base --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/clang/base
+test tests/rigor/simd_packet_shuffle.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --x86 --isa base --no-lto -i . -i src -i tests --timeout 180 -o bin/simd/clang/base
+build tests/rigor/simd_algorithms.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --x86 --isa v4 --no-lto -i . -i src -i tests -o bin/simd/clang/v4
+build tests/rigor/test_avx512.cpp --clang --std c++23 -k --start ./start --no-ssp -O2 --x86 --isa v4 --no-lto -i . -i src -i tests -o bin/simd/clang/v4

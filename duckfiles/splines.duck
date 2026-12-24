@@ -1,0 +1,33 @@
+# math::splines legacy compatibility and additive-family rigor
+
+# %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+# native correctness and fixed-seed oracles
+test tests/rigor/math_splines_1d.cpp             -i . -i src -i tests -o bin/splines/native --timeout 180 -f
+test tests/rigor/math_splines_bspline.cpp        -i . -i src -i tests -o bin/splines/native --timeout 180 -f
+test tests/rigor/math_splines_curve.cpp          -i . -i src -i tests -o bin/splines/native --timeout 180 -f
+test tests/rigor/math_splines_smoothing.cpp      -i . -i src -i tests -o bin/splines/native --timeout 180 -f
+test tests/rigor/math_splines_piecewise_ext.cpp  -i . -i src -i tests -o bin/splines/native --timeout 180 -f
+test tests/rigor/math_splines_rational.cpp       -i . -i src -i tests -o bin/splines/native --timeout 180 -f
+test tests/rigor/math_splines_tensor.cpp         -i . -i src -i tests -o bin/splines/native --timeout 180 -f
+test tests/fuzz/math_splines_extensions_fuzz.cpp -i . -i src -i tests -o bin/splines/native --timeout 180 -f
+
+# %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+# portable x86 and compiler cells
+test tests/fuzz/math_splines_extensions_fuzz.cpp -i . -i src -i tests -o bin/splines/o2 -O2 --timeout 180 -f
+test tests/fuzz/math_splines_extensions_fuzz.cpp --clang -i . -i src -i tests -o bin/splines/clang -O2 --timeout 180 -f
+test tests/fuzz/math_splines_extensions_fuzz.cpp -i . -i src -i tests -o bin/splines/base --isa base --timeout 180 -f
+
+# %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+# sanitizer cells
+test tests/fuzz/math_splines_extensions_fuzz.cpp -i . -i src -i tests -o bin/splines/asan --asan -O1 --timeout 300 -f
+test tests/fuzz/math_splines_extensions_fuzz.cpp -i . -i src -i tests -o bin/splines/ubsan --ubsan -O1 --timeout 300 -f
+
+# %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+# ABI and portable SIMD compile gates
+compile tests/compiletests/math_splines_abi.cpp --x86 --isa base -O2 --raw-obj -i . -i src -i tests -o bin/splines/abi-base -f
+compile tests/compiletests/math_splines_abi.cpp --i386 -O2 --raw-obj -i . -i src -i tests -o bin/splines/abi-i386 -f
+compile tests/compiletests/math_splines_abi.cpp --arm -O2 --raw-obj -i . -i src -i tests -o bin/splines/abi-arm32 -f
+compile tests/compiletests/math_splines_abi.cpp --arm64 -O2 --raw-obj -i . -i src -i tests -o bin/splines/abi-arm64 -f
+compile tests/fuzz/math_splines_extensions_fuzz.cpp --i386 -O2 --raw-obj -i . -i src -i tests -o bin/splines/i386 -f
+test tests/fuzz/math_splines_extensions_fuzz.cpp --arm -s -O2 -i . -i src -i tests -o bin/splines/arm32 --timeout 300 -f
+test tests/fuzz/math_splines_extensions_fuzz.cpp --arm64 -s -O2 -i . -i src -i tests -o bin/splines/arm64 --timeout 300 -f

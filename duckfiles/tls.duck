@@ -1,0 +1,14 @@
+# Validate the CRT, TLS layout and bounds across targets.
+batch duckfiles/cross.duck
+test tests/build/crt_tls_reinit.cpp --gcc --i386 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/tls/i386
+test tests/rigor/tls_bounds.cpp --gcc -ke -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/tls/eh
+test tests/rigor/tls_bounds.cpp --gcc -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/tls/gcc/hosted
+test tests/rigor/tls_bounds.cpp --gcc --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/tls/gcc/amd64
+test tests/rigor/tls_bounds.cpp --gcc --i386 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/tls/gcc/i386
+test tests/rigor/tls_bounds.cpp --gcc --arm -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/tls/gcc/arm32
+test tests/rigor/tls_bounds.cpp --gcc --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/tls/gcc/arm64
+test tests/rigor/tls_bounds.cpp --clang -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/tls/clang/hosted
+test tests/rigor/tls_bounds.cpp --clang --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/tls/clang/amd64
+test tests/rigor/tls_bounds.cpp --clang --i386 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/tls/clang/i386
+test tests/rigor/tls_bounds.cpp --clang --arm -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/tls/clang/arm32
+test tests/rigor/tls_bounds.cpp --clang --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/tls/clang/arm64

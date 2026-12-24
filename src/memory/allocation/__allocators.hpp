@@ -29,7 +29,7 @@
 // COMPILES IS DEAD TEXT", landing a third time. defs.hpp is macros only and costs nothing.
 #include "../../defs.hpp"
 
-#if !defined(__micron_bb_alloc)
+#if !defined(__micron_bb_alloc) && !defined(__micron_arch_wasm32)
 #include "../mman.hpp"
 #endif
 #include "__internal.hpp"
@@ -72,12 +72,12 @@ concept is_policy = requires {
 // Nothing outside allocator_types/ names any of them -- verified across src/, and the two test
 // files that do (tests/rigor/allocator_fuzz.cpp, tests/compiletests/allocator_types.cpp) are hosted
 // and unaffected.
-#if !defined(__micron_bb_alloc)
+#if !defined(__micron_bb_alloc) && !defined(__micron_arch_wasm32)
 #include "allocator_types/advanced_abc_allocators.hpp"
 #include "allocator_types/fixed_map_allocator.hpp"
+#include "allocator_types/map_allocator.hpp"
 #include "allocator_types/guarded_allocator.hpp"
 #include "allocator_types/huge_allocator.hpp"
-#include "allocator_types/map_allocator.hpp"
 #include "allocator_types/immutable_allocator.hpp"
 #include "allocator_types/secure_allocator.hpp"
 #endif

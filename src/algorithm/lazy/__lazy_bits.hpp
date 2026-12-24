@@ -94,6 +94,33 @@ concept flat_exact = (kind_of<V> == size_kind::exact) && micron::contiguous_iter
 namespace __impl
 {
 
+template<typename V> inline constexpr bool __has_bound = kind_of<V> == size_kind::exact || kind_of<V> == size_kind::bounded;
+
+template<typename V, typename W>
+inline constexpr size_kind __zip_kind = [] {
+  if constexpr ( kind_of<V> == size_kind::exact && kind_of<W> == size_kind::exact ) return size_kind::exact;
+  if constexpr ( __has_bound<V> || __has_bound<W> ) return size_kind::bounded;
+  if constexpr ( kind_of<V> == size_kind::endless && kind_of<W> == size_kind::endless ) return size_kind::endless;
+  return size_kind::unknown;
+}();
+
+template<typename V, typename W>
+constexpr usize
+__zip_bound(const V &a, const W &b)
+{
+  if constexpr ( __has_bound<V> && __has_bound<W> ) {
+    const auto na = micron::ranges::reserve_hint(a);
+    const auto nb = micron::ranges::reserve_hint(b);
+    return na < nb ? na : nb;
+  } else if constexpr ( __has_bound<V> ) {
+    return micron::ranges::reserve_hint(a);
+  } else if constexpr ( __has_bound<W> ) {
+    return micron::ranges::reserve_hint(b);
+  } else {
+    return 0;
+  }
+}
+
 template<typename P>
 constexpr decltype(auto)
 __first_of(P &&__p)

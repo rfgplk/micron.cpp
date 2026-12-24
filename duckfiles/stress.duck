@@ -1,0 +1,4 @@
+# Build the manual vector stress programs. Run each executable separately.
+build tests/stress/ -i . -i src -i tests -o bin/stress/x64
+build tests/stress/ --arm   -i . -i src -i tests -o bin/stress/arm
+build tests/stress/ --arm64 -i . -i src -i tests -o bin/stress/arm64

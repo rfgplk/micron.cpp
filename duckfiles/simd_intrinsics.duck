@@ -1,0 +1,9 @@
+# Build real objects so both compilers check every instantiated SIMD instruction.
+compile tests/compiletests/simd.cpp --gcc --std c++23 --x86 -O2 --raw-obj --no-lto -f -i . -i src -i tests -o bin/simd/probe/gcc/amd64
+compile tests/compiletests/simd.cpp --gcc --std c++23 --i386 -O2 --raw-obj --no-lto -f -i . -i src -i tests -o bin/simd/probe/gcc/i386
+compile tests/compiletests/simd.cpp --gcc --std c++23 --arm -O2 --raw-obj --no-lto -f -i . -i src -i tests -o bin/simd/probe/gcc/arm32
+compile tests/compiletests/simd.cpp --gcc --std c++23 --arm64 -O2 --raw-obj --no-lto -f -i . -i src -i tests -o bin/simd/probe/gcc/arm64
+compile tests/compiletests/simd.cpp --clang --std c++23 --x86 -O2 --raw-obj --no-lto -f -i . -i src -i tests -o bin/simd/probe/clang/amd64
+compile tests/compiletests/simd.cpp --clang --std c++23 --i386 -O2 --raw-obj --no-lto -f -i . -i src -i tests -o bin/simd/probe/clang/i386
+compile tests/compiletests/simd.cpp --clang --std c++23 --arm -O2 --raw-obj --no-lto -f -i . -i src -i tests -o bin/simd/probe/clang/arm32
+compile tests/compiletests/simd.cpp --clang --std c++23 --arm64 -O2 --raw-obj --no-lto -f -i . -i src -i tests -o bin/simd/probe/clang/arm64

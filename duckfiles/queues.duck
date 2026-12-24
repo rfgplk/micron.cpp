@@ -1,0 +1,23 @@
+# Queue correctness, lifetime and exception checks.
+test tests/rigor/queue.cpp                 -i . -i src -i tests -o bin/queues/default --timeout 300 -f
+test tests/fuzz/fuzz_queues.cpp            -i . -i src -i tests -o bin/queues/default --timeout 300 -f
+test tests/fuzz/fuzz_queue_lifetime.cpp    -i . -i src -i tests -o bin/queues/default --timeout 300 -f
+test tests/rigor/immutable_queue.cpp        -i . -i src -i tests -o bin/queues/default --timeout 300 -f
+test tests/rigor/queue_exceptions.cpp       -i . -i src -i tests -o bin/queues/default --timeout 300 -f
+test tests/fuzz/fuzz_queues.cpp            -i . -i src -i tests -o bin/queues/o2 -O2 --timeout 300 -f
+test tests/fuzz/fuzz_queue_lifetime.cpp    -i . -i src -i tests -o bin/queues/o2 -O2 --timeout 300 -f
+test tests/rigor/immutable_queue.cpp        -i . -i src -i tests -o bin/queues/o2 -O2 --timeout 300 -f
+test tests/fuzz/fuzz_queues.cpp            -i . -i src -i tests -o bin/queues/base --isa base --timeout 300 -f
+test tests/fuzz/fuzz_queue_lifetime.cpp    -i . -i src -i tests -o bin/queues/base --isa base --timeout 300 -f
+test tests/rigor/immutable_queue.cpp        -i . -i src -i tests -o bin/queues/base --isa base --timeout 300 -f
+test tests/fuzz/fuzz_queues.cpp            -i . -i src -i tests -o bin/queues/asan_ubsan --asan --ubsan --timeout 600 -f
+test tests/fuzz/fuzz_queue_lifetime.cpp    -i . -i src -i tests -o bin/queues/asan_ubsan --asan --ubsan --timeout 600 -f
+test tests/rigor/immutable_queue.cpp        -i . -i src -i tests -o bin/queues/asan_ubsan --asan --ubsan --timeout 600 -f
+test tests/rigor/queue_exceptions.cpp       -i . -i src -i tests -o bin/queues/asan_ubsan --asan --ubsan --timeout 600 -f
+test tests/fuzz/fuzz_queues.cpp            -i . -i src -i tests -o bin/queues/arm --arm --timeout 600 -f
+test tests/fuzz/fuzz_queue_lifetime.cpp    -i . -i src -i tests -o bin/queues/arm --arm --timeout 600 -f
+test tests/rigor/immutable_queue.cpp        -i . -i src -i tests -o bin/queues/arm --arm --timeout 600 -f
+test tests/fuzz/fuzz_queues.cpp            -i . -i src -i tests -o bin/queues/arm64 --arm64 --timeout 600 -f
+test tests/fuzz/fuzz_queue_lifetime.cpp    -i . -i src -i tests -o bin/queues/arm64 --arm64 --timeout 600 -f
+test tests/rigor/immutable_queue.cpp        -i . -i src -i tests -o bin/queues/arm64 --arm64 --timeout 600 -f
+test tests/rigor/queue_exceptions.cpp -i tests -o bin/queues/eh -ke --start ./start -i . -i ./src --timeout 300 -f

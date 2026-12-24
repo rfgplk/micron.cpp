@@ -146,6 +146,14 @@ main()
   }
   end_test_case();
 
+  test_case("signed fractional parts never narrow binary32 and binary64 through integers");
+  {
+    require(micron::math::ffract(ld(__dbl_max)) == 0 && micron::math::ffract(ld(-0x1p63)) == 0);
+    require(micron::math::ffract(ld(0x1.fffffffffffffp51)) == .5 && micron::math::ffract(ld(-1.75)) == -.75);
+    require(micron::math::ffract(f32(ld(0x1p100))) == 0 && micron::math::ffract(f32(ld(-1.125))) == -.125f);
+  }
+  end_test_case();
+
   test_case("ceil/floor/trunc pass +-inf through and propagate NaN");
   if constexpr ( !__nonfinite_testable ) {
     sb::skip("-ffinite-math-only: this build promises no NaN or infinity operand");

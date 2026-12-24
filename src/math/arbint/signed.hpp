@@ -6,8 +6,8 @@
 #pragma once
 
 #include "../../concepts.hpp"
-#include "../../type_traits.hpp"
 #include "../../tags.hpp"
+#include "../../type_traits.hpp"
 #include "../../types.hpp"
 #include "storage.hpp"
 #include "tags.hpp"
@@ -22,7 +22,7 @@ namespace micron
 namespace math
 {
 
-template<usize Bits = 0, arb_solver Solver = solver::automatic, class Alloc = micron::allocator_serial<>> class arbint
+template<usize Bits = 0, arb_solver Solver = solver::automatic, class Alloc = limb_allocator<Bits>> class arbint
 {
 public:
   using mag_type = arbuint<Bits, Solver, Alloc>;

@@ -8,6 +8,5 @@
 namespace micron
 {
 
-void persist = delete;
-
+void persist() = delete;
 };

@@ -1,0 +1,24 @@
+# micron memory-routine validation battery: exhaustive small/overlap/pattern/
+# large-tier tests plus the existing rigor files, on all supported arches.
+# Cross lines require the matching toolchain and qemu-*-static.
+test tests/memory/ -i . -i src -i tests -o bin/memory/x64 --timeout 300
+test tests/rigor/memcpy.cpp -i . -i src -i tests -o bin/memory/rigor_x64 --timeout 300
+test tests/rigor/memmove.cpp -i . -i src -i tests -o bin/memory/rigor_x64 --timeout 300
+test tests/rigor/memset.cpp -i . -i src -i tests -o bin/memory/rigor_x64 --timeout 300
+test tests/rigor/mem_simd.cpp -i . -i src -i tests -o bin/memory/rigor_x64 --timeout 300
+# cross lines are static (-s): no arm sysroot loader on this host, qemu runs static binaries directly
+test tests/memory/ --arm64 -s --def MEM_RIGOR_LITE -i . -i src -i tests -o bin/memory/arm64 --timeout 300
+test tests/rigor/memcpy.cpp --arm64 -s -i . -i src -i tests -o bin/memory/rigor_arm64 --timeout 300
+test tests/rigor/memmove.cpp --arm64 -s -i . -i src -i tests -o bin/memory/rigor_arm64 --timeout 300
+test tests/rigor/memset.cpp --arm64 -s -i . -i src -i tests -o bin/memory/rigor_arm64 --timeout 300
+test tests/rigor/mem_simd.cpp --arm64 -s -i . -i src -i tests -o bin/memory/rigor_arm64 --timeout 300
+test tests/memory/ --arm -s --def MEM_RIGOR_LITE -i . -i src -i tests -o bin/memory/arm32 --timeout 300
+test tests/rigor/memcpy.cpp --arm -s -i . -i src -i tests -o bin/memory/rigor_arm32 --timeout 300
+test tests/rigor/memmove.cpp --arm -s -i . -i src -i tests -o bin/memory/rigor_arm32 --timeout 300
+test tests/rigor/memset.cpp --arm -s -i . -i src -i tests -o bin/memory/rigor_arm32 --timeout 300
+test tests/rigor/mem_simd.cpp --arm -s -i . -i src -i tests -o bin/memory/rigor_arm32 --timeout 300
+test tests/rigor/arm32_amem_misaligned.cpp --arm -s -i . -i src -i tests -o bin/memory/rigor_arm32 --timeout 300
+# Separate i386 compile-only probe for hosts without multilib in tests/memory/i386_gate.sh.
+batch duckfiles/memory_checks.duck
+# freestanding C-ABI shim link gate (compile+link only; in-tree startup objects)
+build tests/memory/free/cabi_shims_freestanding.cpp -k -i . -i src -i tests -o bin/memory/free --start ./start

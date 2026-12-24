@@ -48,6 +48,44 @@ struct __mask {
   }
 };
 
+namespace __maps
+{
+inline __mask
+match_ctrl(const u8 *ptr, u8 tag) noexcept
+{
+#if defined(__micron_x86_sse2)
+  const auto group = simd::sse::loadu_i128(reinterpret_cast<const __m128i_u *>(ptr));
+  const auto match = simd::sse::eq_i8(group, simd::sse::splat_i8(static_cast<char>(tag)));
+  return __mask(simd::sse::movemask_i8(match));
+#elif defined(__micron_arm_neon)
+  const auto match = simd::neon::eq(simd::neon::load_u8(ptr), simd::neon::splat_u8(tag));
+  return __mask(static_cast<i32>(simd::neon::movemask_u8(match)));
+#else
+  i32 mask = 0;
+  for ( usize i = 0; i < 16; ++i ) mask |= i32(ptr[i] == tag) << i;
+  return __mask(mask);
+#endif
+}
+
+inline __mask
+match_free(const u8 *ptr) noexcept
+{
+  // Occupied tags are 0x80..0xfd. Only 0xfe and 0xff compare greater
+  // than -3 with a signed byte comparison.
+#if defined(__micron_x86_sse2)
+  const auto group = simd::sse::loadu_i128(reinterpret_cast<const __m128i_u *>(ptr));
+  return __mask(simd::sse::movemask_i8(simd::sse::gt_i8(group, simd::sse::splat_i8(-3))));
+#elif defined(__micron_arm_neon)
+  const auto match = simd::neon::gt(simd::neon::load_u8(ptr), simd::neon::splat_u8(__deleted - 1));
+  return __mask(static_cast<i32>(simd::neon::movemask_u8(match)));
+#else
+  i32 mask = 0;
+  for ( usize i = 0; i < 16; ++i ) mask |= i32(ptr[i] >= __deleted) << i;
+  return __mask(mask);
+#endif
+}
+};      // namespace __maps
+
 // NH = probe-window cap (number of slots scanned from a key's home)
 template<typename K, typename V, usize N, usize NH = N>
   requires(N >= 16 and (N % 16) == 0 and NH <= N)
@@ -64,15 +102,9 @@ public:
 
     __swiss_entry(K &&k, V &&v) : key(micron::move(k)), value(micron::move(v)) { }
 
-    template<typename KK, typename VV>
-    __swiss_entry(KK &&k, VV &&v) : key(micron::forward<KK>(k)), value(micron::forward<VV>(v))
-    {
-    }
+    template<typename KK, typename VV> __swiss_entry(KK &&k, VV &&v) : key(micron::forward<KK>(k)), value(micron::forward<VV>(v)) { }
 
-    template<typename... Args>
-    __swiss_entry(__emplace_tag, const K &k, Args &&...args) : key(k), value(micron::forward<Args>(args)...)
-    {
-    }
+    template<typename... Args> __swiss_entry(__emplace_tag, const K &k, Args &&...args) : key(k), value(micron::forward<Args>(args)...) { }
   };
 
 private:
@@ -127,6 +159,7 @@ private:
   __attribute__((always_inline)) static __mask
   __clip(__mask mask, usize remaining) noexcept
   {
+    if constexpr ( NH % 16 == 0 ) return mask;
     if ( remaining >= 16 ) return mask;
     return __mask(mask.bits & static_cast<i32>((u32{ 1 } << remaining) - 1u));
   }
@@ -143,72 +176,6 @@ private:
     __entry(i).~__swiss_entry();
   }
 
-  __mask
-  __match(u8 hash_val, usize ind) const
-  {
-    // NOTE: must be unaligned load, no guarantee ind will always be aligned
-#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
-    simd::i128 match = simd::sse::splat_i8(static_cast<char>(hash_val));
-    simd::i128 meta = simd::sse::loadu_i128(reinterpret_cast<const __m128i_u *>(&__control_bytes[ind]));
-    int mask = simd::sse::movemask_i8(simd::sse::eq_i8(match, meta));
-    return __mask(mask);
-#elif defined(__micron_arm_neon) && !defined(__micron_simd_generic)
-    uint8x16_t match = simd::neon::splat_u8(hash_val);
-    uint8x16_t meta = simd::neon::load_u8(&__control_bytes[ind]);
-    return __mask(static_cast<i32>(simd::neon::movemask_u8(simd::neon::eq(meta, match))));
-#else
-    i32 mask = 0;
-    for ( usize i = 0; i < 16; ++i )
-      if ( __control_bytes[ind + i] == hash_val ) mask |= (1 << i);
-    return __mask(mask);
-#endif
-  }
-
-  __mask
-  __match_empty(usize ind) const
-  {
-#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
-    simd::i128 empty = simd::sse::splat_i8(static_cast<char>(__empty));
-    simd::i128 meta = simd::sse::loadu_i128(reinterpret_cast<const __m128i_u *>(&__control_bytes[ind]));
-    int mask = simd::sse::movemask_i8(simd::sse::eq_i8(empty, meta));
-    return __mask(mask);
-#elif defined(__micron_arm_neon) && !defined(__micron_simd_generic)
-    uint8x16_t empty = simd::neon::splat_u8(__empty);
-    uint8x16_t meta = simd::neon::load_u8(&__control_bytes[ind]);
-    return __mask(static_cast<i32>(simd::neon::movemask_u8(simd::neon::eq(empty, meta))));
-#else
-    i32 mask = 0;
-    for ( usize i = 0; i < 16; ++i )
-      if ( __control_bytes[ind + i] == __empty ) mask |= (1 << i);
-    return __mask(mask);
-#endif
-  }
-
-  __mask
-  __match_empty_or_deleted(usize ind) const
-  {
-#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
-    simd::i128 meta = simd::sse::loadu_i128(reinterpret_cast<const __m128i_u *>(&__control_bytes[ind]));
-    simd::i128 empty = simd::sse::splat_i8(static_cast<char>(__empty));
-    simd::i128 deleted = simd::sse::splat_i8(static_cast<char>(__deleted));
-    int mask = simd::sse::movemask_i8(simd::sse::or_i128(simd::sse::eq_i8(meta, empty), simd::sse::eq_i8(meta, deleted)));
-    return __mask(mask);
-#elif defined(__micron_arm_neon) && !defined(__micron_simd_generic)
-    uint8x16_t meta = simd::neon::load_u8(&__control_bytes[ind]);
-    uint8x16_t empty = simd::neon::splat_u8(__empty);
-    uint8x16_t deleted = simd::neon::splat_u8(__deleted);
-    uint8x16_t combined = simd::neon::or_(simd::neon::eq(meta, empty), simd::neon::eq(meta, deleted));
-    return __mask(static_cast<i32>(simd::neon::movemask_u8(combined)));
-#else
-    i32 mask = 0;
-    for ( usize i = 0; i < 16; ++i ) {
-      u8 c = __control_bytes[ind + i];
-      if ( c == __empty || c == __deleted ) mask |= (1 << i);
-    }
-    return __mask(mask);
-#endif
-  }
-
   template<typename KK, typename VV>
   __attribute__((always_inline)) V *
   __place(usize probe, u8 h2, KK &&key, VV &&value)
@@ -219,29 +186,10 @@ private:
     return micron::addressof(__entry(probe).value);
   }
 
-  usize
-  __find_insert_slot(usize start) const noexcept
-  {
-    for ( usize i = 0; i < NH; i += 16 ) {
-      usize group_start = (start + i) % N;
-      usize remaining = NH - i;
-
-      if ( group_start + 16 <= N ) {
-        __mask m = __clip(__match_empty_or_deleted(group_start), remaining);
-        if ( m.any() ) return group_start + static_cast<usize>(m.lowest());
-      } else {
-        usize span = remaining < 16 ? remaining : 16;
-        for ( usize j = 0; j < span; ++j ) {
-          usize probe = (group_start + j) % N;
-          if ( __control_bytes[probe] == __empty || __control_bytes[probe] == __deleted ) return probe;
-        }
-      }
-    }
-    return static_cast<usize>(-1);
-  }
-
+  // Remember the first tombstone, but continue looking for a duplicate.
+  template<bool Inserting = false>
   const V *
-  __find_hash_impl(hash64_t kh, const K &key) const
+  __find_hash_impl(hash64_t kh, const K &key, usize *slot = nullptr) const
   {
     u8 h2 = __h2(kh);
     usize start = __b_index_key(kh);
@@ -250,19 +198,28 @@ private:
       usize group_start = (start + i) % N;
       usize remaining = NH - i;
 
-      if ( group_start + 16 <= N ) {
-        __mask m = __clip(__match(h2, group_start), remaining);
+      if ( group_start + 16 <= N ) [[likely]] {
+        __mask m = __clip(__maps::match_ctrl(__control_bytes + group_start, h2), remaining);
         while ( m.any() ) {
           usize probe = group_start + static_cast<usize>(m.lowest());
           if ( __entry(probe).key == key ) return micron::addressof(__entry(probe).value);
           m.clear_lowest();
         }
-        if ( __clip(__match_empty(group_start), remaining).any() ) return nullptr;
+        if constexpr ( Inserting ) {
+          if ( *slot == static_cast<usize>(-1) ) {
+            const __mask free = __clip(__maps::match_free(__control_bytes + group_start), remaining);
+            if ( free.any() ) *slot = group_start + static_cast<usize>(free.lowest());
+          }
+        }
+        if ( __clip(__maps::match_ctrl(__control_bytes + group_start, __empty), remaining).any() ) return nullptr;
       } else {
         usize span = remaining < 16 ? remaining : 16;
         for ( usize j = 0; j < span; ++j ) {
           usize probe = (group_start + j) % N;
           if ( __control_bytes[probe] == h2 && __entry(probe).key == key ) return micron::addressof(__entry(probe).value);
+          if constexpr ( Inserting ) {
+            if ( *slot == static_cast<usize>(-1) && !__occupied(probe) ) *slot = probe;
+          }
           if ( __control_bytes[probe] == __empty ) return nullptr;
         }
       }
@@ -274,10 +231,9 @@ private:
   micron::pair<bool, V *>
   __insert_hash_impl(hash64_t kh, KK &&key, VV &&value)
   {
-    if ( V *existing = const_cast<V *>(__find_hash_impl(kh, key)) ) return { false, existing };
-    if ( __size >= N ) return { false, nullptr };
-    usize probe = __find_insert_slot(__b_index_key(kh));
-    if ( probe == static_cast<usize>(-1) ) return { false, nullptr };
+    usize probe = static_cast<usize>(-1);
+    if ( V *existing = const_cast<V *>(__find_hash_impl<true>(kh, key, &probe)) ) return { false, existing };
+    if ( __size >= N || probe == static_cast<usize>(-1) ) return { false, nullptr };
     return { true, __place(probe, __h2(kh), micron::forward<KK>(key), micron::forward<VV>(value)) };
   }
 
@@ -373,19 +329,16 @@ public:
   __entry_storage_t __entry_storage[N];
   usize __size = 0;
 
-  ~stack_swiss_map() { clear(); }
-
-  stack_swiss_map() : __size(0)
+  ~stack_swiss_map()
   {
-    micron::memset(__control_bytes, __empty, N);
+    if constexpr ( !micron::is_trivially_destructible_v<__swiss_entry> ) clear();
   }
+
+  stack_swiss_map() : __size(0) { micron::memset(__control_bytes, __empty, N); }
 
   stack_swiss_map(const stack_swiss_map &other) { __copy_from(other); }
 
-  stack_swiss_map(stack_swiss_map &&other) noexcept(micron::is_nothrow_move_constructible_v<__swiss_entry>)
-  {
-    __move_from(other);
-  }
+  stack_swiss_map(stack_swiss_map &&other) noexcept(micron::is_nothrow_move_constructible_v<__swiss_entry>) { __move_from(other); }
 
   stack_swiss_map &
   operator=(const stack_swiss_map &other)
@@ -514,13 +467,12 @@ public:
   insert_or_assign(KK &&key, VV &&value)
   {
     hash64_t kh = hash<hash64_t>(key);
-    if ( V *existing = const_cast<V *>(__find_hash_impl(kh, key)) ) {
+    usize probe = static_cast<usize>(-1);
+    if ( V *existing = const_cast<V *>(__find_hash_impl<true>(kh, key, &probe)) ) {
       *existing = micron::forward<VV>(value);
       return { false, existing };
     }
-    if ( __size >= N ) return { false, nullptr };
-    usize probe = __find_insert_slot(__b_index_key(kh));
-    if ( probe == static_cast<usize>(-1) ) return { false, nullptr };
+    if ( __size >= N || probe == static_cast<usize>(-1) ) return { false, nullptr };
     return { true, __place(probe, __h2(kh), micron::forward<KK>(key), micron::forward<VV>(value)) };
   }
 
@@ -529,10 +481,9 @@ public:
   emplace(const K &key, Args &&...args)
   {
     hash64_t kh = hash<hash64_t>(key);
-    if ( V *existing = const_cast<V *>(__find_hash_impl(kh, key)) ) return { false, existing };
-    if ( __size >= N ) return { false, nullptr };
-    usize probe = __find_insert_slot(__b_index_key(kh));
-    if ( probe == static_cast<usize>(-1) ) return { false, nullptr };
+    usize probe = static_cast<usize>(-1);
+    if ( V *existing = const_cast<V *>(__find_hash_impl<true>(kh, key, &probe)) ) return { false, existing };
+    if ( __size >= N || probe == static_cast<usize>(-1) ) return { false, nullptr };
     new (&__entry_storage[probe]) __swiss_entry(__emplace_tag{}, key, micron::forward<Args>(args)...);
     __control_bytes[probe] = __h2(kh);
     ++__size;
@@ -550,8 +501,8 @@ public:
       usize group_start = (start + i) % N;
       usize remaining = NH - i;
 
-      if ( group_start + 16 <= N ) {
-        __mask m = __clip(__match(h2, group_start), remaining);
+      if ( group_start + 16 <= N ) [[likely]] {
+        __mask m = __clip(__maps::match_ctrl(__control_bytes + group_start, h2), remaining);
         while ( m.any() ) {
           usize probe = group_start + static_cast<usize>(m.lowest());
           if ( __entry(probe).key == key ) {
@@ -562,7 +513,7 @@ public:
           }
           m.clear_lowest();
         }
-        if ( __clip(__match_empty(group_start), remaining).any() ) return false;
+        if ( __clip(__maps::match_ctrl(__control_bytes + group_start, __empty), remaining).any() ) return false;
       } else {
         usize span = remaining < 16 ? remaining : 16;
         for ( usize j = 0; j < span; ++j ) {

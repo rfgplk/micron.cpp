@@ -1,0 +1,3 @@
+# Native compile-only sweep. Each compiler has its own output directory.
+build tests/compiletests/ --gcc --isa base -O2 --raw-obj -i . -i src -i tests -o bin/compile/gcc
+build tests/compiletests/ --clang --isa base -O2 --raw-obj -i . -i src -i tests -o bin/compile/clang

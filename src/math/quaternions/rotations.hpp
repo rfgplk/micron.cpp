@@ -27,25 +27,28 @@ namespace math
 namespace quaternions
 {
 
-template<ieee754_floating T>
-[[nodiscard]] inline constexpr quaternion<T>
-from_axis_angle(T ax, T ay, T az, T angle) noexcept
+#if defined(__FAST_MATH__)
+__micron_math_precise_begin
+#endif
+    template<ieee754_floating T>
+    [[nodiscard]] inline constexpr quaternion<T>
+    from_axis_angle(T ax, T ay, T az, T angle) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   const T aax = math::fabs(ax);
   const T aay = math::fabs(ay);
   const T aaz = math::fabs(az);
   const T m = math::fmax(aax, math::fmax(aay, aaz));
   if ( m == T(0) ) return identity<T>();
-  const T inv_m = T(1) / m;
-  const T sx = ax * inv_m;
-  const T sy = ay * inv_m;
-  const T sz = az * inv_m;
-  const T inv_n = math::frsqrt(sx * sx + sy * sy + sz * sz) * inv_m;
+  const T sx = ax / m;
+  const T sy = ay / m;
+  const T sz = az / m;
+  const T inv_n = math::frsqrt(sx * sx + sy * sy + sz * sz);
   const T half = angle * T(0.5);
   const T s = math::sin<T>(half);
   const T c = math::cos<T>(half);
   const T k = s * inv_n;
-  return quaternion<T>{ ax * k, ay * k, az * k, c };
+  return quaternion<T>{ sx * k, sy * k, sz * k, c };
 }
 
 template<ieee754_floating T>
@@ -66,39 +69,26 @@ template<ieee754_floating T>
 [[nodiscard]] inline constexpr axis_angle_t<T>
 to_axis_angle(const quaternion<T> &q) noexcept
 {
-  const T ax = math::fabs(q.x);
-  const T ay = math::fabs(q.y);
-  const T az = math::fabs(q.z);
-  const T aw = math::fabs(q.w);
-  const T m = math::fmax(math::fmax(ax, ay), math::fmax(az, aw));
-  if ( m == T(0) ) {
-    return axis_angle_t<T>{ micron::vector_3<T>{ T(1), T(0), T(0) }, T(0) };
-  }
-  const T inv_m = T(1) / m;
-  const T sx = q.x * inv_m;
-  const T sy = q.y * inv_m;
-  const T sz = q.z * inv_m;
-  const T sw = q.w * inv_m;
-  const T inv_n = math::frsqrt(sx * sx + sy * sy + sz * sz + sw * sw) * inv_m;
-  const T nx = q.x * inv_n;
-  const T ny = q.y * inv_n;
-  const T nz = q.z * inv_n;
-  const T nw = q.w * inv_n;
-  const T v2 = nx * nx + ny * ny + nz * nz;
-  const T v_norm = math::fsqrt(v2);
-  // atan2 is exact for every representable v_norm; only the 1/v_norm below needs a floor
-  if ( v_norm <= __safe_min_n2<T>() ) {
-    return axis_angle_t<T>{ micron::vector_3<T>{ T(1), T(0), T(0) }, T(0) };
-  }
-  const T half_angle = math::atan2<T>(v_norm, nw);
-  const T inv_v = T(1) / v_norm;
-  return axis_angle_t<T>{ micron::vector_3<T>{ nx * inv_v, ny * inv_v, nz * inv_v }, T(2) * half_angle };
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+  // The axis can be tiny relative to w. Scale the vector part alone,
+  // then evaluate atan2 in common units without normalizing twice.
+  const T m = math::fmax(math::fabs(q.x), math::fmax(math::fabs(q.y), math::fabs(q.z)));
+  if ( m == T(0) ) return { { T(1), T(0), T(0) }, T(0) };
+  const T x = q.x / m, y = q.y / m, z = q.z / m;
+  const T length = math::fsqrt(x * x + y * y + z * z);
+  const T w = math::fabs(q.w);
+  const T angle = w > m ? math::atan2<T>((m / w) * length, q.w < T(0) ? T(-1) : T(1)) : math::atan2<T>(length, q.w / m);
+  const T inv = T(1) / length;
+  return { { x * inv, y * inv, z * inv }, T(2) * angle };
 }
+#if defined(__FAST_MATH__)
+__micron_math_precise_end
+#endif
 
-// NOTE: faster acos(w)-based decomposition
-template<ieee754_floating T>
-[[nodiscard]] inline constexpr axis_angle_t<T>
-to_axis_angle_fast(const quaternion<T> &q) noexcept
+    // NOTE: faster acos(w)-based decomposition
+    template<ieee754_floating T>
+    [[nodiscard]] inline constexpr axis_angle_t<T>
+    to_axis_angle_fast(const quaternion<T> &q) noexcept
 {
   T w_clamped = q.w;
   if ( w_clamped > T(1) ) w_clamped = T(1);
@@ -250,17 +240,16 @@ from_unit_vectors(const micron::vector_3<T> &a, const micron::vector_3<T> &b) no
   return quaternion<T>{ axis.x, axis.y, axis.z, T(0) };
 }
 
-template<ieee754_floating T>
+__micron_math_precise_begin template<ieee754_floating T>
 [[nodiscard]] inline constexpr quaternion<T>
 from_two_vectors(const micron::vector_3<T> &a, const micron::vector_3<T> &b) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   const T ma = math::fmax(math::fabs(a.x), math::fmax(math::fabs(a.y), math::fabs(a.z)));
   const T mb = math::fmax(math::fabs(b.x), math::fmax(math::fabs(b.y), math::fabs(b.z)));
   if ( ma == T(0) || mb == T(0) ) return identity<T>();
-  const T ia = T(1) / math::fmax(ma, __safe_min_n2<T>());
-  const T ib = T(1) / math::fmax(mb, __safe_min_n2<T>());
-  const micron::vector_3<T> sa{ a.x * ia, a.y * ia, a.z * ia };
-  const micron::vector_3<T> sb{ b.x * ib, b.y * ib, b.z * ib };
+  const micron::vector_3<T> sa{ a.x / ma, a.y / ma, a.z / ma };
+  const micron::vector_3<T> sb{ b.x / mb, b.y / mb, b.z / mb };
   const T s = math::fsqrt(sa.x * sa.x + sa.y * sa.y + sa.z * sa.z) * math::fsqrt(sb.x * sb.x + sb.y * sb.y + sb.z * sb.z);
   const T d = sa.x * sb.x + sa.y * sb.y + sa.z * sb.z;
   const T cx = sa.y * sb.z - sa.z * sb.y;
@@ -271,6 +260,8 @@ from_two_vectors(const micron::vector_3<T> &a, const micron::vector_3<T> &b) noe
   const micron::vector_3<T> axis = __orthonormal_axis<T>(sa);
   return quaternion<T>{ axis.x, axis.y, axis.z, T(0) };
 }
+
+__micron_math_precise_end
 
 };      // namespace quaternions
 };      // namespace math

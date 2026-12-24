@@ -94,8 +94,7 @@ concept __sum_visitable = micron::has_value_check<T> && requires(const __U<T> t)
   t.visit(micron::__print::__probe1{});
 };
 
-template<usize> struct __const_usize {
-};
+template<usize> struct __const_usize { };
 
 template<typename T>
 concept __static_length = requires { typename micron::__print::__const_usize<static_cast<usize>(__U<T>::length)>; };

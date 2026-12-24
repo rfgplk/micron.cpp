@@ -101,7 +101,7 @@ public:
   bool
   freeze(void)
   {
-    if ( micron::mprotect(__kernel_memory.ptr, __kernel_memory.len, micron::prot_read) != 0 ) {
+    if ( micron::mprotect(__kernel_memory.ptr, allocated(), micron::prot_read) != 0 ) {
       return false;
     }
     return true;
@@ -110,7 +110,7 @@ public:
   bool
   freeze(int prot)
   {
-    if ( micron::mprotect(__kernel_memory.ptr, __kernel_memory.len, prot) != 0 ) {
+    if ( micron::mprotect(__kernel_memory.ptr, allocated(), prot) != 0 ) {
       return false;
     }
     return true;
@@ -223,6 +223,12 @@ public:
   {
     // and !ts
     return __book.is_allocated(ptr) && !__book.is_tombstoned(ptr);
+  }
+
+  void
+  __forget_temporal() noexcept
+  {
+    __builtin_memset(__book.active, 0, sizeof(__book.active));
   }
 
   bool
@@ -378,14 +384,14 @@ public:
   bool
   freeze(void)
   {
-    if ( micron::mprotect(__kernel_memory.ptr, __kernel_memory.len, micron::prot_read) != 0 ) return false;
+    if ( micron::mprotect(__kernel_memory.ptr, allocated(), micron::prot_read) != 0 ) return false;
     return true;
   }
 
   bool
   freeze(int prot)
   {
-    if ( micron::mprotect(__kernel_memory.ptr, __kernel_memory.len, prot) != 0 ) return false;
+    if ( micron::mprotect(__kernel_memory.ptr, allocated(), prot) != 0 ) return false;
     return true;
   }
 
@@ -513,6 +519,12 @@ public:
     return __kernel_memory.len - __guard_offset;
   }
 
+  static auto *
+  __header(byte *block) noexcept
+  {
+    return micron::ptr_cast<typename stack_page_list::tlsf_hdr *>(block - __hdr_offset);
+  }
+
   usize
   block_size_of(byte *ptr) const
   {
@@ -525,6 +537,12 @@ public:
   {
     // and !ts
     return __book.is_allocated(ptr) && !__book.is_tombstoned(ptr);
+  }
+
+  void
+  __forget_temporal() noexcept
+  {
+    __builtin_memset(__book.temporal_active, 0, sizeof(__book.temporal_active));
   }
 
   bool

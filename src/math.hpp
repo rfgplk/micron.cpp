@@ -17,12 +17,19 @@
 #include "math/bits/impl.hpp"
 #include "math/blas/blas.hpp"
 #include "math/constants.hpp"
+#include "math/continuous_distributions.hpp"
 #include "math/cr.hpp"
 #include "math/dd64.hpp"
+#include "math/decimal.hpp"
+#include "math/discrete_distributions.hpp"
 #include "math/dispatch.hpp"
+#include "math/distributions.hpp"
+#include "math/fft.hpp"
+#include "math/finance.hpp"
 #include "math/generic.hpp"
 #include "math/graph.hpp"
 #include "math/ieee.hpp"
+#include "math/inference.hpp"
 #include "math/linalg.hpp"
 #include "math/log.hpp"
 #include "math/mk.hpp"
@@ -30,8 +37,11 @@
 #include "math/policy.hpp"
 #include "math/reduce.hpp"
 #include "math/rng.hpp"
+#include "math/round_decimal.hpp"
 #include "math/splines.hpp"
 #include "math/sqrt.hpp"
+#include "math/statistics.hpp"
+#include "math/student.hpp"
 
 namespace micron
 {
@@ -87,6 +97,7 @@ using math::floor;
 using math::nearbyint;
 using math::rint;
 using math::round;
+using math::round_decimal;
 using math::trunc;
 
 // rem

@@ -7,6 +7,7 @@
 
 #include "../types.hpp"
 
+#include "../bits/__pause.hpp"
 #include "../errno.hpp"
 #include "../bits/__posix_time_types.hpp"
 #include "../port/wait.hpp"
@@ -19,21 +20,9 @@
 namespace micron
 {
 
-// Phase 4: the futex op vocabulary and the raw syscall live in port/backends/wait_linux.hpp.
-// They are re-exported here under their original names, so all nine keep-set consumers
-// (mutex/locks/{futex_mutex,shared_mutex}, sync/{latch,event_count,semaphore,futex_future},
-// math/compute) are untouched. This header is now a shim: it owns the typed helpers, not the ABI.
-//
-// Phase 5: THE RE-EXPORT IS LINUX-ONLY, and so is __futex. A futex is a userspace-to-kernel
-// construct; inside a kernel module there is nothing on the other side of it, and the kernel
-// backend answers the portable wait/wake pair out of a hashed waitqueue instead. Leaving these
-// ungated made every container reach a name that cannot exist -- barebones_core.cpp under
-// MICRON_PORT_KERNEL was 33 errors, all of them these, none of them the allocator.
-//
-// The typed helpers below are backend-neutral BECAUSE they now go through port::wait/port::wake,
-// which is what wait_linux.hpp:94 calls "the portable pair -- what a kernel or metal backend owes".
-// On linux port::wait with a literal -1 folds to exactly the __futex_linux call these used to make.
-#if defined(__micron_port_linux)
+// Keep the low-level futex interface on Linux and WebAssembly. Kernel and
+// metal consumers use the typed wait and wake helpers below via the port.
+#if defined(__micron_port_linux) || defined(__micron_port_wasm)
 using port::futex_clock_realtime;
 using port::futex_cmp_requeue;
 using port::futex_cmp_requeue_pi;
@@ -54,16 +43,35 @@ using port::futex_wake_op;
 [[gnu::always_inline]] inline auto
 __futex(u32 *addr, int futex, u32 val, timespec_t *timeout, u32 *addr2, u32 val2)
 {
+#if defined(__micron_port_wasm)
+  return wasm::futex(addr, futex, val, timeout, addr2, val2);
+#else
   return port::__futex_linux(addr, futex, val, timeout, addr2, val2);
+#endif
 }
 #endif
+
+// A single recoverable wait. Callers recheck their predicate after every
+// return, including interruptions, value changes and spurious wakeups.
+[[nodiscard]] inline int
+try_wait_futex(u32 *ptr, u32 expected, timespec_t *timeout = nullptr) noexcept
+{
+  if ( !ptr ) return -error::invalid_arg;
+  if ( atom::load(ptr, static_cast<int>(memory_order_acquire)) != expected ) return 0;
+  if ( !timeout ) return static_cast<int>(port::wait(ptr, expected, -1));
+  if ( timeout->tv_sec < 0 || timeout->tv_nsec < 0 || timeout->tv_nsec >= 1'000'000'000 ) return -error::invalid_arg;
+  i64 ns;
+  if ( __builtin_mul_overflow(timeout->tv_sec, 1'000'000'000LL, &ns) || __builtin_add_overflow(ns, timeout->tv_nsec, &ns) )
+    ns = 0x7fffffffffffffffLL;
+  return static_cast<int>(port::wait(ptr, expected, ns));
+}
 
 template<typename T>
   requires(sizeof(T) == 4)
 void
 wait_futex(T *ptr, decay_t<T> expected)
 {
-  while ( atom::load(ptr, (int)memory_order_relaxed) == expected ) {
+  while ( atom::load(ptr, (int)memory_order_acquire) == expected ) {
     // -1 is "wait forever". -11 is EAGAIN (the word already changed, which is not an error) and
     // -4 is EINTR; every other negative return is a broken wait and must not be spun on.
     auto ret = port::wait(reinterpret_cast<u32 *>(const_cast<decay_t<T> *>(ptr)), static_cast<u32>(expected), -1);
@@ -108,10 +116,14 @@ struct futex {
   {
     for ( ;; ) {
       T expected = __D;
-      if ( atom::cmp_exchange_weak(&__value, &expected, __L) ) return;
-      auto ret = port::wait(reinterpret_cast<u32 *>(&__value), static_cast<u32>(expected), -1);
-      if ( ret < 0 && ret != -11 && ret != -4 ) {
-        micron::exc<except::thread_error>("futex wait failed");
+      // A spurious weak-CAS failure on __D would park on an unlocked word.
+      if ( atom::cmp_exchange_strong(&__value, &expected, __L) ) return;
+      if constexpr ( sizeof(T) == sizeof(u32) ) {
+        auto ret = port::wait(reinterpret_cast<u32 *>(&__value), static_cast<u32>(expected), -1);
+        if ( ret < 0 && ret != -error::try_again && ret != -error::interrupted ) micron::exc<except::thread_error>("futex wait failed");
+      } else {
+        // Linux compares exactly four bytes. Never include a neighbour or truncate a sentinel.
+        while ( atom::load(&__value, atomic_relaxed) != __D ) __cpu_pause();
       }
     }
   }
@@ -120,7 +132,7 @@ struct futex {
   release()
   {
     atom::store(&__value, __D, atomic_seq_cst);
-    port::wake(reinterpret_cast<u32 *>(&__value), 1);
+    if constexpr ( sizeof(T) == sizeof(u32) ) micron::wake_futex(&__value);
   }
 };
 

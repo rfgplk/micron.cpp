@@ -67,9 +67,10 @@ memcpy256(T *__restrict dest, const T *__restrict src, const u64 count) noexcept
 }
 
 template<typename T>
-__attribute__((nonnull, target("avx512f"))) T *
+__attribute__((nonnull)) T *
 memcpy512(T *__restrict dest, const T *__restrict src, const u64 count) noexcept
 {
+#if defined(__micron_x86_avx512f)
   static_assert(micron::is_trivially_copyable_v<T>, "memcpy512 requires trivially copyable type");
 
   auto *__restrict d = reinterpret_cast<u8 *>(dest);
@@ -91,6 +92,9 @@ memcpy512(T *__restrict dest, const T *__restrict src, const u64 count) noexcept
   }
 
   return dest;
+#else
+  return memcpy256(dest, src, count);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -141,9 +145,10 @@ amemcpy256(T *__restrict dest, const T *__restrict src, const u64 count) noexcep
 }
 
 template<typename T>
-__attribute__((nonnull, target("avx512f"))) T *
+__attribute__((nonnull)) T *
 amemcpy512(T *__restrict dest, const T *__restrict src, const u64 count) noexcept
 {
+#if defined(__micron_x86_avx512f)
   static_assert(micron::is_trivially_copyable_v<T>, "amemcpy512 requires trivially copyable type");
 
   auto *__restrict d = reinterpret_cast<u8 *>(__builtin_assume_aligned(dest, 64));
@@ -163,6 +168,9 @@ amemcpy512(T *__restrict dest, const T *__restrict src, const u64 count) noexcep
   }
 
   return dest;
+#else
+  return amemcpy256(dest, src, count);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -217,9 +225,10 @@ ntmemcpy256(T *__restrict dest, const T *__restrict src, const u64 count) noexce
 }
 
 template<typename T>
-__attribute__((nonnull, target("avx512f"))) T *
+__attribute__((nonnull)) T *
 ntmemcpy512(T *__restrict dest, const T *__restrict src, const u64 count) noexcept
 {
+#if defined(__micron_x86_avx512f)
   static_assert(micron::is_trivially_copyable_v<T>, "ntmemcpy512 requires trivially copyable type");
 
   auto *__restrict d = reinterpret_cast<u8 *>(__builtin_assume_aligned(dest, 64));
@@ -241,6 +250,9 @@ ntmemcpy512(T *__restrict dest, const T *__restrict src, const u64 count) noexce
   }
 
   return dest;
+#else
+  return ntmemcpy256(dest, src, count);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -277,9 +289,10 @@ rmemcpy256(F &__restrict dest, const D &__restrict src, const u64 cnt) noexcept
 }
 
 template<typename F, typename D>
-[[gnu::target("avx512f")]] F &
+F &
 rmemcpy512(F &__restrict dest, const D &__restrict src, const u64 cnt) noexcept
 {
+#if defined(__micron_x86_avx512f)
   const u64 n = (cnt * sizeof(D)) / sizeof(i512);
   auto *__restrict d = reinterpret_cast<u8 *>(&dest);
   const auto *__restrict s = reinterpret_cast<const u8 *>(&src);
@@ -292,6 +305,9 @@ rmemcpy512(F &__restrict dest, const D &__restrict src, const u64 cnt) noexcept
     for ( u64 i = 0; i < rem; i++ ) d[n * 64 + i] = s[n * 64 + i];
   }
   return dest;
+#else
+  return rmemcpy256(dest, src, cnt);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -312,7 +328,7 @@ memmove128(T *dest, const T *src, const u64 count) noexcept
   if ( d < s || d >= s + bytes ) {
     // non-overlapping or dest is before src: forward copy
     const u64 n = bytes / 16;
-    for ( u64 i = 0; i < n; i++ ) __bits::__block_copy_16(d + i * 16, s + i * 16);
+    for ( u64 i = 0; i < n; i++ ) __bits::__block_move_16(d + i * 16, s + i * 16);
     const u64 rem = bytes % 16;
     if ( rem ) {
       for ( u64 i = 0; i < rem; i++ ) d[n * 16 + i] = s[n * 16 + i];
@@ -344,7 +360,7 @@ memmove256(T *dest, const T *src, const u64 count) noexcept
 
   if ( d < s || d >= s + bytes ) {
     const u64 n = bytes / 32;
-    for ( u64 i = 0; i < n; i++ ) __bits::__block_copy_32(d + i * 32, s + i * 32);
+    for ( u64 i = 0; i < n; i++ ) __bits::__block_move_32(d + i * 32, s + i * 32);
     const u64 rem = bytes % 32;
     if ( rem ) {
       for ( u64 i = 0; i < rem; i++ ) d[n * 32 + i] = s[n * 32 + i];
@@ -363,9 +379,10 @@ memmove256(T *dest, const T *src, const u64 count) noexcept
 }
 
 template<typename T>
-__attribute__((nonnull, target("avx512f"))) T *
+__attribute__((nonnull)) T *
 memmove512(T *dest, const T *src, const u64 count) noexcept
 {
+#if defined(__micron_x86_avx512f)
   static_assert(micron::is_trivially_copyable_v<T>, "memmove512 requires trivially copyable type");
 
   auto *d = reinterpret_cast<u8 *>(dest);
@@ -397,6 +414,9 @@ memmove512(T *dest, const T *src, const u64 count) noexcept
   }
 
   return dest;
+#else
+  return memmove256(dest, src, count);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -466,9 +486,10 @@ amemmove256(T *dest, const T *src, const u64 count) noexcept
 }
 
 template<typename T>
-__attribute__((nonnull, target("avx512f"))) T *
+__attribute__((nonnull)) T *
 amemmove512(T *dest, const T *src, const u64 count) noexcept
 {
+#if defined(__micron_x86_avx512f)
   static_assert(micron::is_trivially_copyable_v<T>, "amemmove512 requires trivially copyable type");
 
   auto *d = reinterpret_cast<u8 *>(__builtin_assume_aligned(dest, 64));
@@ -500,6 +521,9 @@ amemmove512(T *dest, const T *src, const u64 count) noexcept
   }
 
   return dest;
+#else
+  return amemmove256(dest, src, count);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -525,30 +549,39 @@ memset128(T *__restrict src, const u8 in, const u64 count) noexcept
   return src;
 }
 
+#if defined(__micron_x86_avx2)
+__attribute__((nonnull)) inline u8 *__memset_bulk(u8 *__restrict d, u8 v, u64 n) noexcept;
+#endif
+
 template<typename T>
 __attribute__((nonnull)) T *
 memset256(T *__restrict src, const u8 in, const u64 count) noexcept
 {
   auto *s = reinterpret_cast<u8 *>(src);
   const u64 bytes = count * sizeof(T);
-  const u64 n = bytes / 32;
-
-  const auto v = __bits::__broadcast_byte_32(in);
-
-  for ( u64 i = 0; i < n; i++ ) __bits::__block_set_32(s + i * 32, v);
-
-  const u64 rem = bytes % 32;
-  if ( rem ) {
-    for ( u64 i = 0; i < rem; i++ ) s[n * 32 + i] = in;
+#if defined(__micron_x86_avx2)
+  if ( bytes >= 512 ) {
+    __memset_bulk(s, in, bytes);
+    return src;
   }
-
+#endif
+  if ( bytes < 32 ) return memset128(src, in, count);
+  const auto v = __bits::__broadcast_byte_32(in);
+  u64 i = 0;
+  for ( ; bytes - i >= 32; i += 32 ) __bits::__block_set_32(s + i, v);
+  if ( __builtin_constant_p(bytes) && bytes % 32 <= 8 ) {
+    for ( ; i < bytes; ++i ) s[i] = in;
+  } else if ( i < bytes ) {
+    __bits::__block_set_32(s + bytes - 32, v);
+  }
   return src;
 }
 
 template<typename T>
-__attribute__((nonnull, target("avx512f"))) T *
+__attribute__((nonnull)) T *
 memset512(T *__restrict src, const u8 in, const u64 count) noexcept
 {
+#if defined(__micron_x86_avx512f)
   auto *s = reinterpret_cast<u8 *>(src);
   const u64 bytes = count * sizeof(T);
   const u64 n = bytes / 64;
@@ -563,6 +596,9 @@ memset512(T *__restrict src, const u8 in, const u64 count) noexcept
   }
 
   return src;
+#else
+  return memset256(src, in, count);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -592,26 +628,14 @@ template<typename T>
 __attribute__((nonnull)) T *
 amemset256(T *__restrict src, const u8 in, const u64 count) noexcept
 {
-  auto *s = reinterpret_cast<u8 *>(__builtin_assume_aligned(src, 32));
-  const u64 bytes = count * sizeof(T);
-  const u64 n = bytes / 32;
-
-  const auto v = __bits::__broadcast_byte_32(in);
-
-  for ( u64 i = 0; i < n; i++ ) __bits::__block_set_32_a(s + i * 32, v);
-
-  const u64 rem = bytes % 32;
-  if ( rem ) {
-    for ( u64 i = 0; i < rem; i++ ) s[n * 32 + i] = in;
-  }
-
-  return src;
+  return memset256(static_cast<T *>(__builtin_assume_aligned(src, 32)), in, count);
 }
 
 template<typename T>
-__attribute__((nonnull, target("avx512f"))) T *
+__attribute__((nonnull)) T *
 amemset512(T *__restrict src, const u8 in, const u64 count) noexcept
 {
+#if defined(__micron_x86_avx512f)
   auto *s = reinterpret_cast<u8 *>(__builtin_assume_aligned(src, 64));
   const u64 bytes = count * sizeof(T);
   const u64 n = bytes / 64;
@@ -626,6 +650,9 @@ amemset512(T *__restrict src, const u8 in, const u64 count) noexcept
   }
 
   return src;
+#else
+  return amemset256(src, in, count);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -676,9 +703,10 @@ ntmemset256(T *__restrict src, const u8 in, const u64 count) noexcept
 }
 
 template<typename T>
-__attribute__((nonnull, target("avx512f"))) T *
+__attribute__((nonnull)) T *
 ntmemset512(T *__restrict src, const u8 in, const u64 count) noexcept
 {
+#if defined(__micron_x86_avx512f)
   auto *s = reinterpret_cast<u8 *>(__builtin_assume_aligned(src, 64));
   const u64 bytes = count * sizeof(T);
   const u64 n = bytes / 64;
@@ -695,6 +723,9 @@ ntmemset512(T *__restrict src, const u8 in, const u64 count) noexcept
   }
 
   return src;
+#else
+  return ntmemset256(src, in, count);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -729,37 +760,54 @@ memcmp128(const T *__restrict src, const T *__restrict dest, const u64 count) no
 }
 
 template<typename T>
-__attribute__((nonnull)) i64
+__attribute__((nonnull, always_inline)) inline i64
 memcmp256(const T *__restrict src, const T *__restrict dest, const u64 count) noexcept
 {
   const auto *s = reinterpret_cast<const u8 *>(src);
   const auto *d = reinterpret_cast<const u8 *>(dest);
   const u64 bytes = count * sizeof(T);
-  const u64 n = bytes / 32;
+  if ( bytes < 32 ) return memcmp128(src, dest, count);
+  auto difference = [&](u64 offset, u32 mask) -> i64 {
+    const auto pos = offset + __builtin_ctz(mask);
+    return static_cast<i64>(s[pos]) - d[pos];
+  };
 
-  for ( u64 i = 0; i < n; i++ ) {
-    const u32 mask = __bits::__block_neq_mask_32(s + i * 32, d + i * 32);
-    if ( mask ) {
-      const u64 idx = i * 32 + static_cast<u64>(__builtin_ctz(static_cast<unsigned int>(mask)));
-      return static_cast<i64>(static_cast<unsigned>(s[idx])) - static_cast<i64>(static_cast<unsigned>(d[idx]));
+  u64 i = 0;
+#if defined(__micron_x86_avx2)
+  auto equal = [&](u64 pos) {
+    return _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const __bits::__m256i_u *>(s + pos)),
+                             _mm256_loadu_si256(reinterpret_cast<const __bits::__m256i_u *>(d + pos)));
+  };
+  auto different = [](i256 v) { return ~static_cast<u32>(_mm256_movemask_epi8(v)); };
+  if ( const u32 mask = different(equal(0)) ) return difference(0, mask);
+  i = 32;
+  // Test 128 bytes with one movemask. Only a mismatch needs the individual packet masks.
+  for ( ; bytes - i >= 128; i += 128 ) {
+    const auto a = equal(i), b = equal(i + 32), c = equal(i + 64), e = equal(i + 96);
+    if ( different((a & b) & (c & e)) ) {
+      if ( const u32 mask = different(a) ) return difference(i, mask);
+      if ( const u32 mask = different(b) ) return difference(i + 32, mask);
+      if ( const u32 mask = different(c) ) return difference(i + 64, mask);
+      return difference(i + 96, different(e));
     }
   }
-
-  const u64 rem = bytes % 32;
-  if ( rem ) {
-    const u64 base = n * 32;
-    for ( u64 i = 0; i < rem; i++ )
-      if ( s[base + i] != d[base + i] )
-        return static_cast<i64>(static_cast<unsigned>(s[base + i])) - static_cast<i64>(static_cast<unsigned>(d[base + i]));
+#endif
+  for ( ; bytes - i >= 32; i += 32 ) {
+    if ( const u32 mask = __bits::__block_neq_mask_32(s + i, d + i) ) return difference(i, mask);
   }
-
+  if ( i != bytes ) {
+    // All overlapping bytes in this final packet have already compared equal.
+    const u64 tail = bytes - 32;
+    if ( const u32 mask = __bits::__block_neq_mask_32(s + tail, d + tail) ) return difference(tail, mask);
+  }
   return 0;
 }
 
 template<typename T>
-__attribute__((nonnull, target("avx512bw,avx512f"))) i64
+__attribute__((nonnull)) i64
 memcmp512(const T *__restrict src, const T *__restrict dest, const u64 count) noexcept
 {
+#if defined(__micron_x86_avx512bw)
   const auto *s = reinterpret_cast<const u8 *>(src);
   const auto *d = reinterpret_cast<const u8 *>(dest);
   const u64 bytes = count * sizeof(T);
@@ -770,10 +818,8 @@ memcmp512(const T *__restrict src, const T *__restrict dest, const u64 count) no
     i512 vb = _mm512_loadu_si512(reinterpret_cast<const i512 *>(d + i * 64));
     u64 mask = _mm512_cmpeq_epi8_mask(va, vb);
     if ( mask != ~static_cast<u64>(0) ) {
-      const u64 base = i * 64;
-      const u64 limit = base + 64 < bytes ? base + 64 : bytes;
-      for ( u64 j = base; j < limit; j++ )
-        if ( s[j] != d[j] ) return static_cast<i64>(static_cast<unsigned>(s[j])) - static_cast<i64>(static_cast<unsigned>(d[j]));
+      const u64 idx = i * 64 + static_cast<u64>(__builtin_ctzll(~mask));
+      return static_cast<i64>(s[idx]) - d[idx];
     }
   }
 
@@ -786,6 +832,9 @@ memcmp512(const T *__restrict src, const T *__restrict dest, const u64 count) no
   }
 
   return 0;
+#else
+  return memcmp256(src, dest, count);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -820,37 +869,18 @@ amemcmp128(const T *__restrict src, const T *__restrict dest, const u64 count) n
 }
 
 template<typename T>
-__attribute__((nonnull)) i64
+__attribute__((nonnull, always_inline)) inline i64
 amemcmp256(const T *__restrict src, const T *__restrict dest, const u64 count) noexcept
 {
-  const auto *s = reinterpret_cast<const u8 *>(__builtin_assume_aligned(src, 32));
-  const auto *d = reinterpret_cast<const u8 *>(__builtin_assume_aligned(dest, 32));
-  const u64 bytes = count * sizeof(T);
-  const u64 n = bytes / 32;
-
-  for ( u64 i = 0; i < n; i++ ) {
-    const u32 mask = __bits::__block_neq_mask_32(s + i * 32, d + i * 32);
-    if ( mask ) {
-      const u64 idx = i * 32 + static_cast<u64>(__builtin_ctz(static_cast<unsigned int>(mask)));
-      return static_cast<i64>(static_cast<unsigned>(s[idx])) - static_cast<i64>(static_cast<unsigned>(d[idx]));
-    }
-  }
-
-  const u64 rem = bytes % 32;
-  if ( rem ) {
-    const u64 base = n * 32;
-    for ( u64 i = 0; i < rem; i++ )
-      if ( s[base + i] != d[base + i] )
-        return static_cast<i64>(static_cast<unsigned>(s[base + i])) - static_cast<i64>(static_cast<unsigned>(d[base + i]));
-  }
-
-  return 0;
+  return memcmp256(static_cast<const T *>(__builtin_assume_aligned(src, 32)), static_cast<const T *>(__builtin_assume_aligned(dest, 32)),
+                   count);
 }
 
 template<typename T>
-__attribute__((nonnull, target("avx512bw,avx512f"))) i64
+__attribute__((nonnull)) i64
 amemcmp512(const T *__restrict src, const T *__restrict dest, const u64 count) noexcept
 {
+#if defined(__micron_x86_avx512bw)
   const auto *s = reinterpret_cast<const u8 *>(__builtin_assume_aligned(src, 64));
   const auto *d = reinterpret_cast<const u8 *>(__builtin_assume_aligned(dest, 64));
   const u64 bytes = count * sizeof(T);
@@ -861,10 +891,8 @@ amemcmp512(const T *__restrict src, const T *__restrict dest, const u64 count) n
     i512 vb = _mm512_load_si512(reinterpret_cast<const i512 *>(d + i * 64));
     u64 mask = _mm512_cmpeq_epi8_mask(va, vb);
     if ( mask != ~static_cast<u64>(0) ) {
-      const u64 base = i * 64;
-      const u64 limit = base + 64 < bytes ? base + 64 : bytes;
-      for ( u64 j = base; j < limit; j++ )
-        if ( s[j] != d[j] ) return static_cast<i64>(static_cast<unsigned>(s[j])) - static_cast<i64>(static_cast<unsigned>(d[j]));
+      const u64 idx = i * 64 + static_cast<u64>(__builtin_ctzll(~mask));
+      return static_cast<i64>(s[idx]) - d[idx];
     }
   }
 
@@ -877,6 +905,9 @@ amemcmp512(const T *__restrict src, const T *__restrict dest, const u64 count) n
   }
 
   return 0;
+#else
+  return amemcmp256(src, dest, count);
+#endif
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1201,10 +1232,12 @@ __attribute__((nonnull)) inline u8 *
 __memset_bulk(u8 *__restrict d, const u8 v, const u64 n) noexcept
 {
   const __m256i vv = __bits::__broadcast_byte_32(v);
-  __bits::__block_set_32(d, vv);
-  u8 *p = reinterpret_cast<u8 *>((reinterpret_cast<uintptr_t>(d) + 32) & ~static_cast<uintptr_t>(31));
+  const auto prefix = (-reinterpret_cast<uintptr_t>(d)) & 31;
+  if ( prefix ) __bits::__block_set_32(d, vv);
+  u8 *p = d + prefix;
   u8 *const e = d + n;
-  for ( ; p + 128 <= e; p += 128 ) {
+  // The final four stores cover the last 128 bytes, including any overlap.
+  for ( ; p < e - 128; p += 128 ) {
     __bits::__block_set_32_a(p, vv);
     __bits::__block_set_32_a(p + 32, vv);
     __bits::__block_set_32_a(p + 64, vv);

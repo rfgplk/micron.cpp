@@ -80,7 +80,8 @@ else ifeq ($(ARCH),stm32)
   QEMU        := qemu-system-arm
   # netduinoplus2 is an STM32F405 (M4, 192K SRAM); netduino2 is an F205 (M3, 128K)
   MACHINE     ?= netduinoplus2
-  QEMU_ARGS   := -M $(MACHINE) -kernel $(IMAGE) -semihosting-config enable=on,target=native
+  # Let SysTick advance with guest instructions even when the host is oversubscribed.
+  QEMU_ARGS   := -M $(MACHINE) -icount shift=0 -kernel $(IMAGE) -semihosting-config enable=on,target=native
   PASS_CODES  := 1
 else
   $(error ARCH must be one of i386 amd64 arm32 arm64 stm32)

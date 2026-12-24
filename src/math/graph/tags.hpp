@@ -14,49 +14,36 @@ namespace micron::math::graphs
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // topology policies
 
-struct undirected_t {
-};
+struct undirected_t { };
 
-struct directed_t {
-};
+struct directed_t { };
 
-struct simple_t {
-};
+struct simple_t { };
 
-struct parallel_t {
-};
+struct parallel_t { };
 
 using multigraph_t = parallel_t;
 
-struct no_loops_t {
-};
+struct no_loops_t { };
 
-struct allow_loops_t {
-};
+struct allow_loops_t { };
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // representation policies
 
-struct stable_adjacency_t {
-};
+struct stable_adjacency_t { };
 
-struct compact_adjacency_t {
-};
+struct compact_adjacency_t { };
 
-struct edge_list_t {
-};
+struct edge_list_t { };
 
-struct csr_t {
-};
+struct csr_t { };
 
-struct bidirectional_csr_t {
-};
+struct bidirectional_csr_t { };
 
-struct dense_adjacency_t {
-};
+struct dense_adjacency_t { };
 
-struct bit_adjacency_t {
-};
+struct bit_adjacency_t { };
 
 template<typename T>
 concept direction_policy = micron::is_same_v<T, undirected_t> || micron::is_same_v<T, directed_t>;

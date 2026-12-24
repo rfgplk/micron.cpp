@@ -505,7 +505,7 @@ spfa(const G &graph, typename G::vertex_descriptor source, WeightMap weight_map)
                                                              micron::move(workspace.parent), micron::move(workspace.reached) };
 
   micron::vector<u8, micron::allocator_serial<>, false> queued(graph.vertex_slots(), u8(0));
-  micron::vector<usize, micron::allocator_serial<>, false> relaxations(graph.vertex_slots(), usize(0));
+  micron::vector<usize, micron::allocator_serial<>, false> path_edges(graph.vertex_slots(), usize(0));
   workspace.queue.push_back(source);
   queued.data()[static_cast<usize>(source.value)] = 1;
   workspace.reached.data()[static_cast<usize>(source.value)] = 1;
@@ -534,7 +534,10 @@ spfa(const G &graph, typename G::vertex_descriptor source, WeightMap weight_map)
         workspace.reached.data()[vs] = 1;
         workspace.distance.data()[vs] = candidate;
         workspace.parent.data()[vs] = u;
-        if ( ++relaxations.data()[vs] >= graph.vertices_count() ) {
+        // Several predecessors can improve a queued vertex in one pass.
+        // Count edges on this improving walk, including the new edge.
+        path_edges.data()[vs] = path_edges.data()[us] + 1;
+        if ( path_edges.data()[vs] >= graph.vertices_count() ) {
           status = algorithm_status::negative_cycle;
           break;
         }

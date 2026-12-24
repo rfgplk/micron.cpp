@@ -7,12 +7,9 @@
 
 #include "../defs.hpp"
 
-#if defined(__micron_arch_x86_any)
-#include "../simd/memory.hpp"
-#endif
-
 #include "../math/generic.hpp"
 #include "../memory/actions.hpp"
+#include "../memory/addr.hpp"
 #include "../memory/memory.hpp"
 
 #include "../except.hpp"
@@ -32,7 +29,9 @@ template<typename T, typename F>
 inline usize
 distance(T a, F b)      // distance between two pointers, can be of different types
 {
-  return (reinterpret_cast<word *>(b) - reinterpret_cast<word *>(a));
+  const auto from = reinterpret_cast<uintptr_t>(a);
+  const auto to = reinterpret_cast<uintptr_t>(b);
+  return to < from ? usize{ 0 } - (from - to) / sizeof(word) : (to - from) / sizeof(word);
 }
 
 template<typename T, typename F>
@@ -40,7 +39,9 @@ template<typename T, typename F>
 inline usize
 adistance(T a, F b)      // absolute distance between two pointers, can be of different types
 {
-  return math::abs(reinterpret_cast<word *>(b) - reinterpret_cast<word *>(a));
+  const auto from = reinterpret_cast<uintptr_t>(a);
+  const auto to = reinterpret_cast<uintptr_t>(b);
+  return (to < from ? from - to : to - from) / sizeof(word);
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -58,16 +59,14 @@ destroy(T &mem)
   }
 }
 
-template<typename T, usize N>
+template<typename T, usize N = micron::extent_v<T>>
 inline void
 destroy(T &mem)
   requires micron::is_array<T>::value
 {
-  if constexpr ( micron::is_class<T>::value ) {
-    for ( usize i = 0; i < N; i++ ) mem[i].~T();
-  } else if constexpr ( micron::is_pointer<T>::value && !micron::is_null_pointer<T>::value ) {
-    delete[] mem;
-  }
+  static_assert(N <= micron::extent_v<T>);
+  if constexpr ( !micron::is_trivially_destructible_v<T> )
+    for ( usize i = N; i-- > 0; ) micron::destroy(mem[i]);
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -95,7 +94,7 @@ template<typename T, usize M>
 void
 zero(char (*ptr)[M])
 {
-  czero<M>(ptr);
+  micron::cmemset<M>(ptr, 0);
 }
 
 template<typename T>
@@ -117,222 +116,94 @@ is_zero(const T *src)
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// copy_n
+// Counts are elements, except for the byte-oriented swap_n family below.
+// cmemory owns the size and ISA dispatch.
+
+namespace __impl
+{
+template<usize Width, typename N>
+inline usize
+__range_count(N count)
+{
+  if constexpr ( micron::is_signed_v<N> )
+    if ( count < 0 ) exc<except::library_error>("micron negative range count.");
+  if constexpr ( sizeof(N) > sizeof(usize) )
+    if ( count > static_cast<N>(~usize(0)) ) exc<except::library_error>("micron range size overflow.");
+  const auto n = static_cast<usize>(count);
+  if ( n > ~usize(0) / Width ) exc<except::library_error>("micron range size overflow.");
+  return n;
+}
+};      // namespace __impl
 
 template<typename N, typename T, typename F>
 F *
 copy_n(const T *restrict src, F *restrict dst, const N cnt)
 {
   if ( src == nullptr or dst == nullptr ) exc<except::library_error>("micron::copy_n invalid pointers.");
-#if __micron_x86_simd_width >= 256
-  if ( cnt % 32 == 0 )
-    simd::memcpy256(dst, src, cnt);
-  else if ( cnt % 16 == 0 )
-    simd::memcpy128(dst, src, cnt);
-  else
-    memcpy(dst, src, cnt);
-#elif __micron_x86_simd_width >= 128
-  if ( cnt % 16 == 0 )
-    simd::memcpy128(dst, src, cnt);
-  else
-    memcpy(dst, src, cnt);
-#else
-  memcpy(dst, src, cnt);
-#endif
-  return dst;
+  return micron::memcpy(dst, src, __impl::__range_count<(sizeof(T) > sizeof(F) ? sizeof(T) : sizeof(F))>(cnt));
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// copy
 
 template<usize N, typename T, typename F>
 F *
 copy(const T *restrict src, F *restrict dst)
 {
   if ( src == nullptr or dst == nullptr ) exc<except::library_error>("micron::copy invalid pointers.");
-#if __micron_x86_simd_width >= 256
-  if constexpr ( (N / sizeof(T)) <= 32 )
-    __memcpy_32(dst, src, N * sizeof(T));
-  else if constexpr ( (N * sizeof(T)) % 32 == 0 )
-    simd::memcpy256(dst, src, N);
-  else if constexpr ( (N * sizeof(T)) % 16 == 0 )
-    simd::memcpy128(dst, src, N);
-  else
-    cmemcpy<N>(dst, src);
-#elif __micron_x86_simd_width >= 128
-  if constexpr ( (N / sizeof(T)) <= 32 )
-    __memcpy_32(dst, src, N * sizeof(T));
-  else if constexpr ( (N * sizeof(T)) % 32 == 0 )
-    simd::memcpy128(dst, src, N);
-  else
-    cmemcpy<N>(dst, src);
-#else
-  cmemcpy<N>(dst, src);
-#endif
-  return dst;
+  return micron::cmemcpy<N>(dst, src);
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// copy
 
 template<usize N, typename T, typename F>
 F &
 rcopy(const T &restrict src, F &restrict dst)
 {
-#if __micron_x86_simd_width >= 256
-  if constexpr ( (N / sizeof(T)) <= 32 )
-    _rmemcpy_32(dst, src, N * sizeof(T));
-  else if constexpr ( (N * sizeof(T)) % 32 == 0 )
-    simd::rmemcpy256(dst, src, N);
-  else if constexpr ( (N * sizeof(T)) % 16 == 0 )
-    simd::rmemcpy128(dst, src, N);
-  else
-    crmemcpy<N>(dst, src);
-#elif __micron_x86_simd_width >= 128
-  if constexpr ( (N / sizeof(T)) <= 32 )
-    _rmemcpy_32(dst, src, N * sizeof(T));
-  else if constexpr ( (N * sizeof(T)) % 16 == 0 )
-    simd::rmemcpy128(dst, src, N);
-  else
-    crmemcpy<N>(dst, src);
-#else
-  crmemcpy<N>(dst, src);
-#endif
+  micron::cmemcpy<N>(micron::addressof(dst), micron::addressof(src));
   return dst;
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// copy
 
 template<usize N, typename T, typename F>
 F *
 copy(T *restrict start_src, T *restrict end_src, F *restrict dest)
 {
-  if ( (end_src - start_src) < 0 ) exc<except::library_error>("micron::copy invalid pointers.");
-  const usize len = static_cast<usize>(end_src - start_src);
-#if __micron_x86_simd_width >= 256
-  if ( N % 32 == 0 )
-    simd::memcpy256(dest, start_src, len);
-  else if ( N % 16 == 0 )
-    simd::memcpy128(dest, start_src, len);
-  else
-    memcpy(dest, start_src, len);
-#elif __micron_x86_simd_width >= 128
-  if ( N % 16 == 0 )
-    simd::memcpy128(dest, start_src, len);
-  else
-    memcpy(dest, start_src, len);
-#else
-  memcpy(dest, start_src, len);
-#endif
-  return dest;
+  if ( end_src < start_src ) exc<except::library_error>("micron::copy invalid pointers.");
+  return micron::memcpy(dest, start_src, static_cast<usize>(end_src - start_src));
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// ccopys
 
 template<usize N, typename T, typename F>
 F *
 ccopy(const T *restrict src, F *restrict dst)
 {
   if ( src == nullptr or dst == nullptr ) exc<except::library_error>("micron::ccopy invalid pointers.");
-  if constexpr ( micron::is_class<T>::value ) {
-    for ( usize i = 0; i < N; i++ ) dst[i] = src[i];
+  if constexpr ( micron::is_class_v<T> ) {
+    for ( usize i = 0; i < N; ++i ) dst[i] = src[i];
     return dst;
+  } else {
+    return micron::cmemcpy<N>(dst, src);
   }
-#if __micron_x86_simd_width >= 256
-  if constexpr ( (N / sizeof(T)) <= 32 )
-    __memcpy_32(dst, src, N * sizeof(T));
-  else if constexpr ( (N * sizeof(T)) % 32 == 0 )
-    simd::memcpy256(dst, src, N);
-  else if constexpr ( (N * sizeof(T)) % 16 == 0 )
-    simd::memcpy128(dst, src, N);
-  else
-    cmemcpy<N>(dst, src);
-#elif __micron_x86_simd_width >= 128
-  if constexpr ( (N / sizeof(T)) <= 32 )
-    __memcpy_32(dst, src, N * sizeof(T));
-  else if constexpr ( (N * sizeof(T)) % 16 == 0 )
-    simd::memcpy128(dst, src, N);
-  else
-    cmemcpy<N>(dst, src);
-#else
-  cmemcpy<N>(dst, src);
-#endif
-  return dst;
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// scopys
 
 template<typename T>
 void
 scopy(const T &restrict src, T &restrict dst)
 {
-  auto smlr = src.size() < dst.size() ? src.size() : dst.size();
-  if constexpr ( micron::is_class_v<T> or micron::is_object_v<T> ) {
-    for ( usize i = 0; i < smlr; i++ ) dst[i] = src[i];
-    return;
-  }
-  smlr = smlr * sizeof(typename T::value_type);
-#if __micron_x86_simd_width >= 256
-  if ( smlr <= 32 )
-    __memcpy_32(dst, src, smlr);
-  else if ( smlr % 32 == 0 )
-    simd::memcpy256(dst, src, smlr);
-  else if ( smlr % 16 == 0 )
-    simd::memcpy128(dst, src, smlr);
-  else
-    memcpy(dst, src, smlr);
-#elif __micron_x86_simd_width >= 128
-  if ( smlr <= 32 )
-    __memcpy_32(dst, src, smlr);
-  else if ( smlr % 16 == 0 )
-    simd::memcpy128(dst, src, smlr);
-  else
-    memcpy(dst, src, smlr);
-#else
-  memcpy(dst, src, smlr);
-#endif
+  const auto count = src.size() < dst.size() ? src.size() : dst.size();
+  for ( usize i = 0; i < count; ++i ) dst[i] = src[i];
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// cmoves
+// moves
 
 template<usize N, typename T, typename F>
 F *
 cmove(T *restrict src, F *restrict dst)
 {
   if ( src == nullptr or dst == nullptr ) exc<except::library_error>("micron::cmove invalid pointers.");
-  if constexpr ( micron::is_class<T>::value ) {
-    for ( usize i = 0; i < N; i++ ) dst[i] = micron::move(src[i]);
-    return dst;
+  if constexpr ( micron::is_class_v<T> ) {
+    for ( usize i = 0; i < N; ++i ) dst[i] = micron::move(src[i]);
+  } else {
+    micron::cmemcpy<N>(dst, src);
+    micron::czero<N>(src);
   }
-#if __micron_x86_simd_width >= 256
-  if constexpr ( (N / sizeof(T)) <= 32 )
-    __memcpy_32(dst, src, N * sizeof(T));
-  else if constexpr ( (N * sizeof(T)) % 32 == 0 )
-    simd::memcpy256(dst, src, N);
-  else if constexpr ( (N * sizeof(T)) % 16 == 0 )
-    simd::memcpy128(dst, src, N);
-  else
-    cmemcpy<N>(dst, src);
-#elif __micron_x86_simd_width >= 128
-  if constexpr ( (N / sizeof(T)) <= 32 )
-    __memcpy_32(dst, src, N * sizeof(T));
-  else if constexpr ( (N * sizeof(T)) % 16 == 0 )
-    simd::memcpy128(dst, src, N);
-  else
-    cmemcpy<N>(dst, src);
-#else
-  cmemcpy<N>(dst, src);
-#endif
-  czero<N>(src);
   return dst;
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// cmoves
 
 template<typename T, typename F>
 void
@@ -341,227 +212,85 @@ cmove(T &&src, const F &dst)
   dst = micron::move(src);
 }
 
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// move_ns
+template<typename T, typename F>
+void
+cmove(T &&src, F &dst)
+{
+  dst = micron::move(src);
+}
 
 template<typename N, typename T, typename F>
 F *
 move_n(T *restrict src, F *restrict dst, const N cnt)
 {
   if ( src == nullptr or dst == nullptr ) exc<except::library_error>("micron::move_n invalid pointers.");
-#if __micron_x86_simd_width >= 256
-  if ( cnt % 32 == 0 )
-    simd::memcpy256(dst, src, cnt);
-  else if ( cnt % 16 == 0 )
-    simd::memcpy128(dst, src, cnt);
-  else
-    memcpy(dst, src, cnt);
-#elif __micron_x86_simd_width >= 128
-  if ( cnt % 16 == 0 )
-    simd::memcpy128(dst, src, cnt);
-  else
-    memcpy(dst, src, cnt);
-#else
-  memcpy(dst, src, cnt);
-#endif
-  byteset(src, 0x0, cnt);
+  const usize n = __impl::__range_count<(sizeof(T) > sizeof(F) ? sizeof(T) : sizeof(F))>(cnt);
+  if constexpr ( micron::is_class_v<T> ) {
+    for ( usize i = 0; i < n; ++i ) dst[i] = micron::move(src[i]);
+  } else {
+    micron::memcpy(dst, src, n);
+    micron::byteset(src, 0x0, n * sizeof(T));
+  }
   return dst;
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// set_ns
+// byte fills of typed ranges
 
 template<typename T, typename N>
 T *
 set_n(T *restrict dst, const byte val, const N cnt)
 {
   if ( dst == nullptr ) exc<except::library_error>("micron::set_n invalid pointer.");
-#if __micron_x86_simd_width >= 256
-  if ( cnt % 32 == 0 )
-    memset256(dst, val, cnt);
-  else if ( cnt % 16 == 0 )
-    memset128(dst, val, cnt);
-  else
-    memset(dst, val, cnt);
-#elif __micron_x86_simd_width >= 128
-  if ( cnt % 16 == 0 )
-    memset128(dst, val, cnt);
-  else
-    memset(dst, val, cnt);
-#else
-  memset(dst, val, cnt);
-#endif
-  return dst;
+  return micron::byteset(dst, val, __impl::__range_count<sizeof(T)>(cnt) * sizeof(T));
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// cset_ns
 
 template<usize N, typename T>
 T *
 cset_n(T *restrict dst, const byte val)
 {
+  static_assert(N <= ~usize(0) / sizeof(T));
   if ( dst == nullptr ) exc<except::library_error>("micron::cset_n invalid pointer.");
-#if __micron_x86_simd_width >= 256
-  if constexpr ( N % 32 == 0 )
-    memset256(dst, val, N);
-  else if constexpr ( N % 16 == 0 )
-    memset128(dst, val, N);
-  else
-    cmemset<N * sizeof(T)>(dst, val);
-#elif __micron_x86_simd_width >= 128
-  if constexpr ( N % 16 == 0 )
-    memset128(dst, val, N);
-  else
-    cmemset<N * sizeof(T)>(dst, val);
-#else
-  cmemset<N * sizeof(T)>(dst, val);
-#endif
-  return dst;
+  return micron::cmemset<N * sizeof(T)>(dst, val);
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// fill_ns
-/*
- * NOTE: use fills from algorithm.hpp
-template <typename T, typename N>
-T *
-fill_n(T *restrict dst, const T val, const N cnt)
-{
-  if ( dst == nullptr )
-    exc<except::library_error>("micron::fill_n invalid pointer.");
-  if constexpr ( micron::is_class_v<T> ) {
-    for ( N i = 0; i < cnt; i++ )
-      dst[i] = val;
-    return dst;
-  }
-  typeset(dst, val, cnt);
-  return dst;
-}
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// cfill_ns
-
-template <usize N, typename T>
-T *
-cfill_n(T *restrict dst, const T val)
-{
-  if ( dst == nullptr )
-    exc<except::library_error>("micron::cfill_n invalid pointer.");
-  if constexpr ( micron::is_class_v<T> ) {
-    for ( usize i = 0; i < N; i++ )
-      dst[i] = val;
-    return dst;
-  }
-  ctypeset<N>(dst, val);
-  return dst;
-}
-*/
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// zero_ns
 
 template<typename T, typename N>
 T *
 zero_n(T *restrict dst, const N cnt)
 {
   if ( dst == nullptr ) exc<except::library_error>("micron::zero_n invalid pointer.");
-#if __micron_x86_simd_width >= 256
-  if ( cnt % 32 == 0 )
-    memset256(dst, 0x0, cnt);
-  else if ( cnt % 16 == 0 )
-    memset128(dst, 0x0, cnt);
-  else
-    memset(dst, 0x0, cnt);
-#elif __micron_x86_simd_width >= 128
-  if ( cnt % 16 == 0 )
-    memset128(dst, 0x0, cnt);
-  else
-    memset(dst, 0x0, cnt);
-#else
-  memset(dst, 0x0, cnt);
-#endif
-  return dst;
+  return micron::byteset(dst, 0x0, __impl::__range_count<sizeof(T)>(cnt) * sizeof(T));
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// czero_ns
 
 template<usize N, typename T>
 T *
 czero_n(T *restrict dst)
 {
-  // memset is elements, cmemset is BYTES
+  static_assert(N <= ~usize(0) / sizeof(T));
   if ( dst == nullptr ) exc<except::library_error>("micron::czero_n invalid pointer.");
-#if __micron_x86_simd_width >= 256
-  if constexpr ( N % 32 == 0 )
-    memset256(dst, 0x0, N);
-  else if constexpr ( N % 16 == 0 )
-    memset128(dst, 0x0, N);
-  else
-    cmemset<N * sizeof(T)>(dst, 0x0);
-#elif __micron_x86_simd_width >= 128
-  if constexpr ( N % 16 == 0 )
-    memset128(dst, 0x0, N);
-  else
-    cmemset<N * sizeof(T)>(dst, 0x0);
-#else
-  cmemset<N * sizeof(T)>(dst, 0x0);
-#endif
-  return dst;
+  return micron::cmemset<N * sizeof(T)>(dst, 0x0);
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// compare_ns
+// bytewise comparison of typed ranges
 
 template<typename N, typename T>
 i64
 compare_n(const T *restrict src, const T *restrict dst, const N cnt)
 {
   if ( src == nullptr or dst == nullptr ) exc<except::library_error>("micron::compare_n invalid pointers.");
-#if __micron_x86_simd_width >= 256
-  if ( cnt % 32 == 0 )
-    return simd::memcmp256(src, dst, cnt);
-  else if ( cnt % 16 == 0 )
-    return simd::memcmp128(src, dst, cnt);
-  else
-    return bytecmp(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dst), cnt);
-#elif __micron_x86_simd_width >= 128
-  if ( cnt % 16 == 0 )
-    return simd::memcmp128(src, dst, cnt);
-  else
-    return bytecmp(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dst), cnt);
-#else
-  return bytecmp(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dst), cnt);
-#endif
+  const auto bytes = __impl::__range_count<sizeof(T)>(cnt) * sizeof(T);
+  return micron::bytecmp(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dst), bytes);
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// ccompare_ns
 
 template<usize N, typename T>
 i64
 ccompare_n(const T *restrict src, const T *restrict dst)
 {
+  static_assert(N <= ~usize(0) / sizeof(T));
   if ( src == nullptr or dst == nullptr ) exc<except::library_error>("micron::ccompare_n invalid pointers.");
-#if __micron_x86_simd_width >= 256
-  if constexpr ( N % 32 == 0 )
-    return simd::memcmp256(src, dst, N);
-  else if constexpr ( N % 16 == 0 )
-    return simd::memcmp128(src, dst, N);
-  else
-    return cmemcmp<N, byte>(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dst));
-#elif __micron_x86_simd_width >= 128
-  if constexpr ( N % 16 == 0 )
-    return simd::memcmp128(src, dst, N);
-  else
-    return cmemcmp<N, byte>(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dst));
-#else
-  return cmemcmp<N, byte>(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dst));
-#endif
+  return micron::cmemcmp<N * sizeof(T), byte>(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dst));
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// equal_ns
 
 template<typename N, typename T>
 bool
@@ -569,9 +298,6 @@ equal_n(const T *restrict src, const T *restrict dst, const N cnt)
 {
   return compare_n(src, dst, cnt) == 0;
 }
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// cequal_ns
 
 template<usize N, typename T>
 bool
@@ -591,7 +317,7 @@ swap_n(T *restrict a, T *restrict b, const N cnt)
   byte tmp[32];
   byte *pa = reinterpret_cast<byte *>(a);
   byte *pb = reinterpret_cast<byte *>(b);
-  N remaining = cnt;
+  usize remaining = __impl::__range_count<1>(cnt);
   while ( remaining >= 32 ) {
     __memcpy_32(tmp, pa, 32);
     __memcpy_32(pa, pb, 32);
@@ -600,7 +326,7 @@ swap_n(T *restrict a, T *restrict b, const N cnt)
     pb += 32;
     remaining -= 32;
   }
-  for ( N i = 0; i < remaining; i++ ) {
+  for ( usize i = 0; i < remaining; i++ ) {
     byte t = pa[i];
     pa[i] = pb[i];
     pb[i] = t;
@@ -615,10 +341,7 @@ void
 cswap_n(T *restrict a, T *restrict b)
 {
   if ( a == nullptr or b == nullptr ) exc<except::library_error>("micron::cswap_n invalid pointers.");
-  byte tmp[N];
-  cmemcpy<N>(tmp, reinterpret_cast<const byte *>(a));
-  cmemcpy<N>(reinterpret_cast<byte *>(a), reinterpret_cast<const byte *>(b));
-  cmemcpy<N>(reinterpret_cast<byte *>(b), tmp);
+  micron::swap_n(a, b, N);
 }
 
 };      // namespace micron

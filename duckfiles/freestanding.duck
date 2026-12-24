@@ -1,0 +1,7 @@
+# Test freestanding startup, exceptions and alternate entry points.
+test tests/smoke/array_freestanding_smoke.cpp -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 60 -o bin/freestanding/gcc
+test tests/smoke/array_freestanding_smoke.cpp --clang -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 60 -o bin/freestanding/clang
+test tests/rigor/eh_registers.cpp -ke -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 60 -o bin/freestanding/gcc
+test tests/rigor/eh_registers.cpp --clang -ke -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 60 -o bin/freestanding/clang
+build tests/build/direct.cpp -k -s --direct -O2 --no-lto --start ./start -i . -i src -o bin/freestanding/direct
+build tests/build/mx_entry_sim.cpp -k -s --mx -O2 --no-lto --start ./start -i . -i src -i tests -o bin/freestanding/mx

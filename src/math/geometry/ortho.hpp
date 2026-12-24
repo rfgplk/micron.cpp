@@ -13,68 +13,57 @@
 #include "../ieee.hpp"
 #include "../linalg/ops.hpp"
 #include "../quants/vec.hpp"
-#include "../sqrt.hpp"
+#include "direction.hpp"
 
-namespace micron
+__micron_math_precise_begin namespace micron
 {
-namespace math
-{
-namespace geometry
-{
+  namespace math
+  {
+  namespace geometry
+  {
 
-// TODO: skeleton, expand later
-
-// unit vector perpendicular to v
-template<ieee754_floating F, usize N>
-  requires(N >= 2 && N <= 16)
-[[nodiscard]] inline constexpr vec<F, N>
-unit_orthogonal(const vec<F, N> &v) noexcept
-{
-  if constexpr ( N == 3 ) {
-    F ax = math::fabs(v.data[0]);
-    F ay = math::fabs(v.data[1]);
-    F az = math::fabs(v.data[2]);
-    vec<F, 3> axis{};
-    if ( ax <= ay && ax <= az ) {
-      axis.data[0] = F(1);
-    } else if ( ay <= az ) {
-      axis.data[1] = F(1);
-    } else {
-      axis.data[2] = F(1);
-    }
-    auto c = linalg::ops::cross<F>(v, axis);
-    F nrm = math::fsqrt(c.data[0] * c.data[0] + c.data[1] * c.data[1] + c.data[2] * c.data[2]);
-    if ( nrm > F(0) ) {
-      F inv = F(1) / nrm;
-      for ( usize i = 0; i < 3; ++i ) c.data[i] *= inv;
-    }
-    return c;
-  } else {
-    usize idx_max = 0;
-    F amax = math::fabs(v.data[0]);
-    for ( usize i = 1; i < N; ++i ) {
-      F a = math::fabs(v.data[i]);
-      if ( a > amax ) {
-        amax = a;
-        idx_max = i;
+  // unit vector perpendicular to v
+  template<ieee754_floating F, usize N>
+    requires(N >= 2 && N <= 16)
+  [[nodiscard]] inline constexpr vec<F, N>
+  unit_orthogonal(const vec<F, N> &v) noexcept
+  {
+    [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+    if constexpr ( N == 3 ) {
+      F ax = math::fabs(v.data[0]);
+      F ay = math::fabs(v.data[1]);
+      F az = math::fabs(v.data[2]);
+      vec<F, 3> axis{};
+      if ( ax <= ay && ax <= az ) {
+        axis.data[0] = F(1);
+      } else if ( ay <= az ) {
+        axis.data[1] = F(1);
+      } else {
+        axis.data[2] = F(1);
       }
+      auto c = linalg::ops::cross<F>(v, axis);
+      return detail::unit_direction(c);
+    } else {
+      usize idx_max = 0;
+      F amax = math::fabs(v.data[0]);
+      for ( usize i = 1; i < N; ++i ) {
+        F a = math::fabs(v.data[i]);
+        if ( a > amax ) {
+          amax = a;
+          idx_max = i;
+        }
+      }
+      usize idx_a = idx_max;
+      usize idx_b = (idx_max + 1) % N;
+      vec<F, N> u{};
+      for ( usize i = 0; i < N; ++i ) u.data[i] = F(0);
+      u.data[idx_a] = -v.data[idx_b];
+      u.data[idx_b] = v.data[idx_a];
+      return detail::unit_direction(u);
     }
-    usize idx_a = idx_max;
-    usize idx_b = (idx_max + 1) % N;
-    vec<F, N> u{};
-    for ( usize i = 0; i < N; ++i ) u.data[i] = F(0);
-    u.data[idx_a] = -v.data[idx_b];
-    u.data[idx_b] = v.data[idx_a];
-    F nrm_sq = u.data[idx_a] * u.data[idx_a] + u.data[idx_b] * u.data[idx_b];
-    F nrm = math::fsqrt(nrm_sq);
-    if ( nrm > F(0) ) {
-      F inv = F(1) / nrm;
-      for ( usize i = 0; i < N; ++i ) u.data[i] *= inv;
-    }
-    return u;
   }
-}
 
-};      // namespace geometry
-};      // namespace math
+  };      // namespace geometry
+  };      // namespace math
 };      // namespace micron
+__micron_math_precise_end

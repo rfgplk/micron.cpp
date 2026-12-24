@@ -80,7 +80,7 @@ template<typename F, typename D>
 F &
 rbytemove(F &_dest, D &_src, const u64 cnt) noexcept
 {
-  __memmove_bytes(reinterpret_cast<byte *>(&_dest), reinterpret_cast<const byte *>(&_src), cnt);
+  __memmove_bytes(reinterpret_cast<byte *>(__builtin_addressof(_dest)), reinterpret_cast<const byte *>(__builtin_addressof(_src)), cnt);
   return _dest;
 };
 
@@ -89,16 +89,12 @@ template<typename F, typename D>
 constexpr F *
 constexpr_bytemove(F *_dest, D *_src, const u64 cnt) noexcept
 {
-  byte *dest = reinterpret_cast<byte *>(const_cast<micron::remove_cv_t<F> *>(_dest));
-  byte *src = reinterpret_cast<byte *>(const_cast<micron::remove_cv_t<D> *>(_src));
-
-  if ( dest < src ) {
-    for ( u64 i = 0; i < cnt; i++ ) dest[i] = src[i];
-  } else if ( dest > src ) {
-    for ( u64 i = cnt; i > 0; --i ) dest[i - 1] = src[i - 1];
+  if consteval {
+    __ct_memory::copy(_dest, _src, cnt, true);
+    return _dest;
+  } else {
+    return micron::bytemove(_dest, _src, cnt);
   }
-
-  return _dest;
 };
 
 template<typename F, typename D>
@@ -106,15 +102,7 @@ template<typename F, typename D>
 constexpr F &
 constexpr_rbytemove(F &_dest, D &_src, const u64 cnt) noexcept
 {
-  byte *dest = reinterpret_cast<byte *>(&_dest);
-  byte *src = reinterpret_cast<byte *>(&_src);
-
-  if ( dest < src ) {
-    for ( u64 i = 0; i < cnt; i++ ) dest[i] = src[i];
-  } else if ( dest > src ) {
-    for ( u64 i = cnt; i > 0; --i ) dest[i - 1] = src[i - 1];
-  }
-
+  micron::constexpr_bytemove(__builtin_addressof(_dest), __builtin_addressof(_src), cnt);
   return _dest;
 };
 
@@ -133,7 +121,7 @@ template<u64 M, typename F, typename D>
 F &
 crbytemove(F &_dest, D &_src) noexcept
 {
-  __memmove_bytes(reinterpret_cast<byte *>(&_dest), reinterpret_cast<const byte *>(&_src), M);
+  __memmove_bytes(reinterpret_cast<byte *>(__builtin_addressof(_dest)), reinterpret_cast<const byte *>(__builtin_addressof(_src)), M);
   return _dest;
 };
 
@@ -142,6 +130,7 @@ template<typename F, typename D, u64 alignment = 1>
 F *
 sbytemove(F *_dest, D *_src, const u64 cnt) noexcept
 {
+  if ( cnt > static_cast<usize>(-1) ) return nullptr;
   if ( _dest == nullptr || _src == nullptr ) return nullptr;
   if ( !__is_aligned_to(_dest, alignment) || !__is_aligned_to(_src, alignment) ) return nullptr;
   __memmove_bytes(reinterpret_cast<byte *>(const_cast<micron::remove_cv_t<F> *>(_dest)),
@@ -155,8 +144,9 @@ template<typename F, typename D, u64 alignment = 1>
 bool
 rsbytemove(F &_dest, D &_src, const u64 cnt) noexcept
 {
+  if ( cnt > static_cast<usize>(-1) ) return false;
   if ( !__is_aligned_to_r(_dest, alignment) || !__is_aligned_to_r(_src, alignment) ) return false;
-  __memmove_bytes(reinterpret_cast<byte *>(&_dest), reinterpret_cast<const byte *>(&_src), cnt);
+  __memmove_bytes(reinterpret_cast<byte *>(__builtin_addressof(_dest)), reinterpret_cast<const byte *>(__builtin_addressof(_src)), cnt);
   __mem_barrier();
   return true;
 };
@@ -166,6 +156,7 @@ template<u64 M, typename F, typename D, u64 alignment = 1>
 F *
 scbytemove(F *_dest, D *_src) noexcept
 {
+  if ( M > static_cast<usize>(-1) ) return nullptr;
   if ( _dest == nullptr || _src == nullptr ) return nullptr;
   if ( !__is_aligned_to(_dest, alignment) || !__is_aligned_to(_src, alignment) ) return nullptr;
   __memmove_bytes(reinterpret_cast<byte *>(const_cast<micron::remove_cv_t<F> *>(_dest)),
@@ -179,46 +170,48 @@ template<u64 M, typename F, typename D, u64 alignment = 1>
 bool
 rscrbytemove(F &_dest, D &_src) noexcept
 {
+  if ( M > static_cast<usize>(-1) ) return false;
   if ( !__is_aligned_to_r(_dest, alignment) || !__is_aligned_to_r(_src, alignment) ) return false;
-  __memmove_bytes(reinterpret_cast<byte *>(&_dest), reinterpret_cast<const byte *>(&_src), M);
+  __memmove_bytes(reinterpret_cast<byte *>(__builtin_addressof(_dest)), reinterpret_cast<const byte *>(__builtin_addressof(_src)), M);
   __mem_barrier();
   return true;
 };
 
 template<typename F, typename D>
+constexpr void
+__move_elements(F *dest, D *src, u64 count) noexcept
+{
+  bool reverse;
+  if consteval {
+    reverse = __ct_memory::backwards(dest, src, count);
+  } else {
+    if ( reinterpret_cast<uintptr_t>(dest) == reinterpret_cast<uintptr_t>(src) ) return;
+    reverse = reinterpret_cast<uintptr_t>(dest) > reinterpret_cast<uintptr_t>(src);
+  }
+  if ( reverse ) {
+    for ( u64 i = count; i > 0; --i ) dest[i - 1] = static_cast<F>(src[i - 1]);
+  } else {
+    for ( u64 i = 0; i < count; ++i ) dest[i] = static_cast<F>(src[i]);
+  }
+}
+
+template<typename F, typename D>
 F *
 memmove(F *dest, D *src, const u64 cnt) noexcept
 {
-  if constexpr ( sizeof(F) == sizeof(D) && micron::is_trivially_copyable_v<F> && micron::is_trivially_copyable_v<D> ) {
+  if constexpr ( sizeof(F) == sizeof(D) && micron::is_trivially_copyable_v<F> && micron::is_trivially_copyable_v<D> )
     __memmove_bytes(reinterpret_cast<byte *>(dest), reinterpret_cast<const byte *>(src), cnt * sizeof(D));
-    return dest;
-  } else {
-    if ( dest < src ) {
-      for ( u64 i = 0; i < cnt; i++ ) dest[i] = static_cast<F>(src[i]);
-    } else if ( dest > src ) {
-      for ( u64 i = cnt; i > 0; --i ) dest[i - 1] = static_cast<F>(src[i - 1]);
-    }
-    return dest;
-  }
+  else
+    __move_elements(dest, src, cnt);
+  return dest;
 };
 
 template<typename F, typename D>
 F &
 rmemmove(F &dest, D &src, const u64 cnt) noexcept
 {
-  F *d = &dest;
-  D *s = &src;
-  if constexpr ( sizeof(F) == sizeof(D) && micron::is_trivially_copyable_v<F> && micron::is_trivially_copyable_v<D> ) {
-    __memmove_bytes(reinterpret_cast<byte *>(d), reinterpret_cast<const byte *>(s), cnt * sizeof(D));
-    return dest;
-  } else {
-    if ( d < s ) {
-      for ( u64 i = 0; i < cnt; i++ ) d[i] = static_cast<F>(s[i]);
-    } else if ( d > s ) {
-      for ( u64 i = cnt; i > 0; --i ) d[i - 1] = static_cast<F>(s[i - 1]);
-    }
-    return dest;
-  }
+  micron::memmove(__builtin_addressof(dest), __builtin_addressof(src), cnt);
+  return dest;
 };
 
 template<typename F, typename D>
@@ -226,12 +219,7 @@ template<typename F, typename D>
 constexpr F *
 constexpr_memmove(F *dest, D *src, const u64 cnt) noexcept
 {
-  if ( dest < src ) {
-    for ( u64 i = 0; i < cnt; i++ ) dest[i] = static_cast<F>(src[i]);
-  } else if ( dest > src ) {
-    for ( u64 i = cnt; i > 0; --i ) dest[i - 1] = static_cast<F>(src[i - 1]);
-  }
-
+  __move_elements(dest, src, cnt);
   return dest;
 };
 
@@ -240,15 +228,7 @@ template<typename F, typename D>
 constexpr F &
 constexpr_rmemmove(F &dest, D &src, const u64 cnt) noexcept
 {
-  F *d = &dest;
-  D *s = &src;
-
-  if ( d < s ) {
-    for ( u64 i = 0; i < cnt; i++ ) d[i] = static_cast<F>(s[i]);
-  } else if ( d > s ) {
-    for ( u64 i = cnt; i > 0; --i ) d[i - 1] = static_cast<F>(s[i - 1]);
-  }
-
+  __move_elements(__builtin_addressof(dest), __builtin_addressof(src), cnt);
   return dest;
 };
 
@@ -260,11 +240,7 @@ cmemmove(F *dest, D *src) noexcept
     __memmove_bytes(reinterpret_cast<byte *>(dest), reinterpret_cast<const byte *>(src), M * sizeof(D));
     return dest;
   } else {
-    if ( dest < src ) {
-      for ( u64 i = 0; i < M; i++ ) dest[i] = static_cast<F>(src[i]);
-    } else if ( dest > src ) {
-      for ( u64 i = M; i > 0; --i ) dest[i - 1] = static_cast<F>(src[i - 1]);
-    }
+    __move_elements(dest, src, M);
     return dest;
   }
 };
@@ -273,17 +249,13 @@ template<u64 M, typename F, typename D>
 F &
 crmemmove(F &dest, D &src) noexcept
 {
-  F *d = &dest;
-  D *s = &src;
+  F *d = __builtin_addressof(dest);
+  D *s = __builtin_addressof(src);
   if constexpr ( sizeof(F) == sizeof(D) && micron::is_trivially_copyable_v<F> && micron::is_trivially_copyable_v<D> ) {
     __memmove_bytes(reinterpret_cast<byte *>(d), reinterpret_cast<const byte *>(s), M * sizeof(D));
     return dest;
   } else {
-    if ( d < s ) {
-      for ( u64 i = 0; i < M; i++ ) d[i] = static_cast<F>(s[i]);
-    } else if ( d > s ) {
-      for ( u64 i = M; i > 0; --i ) d[i - 1] = static_cast<F>(s[i - 1]);
-    }
+    __move_elements(d, s, M);
     return dest;
   }
 };
@@ -292,17 +264,14 @@ template<typename F, typename D, u64 alignment = alignof(F)>
 F *
 smemmove(F *dest, D *src, const u64 cnt) noexcept
 {
+  if ( cnt > static_cast<usize>(-1) / sizeof(F) || cnt > static_cast<usize>(-1) / sizeof(D) ) return nullptr;
   if ( dest == nullptr || src == nullptr ) return nullptr;
   if ( !__is_aligned_to(dest, alignment) || !__is_aligned_to(src, alignment) ) return nullptr;
 
   if constexpr ( sizeof(F) == sizeof(D) && micron::is_trivially_copyable_v<F> && micron::is_trivially_copyable_v<D> ) {
     __memmove_bytes(reinterpret_cast<byte *>(dest), reinterpret_cast<const byte *>(src), cnt * sizeof(D));
   } else {
-    if ( dest < src ) {
-      for ( u64 i = 0; i < cnt; i++ ) dest[i] = static_cast<F>(src[i]);
-    } else if ( dest > src ) {
-      for ( u64 i = cnt; i > 0; --i ) dest[i - 1] = static_cast<F>(src[i - 1]);
-    }
+    __move_elements(dest, src, cnt);
   }
 
   __mem_barrier();
@@ -313,18 +282,15 @@ template<typename F, typename D, u64 alignment = alignof(F)>
 bool
 rsmemmove(F &dest, D &src, const u64 cnt) noexcept
 {
+  if ( cnt > static_cast<usize>(-1) / sizeof(F) || cnt > static_cast<usize>(-1) / sizeof(D) ) return false;
   if ( !__is_aligned_to_r(dest, alignment) || !__is_aligned_to_r(src, alignment) ) return false;
 
-  F *d = &dest;
-  D *s = &src;
+  F *d = __builtin_addressof(dest);
+  D *s = __builtin_addressof(src);
   if constexpr ( sizeof(F) == sizeof(D) && micron::is_trivially_copyable_v<F> && micron::is_trivially_copyable_v<D> ) {
     __memmove_bytes(reinterpret_cast<byte *>(d), reinterpret_cast<const byte *>(s), cnt * sizeof(D));
   } else {
-    if ( d < s ) {
-      for ( u64 i = 0; i < cnt; i++ ) d[i] = static_cast<F>(s[i]);
-    } else if ( d > s ) {
-      for ( u64 i = cnt; i > 0; --i ) d[i - 1] = static_cast<F>(s[i - 1]);
-    }
+    __move_elements(d, s, cnt);
   }
 
   __mem_barrier();
@@ -335,17 +301,14 @@ template<u64 M, typename F, typename D, u64 alignment = alignof(F)>
 F *
 scmemmove(F *dest, D *src) noexcept
 {
+  if ( M > static_cast<usize>(-1) / sizeof(F) || M > static_cast<usize>(-1) / sizeof(D) ) return nullptr;
   if ( dest == nullptr || src == nullptr ) return nullptr;
   if ( !__is_aligned_to(dest, alignment) || !__is_aligned_to(src, alignment) ) return nullptr;
 
   if constexpr ( sizeof(F) == sizeof(D) && micron::is_trivially_copyable_v<F> && micron::is_trivially_copyable_v<D> ) {
     __memmove_bytes(reinterpret_cast<byte *>(dest), reinterpret_cast<const byte *>(src), M * sizeof(D));
   } else {
-    if ( dest < src ) {
-      for ( u64 i = 0; i < M; i++ ) dest[i] = static_cast<F>(src[i]);
-    } else if ( dest > src ) {
-      for ( u64 i = M; i > 0; --i ) dest[i - 1] = static_cast<F>(src[i - 1]);
-    }
+    __move_elements(dest, src, M);
   }
 
   __mem_barrier();
@@ -356,18 +319,15 @@ template<u64 M, typename F, typename D, u64 alignment = alignof(F)>
 bool
 rscmemmove(F &dest, D &src) noexcept
 {
+  if ( M > static_cast<usize>(-1) / sizeof(F) || M > static_cast<usize>(-1) / sizeof(D) ) return false;
   if ( !__is_aligned_to_r(dest, alignment) || !__is_aligned_to_r(src, alignment) ) return false;
 
-  F *d = &dest;
-  D *s = &src;
+  F *d = __builtin_addressof(dest);
+  D *s = __builtin_addressof(src);
   if constexpr ( sizeof(F) == sizeof(D) && micron::is_trivially_copyable_v<F> && micron::is_trivially_copyable_v<D> ) {
     __memmove_bytes(reinterpret_cast<byte *>(d), reinterpret_cast<const byte *>(s), M * sizeof(D));
   } else {
-    if ( d < s ) {
-      for ( u64 i = 0; i < M; i++ ) d[i] = static_cast<F>(s[i]);
-    } else if ( d > s ) {
-      for ( u64 i = M; i > 0; --i ) d[i - 1] = static_cast<F>(s[i - 1]);
-    }
+    __move_elements(d, s, M);
   }
 
   __mem_barrier();

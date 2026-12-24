@@ -5,6 +5,11 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../bits/__arch.hpp"
+#if defined(__micron_arch_wasm_any)
+#include "../bits/wasm/math/symbols.hpp"
+#else
+
 // FREESTANDING LIBM SYMBOLS
 //
 // WARNING: THESE AREN'T FOR EXTERNAL USE, THE COMPILER EMITS CALLS TO THESE IF USING __BUILTIN_* QUALIFIED FNS FOR ERRNO CALLBACK OR IF NO
@@ -154,7 +159,9 @@ fma(f32 a, f32 b, f32 c) noexcept
 };      // namespace micron
 
 __micron_diagnostic_push      // we are deliberately (re)defining functions the compiler knows as builtins
+#if !defined(__clang__)
     __micron_diagnostic_ignored("-Wbuiltin-declaration-mismatch")
+#endif
 #define __MC_M1(NAME, DBODY, FBODY, LBODY)                                                                                                 \
   extern "C" __attribute__((weak)) double NAME(double x) noexcept { return (DBODY); }                                                      \
   extern "C" __attribute__((weak)) float NAME##f(float x) noexcept { return (FBODY); }                                                     \
@@ -231,23 +238,33 @@ fmodl(long double x, long double y) noexcept
   return x - t * y;
 }
 
-extern "C" __attribute__((weak)) double
+// GCC 16 LTO can commute builtin operands after specializing these definitions,
+// leaving a constant-propagation clone with the wrong operand
+#if defined(__micron_compiler_gcc)
+#define __MC_SHIM_FMA_BOUNDARY __attribute__((weak, noipa))
+#else
+#define __MC_SHIM_FMA_BOUNDARY __attribute__((weak))
+#endif
+
+extern "C" __MC_SHIM_FMA_BOUNDARY double
 fma(double a, double b, double c) noexcept
 {
   return micron::math::__shim::fma(a, b, c);
 }
 
-extern "C" __attribute__((weak)) float
+extern "C" __MC_SHIM_FMA_BOUNDARY float
 fmaf(float a, float b, float c) noexcept
 {
   return micron::math::__shim::fma(a, b, c);
 }
 
-extern "C" __attribute__((weak)) long double
+extern "C" __MC_SHIM_FMA_BOUNDARY long double
 fmal(long double a, long double b, long double c) noexcept
 {
   return a * b + c;
 }
+
+#undef __MC_SHIM_FMA_BOUNDARY
 
 // missing __builtin_* symbols (these should be almost all of them, although these libm fns fmax fmin fdim ldexp frexp modf scalbn nextafter
 // ilogb remquo lrint llrint lround llround still don't exist in micron)
@@ -340,3 +357,5 @@ __micron_diagnostic_pop
 
 // libgcc binary128 soft fp fns
 #include "__gcc_fp128_syms.hpp"
+
+#endif      // __micron_arch_wasm_any

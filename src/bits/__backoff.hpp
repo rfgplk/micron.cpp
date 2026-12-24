@@ -59,8 +59,7 @@ template<usize N> struct __cache_pad {
 };
 
 // no unique address should be free
-template<> struct __cache_pad<0> {
-};
+template<> struct __cache_pad<0> { };
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // escalating spin policy for the lock family

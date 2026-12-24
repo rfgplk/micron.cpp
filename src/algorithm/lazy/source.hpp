@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../unroll.hpp"
 #include "__lazy_bits.hpp"
 
 namespace micron
@@ -55,6 +56,16 @@ public:
   }
 };
 
+namespace __impl
+{
+template<typename C>
+inline constexpr usize __source_extent = [] {
+  using B = micron::remove_cvref_t<C>;
+  if constexpr ( micron::static_extent<B> ) return static_cast<usize>(B::static_size);
+  return no_static_size;
+}();
+}      // namespace __impl
+
 template<typename C> class ref_view: public micron::view_interface<ref_view<C>>
 {
   C *__c = nullptr;
@@ -64,10 +75,10 @@ public:
   using __borrowed_tag = void;
   using value_type = micron::ranges::range_value_t<C>;
 
-  static constexpr size_kind __kind = cheaply_sized<C> ? size_kind::exact : size_kind::unknown;
-  static constexpr usize __static_size
-      = micron::unrollable<micron::remove_cvref_t<C>> ? micron::remove_cvref_t<C>::static_size : no_static_size;
-  static constexpr bool __is_materializing = false;
+  static constexpr size_kind __kind
+      = micron::ranges::view<micron::remove_cvref_t<C>> ? kind_of<C> : (cheaply_sized<C> ? size_kind::exact : size_kind::unknown);
+  static constexpr usize __static_size = static_size_of<C> ? static_size_of<C> : __impl::__source_extent<C>;
+  static constexpr bool __is_materializing = materializes<C>;
 
   constexpr ref_view() = default;
 
@@ -97,6 +108,8 @@ public:
   {
     if constexpr ( __kind == size_kind::exact )
       return static_cast<usize>(micron::ranges::size(*__c));
+    else if constexpr ( __kind == size_kind::bounded )
+      return static_cast<usize>(micron::ranges::reserve_hint(*__c));
     else
       return 0u;
   }
@@ -111,7 +124,7 @@ public:
   using value_type = micron::ranges::range_value_t<C>;
 
   static constexpr size_kind __kind = cheaply_sized<C> ? size_kind::exact : size_kind::unknown;
-  static constexpr usize __static_size = micron::unrollable<C> ? C::static_size : no_static_size;
+  static constexpr usize __static_size = __impl::__source_extent<C>;
   static constexpr bool __is_materializing = false;
 
   constexpr explicit owning_view(C &&__cc) noexcept(micron::is_nothrow_move_constructible_v<C>) : __c(micron::move(__cc)) { }
@@ -156,13 +169,15 @@ __as_view(R &&__r)
   using B = micron::remove_cvref_t<R>;
   if constexpr ( micron::ranges::view<B> ) {
 
-    if constexpr ( micron::is_lvalue_reference_v<R> )
+    if constexpr ( !micron::is_lvalue_reference_v<R> )
+      return B{ micron::move(__r) };
+    else if constexpr ( micron::is_copy_constructible_v<B> )
       return (__r);
     else
-      return B{ micron::move(__r) };
+      return ref_view<micron::remove_reference_t<R>>{ __r };
   } else if constexpr ( micron::is_lvalue_reference_v<R> ) {
 
-    if constexpr ( micron::is_contiguous_container<B> && !micron::unrollable<B> ) {
+    if constexpr ( micron::is_contiguous_container<B> && !micron::static_extent<B> ) {
       using T = micron::ranges::range_value_t<B>;
       return ptr_view<T>{ micron::ranges::cbegin(__r), micron::ranges::cend(__r) };
     } else {

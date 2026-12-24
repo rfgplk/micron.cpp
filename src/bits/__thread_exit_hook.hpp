@@ -15,6 +15,7 @@
 namespace micron
 {
 inline void (*__thread_exit_hook)() noexcept = nullptr;
+inline constinit thread_local void (*__dynamic_tls_exit_hook)() noexcept = nullptr;
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // per-thread C++ dtor list (attach only)
@@ -49,8 +50,8 @@ inline constexpr u32 __tdtor_cap = MICRON_TDTOR_CAP;
 static_assert(__tdtor_cap >= 8, "micron: MICRON_TDTOR_CAP must leave room for the runtime's own thread_locals.");
 
 // WARNING: thread_local, so this costs __tdtor_cap * 2 * sizeof(void*) of PT_TLS p_memsz on every thread (2 KiB)
-inline thread_local __tdtor_node __tdtors[__tdtor_cap];
-inline thread_local u32 __tdtor_n = 0;
+inline constinit thread_local __tdtor_node __tdtors[__tdtor_cap]{};
+inline constinit thread_local u32 __tdtor_n = 0;
 
 // registrations lost to a full list; Itanium ABI doesn't provide for a way to see/recover dropped dtors
 inline u32 __tdtor_dropped = 0;
@@ -100,7 +101,7 @@ __run_thread_dtors() noexcept
 }
 #endif
 
-// set by the thread kernel to point at its __thread_payload::alive atomic_token<bool>
+// Native workers point this at their launch cleanup context until teardown.
 // WARNING: these are the ONLY per-thread (thread_local) vars the threading core may add
 inline thread_local void *__micron_thread_alive_word = nullptr;
 
@@ -111,7 +112,11 @@ inline constexpr u32 __park_dying = 2;       // terminate()/cancel(): exit at th
 
 // the running thread's control word (== &__thread_payload::park)
 inline thread_local u32 *__micron_thread_park = nullptr;
+#if defined(__micron_arch_wasm32)
+inline thread_local void (*__micron_thread_die)() noexcept = nullptr;
+#else
 inline thread_local void (*__micron_thread_die)() = nullptr;
+#endif
 
 inline __attribute__((always_inline)) void
 __micron_park_checkpoint() noexcept

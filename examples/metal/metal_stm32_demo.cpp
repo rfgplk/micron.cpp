@@ -141,12 +141,12 @@ metal_main(void)
   // the clock has to move, and on this target that is not free
   //
   // The weak default in start/metal/mc_mport.cpp returns ++counter -- monotonic, and useless.
-  // board_stm32.cpp overrides it with DWT_CYCCNT. If the override did not take, the two readings
+  // board_stm32.cpp overrides it with SysTick. If the override did not take, the two readings
   // below differ by the number of intervening calls rather than by elapsed time, and a spin of a
   // few thousand iterations is nowhere near a microsecond.
 
   const i64 __t0 = micron::port::mono_ticks();
-  for ( volatile u32 __i = 0; __i < 20000u; ++__i ) { }
+  for ( u32 __i = 0; __i < 20000u; ++__i ) __asm__ __volatile__("nop");
   const i64 __t1 = micron::port::mono_ticks();
   const bool __clock_ok = (__t1 - __t0) > 1000;      // ns
   micron::println("micron-metal: clock delta=", __t1 - __t0, "ns real=", __clock_ok ? "true" : "false");

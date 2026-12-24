@@ -43,11 +43,11 @@ using d256 = float64x2x2_t;
 using i256 = int32x4x2_t;
 
 template<typename T>
-concept is_simd_type = micron::same_as<T, b64> || micron::same_as<T, f128> || micron::same_as<T, d128> || micron::same_as<T, i128>
+concept is_simd_type = __is_same(T, b64) || __is_same(T, f128) || __is_same(T, d128) || __is_same(T, i128)
                        || micron::same_as<T, f256> || micron::same_as<T, d256> || micron::same_as<T, i256>;
 
 template<typename T>
-concept is_simd_128_type = micron::same_as<T, f128> || micron::same_as<T, d128> || micron::same_as<T, i128>;
+concept is_simd_128_type = __is_same(T, f128) || __is_same(T, d128) || __is_same(T, i128);
 
 template<typename T>
 concept is_simd_256_type = micron::same_as<T, f256> || micron::same_as<T, d256> || micron::same_as<T, i256>;

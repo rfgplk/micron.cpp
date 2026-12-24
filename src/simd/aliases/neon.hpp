@@ -18,12 +18,10 @@ namespace simd
 namespace neon
 {
 
-__micron_diagnostic_push
-__micron_diagnostic_ignored("-Wignored-attributes")
+__micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes")
 #define __inline_neon [[gnu::always_inline, gnu::artificial]] static inline
 
-__inline_neon int8x16_t
-load_i8(const signed char *p) noexcept
+    __inline_neon int8x16_t load_i8(const signed char *p) noexcept
 {
   return vld1q_s8(p);
 }
@@ -1496,6 +1494,18 @@ zip_hi_f32(float32x4_t a, float32x4_t b) noexcept
 }
 
 __inline_neon float32x4_t
+unzip_lo_f32(float32x4_t a, float32x4_t b) noexcept
+{
+  return __builtin_shufflevector(a, b, 0, 2, 4, 6);
+}
+
+__inline_neon float32x4_t
+unzip_hi_f32(float32x4_t a, float32x4_t b) noexcept
+{
+  return __builtin_shufflevector(a, b, 1, 3, 5, 7);
+}
+
+__inline_neon float32x4_t
 concat_lo_f32(float32x4_t a, float32x4_t b) noexcept
 {
   return __builtin_shufflevector(a, b, 0, 1, 4, 5);
@@ -1516,6 +1526,18 @@ zip_lo_f64(float64x2_t a, float64x2_t b) noexcept
 
 __inline_neon float64x2_t
 zip_hi_f64(float64x2_t a, float64x2_t b) noexcept
+{
+  return __builtin_shufflevector(a, b, 1, 3);
+}
+
+__inline_neon float64x2_t
+unzip_lo_f64(float64x2_t a, float64x2_t b) noexcept
+{
+  return __builtin_shufflevector(a, b, 0, 2);
+}
+
+__inline_neon float64x2_t
+unzip_hi_f64(float64x2_t a, float64x2_t b) noexcept
 {
   return __builtin_shufflevector(a, b, 1, 3);
 }

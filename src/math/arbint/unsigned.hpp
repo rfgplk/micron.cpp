@@ -26,7 +26,7 @@ namespace micron
 namespace math
 {
 
-template<usize Bits = 0, arb_solver Solver = solver::automatic, class Alloc = micron::allocator_serial<>> class arbuint
+template<usize Bits = 0, arb_solver Solver = solver::automatic, class Alloc = limb_allocator<Bits>> class arbuint
 {
 public:
   using store_type = __arb::store<Bits, Alloc>;
@@ -49,7 +49,7 @@ private:
   static constexpr usize mul_scratch_limbs
       = bounded ? 2u * cap_limbs + 2u + (mul_cap_itch > sqr_cap_itch ? mul_cap_itch : sqr_cap_itch) : 1u;
 
-  static constexpr usize div_scratch_limbs = bounded ? (cap_limbs + 1u) + cap_limbs + mpn::divrem_itch(2u * cap_limbs, cap_limbs) : 1u;
+  static constexpr usize div_scratch_limbs = bounded ? (cap_limbs + 1u) + cap_limbs + mpn::divrem_cap_itch(2u * cap_limbs, cap_limbs) : 1u;
 
   template<typename T> friend class __arb_friend_tag;
 

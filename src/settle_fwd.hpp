@@ -61,8 +61,7 @@ concept __thread_like = micron::is_class_v<T> && !__routine_like<T> && !__future
   { __t.thread_id() } -> micron::convertible_to<i64>;
 };
 
-template<typename T> struct __is_cast: micron::false_type {
-};
+template<typename T> struct __is_cast: micron::false_type { };
 
 };      // namespace __settle_impl
 
@@ -80,8 +79,7 @@ as(T &__t) noexcept
 namespace __settle_impl
 {
 
-template<typename R, typename T> struct __is_cast<micron::settle_cast<R, T>>: micron::true_type {
-};
+template<typename R, typename T> struct __is_cast<micron::settle_cast<R, T>>: micron::true_type { };
 
 };      // namespace __settle_impl
 

@@ -262,6 +262,28 @@ main()
   }
   end_test_case();
 
+  test_case("negative and wide cube roots, small and large inverse hyperbolic arguments");
+  {
+    micron::vector<f64> roots{ -27., 0., 1e120, 1e-120 };
+    micron::cbrt(roots);
+    require_true(near<f64>(roots[0], -3., 1e-12));
+    require_true(roots[1] == 0.);
+    require_true(near<f64>(roots[2] / 1e40, 1., 1e-12));
+    require_true(near<f64>(roots[3] / 1e-40, 1., 1e-12));
+    micron::vector<f64> a{ -1e200, 1e-30 };
+    micron::asinh(a);
+    require_true(a[0] < -461. && a[0] > -462.);
+    require_true(a[1] == f64(1e-30));
+    micron::vector<f64> b{ 1e200, 1. };
+    micron::acosh(b);
+    require_true(b[0] > 461. && b[0] < 462.);
+    require_true(b[1] == 0.);
+    micron::vector<f64> c{ -1e-30, 1e-30 };
+    micron::atanh(c);
+    require_true(c[0] == f64(-1e-30) && c[1] == f64(1e-30));
+  }
+  end_test_case();
+
   test_case("cbrt basic values");
   {
     f64 data[3] = { 1.0, 8.0, 27.0 };
@@ -419,7 +441,7 @@ main()
       10000);
 
   // ════════════════════════════════════════════════════════════════════
-  // jacobian / hessian (vector<f64> only — require V::rebind)
+  // jacobian / hessian
   // ════════════════════════════════════════════════════════════════════
 
   test_case("jacobian of f(x) = sum(x_i²) at x = [1,2,3] is [2,4,6]");
@@ -437,6 +459,37 @@ main()
     require_true(near<f64>(g[0], 2.0, 1e-3));
     require_true(near<f64>(g[1], 4.0, 1e-3));
     require_true(near<f64>(g[2], 6.0, 1e-3));
+  }
+  end_test_case();
+
+  test_case("a mixed quadratic has a symmetric Hessian and constant diagonal");
+  {
+    using vec = micron::vector<f64>;
+    vec x{ 2., -1., 3. };
+    int calls = 0;
+    auto f = [&](const vec &v) {
+      ++calls;
+      return v[0] * v[0] - 3. * v[0] * v[1] + 4. * v[1] * v[2] + 5. * v[2] * v[2];
+    };
+    auto H = micron::hessian(f, x, 0.125);
+    constexpr f64 expected[3][3] = { { 2., -3., 0. }, { -3., 0., 4. }, { 0., 4., 10. } };
+    require_true(calls == 19);
+    require_true(H.size() == 3);
+    for ( usize i = 0; i < 3; ++i ) {
+      require_true(H[i].size() == 3);
+      for ( usize j = 0; j < 3; ++j ) require_true(H[i][j] == expected[i][j]);
+    }
+    require_true(x[0] == 2. && x[1] == -1. && x[2] == 3.);
+    require_true(micron::hessian(f, vec{}).size() == 0);
+    require_true(calls == 19);
+    auto grad = micron::jacobian(
+        [](vec &v) {
+          const auto result = v[0] * v[1] + v[2];
+          v[0] = 77.;
+          return result;
+        },
+        x, 0.125);
+    require_true(grad[0] == -1. && grad[1] == 2. && grad[2] == 1.);
   }
   end_test_case();
 

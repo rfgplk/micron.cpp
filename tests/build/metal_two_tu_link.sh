@@ -1,35 +1,7 @@
 #!/bin/sh
-# THE SECOND TRANSLATION UNIT, ON A BARE-METAL TARGET -- AND THE SET THAT IS ALLOWED TO COLLIDE.
-#
-# tests/build/errno_odr_second_tu.cpp already links two objects, but both of them include only
-# <micron/array.hpp>, which is one of the three umbrellas in the tree that pulls neither
-# memory/new.hpp nor hash/ nor string/format.hpp. So it never reached the symbols below.
-#
-# (E) makes this concrete rather than theoretical. examples/metal/README.md states that the board
-# port is a separate TU ON PURPOSE -- weak defaults in one object, strong overrides in another, and
-# the linker choosing between them is the entire override mechanism. A board that includes a
-# container header in that second TU therefore has to link, and at HEAD it did not:
-#
-#     multiple definition of `micron::hash64(unsigned char const*, unsigned long, unsigned long)'
-#     multiple definition of `micron::format::find(char const*, char const*, char)'
-#
-# Both were ordinary external-linkage definitions in headers -- the one non-template overload in a
-# family of templates, twice. Both are `inline` now. The same class as errno.hpp's __micron_errno
-# and except::__write_n, and found the same way: by linking two objects instead of compiling one.
-#
-# WHAT REMAINS IS DELIBERATE AND IS NAMED HERE. The twelve replacement operator new/delete forms in
-# memory/new.hpp are strong definitions by design: that is what displaces libstdc++'s hosted, which
-# ISSUES.md relies on. Making them inline would change that, so the constraint stands instead --
-# A BOARD TU MUST NOT INCLUDE A CONTAINER, PRINT OR STRING HEADER. board_pc.cpp, board_virt.cpp and
-# board_stm32.cpp each include only port/backends/__mport_abi.hpp, and start/kernel/mc_libgcc.cpp:33
-# documents the identical constraint for a .ko.
-#
-# So the assertion is not "it links" -- it does not, and should not. It is that the collision set is
-# EXACTLY the twelve. Anything else appearing here is a new non-inline definition in a header, which
-# is the defect this file exists to catch; anything missing means someone changed the operators'
-# linkage without changing ISSUES.md.
-#
-# usage: sh tests/build/metal_two_tu_link.sh   (from the repo root)
+# A board and its application can both instantiate containers. Their allocation
+# operators must coalesce into exactly one weak definition per signature.
+# Run from the checkout root with sh tests/build/metal_two_tu_link.sh.
 set -eu
 
 CXX=${CXX:-g++}
@@ -74,11 +46,8 @@ $CXX $FLAGS -c "$OUT/tu_a.cpp" -o "$OUT/tu_a.o"
 $CXX $FLAGS -c "$OUT/tu_b.cpp" -o "$OUT/tu_b.o"
 
 # shellcheck disable=SC2086
-$CXX $FLAGS -r -o "$OUT/joined.o" "$OUT/tu_a.o" "$OUT/tu_b.o" 2> "$OUT/link.err" || true
-
-# LC_ALL=C on both sides. Without it `[` collates differently in the two lists and comm reports
-# every bracketed name as both unexpected AND missing -- which reads exactly like a real failure.
-got=$(sed -nE "s/.*multiple definition of \`([^']*)'.*/\1/p" "$OUT/link.err" | LC_ALL=C sort -u)
+$CXX $FLAGS -r -o "$OUT/joined.o" "$OUT/tu_a.o" "$OUT/tu_b.o"
+got=$(nm -C --defined-only "$OUT/joined.o" | sed -nE 's/^[[:xdigit:]]+ W (operator (new|delete).*\(.*\))$/\1/p' | LC_ALL=C sort)
 
 want=$(cat <<'EOF'
 operator delete(void*)
@@ -98,14 +67,14 @@ EOF
 want=$(printf '%s\n' "$want" | LC_ALL=C sort -u)
 
 if [ "$got" = "$want" ]; then
-  echo "  ok    the two-TU collision set is exactly the 12 replacement operators"
+  echo "  ok    the two objects link with all 12 weak replacement operators"
   exit 0
 fi
 
-echo "  FAIL  the two-TU collision set changed" >&2
-echo "  --- unexpected (a new non-inline definition in a header) ---" >&2
+echo "  FAIL  the linked replacement operators changed" >&2
+echo "  --- extra weak definitions ---" >&2
 printf '%s\n' "$got" > "$OUT/got.txt"; printf '%s\n' "$want" > "$OUT/want.txt"
 LC_ALL=C comm -23 "$OUT/got.txt" "$OUT/want.txt" | sed 's/^/          /' >&2
-echo "  --- missing (someone changed operator new/delete linkage) ---" >&2
+echo "  --- missing weak definitions ---" >&2
 LC_ALL=C comm -13 "$OUT/got.txt" "$OUT/want.txt" | sed 's/^/          /' >&2
 exit 1

@@ -1,0 +1,2 @@
+# Container formatting over port::write_diag.
+test tests/rigor/print_containers.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/io

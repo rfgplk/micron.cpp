@@ -202,34 +202,22 @@ class immutable_table
   static __attribute__((noinline)) void
   __release_subtree_tagged(uintptr_t p) noexcept
   {
-    constexpr usize __stack_cap = 48;
-    uintptr_t stack[__stack_cap];
+    uintptr_t stack[__key_bits];
     usize depth = 0;
-
-    while ( p ) [[likely]] {
-      if ( !__release_ref(p) ) [[likely]]
-        break;
-
-      if ( __is_leaf(p) ) [[unlikely]] {
+    for ( ;; ) {
+      if ( __release_ref(p) ) {
+        if ( !__is_leaf(p) ) {
+          __branch *b = __to_branch(p);
+          stack[depth++] = b->child[0];
+          p = b->child[1];
+          __dealloc_branch(b);
+          continue;
+        }
         __dealloc_leaf(__to_leaf(p));
-        break;
       }
-
-      __branch *b = __to_branch(p);
-      uintptr_t c0 = b->child[0];
-      uintptr_t c1 = b->child[1];
-      __builtin_prefetch(reinterpret_cast<void *>(c1 & ~uintptr_t(1)));
-      __dealloc_branch(b);
-
-      if ( c0 ) {
-        if ( depth < __stack_cap ) [[likely]]
-          stack[depth++] = c0;
-        else
-          __release_subtree_tagged(c0);
-      }
-      p = c1;
+      if ( !depth ) return;
+      p = stack[--depth];
     }
-    while ( depth > 0 ) __release_subtree_tagged(stack[--depth]);
   }
 
   // new fast path
@@ -262,40 +250,6 @@ class immutable_table
       node = b->child[dir];
     }
     return __to_leaf(node);
-  }
-
-  static uintptr_t
-  __replace_impl(uintptr_t node, __uint ord, K key, V val)
-  {
-    if ( __is_leaf(node) ) [[unlikely]]
-      return __tag_leaf(__make_leaf(key, val));
-
-    __branch *b = __to_branch(node);
-    u32 dir = __bit_at(ord, b->bit_pos);
-    uintptr_t new_child = __replace_impl(b->child[dir], ord, key, val);
-    uintptr_t other = b->child[dir ^ 1];
-    __retain_tagged(other);
-    return __tag_branch(__make_branch(b->bit_pos, dir == 0 ? new_child : other, dir == 0 ? other : new_child));
-  }
-
-  static uintptr_t
-  __splice_impl(uintptr_t node, __uint ord, K key, V val, u32 dpos)
-  {
-    // splice above this node: new branch at dpos
-    if ( __is_leaf(node) || __to_branch(node)->bit_pos > dpos ) {
-      u32 dir = __bit_at(ord, dpos);
-      uintptr_t nl = __tag_leaf(__make_leaf(key, val));
-      __retain_tagged(node);
-      return __tag_branch(__make_branch(dpos, dir == 0 ? nl : node, dir == 0 ? node : nl));
-    }
-
-    // copy this branch, recurse into correct child
-    __branch *b = __to_branch(node);
-    u32 dir = __bit_at(ord, b->bit_pos);
-    uintptr_t new_child = __splice_impl(b->child[dir], ord, key, val, dpos);
-    uintptr_t other = b->child[dir ^ 1];
-    __retain_tagged(other);
-    return __tag_branch(__make_branch(b->bit_pos, dir == 0 ? new_child : other, dir == 0 ? other : new_child));
   }
 
   static uintptr_t
@@ -393,19 +347,33 @@ public:
     if ( !__root ) [[unlikely]]
       return immutable_table(__tag_leaf(__make_leaf(key, val)), 1);
 
-    __uint ord = __to_ord(key);
-    const __leaf *existing = __find_leaf(__root, ord);
-
-    if ( existing->key == key ) [[unlikely]] {
-      // update value
-      uintptr_t nr = __replace_impl(__root, ord, key, val);
-      return immutable_table(nr, __length);
+    // A Patricia path has strictly increasing bit positions. Keep the path
+    // while looking up the key so the copy can be built without a second walk.
+    const __uint ord = __to_ord(key);
+    const __branch *path[__key_bits];
+    usize depth = 0;
+    uintptr_t node = __root;
+    while ( !__is_leaf(node) ) {
+      const __branch *b = __to_branch(node);
+      path[depth++] = b;
+      node = b->child[__bit_at(ord, b->bit_pos)];
     }
-
-    // new key
-    u32 dpos = __diff_pos(ord, __to_ord(existing->key));
-    uintptr_t nr = __splice_impl(__root, ord, key, val, dpos);
-    return immutable_table(nr, __length + 1);
+    const u32 diff = __diff_pos(ord, __to_ord(__to_leaf(node)->key));
+    uintptr_t child = __tag_leaf(__make_leaf(key, val));
+    if ( diff != __key_bits ) {
+      while ( depth && path[depth - 1]->bit_pos > diff ) node = reinterpret_cast<uintptr_t>(path[--depth]);
+      const u32 dir = __bit_at(ord, diff);
+      __retain_tagged(node);
+      child = __tag_branch(__make_branch(diff, dir ? node : child, dir ? child : node));
+    }
+    while ( depth ) {
+      const __branch *b = path[--depth];
+      const u32 dir = __bit_at(ord, b->bit_pos);
+      const uintptr_t sibling = b->child[dir ^ 1u];
+      __retain_tagged(sibling);
+      child = __tag_branch(__make_branch(b->bit_pos, dir ? sibling : child, dir ? child : sibling));
+    }
+    return immutable_table(child, __length + (diff != __key_bits));
   }
 
   immutable_table

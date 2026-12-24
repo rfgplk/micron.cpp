@@ -22,8 +22,8 @@ def main():
     for root, _, files in os.walk(external_path):
         for f in files:
             if (
-                f.endswith((".h", ".hh", ".hpp", ".c", ".cc", ".cpp"))
-                or f in ("coroutine", "initializer_list", "index_sequence", "pthread", "meta", "compare")
+                f.endswith((".h", ".hh", ".hpp", ".c", ".cc", ".cpp", ".mjs"))
+                or f in ("coroutine", "initializer_list", "index_sequence", "pthread", "meta", "compare", "pthread_key")
             ):
                 src_file = os.path.join(root, f)
                 rel_path = os.path.relpath(src_file, src_path)
@@ -36,8 +36,8 @@ def main():
     for root, _, files in os.walk(src_path):
         for f in files:
             if (
-                f.endswith((".h", ".hh", ".hpp", ".c", ".cc", ".cpp"))
-                or f in ("coroutine", "initializer_list", "index_sequence", "pthread", "meta", "compare")
+                f.endswith((".h", ".hh", ".hpp", ".c", ".cc", ".cpp", ".mjs"))
+                or f in ("coroutine", "initializer_list", "index_sequence", "pthread", "meta", "compare", "pthread_key")
             ):
                 src_file = os.path.join(root, f)
                 rel_path = os.path.relpath(src_file, src_path)

@@ -1,1 +1,1 @@
-/code/C++/micron/examples/kernel_module/../../start/kernel/mc_libgcc.cpp
+../../start/kernel/mc_libgcc.cpp

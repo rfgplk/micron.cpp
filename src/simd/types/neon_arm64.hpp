@@ -6,7 +6,11 @@
 
 #pragma once
 
-#include "../namespace.hpp"
+#include "../../__special/initializer_list"
+#include "../bits.hpp"
+#include "../dispatch.hpp"
+#include "../load.hpp"
+#include "../types.hpp"
 
 namespace micron
 {
@@ -15,8 +19,6 @@ namespace simd
 
 template<is_simd_128_type T, is_flag_type F> class v128
 {
-  using bit_width = T;
-  using lane_width = F;
   T value;
 
   inline void
@@ -42,9 +44,16 @@ template<is_simd_128_type T, is_flag_type F> class v128
   }
 
 public:
+  using bit_width = T;
+  using lane_width = F;
+
   ~v128() = default;
 
   v128(void) { __impl_zero_init(); }
+
+  v128(T raw) noexcept : value(raw) { }
+
+  operator T() const noexcept { return value; }
 
   inline v128 &
   operator=(std::initializer_list<double> lst)
@@ -716,21 +725,7 @@ public:
   constexpr inline v128 &
   operator*=(const v128 &o)
   {
-    if constexpr ( micron::is_same_v<T, f128> ) {
-      value = vmulq_f32(value, o.value);
-    } else if constexpr ( micron::is_same_v<T, d128> ) {
-      value = vmulq_f64(value, o.value);
-    } else if constexpr ( micron::is_same_v<T, i128> ) {
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "No epi8 SIMD multiply");
-      }
-      if constexpr ( __is_16_wide<F>() )
-        value = vreinterpretq_s32_s16(vmulq_s16(vreinterpretq_s16_s32(value), vreinterpretq_s16_s32(o.value)));
-      if constexpr ( __is_32_wide<F>() ) value = vmulq_s32(value, o.value);
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "No epi64 SIMD multiply");
-      }
-    }
+    value = __lane_product<F>(value, o.value);
     return *this;
   }
 
@@ -1162,14 +1157,14 @@ public:
   constexpr inline v128 &
   operator*=(double x)
   {
-    if constexpr ( micron::is_same_v<T, d128> ) value = vmulq_f64(value, vdupq_n_f64(x));
+    value = __lane_product<F>(value, static_cast<F>(x));
     return *this;
   }
 
   constexpr inline v128 &
   operator*=(float x)
   {
-    if constexpr ( micron::is_same_v<T, f128> ) value = vmulq_f32(value, vdupq_n_f32(x));
+    value = __lane_product<F>(value, static_cast<F>(x));
     return *this;
   }
 
@@ -1178,75 +1173,32 @@ public:
   operator*=(A __x)
     requires is_int_flag_type<A>
   {
-    F x = static_cast<F>(__x);
-    if constexpr ( micron::is_same_v<T, i128> ) {
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "No epi8 SIMD multiply");
-      }
-      if constexpr ( __is_16_wide<F>() )
-        value = vreinterpretq_s32_s16(vmulq_s16(vreinterpretq_s16_s32(value), vdupq_n_s16(static_cast<int16_t>(x))));
-      if constexpr ( __is_32_wide<F>() ) value = vmulq_s32(value, vdupq_n_s32(static_cast<int32_t>(x)));
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "No epi64 SIMD multiply");
-      }
-    }
+    value = __lane_product<F>(value, static_cast<F>(__x));
     return *this;
   }
 
   constexpr inline v128
   operator*(double x) const
   {
-    v128 _d;
-    if constexpr ( micron::is_same_v<T, d128> ) _d.value = vmulq_f64(value, vdupq_n_f64(x));
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   constexpr inline v128
   operator*(float x) const
   {
-    v128 _d;
-    if constexpr ( micron::is_same_v<T, f128> ) _d.value = vmulq_f32(value, vdupq_n_f32(x));
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   constexpr inline v128
   operator*(F x)
   {
-    v128 _d;
-    if constexpr ( micron::is_same_v<T, i128> ) {
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "No epi8 SIMD multiply");
-      }
-      if constexpr ( __is_16_wide<F>() )
-        _d.value = vreinterpretq_s32_s16(vmulq_s16(vreinterpretq_s16_s32(value), vdupq_n_s16(static_cast<int16_t>(x))));
-      if constexpr ( __is_32_wide<F>() ) _d.value = vmulq_s32(value, vdupq_n_s32(static_cast<int32_t>(x)));
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "No epi64 SIMD multiply");
-      }
-    }
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   constexpr inline v128
   operator*(v128 x)
   {
-    v128 _d;
-    if constexpr ( micron::is_same_v<T, f128> )
-      _d.value = vmulq_f32(value, x.value);
-    else if constexpr ( micron::is_same_v<T, d128> )
-      _d.value = vmulq_f64(value, x.value);
-    else if constexpr ( micron::is_same_v<T, i128> ) {
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "No epi8 SIMD multiply");
-      }
-      if constexpr ( __is_16_wide<F>() )
-        _d.value = vreinterpretq_s32_s16(vmulq_s16(vreinterpretq_s16_s32(value), vreinterpretq_s16_s32(x.value)));
-      if constexpr ( __is_32_wide<F>() ) _d.value = vmulq_s32(value, x.value);
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "No epi64 SIMD multiply");
-      }
-    }
-    return _d;
+    return __lane_product<F>(value, x.value);
   }
 
   inline void
@@ -1267,22 +1219,15 @@ public:
   inline v128
   shuffle(const v128 &control) const
   {
-    v128 _r;
-    if constexpr ( micron::is_same_v<T, i128> ) {
-      uint8x16_t v = vreinterpretq_u8_s32(value);
-      uint8x16_t c = vandq_u8(vreinterpretq_u8_s32(control.value), vdupq_n_u8(0x8f));
-      _r.value = vreinterpretq_s32_u8(vqtbl1q_u8(v, c));
-    }
-    return _r;
+    const auto v = __builtin_bit_cast(uint8x16_t, value);
+    const auto c = vandq_u8(__builtin_bit_cast(uint8x16_t, control.value), vdupq_n_u8(0x8f));
+    return __builtin_bit_cast(T, vqtbl1q_u8(v, c));
   }
 
   inline v128
   andnot(const v128 &o) const
   {
-    v128 _r;
-    if constexpr ( micron::is_same_v<T, i128> )
-      _r.value = vreinterpretq_s32_u8(vbicq_u8(vreinterpretq_u8_s32(o.value), vreinterpretq_u8_s32(value)));
-    return _r;
+    return __builtin_bit_cast(T, ~__builtin_bit_cast(i128, value) & __builtin_bit_cast(i128, o.value));
   }
 
   inline int
@@ -1298,7 +1243,8 @@ public:
       lo = vpadd_u8(lo, lo);
       return (int)vget_lane_u16(vreinterpret_u16_u8(lo), 0);
     }
-    return 0;
+    if constexpr ( micron::is_same_v<T, f128> ) return neon_movemask_f32(value);
+    if constexpr ( micron::is_same_v<T, d128> ) return neon_movemask_f64(value);
   }
 
   inline unsigned char
@@ -1343,10 +1289,10 @@ public:
   {
     v128 _r;
     if constexpr ( micron::is_same_v<T, i128> ) {
-      if constexpr ( IMM >= 16 )
-        _r.value = value;
-      else
+      if constexpr ( IMM >= 0 && IMM < 16 )
         _r.value = vreinterpretq_s32_u8(vextq_u8(vreinterpretq_u8_s32(o.value), vreinterpretq_u8_s32(value), IMM));
+      else if constexpr ( IMM >= 16 && IMM < 32 )
+        _r.value = vreinterpretq_s32_u8(vextq_u8(vreinterpretq_u8_s32(value), vdupq_n_u8(0), IMM - 16));
     }
     return _r;
   }

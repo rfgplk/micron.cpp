@@ -44,8 +44,11 @@ template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 gelu(F x) noexcept
 {
-  constexpr F inv_sqrt2 = F(0.7071067811865475);
-  return F(0.5) * x * (F(1) + mk::special::erf<F>(x * inv_sqrt2));
+  constexpr F inv_sqrt2 = F(0.707106781186547524400844362104849039L);
+  if ( x > F(40) ) return x;
+  if ( x < F(-40) ) return -F(0);
+  // The negative tail remains representable long after erf rounds to -1.
+  return F(0.5) * x * mk::special::erfc<F>(-x * inv_sqrt2);
 }
 
 template<ieee754_floating F>
@@ -53,9 +56,12 @@ template<ieee754_floating F>
 gelu_approx(F x) noexcept
 {
   constexpr F sqrt_2_over_pi = F(0.7978845608028654);
+  if ( x > F(64) ) return x;
+  if ( x < F(-64) ) return -F(0);
   const F x3 = x * x * x;
   const F u = sqrt_2_over_pi * (x + F(0.044715) * x3);
-  return F(0.5) * x * (F(1) + mk::hyp::tanh<F>(u));
+  // (1 + tanh(u))/2 equals logistic(2u), without cancellation for u < 0.
+  return x * logistic<F>(F(2) * u);
 }
 
 template<ieee754_floating F>
@@ -128,6 +134,8 @@ threshold(F x, F t, F v) noexcept
     requires ieee754_floating<typename C::value_type>                                                                                      \
   [[gnu::flatten]] inline void NAME(const C &in, C &out) noexcept                                                                          \
   {                                                                                                                                        \
+    if ( out.size() < in.size() ) return;                                                                                                  \
+    if ( in.cbegin() == out.begin() ) return NAME<typename C::value_type>(out.begin(), in.size());                                         \
     NAME<typename C::value_type>(in.cbegin(), out.begin(), in.size());                                                                     \
   }                                                                                                                                        \
   template<typename... Cs>                                                                                                                 \
@@ -175,6 +183,8 @@ template<is_iterable_container C>
 [[gnu::flatten]] inline void
 leaky_relu(const C &in, C &out, typename C::value_type alpha = typename C::value_type(0.01)) noexcept
 {
+  if ( out.size() < in.size() ) return;
+  if ( in.cbegin() == out.begin() ) return leaky_relu<typename C::value_type>(out.begin(), in.size(), alpha);
   leaky_relu<typename C::value_type>(in.cbegin(), out.begin(), in.size(), alpha);
 }
 
@@ -224,6 +234,8 @@ template<is_iterable_container C>
 [[gnu::flatten]] inline void
 elu(const C &in, C &out, typename C::value_type alpha = typename C::value_type(1)) noexcept
 {
+  if ( out.size() < in.size() ) return;
+  if ( in.cbegin() == out.begin() ) return elu<typename C::value_type>(out.begin(), in.size(), alpha);
   elu<typename C::value_type>(in.cbegin(), out.begin(), in.size(), alpha);
 }
 

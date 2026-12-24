@@ -34,7 +34,13 @@ void mc_kport_fini(void);
 void mc_kport_write_diag(const char *__s, mc_kport_usize __n);
 
 void mc_kport_write_diag_flush(void);
+#if defined(__cplusplus)
+/* Allow the compiler to emit the trap after this call in panic_kernel.hpp.
+ * The C implementation calls BUG() and never returns. */
+void mc_kport_halt(int __code);
+#else
 void mc_kport_halt(int __code) __attribute__((noreturn));
+#endif
 
 /* %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
  * pages

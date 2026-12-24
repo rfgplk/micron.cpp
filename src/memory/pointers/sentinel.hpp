@@ -5,6 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../except.hpp"
+#include "../../tags.hpp"
 #include "../../type_traits.hpp"
 #include "../../types.hpp"
 
@@ -70,6 +72,7 @@ public:
   const byte &
   operator*() const
   {
+    if ( !internal_pointer ) exc<except::memory_error>("sentinel_pointer: null pointer");
     return *internal_pointer;
   }
 

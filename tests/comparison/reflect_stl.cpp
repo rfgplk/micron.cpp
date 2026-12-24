@@ -65,8 +65,7 @@ struct child: base_one, base_two {
 enum class hue : u8 { red, green, blue };
 enum class empty_enum : u32 { };
 
-struct nothing {
-};
+struct nothing { };
 
 constexpr auto mctx = mm::access_context::unchecked();
 constexpr auto sctx = std::meta::access_context::unchecked();

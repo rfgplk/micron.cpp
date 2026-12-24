@@ -47,10 +47,9 @@ public:
   __global_pointer &
   operator=(__global_pointer &&t) noexcept
   {
-    if ( this != &t ) {
-      __alloc::__impl_dealloc(internal_pointer);
-      internal_pointer = t.internal_pointer;
-      t.internal_pointer = nullptr;
+    if ( this != __builtin_addressof(t) ) {
+      Type *incoming = t.release();
+      __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
     }
     return *this;
   };
@@ -60,9 +59,9 @@ public:
   __global_pointer &
   operator=(Type *&t) noexcept
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = t;
+    Type *incoming = t;
     t = nullptr;
+    if ( incoming != internal_pointer ) __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
     return *this;
   };
 
@@ -166,8 +165,7 @@ public:
   inline void
   clear()
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = nullptr;
+    __alloc::__impl_dealloc(release());
   };
 };
 
@@ -202,10 +200,9 @@ public:
   __global_pointer &
   operator=(__global_pointer &&t) noexcept
   {
-    if ( this != addr(t) ) {
-      __alloc::__impl_dealloc(internal_pointer);
-      internal_pointer = t.internal_pointer;
-      t.internal_pointer = nullptr;
+    if ( this != __builtin_addressof(t) ) {
+      Type *incoming = t.release();
+      __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
     }
     return *this;
   };
@@ -231,9 +228,9 @@ public:
   __global_pointer &
   operator=(Type *&t) noexcept
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = t;
+    Type *incoming = t;
     t = nullptr;
+    if ( incoming != internal_pointer ) __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
     return *this;
   };
 
@@ -278,8 +275,7 @@ public:
   inline void
   clear()
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = nullptr;
+    __alloc::__impl_dealloc(release());
   };
 
   Type &

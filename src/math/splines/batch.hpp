@@ -95,7 +95,7 @@ evaluate(const nearest_1d<F> &s, F x, spline_cursor &cursor) noexcept
   const usize n = s.xs.size();
   if ( n < 2 || x <= s.xs[0] || x >= s.xs[n - 1] ) return evaluate<F>(s, x);
   const usize segment = __impl_splines_bits::locate_segment<F>(s.xs.data(), n, x, cursor.segment);
-  return ((x + x) < (s.xs[segment] + s.xs[segment + 1])) ? s.ys[segment] : s.ys[segment + 1];
+  return (x - s.xs[segment] < s.xs[segment + 1] - x) ? s.ys[segment] : s.ys[segment + 1];
 }
 
 template<ieee754_floating F>
@@ -258,7 +258,7 @@ evaluate_sorted(const nearest_1d<F> &s, const F *__restrict__ xq, F *__restrict_
       continue;
     }
     while ( segment + 1 < n - 1 && xq[i] > s.xs[segment + 1] ) ++segment;
-    out[i] = ((xq[i] + xq[i]) < (s.xs[segment] + s.xs[segment + 1])) ? s.ys[segment] : s.ys[segment + 1];
+    out[i] = (xq[i] - s.xs[segment] < s.xs[segment + 1] - xq[i]) ? s.ys[segment] : s.ys[segment + 1];
   }
   if ( count ) s.last_hit = segment;
 }

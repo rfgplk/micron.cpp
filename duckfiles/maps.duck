@@ -1,0 +1,10 @@
+# Run from the repository root with duck batch duckfiles/maps.duck.
+test tests/rigor/algorithm_maps.cpp --timeout 300 -i . -i src -i tests -o bin/maps
+test tests/rigor/hopscotch_map.cpp --timeout 300 -i . -i src -i tests -o bin/maps
+test tests/rigor/immutable_map.cpp --timeout 300 -i . -i src -i tests -o bin/maps
+test tests/rigor/itable.cpp --timeout 300 -i . -i src -i tests -o bin/maps
+test tests/rigor/maps_defaults.cpp --timeout 300 -i . -i src -i tests -o bin/maps
+test tests/rigor/maps_lifetime.cpp --timeout 300 -i . -i src -i tests -o bin/maps
+test tests/rigor/robin.cpp --timeout 300 -i . -i src -i tests -o bin/maps
+test tests/rigor/robin_exhaustive.cpp --timeout 300 -i . -i src -i tests -o bin/maps
+test tests/rigor/swiss.cpp --timeout 300 -i . -i src -i tests -o bin/maps

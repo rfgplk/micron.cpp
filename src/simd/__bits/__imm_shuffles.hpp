@@ -125,9 +125,16 @@
 #define _mm_bslli_si128(A, IMM) _mm_slli_si128((A), (IMM))
 #define _mm_bsrli_si128(A, IMM) _mm_srli_si128((A), (IMM))
 
+// PALIGNR builtin immediates are bytes in Clang and bits in GCC.
+#if defined(__micron_compiler_clang)
+#define _mm_alignr_epi8(A, B, N)                                                                                                           \
+  ((::__m128i)__builtin_ia32_palignr128((::micron::simd::__bits::__v16qi)(::__m128i)(A), (::micron::simd::__bits::__v16qi)(::__m128i)(B),  \
+                                        (int)(N)))
+#else
 #define _mm_alignr_epi8(A, B, N)                                                                                                           \
   ((::__m128i)__builtin_ia32_palignr128((::micron::simd::__bits::__v2di)(::__m128i)(A), (::micron::simd::__bits::__v2di)(::__m128i)(B),    \
                                         (int)(N) * 8))
+#endif
 
 #define _mm_shuffle_epi32(A, IMM) ((::__m128i)__builtin_ia32_pshufd((::micron::simd::__bits::__v4si)(::__m128i)(A), (int)(IMM)))
 #define _mm_shufflehi_epi16(A, IMM) ((::__m128i)__builtin_ia32_pshufhw((::micron::simd::__bits::__v8hi)(::__m128i)(A), (int)(IMM)))
@@ -370,6 +377,12 @@
 #define _mm256_shufflehi_epi16(A, N) ((::__m256i)__builtin_ia32_pshufhw256((::micron::simd::__bits::__v16hi)(::__m256i)(A), (int)(N)))
 #define _mm256_shufflelo_epi16(A, N) ((::__m256i)__builtin_ia32_pshuflw256((::micron::simd::__bits::__v16hi)(::__m256i)(A), (int)(N)))
 
+#if defined(__micron_compiler_clang)
+#define _mm256_alignr_epi8(A, B, N)                                                                                                        \
+  ((::__m256i)__builtin_ia32_palignr256((::micron::simd::__bits::__v32qi)(::__m256i)(A), (::micron::simd::__bits::__v32qi)(::__m256i)(B),  \
+                                        (int)(N)))
+#else
 #define _mm256_alignr_epi8(A, B, N)                                                                                                        \
   ((::__m256i)__builtin_ia32_palignr256((::micron::simd::__bits::__v4di)(::__m256i)(A), (::micron::simd::__bits::__v4di)(::__m256i)(B),    \
                                         (int)(N) * 8))
+#endif

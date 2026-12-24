@@ -118,7 +118,6 @@ main(void)
   }
   sb::end_test_case();
 
-#if defined(__micron_x86_avx512f)
   sb::test_case("simd::memcpy512 - sweep multiples and remainders");
   {
     alignas(64) byte src[520];
@@ -131,7 +130,7 @@ main(void)
     }
   }
   sb::end_test_case();
-#endif
+
 #endif
 
   // -------------------------------------------------------
@@ -315,7 +314,6 @@ main(void)
   }
   sb::end_test_case();
 
-#if defined(__micron_x86_avx512f)
   sb::test_case("simd::memcmp512 - byte i differs (sweep i)");
   {
     alignas(64) byte a[256];
@@ -330,7 +328,7 @@ main(void)
     }
   }
   sb::end_test_case();
-#endif
+
 #endif
 
   // -------------------------------------------------------

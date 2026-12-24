@@ -89,67 +89,6 @@ class heap_swiss_map
     return static_cast<usize>(h);
   }
 
-  ::micron::__mask
-  __match_h2(u8 hash_val, usize ind) const noexcept
-  {
-#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
-    simd::i128 m = simd::sse::splat_i8(static_cast<char>(hash_val));
-    simd::i128 c = simd::sse::loadu_i128(reinterpret_cast<const __m128i_u *>(&__ctrl[ind]));
-    return ::micron::__mask(simd::sse::movemask_i8(simd::sse::eq_i8(m, c)));
-#elif defined(__micron_arm_neon) && !defined(__micron_simd_generic)
-    uint8x16_t m = simd::neon::splat_u8(hash_val);
-    uint8x16_t c = simd::neon::load_u8(&__ctrl[ind]);
-    return ::micron::__mask(static_cast<i32>(simd::neon::movemask_u8(simd::neon::eq(c, m))));
-#else
-    i32 r = 0;
-    for ( usize i = 0; i < 16; ++i )
-      if ( __ctrl[ind + i] == hash_val ) r |= (1 << i);
-    return ::micron::__mask(r);
-#endif
-  }
-
-  ::micron::__mask
-  __match_empty_slots(usize ind) const noexcept
-  {
-#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
-    simd::i128 e = simd::sse::splat_i8(static_cast<char>(__empty));
-    simd::i128 c = simd::sse::loadu_i128(reinterpret_cast<const __m128i_u *>(&__ctrl[ind]));
-    return ::micron::__mask(simd::sse::movemask_i8(simd::sse::eq_i8(e, c)));
-#elif defined(__micron_arm_neon) && !defined(__micron_simd_generic)
-    uint8x16_t e = simd::neon::splat_u8(__empty);
-    uint8x16_t c = simd::neon::load_u8(&__ctrl[ind]);
-    return ::micron::__mask(static_cast<i32>(simd::neon::movemask_u8(simd::neon::eq(c, e))));
-#else
-    i32 r = 0;
-    for ( usize i = 0; i < 16; ++i )
-      if ( __ctrl[ind + i] == __empty ) r |= (1 << i);
-    return ::micron::__mask(r);
-#endif
-  }
-
-  ::micron::__mask
-  __match_empty_or_del(usize ind) const noexcept
-  {
-#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
-    simd::i128 c = simd::sse::loadu_i128(reinterpret_cast<const __m128i_u *>(&__ctrl[ind]));
-    simd::i128 e = simd::sse::splat_i8(static_cast<char>(__empty));
-    simd::i128 d = simd::sse::splat_i8(static_cast<char>(__deleted));
-    return ::micron::__mask(simd::sse::movemask_i8(simd::sse::or_i128(simd::sse::eq_i8(c, e), simd::sse::eq_i8(c, d))));
-#elif defined(__micron_arm_neon) && !defined(__micron_simd_generic)
-    uint8x16_t c = simd::neon::load_u8(&__ctrl[ind]);
-    uint8x16_t e = simd::neon::splat_u8(__empty);
-    uint8x16_t d = simd::neon::splat_u8(__deleted);
-    return ::micron::__mask(static_cast<i32>(simd::neon::movemask_u8(simd::neon::or_(simd::neon::eq(c, e), simd::neon::eq(c, d)))));
-#else
-    i32 r = 0;
-    for ( usize i = 0; i < 16; ++i ) {
-      u8 cc = __ctrl[ind + i];
-      if ( cc == __empty || cc == __deleted ) r |= (1 << i);
-    }
-    return ::micron::__mask(r);
-#endif
-  }
-
   void
   __alloc_storage(usize n_slots)
   {
@@ -213,40 +152,54 @@ class heap_swiss_map
 
   template<typename KK, typename VV>
   V *
+  __place(usize probe, u8 h2, KK &&key, VV &&value)
+  {
+    const bool consumed_empty = __ctrl[probe] == __empty;
+    new (micron::addr(__entries[probe])) __hs_entry{ micron::forward<KK>(key), micron::forward<VV>(value) };
+    __mirror_ctrl(probe, h2);
+    ++__size;
+    if ( consumed_empty ) --__growth_left;
+    return micron::addr(__entries[probe].value);
+  }
+
+  template<typename KK, typename VV>
+  V *
   __probe_insert(KK &&key, VV &&value, u8 h2, usize start)
   {
     usize i = 0;
     while ( i < __n_slots ) {
       usize g = (start + i) & __cap_mask;
-      ::micron::__mask em = __match_empty_or_del(g);
+      ::micron::__mask em = __maps::match_free(__ctrl + g);
       if ( em.any() ) {
         usize probe = (g + em.lowest()) & __cap_mask;
-        bool consumed_empty = (__ctrl[probe] == __empty);
-        new (micron::addr(__entries[probe])) __hs_entry{ micron::forward<KK>(key), micron::forward<VV>(value) };
-        __mirror_ctrl(probe, h2);
-        ++__size;
-        if ( consumed_empty ) --__growth_left;
-        return micron::addr(__entries[probe].value);
+        return __place(probe, h2, micron::forward<KK>(key), micron::forward<VV>(value));
       }
       i += __group;
     }
     return nullptr;
   }
 
+  template<bool Inserting = false>
   V *
-  __probe_find(const K &key, u8 h2, usize start) const
+  __probe_find(const K &key, u8 h2, usize start, usize *slot = nullptr) const
   {
     if ( !__ctrl ) return nullptr;
     usize i = 0;
     while ( i < __n_slots ) {
       usize g = (start + i) & __cap_mask;
-      ::micron::__mask m = __match_h2(h2, g);
+      ::micron::__mask m = __maps::match_ctrl(__ctrl + g, h2);
       while ( m.any() ) {
         usize probe = (g + m.lowest()) & __cap_mask;
         if ( __entries[probe].key == key ) return const_cast<V *>(micron::addr(__entries[probe].value));
         m.clear_lowest();
       }
-      if ( __match_empty_slots(g).any() ) return nullptr;
+      if constexpr ( Inserting ) {
+        if ( *slot == static_cast<usize>(-1) ) {
+          const auto free = __maps::match_free(__ctrl + g);
+          if ( free.any() ) *slot = (g + free.lowest()) & __cap_mask;
+        }
+      }
+      if ( __maps::match_ctrl(__ctrl + g, __empty).any() ) return nullptr;
       i += __group;
     }
     return nullptr;
@@ -287,15 +240,26 @@ class heap_swiss_map
   {
     u8 h2 = __h2(kh);
     usize start = __h1(kh) & __cap_mask;
-    V *existing = __probe_find(key, h2, start);
+    usize slot = static_cast<usize>(-1);
+    V *existing = __probe_find<true>(key, h2, start, &slot);
     if ( existing ) {
       if ( assign ) *existing = micron::forward<VV>(value);
       return { false, existing };
     }
-    if ( __growth_left == 0 ) {
+    if ( __growth_left ) return { true, __place(slot, h2, micron::forward<KK>(key), micron::forward<VV>(value)) };
+
+    // A caller can pass a key or value borrowed from the table being replaced.
+    if ( __maps::in_storage(__entries, __n_slots, key) || __maps::in_storage(__entries, __n_slots, value) ) {
+      __hs_entry saved(micron::forward<KK>(key), micron::forward<VV>(value));
       __grow_for_insert();
       start = __h1(kh) & __cap_mask;
+      if constexpr ( micron::is_move_constructible_v<K> )
+        return { true, __probe_insert(micron::move(saved.key), micron::move(saved.value), h2, start) };
+      else
+        return { true, __probe_insert(saved.key, saved.value, h2, start) };
     }
+    __grow_for_insert();
+    start = __h1(kh) & __cap_mask;
     return { true, __probe_insert(micron::forward<KK>(key), micron::forward<VV>(value), h2, start) };
   }
 
@@ -604,7 +568,7 @@ public:
     usize i = 0;
     while ( i < __n_slots ) {
       usize g = (start + i) & __cap_mask;
-      ::micron::__mask m = __match_h2(h2, g);
+      ::micron::__mask m = __maps::match_ctrl(__ctrl + g, h2);
       while ( m.any() ) {
         usize probe = (g + m.lowest()) & __cap_mask;
         if ( __entries[probe].key == key ) {
@@ -615,7 +579,7 @@ public:
         }
         m.clear_lowest();
       }
-      if ( __match_empty_slots(g).any() ) return false;
+      if ( __maps::match_ctrl(__ctrl + g, __empty).any() ) return false;
       i += __group;
     }
     return false;

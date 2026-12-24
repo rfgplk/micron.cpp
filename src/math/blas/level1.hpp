@@ -27,10 +27,13 @@
 
 #include "../../concepts.hpp"
 #include "../../types.hpp"
+#include "../__precision.hpp"
 #include "../bits/impl.hpp"
 #include "../dispatch.hpp"
+#include "../ieee.hpp"
 #include "../mk.hpp"
 #include "../quants/views.hpp"
+#include "bits/packed.hpp"
 
 #if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
 #include "../../simd/aliases.hpp"
@@ -69,7 +72,7 @@ ref(T *p, usize i, ssize_t inc) noexcept
 #if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
 
 [[nodiscard, gnu::flatten]] inline f64
-dot_packed_f64(const double *__restrict__ x, const double *__restrict__ y, usize n) noexcept
+dot_packed_f64(const __packed_f64 *__restrict__ x, const __packed_f64 *__restrict__ y, usize n) noexcept
 {
   __m256d s0 = simd::avx::zero_f64();
   __m256d s1 = simd::avx::zero_f64();
@@ -97,7 +100,7 @@ dot_packed_f64(const double *__restrict__ x, const double *__restrict__ y, usize
 }
 
 [[nodiscard, gnu::flatten]] inline f32
-dot_packed_f32(const float *__restrict__ x, const float *__restrict__ y, usize n) noexcept
+dot_packed_f32(const __packed_f32 *__restrict__ x, const __packed_f32 *__restrict__ y, usize n) noexcept
 {
   __m256 s0 = simd::avx::zero_f32();
   __m256 s1 = simd::avx::zero_f32();
@@ -123,7 +126,7 @@ dot_packed_f32(const float *__restrict__ x, const float *__restrict__ y, usize n
 }
 
 [[gnu::flatten]] inline void
-axpy_packed_f64(double alpha, const double *__restrict__ x, double *__restrict__ y, usize n) noexcept
+axpy_packed_f64(double alpha, const __packed_f64 *__restrict__ x, __packed_f64 *__restrict__ y, usize n) noexcept
 {
   const __m256d va = simd::avx::splat_f64(alpha);
   usize i = 0;
@@ -149,7 +152,7 @@ axpy_packed_f64(double alpha, const double *__restrict__ x, double *__restrict__
 }
 
 [[gnu::flatten]] inline void
-axpy_packed_f32(float alpha, const float *__restrict__ x, float *__restrict__ y, usize n) noexcept
+axpy_packed_f32(float alpha, const __packed_f32 *__restrict__ x, __packed_f32 *__restrict__ y, usize n) noexcept
 {
   const __m256 va = simd::avx::splat_f32(alpha);
   usize i = 0;
@@ -171,7 +174,7 @@ axpy_packed_f32(float alpha, const float *__restrict__ x, float *__restrict__ y,
 }
 
 [[nodiscard, gnu::flatten]] inline f64
-asum_packed_f64(const double *__restrict__ x, usize n) noexcept
+asum_packed_f64(const __packed_f64 *__restrict__ x, usize n) noexcept
 {
   // bit-mask 0x7FFFFFFFFFFFFFFF clears the sign bit (gives |x|).
   const __m256d sign_mask = simd::avx::cast_i256_to_f64(simd::avx::splat_i64(0x7FFFFFFFFFFFFFFFLL));
@@ -198,7 +201,7 @@ asum_packed_f64(const double *__restrict__ x, usize n) noexcept
 }
 
 [[nodiscard, gnu::flatten]] inline f32
-asum_packed_f32(const float *__restrict__ x, usize n) noexcept
+asum_packed_f32(const __packed_f32 *__restrict__ x, usize n) noexcept
 {
   const __m256 sign_mask = simd::avx::cast_i256_to_f32(simd::avx::splat_i32(0x7FFFFFFF));
   __m256 s0 = simd::avx::zero_f32();
@@ -229,7 +232,7 @@ asum_packed_f32(const float *__restrict__ x, usize n) noexcept
 // 4-chain unroll: 16 doubles / 32 floats per outer iteration
 
 [[gnu::flatten]] inline void
-scal_packed_f64(double alpha, double *__restrict__ x, usize n) noexcept
+scal_packed_f64(double alpha, __packed_f64 *__restrict__ x, usize n) noexcept
 {
   const __m256d va = simd::avx::splat_f64(alpha);
   usize i = 0;
@@ -250,7 +253,7 @@ scal_packed_f64(double alpha, double *__restrict__ x, usize n) noexcept
 }
 
 [[gnu::flatten]] inline void
-scal_packed_f32(float alpha, float *__restrict__ x, usize n) noexcept
+scal_packed_f32(float alpha, __packed_f32 *__restrict__ x, usize n) noexcept
 {
   const __m256 va = simd::avx::splat_f32(alpha);
   usize i = 0;
@@ -274,7 +277,7 @@ scal_packed_f32(float alpha, float *__restrict__ x, usize n) noexcept
 // nrm2_fast: sum-of-squares with a single sqrt at the end
 // WARNING: NOT overflow safe
 [[nodiscard, gnu::flatten]] inline f64
-nrm2_fast_packed_f64(const double *__restrict__ x, usize n) noexcept
+nrm2_fast_packed_f64(const __packed_f64 *__restrict__ x, usize n) noexcept
 {
   __m256d s0 = simd::avx::zero_f64();
   __m256d s1 = simd::avx::zero_f64();
@@ -306,7 +309,7 @@ nrm2_fast_packed_f64(const double *__restrict__ x, usize n) noexcept
 }
 
 [[nodiscard, gnu::flatten]] inline f32
-nrm2_fast_packed_f32(const float *__restrict__ x, usize n) noexcept
+nrm2_fast_packed_f32(const __packed_f32 *__restrict__ x, usize n) noexcept
 {
   __m256 s0 = simd::avx::zero_f32();
   __m256 s1 = simd::avx::zero_f32();
@@ -341,7 +344,7 @@ nrm2_fast_packed_f32(const float *__restrict__ x, usize n) noexcept
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // iamax
 [[nodiscard, gnu::flatten]] inline usize
-iamax_packed_f64(const double *__restrict__ x, usize n) noexcept
+iamax_packed_f64(const __packed_f64 *__restrict__ x, usize n) noexcept
 {
   if ( n == 0 ) return 0;
   if ( n < 8 ) {
@@ -421,7 +424,7 @@ iamax_packed_f64(const double *__restrict__ x, usize n) noexcept
 }
 
 [[nodiscard, gnu::flatten]] inline usize
-iamax_packed_f32(const float *__restrict__ x, usize n) noexcept
+iamax_packed_f32(const __packed_f32 *__restrict__ x, usize n) noexcept
 {
   if ( n == 0 ) return 0;
   if ( n < 16 ) {
@@ -507,7 +510,7 @@ iamax_packed_f32(const float *__restrict__ x, usize n) noexcept
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // NEON scal
 [[gnu::flatten]] inline void
-scal_packed_f32_neon(float alpha, float *__restrict__ x, usize n) noexcept
+scal_packed_f32_neon(float alpha, __packed_f32 *__restrict__ x, usize n) noexcept
 {
   const float32x4_t va = simd::neon::splat_f32(alpha);
   usize i = 0;
@@ -529,7 +532,7 @@ scal_packed_f32_neon(float alpha, float *__restrict__ x, usize n) noexcept
 
 #if defined(__micron_arch_arm64)
 [[gnu::flatten]] inline void
-scal_packed_f64_neon(double alpha, double *__restrict__ x, usize n) noexcept
+scal_packed_f64_neon(double alpha, __packed_f64 *__restrict__ x, usize n) noexcept
 {
   const float64x2_t va = simd::neon::splat_f64(alpha);
   usize i = 0;
@@ -554,7 +557,7 @@ scal_packed_f64_neon(double alpha, double *__restrict__ x, usize n) noexcept
 // NEON nrm2_fast
 
 [[nodiscard, gnu::flatten]] inline f32
-nrm2_fast_packed_f32_neon(const float *__restrict__ x, usize n) noexcept
+nrm2_fast_packed_f32_neon(const __packed_f32 *__restrict__ x, usize n) noexcept
 {
   float32x4_t s0 = simd::neon::splat_f32(0.0f);
   float32x4_t s1 = simd::neon::splat_f32(0.0f);
@@ -594,7 +597,7 @@ nrm2_fast_packed_f32_neon(const float *__restrict__ x, usize n) noexcept
 
 #if defined(__micron_arch_arm64)
 [[nodiscard, gnu::flatten]] inline f64
-nrm2_fast_packed_f64_neon(const double *__restrict__ x, usize n) noexcept
+nrm2_fast_packed_f64_neon(const __packed_f64 *__restrict__ x, usize n) noexcept
 {
   float64x2_t s0 = simd::neon::splat_f64(0.0);
   float64x2_t s1 = simd::neon::splat_f64(0.0);
@@ -625,7 +628,7 @@ nrm2_fast_packed_f64_neon(const double *__restrict__ x, usize n) noexcept
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // NEON iamax
 [[nodiscard, gnu::flatten]] inline usize
-iamax_packed_f32_neon(const float *__restrict__ x, usize n) noexcept
+iamax_packed_f32_neon(const __packed_f32 *__restrict__ x, usize n) noexcept
 {
   if ( n == 0 ) return 0;
   if ( n < 8 ) {
@@ -705,7 +708,7 @@ iamax_packed_f32_neon(const float *__restrict__ x, usize n) noexcept
 
 #if defined(__micron_arch_arm64)
 [[nodiscard, gnu::flatten]] inline usize
-iamax_packed_f64_neon(const double *__restrict__ x, usize n) noexcept
+iamax_packed_f64_neon(const __packed_f64 *__restrict__ x, usize n) noexcept
 {
   if ( n == 0 ) return 0;
   if ( n < 4 ) {
@@ -797,10 +800,10 @@ axpy(T alpha, const T *__restrict__ x, const T *__restrict__ x_end, T *__restric
   if !consteval {
     if constexpr ( ieee754_floating<T> ) {
       if constexpr ( sizeof(T) == 8 ) {
-        __impl_level1::axpy_packed_f64(double(alpha), reinterpret_cast<const double *>(x), reinterpret_cast<double *>(y), n);
+        __impl_level1::axpy_packed_f64(double(alpha), reinterpret_cast<const __packed_f64 *>(x), reinterpret_cast<__packed_f64 *>(y), n);
         return;
       } else if constexpr ( sizeof(T) == 4 ) {
-        __impl_level1::axpy_packed_f32(float(alpha), reinterpret_cast<const float *>(x), reinterpret_cast<float *>(y), n);
+        __impl_level1::axpy_packed_f32(float(alpha), reinterpret_cast<const __packed_f32 *>(x), reinterpret_cast<__packed_f32 *>(y), n);
         return;
       }
     }
@@ -908,10 +911,10 @@ scal(T alpha, T *first, T *last) noexcept
   if !consteval {
     if constexpr ( ieee754_floating<T> ) {
       if constexpr ( sizeof(T) == 8 ) {
-        __impl_level1::scal_packed_f64(double(alpha), reinterpret_cast<double *>(first), n);
+        __impl_level1::scal_packed_f64(double(alpha), reinterpret_cast<__packed_f64 *>(first), n);
         return;
       } else if constexpr ( sizeof(T) == 4 ) {
-        __impl_level1::scal_packed_f32(float(alpha), reinterpret_cast<float *>(first), n);
+        __impl_level1::scal_packed_f32(float(alpha), reinterpret_cast<__packed_f32 *>(first), n);
         return;
       }
     }
@@ -920,10 +923,10 @@ scal(T alpha, T *first, T *last) noexcept
   if !consteval {
     if constexpr ( ieee754_floating<T> ) {
       if constexpr ( sizeof(T) == 8 ) {
-        __impl_level1::scal_packed_f64_neon(double(alpha), reinterpret_cast<double *>(first), n);
+        __impl_level1::scal_packed_f64_neon(double(alpha), reinterpret_cast<__packed_f64 *>(first), n);
         return;
       } else if constexpr ( sizeof(T) == 4 ) {
-        __impl_level1::scal_packed_f32_neon(float(alpha), reinterpret_cast<float *>(first), n);
+        __impl_level1::scal_packed_f32_neon(float(alpha), reinterpret_cast<__packed_f32 *>(first), n);
         return;
       }
     }
@@ -932,7 +935,7 @@ scal(T alpha, T *first, T *last) noexcept
   if !consteval {
     if constexpr ( ieee754_floating<T> ) {
       if constexpr ( sizeof(T) == 4 ) {
-        __impl_level1::scal_packed_f32_neon(float(alpha), reinterpret_cast<float *>(first), n);
+        __impl_level1::scal_packed_f32_neon(float(alpha), reinterpret_cast<__packed_f32 *>(first), n);
         return;
       }
     }
@@ -998,9 +1001,9 @@ asum(const F *first, const F *last) noexcept
 #if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
   if !consteval {
     if constexpr ( sizeof(F) == 8 ) {
-      return F(__impl_level1::asum_packed_f64(reinterpret_cast<const double *>(first), n));
+      return F(__impl_level1::asum_packed_f64(reinterpret_cast<const __packed_f64 *>(first), n));
     } else if constexpr ( sizeof(F) == 4 ) {
-      return F(__impl_level1::asum_packed_f32(reinterpret_cast<const float *>(first), n));
+      return F(__impl_level1::asum_packed_f32(reinterpret_cast<const __packed_f32 *>(first), n));
     }
   }
 #endif
@@ -1110,23 +1113,23 @@ nrm2_fast(const F *first, const F *last) noexcept
 #if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
   if !consteval {
     if constexpr ( sizeof(F) == 8 ) {
-      return F(mk::pow_ns::sqrt<f64>(__impl_level1::nrm2_fast_packed_f64(reinterpret_cast<const double *>(first), n)));
+      return F(mk::pow_ns::sqrt<f64>(__impl_level1::nrm2_fast_packed_f64(reinterpret_cast<const __packed_f64 *>(first), n)));
     } else if constexpr ( sizeof(F) == 4 ) {
-      return F(mk::pow_ns::sqrt<f32>(__impl_level1::nrm2_fast_packed_f32(reinterpret_cast<const float *>(first), n)));
+      return F(mk::pow_ns::sqrt<f32>(__impl_level1::nrm2_fast_packed_f32(reinterpret_cast<const __packed_f32 *>(first), n)));
     }
   }
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
   if !consteval {
     if constexpr ( sizeof(F) == 8 ) {
-      return F(mk::pow_ns::sqrt<f64>(__impl_level1::nrm2_fast_packed_f64_neon(reinterpret_cast<const double *>(first), n)));
+      return F(mk::pow_ns::sqrt<f64>(__impl_level1::nrm2_fast_packed_f64_neon(reinterpret_cast<const __packed_f64 *>(first), n)));
     } else if constexpr ( sizeof(F) == 4 ) {
-      return F(mk::pow_ns::sqrt<f32>(__impl_level1::nrm2_fast_packed_f32_neon(reinterpret_cast<const float *>(first), n)));
+      return F(mk::pow_ns::sqrt<f32>(__impl_level1::nrm2_fast_packed_f32_neon(reinterpret_cast<const __packed_f32 *>(first), n)));
     }
   }
 #elif defined(__micron_arch_arm32) && defined(__micron_arm_neon)
   if !consteval {
     if constexpr ( sizeof(F) == 4 ) {
-      return F(mk::pow_ns::sqrt<f32>(__impl_level1::nrm2_fast_packed_f32_neon(reinterpret_cast<const float *>(first), n)));
+      return F(mk::pow_ns::sqrt<f32>(__impl_level1::nrm2_fast_packed_f32_neon(reinterpret_cast<const __packed_f32 *>(first), n)));
     }
   }
 #endif
@@ -1202,9 +1205,9 @@ iamax(const T *first, const T *last) noexcept
   if !consteval {
     if constexpr ( ieee754_floating<T> ) {
       if constexpr ( sizeof(T) == 8 ) {
-        return __impl_level1::iamax_packed_f64(reinterpret_cast<const double *>(first), n);
+        return __impl_level1::iamax_packed_f64(reinterpret_cast<const __packed_f64 *>(first), n);
       } else if constexpr ( sizeof(T) == 4 ) {
-        return __impl_level1::iamax_packed_f32(reinterpret_cast<const float *>(first), n);
+        return __impl_level1::iamax_packed_f32(reinterpret_cast<const __packed_f32 *>(first), n);
       }
     }
   }
@@ -1212,9 +1215,9 @@ iamax(const T *first, const T *last) noexcept
   if !consteval {
     if constexpr ( ieee754_floating<T> ) {
       if constexpr ( sizeof(T) == 8 ) {
-        return __impl_level1::iamax_packed_f64_neon(reinterpret_cast<const double *>(first), n);
+        return __impl_level1::iamax_packed_f64_neon(reinterpret_cast<const __packed_f64 *>(first), n);
       } else if constexpr ( sizeof(T) == 4 ) {
-        return __impl_level1::iamax_packed_f32_neon(reinterpret_cast<const float *>(first), n);
+        return __impl_level1::iamax_packed_f32_neon(reinterpret_cast<const __packed_f32 *>(first), n);
       }
     }
   }
@@ -1222,7 +1225,7 @@ iamax(const T *first, const T *last) noexcept
   if !consteval {
     if constexpr ( ieee754_floating<T> ) {
       if constexpr ( sizeof(T) == 4 ) {
-        return __impl_level1::iamax_packed_f32_neon(reinterpret_cast<const float *>(first), n);
+        return __impl_level1::iamax_packed_f32_neon(reinterpret_cast<const __packed_f32 *>(first), n);
       }
     }
   }
@@ -1311,9 +1314,9 @@ dot(const F *__restrict__ x, const F *__restrict__ x_end, const F *__restrict__ 
 #if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
   if !consteval {
     if constexpr ( sizeof(F) == 8 ) {
-      return F(__impl_level1::dot_packed_f64(reinterpret_cast<const double *>(x), reinterpret_cast<const double *>(y), n));
+      return F(__impl_level1::dot_packed_f64(reinterpret_cast<const __packed_f64 *>(x), reinterpret_cast<const __packed_f64 *>(y), n));
     } else if constexpr ( sizeof(F) == 4 ) {
-      return F(__impl_level1::dot_packed_f32(reinterpret_cast<const float *>(x), reinterpret_cast<const float *>(y), n));
+      return F(__impl_level1::dot_packed_f32(reinterpret_cast<const __packed_f32 *>(x), reinterpret_cast<const __packed_f32 *>(y), n));
     }
   }
 #endif
@@ -1504,10 +1507,11 @@ copy(const vec_view<T> &x, vec_view<T> y) noexcept
   copy<T>(x.n, x.data, x.inc, y.data, y.inc);
 }
 
-template<ieee754_floating F>
+__micron_math_precise_begin template<ieee754_floating F>
 [[gnu::flatten]] inline constexpr void
 rotg(F &a, F &b, F &c, F &s) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   const F aa = mk::manip::fabs<F>(a);
   const F ab = mk::manip::fabs<F>(b);
   F sigma;
@@ -1522,12 +1526,16 @@ rotg(F &a, F &b, F &c, F &s) noexcept
     b = F(0);
     return;
   }
-  const F scale = aa + ab;
+  // Normalize before forming either the length or the rotation. The sum
+  // of magnitudes can overflow even when the final length fits, and a
+  // subnormal rounded length can lose the direction of the input.
+  const F scale = aa > ab ? aa : ab;
   const F na = a / scale;
   const F nb = b / scale;
-  const F r = sigma * scale * mk::pow_ns::sqrt<F>(math::fma<F>(na, na, nb * nb));
-  c = a / r;
-  s = b / r;
+  const F unit = sigma * mk::pow_ns::sqrt<F>(math::fma<F>(na, na, nb * nb));
+  const F r = unit * scale;
+  c = na / unit;
+  s = nb / unit;
   F z;
   if ( aa > ab )
     z = s;
@@ -1539,9 +1547,11 @@ rotg(F &a, F &b, F &c, F &s) noexcept
   b = z;
 }
 
-template<ieee754_floating F>
-[[gnu::flatten]] inline constexpr void
-rot(usize n, F *x, ssize_t incx, F *y, ssize_t incy, F c, F s) noexcept
+__micron_math_precise_end
+
+    template<ieee754_floating F>
+    [[gnu::flatten]] inline constexpr void
+    rot(usize n, F *x, ssize_t incx, F *y, ssize_t incy, F c, F s) noexcept
 {
   for ( usize i = 0; i < n; ++i ) {
     F &xi = __impl_level1::ref(x, i, incx);
@@ -1559,16 +1569,24 @@ rot(vec_view<F> x, vec_view<F> y, F c, F s) noexcept
   rot<F>(x.n, x.data, x.inc, y.data, y.inc, c, s);
 }
 
-template<ieee754_floating F>
-[[gnu::flatten]] inline constexpr void
-rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
+#if defined(__FAST_MATH__)
+__micron_math_precise_begin
+#endif
+    template<ieee754_floating F>
+    [[gnu::flatten]] inline constexpr void
+    rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   constexpr F GAM = F(4096);
   constexpr F GAMSQ = GAM * GAM;
   constexpr F RGAMSQ = F(1) / GAMSQ;
 
   F flag, h11 = F(0), h21 = F(0), h12 = F(0), h22 = F(0);
 
+  // An unrepresentable intermediate has no usable rotation. Signal it
+  // explicitly before attempting to rescale an infinity.
+  const auto invalid = [&] { param[0] = F(ieee::qnan_v<f64>()); };
+  if ( !ieee::is_finite(d1) || !ieee::is_finite(d2) || !ieee::is_finite(x1) || !ieee::is_finite(y1) ) return invalid();
   if ( d1 < F(0) ) {
     flag = F(-1);
     d1 = F(0);
@@ -1577,6 +1595,7 @@ rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
   } else {
     const F p2 = d2 * y1;
     if ( p2 == F(0) ) {
+      if ( d2 != F(0) && y1 != F(0) ) return invalid();
       flag = F(-2);
       param[0] = flag;
       return;
@@ -1584,6 +1603,10 @@ rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
     const F p1 = d1 * x1;
     const F q2 = p2 * y1;
     const F q1 = p1 * x1;
+    if ( !ieee::is_finite(q1) || !ieee::is_finite(q2) ) return invalid();
+    // A negative d2 may round q2 to -0. Do not select it as a positive
+    // pivot. The resulting negative d1 could never leave the scaling loop.
+    if ( (!q1 && d1 && x1) || !q2 ) return invalid();
     if ( mk::manip::fabs<F>(q1) > mk::manip::fabs<F>(q2) ) {
       h21 = -y1 / x1;
       h12 = p2 / p1;
@@ -1617,17 +1640,21 @@ rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
       }
     }
 
+    if ( d1 < 0 || !ieee::is_finite(d1) || !ieee::is_finite(d2) || !ieee::is_finite(x1) ) return invalid();
+    // Materialize the implied row entries only once. Subsequent scale
+    // steps must preserve the coefficients already multiplied by GAM.
+    const auto expand = [&] {
+      if ( flag == F(0) ) {
+        h11 = h22 = F(1);
+      } else if ( flag == F(1) ) {
+        h21 = F(-1);
+        h12 = F(1);
+      }
+      flag = F(-1);
+    };
     if ( d1 != F(0) ) {
       while ( (d1 <= RGAMSQ) || (d1 >= GAMSQ) ) {
-        if ( flag == F(0) ) {
-          h11 = F(1);
-          h22 = F(1);
-          flag = F(-1);
-        } else {
-          h21 = F(-1);
-          h12 = F(1);
-          flag = F(-1);
-        }
+        expand();
         if ( d1 <= RGAMSQ ) {
           d1 = d1 * GAMSQ;
           x1 = x1 / GAM;
@@ -1643,15 +1670,7 @@ rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
     }
     if ( d2 != F(0) ) {
       while ( (mk::manip::fabs<F>(d2) <= RGAMSQ) || (mk::manip::fabs<F>(d2) >= GAMSQ) ) {
-        if ( flag == F(0) ) {
-          h11 = F(1);
-          h22 = F(1);
-          flag = F(-1);
-        } else {
-          h21 = F(-1);
-          h12 = F(1);
-          flag = F(-1);
-        }
+        expand();
         if ( mk::manip::fabs<F>(d2) <= RGAMSQ ) {
           d2 = d2 * GAMSQ;
           h21 = h21 / GAM;
@@ -1665,6 +1684,8 @@ rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
     }
   }
 
+  if ( !ieee::is_finite(x1) || !ieee::is_finite(h11) || !ieee::is_finite(h12) || !ieee::is_finite(h21) || !ieee::is_finite(h22) )
+    return invalid();
   if ( flag < F(0) ) {
     param[1] = h11;
     param[2] = h21;
@@ -1679,13 +1700,16 @@ rotmg(F &d1, F &d2, F &x1, F y1, F (&param)[5]) noexcept
   }
   param[0] = flag;
 }
+#if defined(__FAST_MATH__)
+__micron_math_precise_end
+#endif
 
-template<ieee754_floating F>
-[[gnu::flatten]] inline constexpr void
-rotm(usize n, F *x, ssize_t incx, F *y, ssize_t incy, const F (&param)[5]) noexcept
+    template<ieee754_floating F>
+    [[gnu::flatten]] inline constexpr void
+    rotm(usize n, F *x, ssize_t incx, F *y, ssize_t incy, const F (&param)[5]) noexcept
 {
   const F flag = param[0];
-  if ( flag == F(-2) ) return;
+  if ( flag == F(-2) || !ieee::is_finite(flag) ) return;
   F h11, h21, h12, h22;
   if ( flag == F(0) ) {
     h11 = F(1);

@@ -486,6 +486,7 @@ template<__nr_t __nr_Base = 0> struct arm32_syscalls {
     static constexpr __nr_t file_setattr = __nr_Base + 469;
     static constexpr __nr_t listns = __nr_Base + 470;
     static constexpr __nr_t rseq_slice_yield = __nr_Base + 471;
+    static constexpr __nr_t fchroot = __nr_Base + 472;
 
     // private SWIs
     static constexpr __nr_t arm_private_base = __nr_Base + 0x0f0000;
@@ -926,6 +927,7 @@ inline constexpr __nr_t SYS_file_getattr = arm32_eabi::nr::file_getattr;
 inline constexpr __nr_t SYS_file_setattr = arm32_eabi::nr::file_setattr;
 inline constexpr __nr_t SYS_listns = arm32_eabi::nr::listns;
 inline constexpr __nr_t SYS_rseq_slice_yield = arm32_eabi::nr::rseq_slice_yield;
+inline constexpr __nr_t SYS_fchroot = arm32_eabi::nr::fchroot;
 
 // arm private swis
 inline constexpr __nr_t SYS_arm_breakpoint = arm32_eabi::nr::arm_breakpoint;

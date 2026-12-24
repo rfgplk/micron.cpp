@@ -60,7 +60,7 @@ EXPECTED = {
     "algorithm/algorithm.hpp": 0,
     "sort/sort.hpp": 4,
     "hash/hash.hpp": 4,
-    "array.hpp": 6,
+    "array.hpp": 7,  # futex_mutex uses the monotonic clock for timed locks.
     "maps.hpp": 8,
     "trees.hpp": 8,
     "lz.hpp": 8,
@@ -76,9 +76,8 @@ EXPECTED = {
     # measured them -- port/wait.hpp arrived at Phase 4 and rawmap.hpp with it.
     "port/wait.hpp": 3,
     "port/rawmap.hpp": 3,
-    # 8 -> 9 at Phase 5: port.hpp did not include rawmap.hpp, and its banner still claimed "all five
-    # facets" when there were seven. Adding the missing include is the drift.
-    "port/port.hpp": 9,
+    "port/irq.hpp": 1,  # The Linux interrupt mask is a no-op.
+    "port/port.hpp": 10,  # Eight facets plus the syscall interface and arch entry.
 }
 
 

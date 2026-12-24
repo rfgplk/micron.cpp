@@ -48,8 +48,7 @@ public:
   }
 
   // construct T in place
-  struct emplace_tag {
-  };
+  struct emplace_tag { };
 
   template<class... A>
   explicit rb_node(emplace_tag, A &&...a) noexcept(noexcept(T(micron::forward<A>(a)...)))

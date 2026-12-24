@@ -7,10 +7,7 @@
 // abcmalloc's user-facing entries: alloc / query_size / fetch<T> / dealloc, and placement new on
 // top of an abc block.
 //
-// NOTE: abc::freeze() is NOT a free -- it forwards to freeze_sheet(), which mprotects the whole
-// SHEET the pointer lives in read-only (malloc.hpp:287-311). Calling it on a block and then
-// allocating again lands in the frozen sheet and SIGSEGVs on the first write. The deallocator is
-// abc::dealloc().
+// abc::freeze makes the entire sheet read-only. Further allocations use a different sheet.
 //
 // NOTE: the optimization barrier is `byte *volatile p` -- a VOLATILE POINTER -- not `volatile byte
 // *p`, which is a pointer to volatile. The latter is what every sibling here avoids, and it does

@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-// algo_fuzz.hpp — the shared kit behind tests/rigor/fuzz_algo_*.cpp.
+// algo_fuzz.hpp — the shared kit behind tests/fuzz/fuzz_algo_*.cpp.
 //
 // algo_rigor.hpp already supplies naive oracles, 13 pattern generators and the
 // adversarial size table. This adds the three things a FUZZ suite needs on top of that:
@@ -20,7 +20,7 @@
 //     side of every SIMD width under every distribution.
 //   * oracles for the fp:: tier and the few eager entry points ref:: does not cover.
 //
-// Failure convention matches tests/rigor/rigor_snowball_fuzz.cpp: throw a const char*.
+// Failure convention matches tests/fuzz/rigor_snowball_fuzz.cpp: throw a const char*.
 // snowball::fuzzing::check_property catches it and prints the seed and iteration, which is
 // what makes a fuzz failure reproducible. FUZZ_FAIL_IF adds the entry point's own name.
 
@@ -32,9 +32,9 @@
 namespace mtest::fuzz
 {
 
+using mtest::prng;
 using mtest::rigor::kAdversarialSizes;
 using mtest::rigor::kAdversarialSizesCount;
-using mtest::prng;
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // failure reporting
@@ -49,30 +49,29 @@ using mtest::prng;
 // input shapes
 
 enum class shape : u8 {
-  random,             // full-width random
-  random_small,       // small alphabet, so hits are dense
-  two_valued,         // {0,1} only -- every window partially matches
-  periodic,           // a short cell repeated; the KMP worst case
-  run_heavy,          // long runs of one value; the search_n worst case
-  sorted,             //
-  reverse_sorted,     //
-  all_equal,          //
-  alternating,        //
-  sawtooth,           //
-  zeros,              //
-  single_spike,       // exactly one distinguished element
-  near_max,           // saturated at the type's ceiling
-  near_min,           // saturated at the type's floor
-  with_nan,           // float only
-  with_inf,           // float only
-  signed_zero,        // float only: +0 and -0 interleaved, which compare equal but differ in bits
+  random,              // full-width random
+  random_small,        // small alphabet, so hits are dense
+  two_valued,          // {0,1} only -- every window partially matches
+  periodic,            // a short cell repeated; the KMP worst case
+  run_heavy,           // long runs of one value; the search_n worst case
+  sorted,              //
+  reverse_sorted,      //
+  all_equal,           //
+  alternating,         //
+  sawtooth,            //
+  zeros,               //
+  single_spike,        // exactly one distinguished element
+  near_max,            // saturated at the type's ceiling
+  near_min,            // saturated at the type's floor
+  with_nan,            // float only
+  with_inf,            // float only
+  signed_zero,         // float only: +0 and -0 interleaved, which compare equal but differ in bits
 };
 
-inline constexpr shape kShapes[] = { shape::random,     shape::random_small, shape::two_valued,   shape::periodic,
-                                    shape::run_heavy,  shape::sorted,       shape::reverse_sorted, shape::all_equal,
-                                    shape::alternating, shape::sawtooth,    shape::zeros,        shape::single_spike,
-                                    shape::near_max,   shape::near_min,     shape::with_nan,     shape::with_inf,
-                                    shape::signed_zero };
+inline constexpr shape kShapes[]
+    = { shape::random,         shape::random_small, shape::two_valued,  shape::periodic, shape::run_heavy,  shape::sorted,
+        shape::reverse_sorted, shape::all_equal,    shape::alternating, shape::sawtooth, shape::zeros,      shape::single_spike,
+        shape::near_max,       shape::near_min,     shape::with_nan,    shape::with_inf, shape::signed_zero };
 inline constexpr usize kShapeCount = sizeof(kShapes) / sizeof(kShapes[0]);
 
 inline const char *
@@ -170,7 +169,7 @@ bits_equal(const T *a, const T *b, usize n) noexcept
 // range cannot be differentially tested in such a build.
 //
 // So the algorithms are still CALLED on NaN input either way (crash and UB coverage is
-// unaffected), and only the comparison assertions are withheld. tests/rigor/fuzz_algo.duck
+// unaffected), and only the comparison assertions are withheld. duckfiles/fuzz_algo.duck
 // builds one cell at -O2, where __FINITE_MATH_ONLY__ is 0 and the full NaN contract IS asserted
 // -- that is the cell which proves the f64 scan is not a bitwise lane compare.
 //

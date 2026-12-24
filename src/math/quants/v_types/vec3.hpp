@@ -432,7 +432,7 @@ struct alignas(micron::math::vec_align_v<T, 3>) vector_3 {
   constexpr vector_3<T>
   sign() const
   {
-    return { static_cast<T>(isign(x)), static_cast<T>(isign(y)), static_cast<T>(isign(z)) };
+    return { static_cast<T>(math::isign(x)), static_cast<T>(math::isign(y)), static_cast<T>(math::isign(z)) };
   }
 
   constexpr vector_3<T>

@@ -1,0 +1,47 @@
+Micron barebones
+================
+
+Use a full Git checkout, Python 3.10 or later and a recent GCC or Clang
+with C++23 support. Run all commands from the repository root.
+
+    python3 scripts/provision_externals.py
+    sh scripts/bootstap_duck.sh
+    bin/duck batch duckfiles/build.duck
+    bin/duck batch duckfiles/test.duck
+
+The provisioning step copies pinned nanoflags and bbench headers, the
+bbench executable and the Vulkan registry from Git history. It preserves
+your existing files. Shallow checkouts may need the git fetch command
+printed by the script. The bootstrap script also runs provisioning when
+the header trees are missing. Duck runs on Linux and needs its file and
+process APIs. Bootstrap extracts hosted headers at 488a900d into a temporary
+directory under bin/ and removes them after compiling the driver. This
+works offline when both pinned revisions are available locally.
+
+For a source-tree build add the repository root to the include path and
+use #include <micron/...>. The micron symlink resolves to src. Keep
+external/ alongside src/. Duck creates build products in bin/.
+
+    bin/duck test tests/rigor/vector.cpp -i . -i src -i tests --timeout 120
+    bin/duck build examples/array.cpp -k --start ./start -i . -i src
+
+For a kernel object or a linked board image, run the following from the
+checkout root. The module example needs kernel development headers. The
+board demo uses QEMU system emulation.
+
+    sh scripts/check_kernel_object.sh bin/duck
+    make -C examples/kernel_module
+    make -C examples/metal ARCH=amd64 check run
+
+Use bin/duck batch duckfiles/verify_compile_barebones.duck for the extended
+matrix. Run it in order because some link steps use earlier object files.
+
+For freestanding Linux use -k, or -ke for the exception runtime. Pass
+--start ./start and -i . together to use this checkout's CRT and headers.
+For system installs see scripts/install_local.py and scripts/install_start.py.
+Their default destinations require root.
+
+The cross builds use the ARMv7-A and AArch64 GNU toolchains under
+/usr/gcc-linaro and /usr/gcc-linaro-aarch64. Cross execution uses QEMU
+user-mode emulation. Hosted i386 needs multilib. WebAssembly tests use
+Clang, LLD and Node.js. See tests/README.md for the Duck suite index.

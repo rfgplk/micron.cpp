@@ -29,13 +29,15 @@ enum class align_val_t : __SIZE_TYPE__;
 };
 #if !defined(__micron_sanitizer_owns_heap)
 
+// Replaceable allocation functions cannot be inline. ELF weak definitions coalesce across TUs;
+// retain keeps the complete replacement family available to foreign allocation callers.
 // A hosted allocator interposer must see the matching replaceable new/delete pair. When the
 // standard backend is libc, inlining only delete turns Valgrind's new allocation into a direct
 // free and defeats that pairing. The abc-native path keeps its normal optimizer visibility.
-#if !defined(__micron_abcmalloc_std_backend)
-#define __MICRON_ALLOC_INTERPOSE __attribute__((noinline))
+#if !defined(__micron_abcmalloc_std_backend) && !defined(__micron_wasmalloc_backend)
+#define __MICRON_ALLOC_INTERPOSE __attribute__((weak, used, retain, noinline))
 #else
-#define __MICRON_ALLOC_INTERPOSE
+#define __MICRON_ALLOC_INTERPOSE __attribute__((weak, used, retain))
 #endif
 
 // §17.6.3 — scalar new/delete
@@ -99,9 +101,6 @@ operator delete[](void *ptr, usize size) noexcept
 
 // §17.6.3 — aligned scalar/array new and delete
 //
-// micron::__alloc_aligned routes to the plain allocator when alignment <= micron::__native_alignment
-// and to a shifted aligned-pointer scheme above it -- see allocation/__internal.hpp
-//
 // NOTE: std::align_val_t is declared, not defined, at the top of this file
 
 namespace micron
@@ -111,6 +110,7 @@ namespace __aligned_new
 [[nodiscard, gnu::always_inline]] inline void *
 __do_alloc(usize size, usize align)
 {
+  if ( align == 0 || (align & (align - 1)) != 0 || size > static_cast<usize>(-1) - (align - 1) ) return nullptr;
   const usize padded = (size + align - 1) & ~(align - 1);
   return micron::__alloc_aligned(align, padded ? padded : align);
 }
@@ -118,10 +118,6 @@ __do_alloc(usize size, usize align)
 [[gnu::always_inline]] inline void
 __do_free(void *ptr, usize align)
 {
-  // WARNING: the bound is micron::__native_alignment, NOT a literal 32 -- under MICRON_ABC_REDZONE
-  // it is 16 and on the barebones tier it is 16, so a 32-aligned new took the prefix path while
-  // this took the raw one and the block start was never released. __free_aligned owns that pairing
-  // now, so the predicate cannot drift away from the one __alloc_aligned routed on.
   micron::__free_aligned(ptr, align);
 }
 };      // namespace __aligned_new

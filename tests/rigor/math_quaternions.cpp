@@ -37,6 +37,35 @@ main()
 {
   print("=== QUATERNIONS ===");
 
+  test_case("finite quaternion normalization, inverses and rotations survive extreme scales");
+  {
+    for ( const f64 scale : { 0x1p-800, 0x1p800 } ) {
+      const qq sample{ 3 * scale, 0, 0, 4 * scale };
+      require_true(near(quaternions::norm(sample) / scale, 5));
+      require_true(near_q(sample.normalized(), { .6, 0, 0, .8 }));
+      const auto inv = quaternions::inverse(sample);
+      require_true(near(inv.x * scale, -.12) && near(inv.w * scale, .16));
+      require_true(near_q(quaternions::multiply(sample, inv), qq::identity()));
+    }
+    constexpr f64 tiny = 0x1p-1074;
+    require_true(near_q(qq{ tiny, 0, 0, 0 }.normalized(), { 1, 0, 0, 0 }));
+    const auto turn = quaternions::from_axis_angle<f64>(0., 0., tiny, 1.);
+    require_true(near_q(turn, quaternions::z_quat<f64>(1.)));
+    const auto split = quaternions::to_axis_angle(qq{ 0, tiny, 0, tiny });
+    require_true(near(split.axis.y, 1.) && near(split.angle, 1.5707963267948966));
+    const auto align = quaternions::from_two_vectors(v3{ tiny, 0, 0 }, v3{ 0, tiny, 0 });
+    require_true(near_q(align, quaternions::z_quat<f64>(1.5707963267948966)));
+    for ( usize count = 0; count <= 13; ++count ) {
+      qq batch[14]{};
+      for ( usize i = 0; i < 14; ++i ) batch[i] = { i % 2 ? tiny : 0x1p800, 0, 0, 0 };
+      const auto guard = batch[count];
+      quaternions::batched_normalize(batch, batch, count);
+      for ( usize i = 0; i < count; ++i ) require_true(near_q(batch[i], { 1, 0, 0, 0 }));
+      require_true(batch[count].x == guard.x);
+    }
+  }
+  end_test_case();
+
   test_case("identity is the multiplicative identity");
   {
     auto i = quaternions::identity<f64>();
@@ -349,22 +378,14 @@ main()
 
   test_case("algebra: degenerate inputs propagate NaN rather than silent identity");
   {
-    // -Ofast (-ffinite-math-only) forbids the compiler from emitting branches
-    // that distinguish NaN from finite values, so we inspect the bit pattern
-    // directly: the qnan_v sentinel has the IEEE-754 NaN exponent (all ones).
-    auto is_nan_bits = [](f64 v) -> bool {
-      auto u = math::ieee::to_bits<f64>(v);
-      using T = math::ieee::traits<f64>;
-      return ((u & T::exp_mask) == T::exp_mask) && ((u & T::mant_mask) != 0);
-    };
     qq zero{ 0.0, 0.0, 0.0, 0.0 };
     auto inv_zero = quaternions::inverse(zero);
-    require_true(is_nan_bits(inv_zero.x));
-    require_true(is_nan_bits(inv_zero.y));
-    require_true(is_nan_bits(inv_zero.z));
-    require_true(is_nan_bits(inv_zero.w));
+    require_true(math::ieee::is_nan(inv_zero.x));
+    require_true(math::ieee::is_nan(inv_zero.y));
+    require_true(math::ieee::is_nan(inv_zero.z));
+    require_true(math::ieee::is_nan(inv_zero.w));
     auto norm_zero = zero.normalized();
-    require_true(is_nan_bits(norm_zero.w));
+    require_true(math::ieee::is_nan(norm_zero.w));
     require_true(!zero.is_normalized());
   }
   end_test_case();

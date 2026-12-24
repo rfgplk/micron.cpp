@@ -1,0 +1,22 @@
+# Hosted allocator checks.
+test tests/rigor/abcmalloc_huge_boundary.cpp -i . -i src -i tests -o bin/abc/x64 --timeout 300
+test tests/rigor/abcmalloc_cache_grants.cpp --std c++23 -i . -i src -i tests -o bin/abc/x64 --timeout 300
+test tests/rigor/abcmalloc_cache_grants.cpp --std c++23 --def MICRON_ABC_REDZONE=true -i . -i src -i tests -o bin/abc/cache_rz --timeout 300
+test tests/rigor/abcmalloc_cache_grants.cpp --std c++23 --def MICRON_ABC_PERSISTENT -i . -i src -i tests -o bin/abc/cache_persistent --timeout 300
+test tests/rigor/abcmalloc.cpp -i . -i src -i tests -o bin/abc/x64 --timeout 300
+test tests/rigor/abcmalloc_realloc.cpp -i . -i src -i tests -o bin/abc/x64 --timeout 300
+test tests/rigor/abcmalloc_core_allocators.cpp -i . -i src -i tests -o bin/abc/x64 --timeout 300
+test tests/rigor/abcmalloc_c_aligned.cpp -i . -i src -i tests -o bin/abc/x64 --timeout 300
+test tests/rigor/abcmalloc_persistent.cpp --def MICRON_ABC_PERSISTENT -i . -i src -i tests -o bin/abc/persistent --timeout 300
+test tests/rigor/abcmalloc_huge_boundary.cpp --arm -s -i . -i src -i tests -o bin/abc/arm32 --timeout 300
+test tests/rigor/abcmalloc_cache_grants.cpp --std c++23 --arm -s -i . -i src -i tests -o bin/abc/arm32 --timeout 300
+test tests/rigor/abcmalloc_core_allocators.cpp --arm -s -i . -i src -i tests -o bin/abc/arm32 --timeout 300
+test tests/rigor/abcmalloc_c_aligned.cpp --arm -s -i . -i src -i tests -o bin/abc/arm32 --timeout 300
+test tests/rigor/abcmalloc_huge_boundary.cpp --arm64 -s -i . -i src -i tests -o bin/abc/arm64 --timeout 300
+test tests/rigor/abcmalloc_cache_grants.cpp --std c++23 --arm64 -s -i . -i src -i tests -o bin/abc/arm64 --timeout 300
+test tests/rigor/abcmalloc_core_allocators.cpp --arm64 -s -i . -i src -i tests -o bin/abc/arm64 --timeout 300
+test tests/rigor/abcmalloc_c_aligned.cpp --arm64 -s -i . -i src -i tests -o bin/abc/arm64 --timeout 300
+test tests/rigor/abcmalloc_align_predicate.cpp -i . -i src -i tests -o bin/abc/alignpred --timeout 300
+test tests/rigor/abcmalloc_align_predicate.cpp --def MICRON_ABC_REDZONE=true -i . -i src -i tests -o bin/abc/alignpred_rz --timeout 300
+test tests/rigor/abcmalloc_align_predicate.cpp --def MICRON_ABC_REDZONE=true -O2 -i . -i src -i tests -o bin/abc/alignpred_rz_o2 --timeout 300
+test tests/rigor/abcmalloc_align_predicate.cpp --arm64 -s --def MICRON_ABC_REDZONE=true -i . -i src -i tests -o bin/abc/alignpred_rz_arm64 --timeout 300

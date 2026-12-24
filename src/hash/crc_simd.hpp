@@ -18,7 +18,7 @@
 //  .. __micron_crc32_clmul reflected crc32 fold; hard requires SSE4.1
 // NOTE: apparently every x86 part that has PCLMUL (>Westmere) also has SSE4.1, so this never actually excludes a real
 // CPU
-#if defined(__micron_arch_x86_any) && defined(__micron_x86_pclmul)
+#if defined(__micron_x86_sse2) && defined(__micron_x86_pclmul)
 #define __micron_crc_clmul 1
 #if defined(__micron_x86_sse4_1)
 #define __micron_crc32_clmul 1

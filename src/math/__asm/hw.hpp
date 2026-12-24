@@ -10,6 +10,9 @@
 #include "../../simd/aliases.hpp"
 #include "../../simd/intrin.hpp"
 #include "../../types.hpp"
+#if defined(__micron_arch_wasm_any)
+#include "../../bits/wasm/math/real.hpp"
+#endif
 
 namespace micron
 {
@@ -100,7 +103,16 @@ sqrt_ss(f32 x) noexcept
   }
 #if defined(__micron_arch_x86_any) && defined(__micron_x86_sse)
   f32 r;
+  // Keep scalar square roots in AVX code from forcing a transition to legacy SSE.
+#if defined(__micron_x86_avx)
+  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(x));
+#else
   __asm__("sqrtss %1, %0" : "=x"(r) : "x"(x));
+#endif
+  return r;
+#elif defined(__micron_arch_x86_any) && defined(__FLT_EVAL_METHOD__) && __FLT_EVAL_METHOD__ == 2
+  f32 r;
+  __asm__("fsqrt" : "=t"(r) : "0"(x));
   return r;
 #elif defined(__micron_arch_x86_any) && defined(__FLT_EVAL_METHOD__) && __FLT_EVAL_METHOD__ == 2
   f32 r;
@@ -132,7 +144,16 @@ sqrt_sd(f64 x) noexcept
   }
 #if defined(__micron_arch_x86_any) && defined(__micron_x86_sse2)
   f64 r;
+#if defined(__micron_x86_avx)
+  __asm__("vsqrtsd %1, %1, %0" : "=x"(r) : "x"(x));
+#else
   __asm__("sqrtsd %1, %0" : "=x"(r) : "x"(x));
+#endif
+  return r;
+#elif defined(__micron_arch_x86_any) && defined(__FLT_EVAL_METHOD__) && __FLT_EVAL_METHOD__ == 2
+  // same as sqrt_ss
+  f64 r;
+  __asm__("fsqrt" : "=t"(r) : "0"(x));
   return r;
 #elif defined(__micron_arch_x86_any) && defined(__FLT_EVAL_METHOD__) && __FLT_EVAL_METHOD__ == 2
   // same as sqrt_ss
@@ -157,6 +178,9 @@ template<typename F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 sqrt(F x) noexcept
 {
+#if defined(__micron_arch_wasm_any)
+  if constexpr ( sizeof(F) == 16 ) return micron::wasm::math::sqrt(x);
+#endif
   if constexpr ( sizeof(F) == sizeof(f32) )
     return F(sqrt_ss(f32(x)));
   else
@@ -244,6 +268,9 @@ template<typename F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 fmadd(F a, F b, F c) noexcept
 {
+#if defined(__micron_arch_wasm_any)
+  if constexpr ( sizeof(F) == 16 ) return micron::wasm::math::fma(a, b, c);
+#endif
   if constexpr ( sizeof(F) == sizeof(f32) )
     return F(fmadd_ss(f32(a), f32(b), f32(c)));
   else

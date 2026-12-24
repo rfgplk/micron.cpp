@@ -1,0 +1,4 @@
+# Hosted core regressions.
+test tests/core/syscall.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/core
+test tests/core/cstrings.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/core
+test tests/core/resources.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/core

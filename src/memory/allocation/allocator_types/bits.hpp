@@ -11,6 +11,9 @@
 #include "../../../memory/addr.hpp"
 #include "../../../port/pages.hpp"
 #include "../../../types.hpp"
+#if defined(__micron_arch_wasm32)
+#include "../wasmalloc/allocator.hpp"
+#endif
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // low-level allocator adapters
@@ -27,7 +30,7 @@ namespace micron
 // code path across both allocators, so the (K) build exercises the arm the hosted build exercises.
 // The #else below is the LIBC arm and is hosted-only; __internal.hpp #errors before it on a
 // freestanding build.
-#if defined(__micron_abcmalloc_present) || defined(__micron_bb_alloc)
+#if defined(__micron_abcmalloc_present) || defined(__micron_bb_alloc) || defined(__micron_wasmalloc_backend)
 template<typename T> struct abc_allocator {
   // difference between allocate and umanaged_* calls is that allocate pulls memory from the allocator, while unmanaged
   // pulls pages from the kernel directly, for when you need to manage memory yourself
@@ -48,19 +51,19 @@ template<typename T> struct abc_allocator {
   {
     if ( ptr == nullptr ) [[unlikely]]
       return;
-    return abc::__abc_allocator<byte>::dealloc(ptr, sz);
+    return abc::__abc_allocator<byte>::dealloc(reinterpret_cast<byte *>(ptr), sz);
   }
 
   static void
   dealloc(T *ptr)
   {
-    abc::__abc_allocator<byte>::dealloc(ptr);
+    abc::__abc_allocator<byte>::dealloc(reinterpret_cast<byte *>(ptr));
   }
 
   static void
   dealloc_aligned(T *ptr, usize alignment)
   {
-    abc::__abc_allocator<byte>::dealloc_aligned(ptr, alignment);
+    abc::__abc_allocator<byte>::dealloc_aligned(reinterpret_cast<byte *>(ptr), alignment);
   }
 
   static T *
@@ -74,7 +77,7 @@ template<typename T> struct abc_allocator {
   {
     if ( ptr == nullptr ) [[unlikely]]
       return;
-    return abc::__abc_allocator<byte>::dealloc(ptr, sz);
+    return abc::__abc_allocator<byte>::dealloc(reinterpret_cast<byte *>(ptr), sz);
   }
 
   // unmanaged_* means "pages straight from the OS, you manage them" -- deliberately NOT the
@@ -86,6 +89,8 @@ template<typename T> struct abc_allocator {
   {
 #if defined(__micron_bb_alloc)
     return reinterpret_cast<T *>(micron::port::page_alloc(sz).ptr);
+#elif defined(__micron_arch_wasm32)
+    return reinterpret_cast<T *>(abc::__abc_allocator<byte>::calloc(sz).ptr);
 #else
     return reinterpret_cast<T *>(micron::sys_allocator<byte>::alloc(sz));
 #endif
@@ -98,8 +103,10 @@ template<typename T> struct abc_allocator {
       return;
 #if defined(__micron_bb_alloc)
     micron::port::page_free(micron::port::page_span{ reinterpret_cast<addr_t *>(ptr), sz });
+#elif defined(__micron_arch_wasm32)
+    abc::__abc_allocator<byte>::dealloc(reinterpret_cast<byte *>(ptr), sz);
 #else
-    return micron::sys_allocator<byte>::dealloc(ptr, sz);
+    return micron::sys_allocator<byte>::dealloc(reinterpret_cast<byte *>(ptr), sz);
 #endif
   }
 };

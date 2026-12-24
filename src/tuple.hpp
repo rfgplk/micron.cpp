@@ -246,7 +246,7 @@ template<typename T, typename F> struct pair {
 
   template<typename K, typename L>
     requires(micron::is_constructible_v<T, K &&> and micron::is_constructible_v<F, L &&>)
-  constexpr pair(K &&x, L &&y) : a(micron::forward<K>(x)), b(micron::forward<L>(y))
+  constexpr pair(K &&x, L &&y) : a(static_cast<T>(micron::forward<K>(x))), b(static_cast<F>(micron::forward<L>(y)))
   {
   }
 
@@ -531,21 +531,17 @@ template<typename T> struct tuple_size;
 
 template<typename T>
   requires requires { typename tuple_size<T>::type; }
-struct tuple_size<const T>: micron::integral_constant<size_t, tuple_size<T>::value> {
-};
+struct tuple_size<const T>: micron::integral_constant<size_t, tuple_size<T>::value> { };
 
 template<typename T>
   requires requires { typename tuple_size<T>::type; }
-struct tuple_size<volatile T>: micron::integral_constant<size_t, tuple_size<T>::value> {
-};
+struct tuple_size<volatile T>: micron::integral_constant<size_t, tuple_size<T>::value> { };
 
 template<typename T>
   requires requires { typename tuple_size<T>::type; }
-struct tuple_size<const volatile T>: micron::integral_constant<size_t, tuple_size<T>::value> {
-};
+struct tuple_size<const volatile T>: micron::integral_constant<size_t, tuple_size<T>::value> { };
 
-template<typename... Ts> struct tuple_size<tuple<Ts...>>: micron::integral_constant<size_t, sizeof...(Ts)> {
-};
+template<typename... Ts> struct tuple_size<tuple<Ts...>>: micron::integral_constant<size_t, sizeof...(Ts)> { };
 
 template<typename T> inline constexpr size_t tuple_size_v = tuple_size<T>::value;
 
@@ -563,8 +559,7 @@ template<size_t I, typename T> struct tuple_element<I, const volatile T> {
   using type = micron::add_cv_t<typename tuple_element<I, T>::type>;
 };
 
-template<size_t I, typename Head, typename... Tail> struct tuple_element<I, tuple<Head, Tail...>>: tuple_element<I - 1, tuple<Tail...>> {
-};
+template<size_t I, typename Head, typename... Tail> struct tuple_element<I, tuple<Head, Tail...>>: tuple_element<I - 1, tuple<Tail...>> { };
 
 template<typename Head, typename... Tail> struct tuple_element<0, tuple<Head, Tail...>> {
   using type = Head;
@@ -608,17 +603,14 @@ namespace impl
 {
 template<typename T, typename... Ts> struct type_index;
 
-template<typename T, typename... Ts> struct type_index<T, T, Ts...>: micron::integral_constant<size_t, 0> {
-};
+template<typename T, typename... Ts> struct type_index<T, T, Ts...>: micron::integral_constant<size_t, 0> { };
 
 template<typename T, typename U, typename... Ts>
-struct type_index<T, U, Ts...>: micron::integral_constant<size_t, 1 + type_index<T, Ts...>::value> {
-};
+struct type_index<T, U, Ts...>: micron::integral_constant<size_t, 1 + type_index<T, Ts...>::value> { };
 
 template<typename T, typename... Ts> inline constexpr size_t type_index_v = type_index<T, Ts...>::value;
 
-template<typename T, typename... Ts> struct count_type: micron::integral_constant<size_t, (micron::is_same_v<T, Ts> + ...)> {
-};
+template<typename T, typename... Ts> struct count_type: micron::integral_constant<size_t, (micron::is_same_v<T, Ts> + ...)> { };
 
 template<typename T, typename... Ts> inline constexpr size_t count_type_v = count_type<T, Ts...>::value;
 }      // namespace impl
@@ -702,8 +694,7 @@ template<typename... Ts> struct tuple_cat_result<tuple<Ts...>> {
 };
 
 template<typename... Ts, typename... Us, typename... Rest>
-struct tuple_cat_result<tuple<Ts...>, tuple<Us...>, Rest...>: tuple_cat_result<tuple<Ts..., Us...>, Rest...> {
-};
+struct tuple_cat_result<tuple<Ts...>, tuple<Us...>, Rest...>: tuple_cat_result<tuple<Ts..., Us...>, Rest...> { };
 
 template<typename... Tps> using tuple_cat_result_t = typename tuple_cat_result<micron::remove_cvref_t<Tps>...>::type;
 

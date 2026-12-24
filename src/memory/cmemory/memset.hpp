@@ -93,7 +93,7 @@ template<typename T>
 __typeset_dispatch(byte *restrict d, const T in, const u64 cnt) noexcept
 {
   if constexpr ( sizeof(T) == 1 ) {
-    return __memset_bytes(d, static_cast<byte>(*reinterpret_cast<const unsigned char *>(&in)), cnt);
+    return __memset_bytes(d, static_cast<byte>(*reinterpret_cast<const unsigned char *>(__builtin_addressof(in))), cnt);
   } else if constexpr ( sizeof(T) == 2 ) {
     u16 v;
     __builtin_memcpy(&v, &in, 2);
@@ -135,7 +135,7 @@ template<typename F>
 F &
 rmemset(F &s, const byte in, const u64 cnt) noexcept
 {
-  __memset_bytes(reinterpret_cast<byte *>(&s), in, cnt);
+  __memset_bytes(reinterpret_cast<byte *>(__builtin_addressof(s)), in, cnt);
   return s;
 };
 
@@ -189,7 +189,7 @@ template<u64 M, typename F>
 F &
 rcmemset(F &s, const byte in) noexcept
 {
-  __memset_bytes(reinterpret_cast<byte *>(&s), in, M);
+  __memset_bytes(reinterpret_cast<byte *>(__builtin_addressof(s)), in, M);
   return s;
 };
 
@@ -217,7 +217,7 @@ template<u64 M, typename F>
 F &
 rscmemset(F &s, const byte in) noexcept
 {
-  volatile byte *src = reinterpret_cast<volatile byte *>(&s);
+  volatile byte *src = reinterpret_cast<volatile byte *>(__builtin_addressof(s));
   if constexpr ( M % 4 == 0 )
     for ( u64 n = 0; n < M; n += 4 ) {
       src[n] = (in);
@@ -239,51 +239,32 @@ template<typename F>
 inline F *
 memset_8b(F *src, int in) noexcept
 {
-  umax_t val = broadcast_byte(static_cast<byte>(in));
-  u64 *mem = reinterpret_cast<u64 *>(src);
-  mem[0] = val;
-  return reinterpret_cast<F *>(src);
+  __memset_bytes(reinterpret_cast<byte *>(src), static_cast<byte>(in), 8);
+  return src;
 };
 
 template<typename F>
 inline F *
 memset_16b(F *src, int in) noexcept
 {
-  umax_t val = broadcast_byte(static_cast<byte>(in));
-  u64 *mem = reinterpret_cast<u64 *>(src);
-  mem[0] = val;
-  mem[1] = val;
-  return reinterpret_cast<F *>(src);
+  __memset_bytes(reinterpret_cast<byte *>(src), static_cast<byte>(in), 16);
+  return src;
 };
 
 template<typename F>
 inline F *
 memset_32b(F *src, int in) noexcept
 {
-  umax_t val = broadcast_byte(static_cast<byte>(in));
-  u64 *mem = reinterpret_cast<u64 *>(src);
-  mem[0] = val;
-  mem[1] = val;
-  mem[2] = val;
-  mem[3] = val;
-  return reinterpret_cast<F *>(src);
+  __memset_bytes(reinterpret_cast<byte *>(src), static_cast<byte>(in), 32);
+  return src;
 };
 
 template<typename F>
 inline F *
 memset_64b(F *src, int in) noexcept
 {
-  umax_t val = broadcast_byte(static_cast<byte>(in));
-  u64 *mem = reinterpret_cast<u64 *>(src);
-  mem[0] = val;
-  mem[1] = val;
-  mem[2] = val;
-  mem[3] = val;
-  mem[4] = val;
-  mem[5] = val;
-  mem[6] = val;
-  mem[7] = val;
-  return reinterpret_cast<F *>(src);
+  __memset_bytes(reinterpret_cast<byte *>(src), static_cast<byte>(in), 64);
+  return src;
 };
 
 // SAFE MEMSET WITH NULLPTR AND ALIGNMENT CHECKING - RUNTIME COUNT
@@ -305,9 +286,9 @@ template<typename F, u64 alignment = alignof(F)>
 bool
 rsmemset(F &s, const byte in, const u64 cnt) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
-  __memset_bytes(reinterpret_cast<byte *>(&s), in, cnt);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_address(__builtin_addressof(s), cnt) ) return false;
+  __memset_bytes(reinterpret_cast<byte *>(__builtin_addressof(s)), in, cnt);
   return true;
 };
 
@@ -328,10 +309,10 @@ template<u64 M, typename F, u64 alignment = alignof(F)>
 bool
 rscmemset_safe(F &s, const byte in) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, M) ) return false;
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_address(__builtin_addressof(s), M) ) return false;
 
-  byte *src = reinterpret_cast<byte *>(&s);
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   if constexpr ( M % 4 == 0 )
     for ( u64 n = 0; n < M; n += 4 ) {
       src[n] = (in);
@@ -371,7 +352,7 @@ template<typename F>
 F &
 rbyteset(F &s, const byte in, const u64 cnt) noexcept
 {
-  __memset_bytes(reinterpret_cast<byte *>(&s), in, cnt);
+  __memset_bytes(reinterpret_cast<byte *>(__builtin_addressof(s)), in, cnt);
   return s;
 };
 
@@ -393,11 +374,8 @@ cbyteset(F *s, const byte in) noexcept
     __memset_bytes(reinterpret_cast<byte *>(s), in, N);
     return s;
   }
-  if constexpr ( micron::is_integral_v<F> ) {
-    u64 pat = 0;
-    if ( in != static_cast<byte>(0) )
-      for ( u64 b = 0; b < sizeof(F) && b < 8; ++b ) pat = (pat << 8) | static_cast<u64>(in);
-    for ( u64 i = 0; i < N / sizeof(F); ++i ) s[i] = static_cast<F>(pat);
+  if constexpr ( micron::is_trivially_copyable_v<F> && !micron::is_pointer_v<F> && !micron::is_array_v<F> ) {
+    __ct_memory::write(s, N, [in](u64) { return in; });
   } else {
     for ( u64 i = 0; i < N / sizeof(F); ++i ) s[i] = F{};
   }
@@ -417,7 +395,7 @@ template<u64 N, typename F>
 F &
 rcbyteset(F &s, const byte in) noexcept
 {
-  __memset_bytes(reinterpret_cast<byte *>(&s), in, N);
+  __memset_bytes(reinterpret_cast<byte *>(__builtin_addressof(s)), in, N);
   return s;
 };
 
@@ -461,7 +439,7 @@ template<u64 N, typename F>
 F &
 rscbyteset(F &s, const byte in) noexcept
 {
-  volatile byte *src = reinterpret_cast<volatile byte *>(&s);
+  volatile byte *src = reinterpret_cast<volatile byte *>(__builtin_addressof(s));
   if constexpr ( N % 4 == 0 )
     for ( u64 n = 0; n < N; n += 4 ) {
       src[n] = in;
@@ -516,10 +494,8 @@ template<typename F>
 inline F *
 byteset_8b(F *src, byte in) noexcept
 {
-  umax_t val = broadcast_byte(static_cast<byte>(in));
-  u64 *mem = reinterpret_cast<u64 *>(src);
-  mem[0] = val;
-  return reinterpret_cast<F *>(src);
+  __memset_bytes(reinterpret_cast<byte *>(src), static_cast<byte>(in), 8);
+  return src;
 };
 
 // MANUALLY UNROLLED BYTESET ALIAS - 8 BYTES
@@ -535,11 +511,8 @@ template<typename F>
 inline F *
 byteset_16b(F *src, byte in) noexcept
 {
-  umax_t val = broadcast_byte(static_cast<byte>(in));
-  u64 *mem = reinterpret_cast<u64 *>(src);
-  mem[0] = val;
-  mem[1] = val;
-  return reinterpret_cast<F *>(src);
+  __memset_bytes(reinterpret_cast<byte *>(src), static_cast<byte>(in), 16);
+  return src;
 };
 
 // MANUALLY UNROLLED BYTESET ALIAS - 16 BYTES
@@ -555,13 +528,8 @@ template<typename F>
 inline F *
 byteset_32b(F *src, byte in) noexcept
 {
-  umax_t val = broadcast_byte(static_cast<byte>(in));
-  u64 *mem = reinterpret_cast<u64 *>(src);
-  mem[0] = val;
-  mem[1] = val;
-  mem[2] = val;
-  mem[3] = val;
-  return reinterpret_cast<F *>(src);
+  __memset_bytes(reinterpret_cast<byte *>(src), static_cast<byte>(in), 32);
+  return src;
 };
 
 // MANUALLY UNROLLED BYTESET ALIAS - 32 BYTES
@@ -577,17 +545,8 @@ template<typename F>
 inline F *
 byteset_64b(F *src, byte in) noexcept
 {
-  umax_t val = broadcast_byte(static_cast<byte>(in));
-  u64 *mem = reinterpret_cast<u64 *>(src);
-  mem[0] = val;
-  mem[1] = val;
-  mem[2] = val;
-  mem[3] = val;
-  mem[4] = val;
-  mem[5] = val;
-  mem[6] = val;
-  mem[7] = val;
-  return reinterpret_cast<F *>(src);
+  __memset_bytes(reinterpret_cast<byte *>(src), static_cast<byte>(in), 64);
+  return src;
 };
 
 // MANUALLY UNROLLED BYTESET ALIAS - 64 BYTES
@@ -636,10 +595,10 @@ template<typename F, u64 alignment = 1>
 bool
 rsbyteset(F &s, const byte in, const u64 cnt) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_address(__builtin_addressof(s), cnt) ) return false;
 
-  byte *src = reinterpret_cast<byte *>(&s);
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
       src[n] = in;
@@ -696,10 +655,10 @@ template<u64 N, typename F, u64 alignment = 1>
 bool
 rscbyteset_safe(F &s, const byte in) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, N) ) return false;
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_address(__builtin_addressof(s), N) ) return false;
 
-  byte *src = reinterpret_cast<byte *>(&s);
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   if constexpr ( N % 4 == 0 )
     for ( u64 n = 0; n < N; n += 4 ) {
       src[n] = in;
@@ -736,10 +695,10 @@ constexpr F &
 cbzero(F &_src) noexcept
 {
   if !consteval {
-    __memset_bytes(reinterpret_cast<byte *>(&_src), static_cast<byte>(0), M);
+    __memset_bytes(reinterpret_cast<byte *>(__builtin_addressof(_src)), static_cast<byte>(0), M);
     return _src;
   }
-  byte *src = reinterpret_cast<byte *>(&_src);
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(_src));
   for ( u64 n = 0; n < M; n++ ) src[n] = 0x0;
   return _src;
 };
@@ -765,7 +724,7 @@ template<u64 M, typename F>
 constexpr F &
 scbzero(F &_src) noexcept
 {
-  volatile byte *src = reinterpret_cast<volatile byte *>(&_src);
+  volatile byte *src = reinterpret_cast<volatile byte *>(__builtin_addressof(_src));
   for ( u64 n = 0; n < M; n++ ) src[n] = 0x0;
   __mem_barrier();
   return _src;
@@ -801,7 +760,7 @@ template<typename T, typename F>
 F &
 rtypeset(F &s, const T in, const u64 cnt) noexcept
 {
-  __typeset_dispatch<T>(reinterpret_cast<byte *>(&s), in, cnt);
+  __typeset_dispatch<T>(reinterpret_cast<byte *>(__builtin_addressof(s)), in, cnt);
   return s;
 };
 
@@ -819,7 +778,7 @@ template<u64 M, typename T, typename F>
 F &
 rctypeset(F &s, const T in) noexcept
 {
-  __typeset_dispatch<T>(reinterpret_cast<byte *>(&s), in, M);
+  __typeset_dispatch<T>(reinterpret_cast<byte *>(__builtin_addressof(s)), in, M);
   return s;
 };
 
@@ -847,7 +806,7 @@ template<u64 M, typename T, typename F>
 F &
 rsctypeset(F &s, const T in) noexcept
 {
-  volatile T *src = reinterpret_cast<volatile T *>(&s);
+  volatile T *src = reinterpret_cast<volatile T *>(__builtin_addressof(s));
   if constexpr ( M % 4 == 0 )
     for ( u64 n = 0; n < M; n += 4 ) {
       src[n] = (in);
@@ -869,7 +828,7 @@ stypeset(F *s, const T in, const u64 cnt) noexcept
 {
   if ( s == nullptr ) return nullptr;
   if ( !__is_aligned_to(s, alignment) ) return nullptr;
-  if ( !__is_valid_address(s, cnt) ) return nullptr;
+  if ( !__is_valid_elements<T>(s, cnt) ) return nullptr;
   __typeset_dispatch<T>(reinterpret_cast<byte *>(s), in, cnt);
   return s;
 };
@@ -880,9 +839,9 @@ template<typename T, typename F, u64 alignment = alignof(T)>
 bool
 rstypeset(F &s, const T in, const u64 cnt) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
-  __typeset_dispatch<T>(reinterpret_cast<byte *>(&s), in, cnt);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<T>(__builtin_addressof(s), cnt) ) return false;
+  __typeset_dispatch<T>(reinterpret_cast<byte *>(__builtin_addressof(s)), in, cnt);
   return true;
 };
 
@@ -893,7 +852,7 @@ sctypeset_safe(F *s, const T in) noexcept
 {
   if ( s == nullptr ) return nullptr;
   if ( !__is_aligned_to(s, alignment) ) return nullptr;
-  if ( !__is_valid_address(s, M) ) return nullptr;
+  if ( !__is_valid_elements<T>(s, M) ) return nullptr;
   __typeset_dispatch<T>(reinterpret_cast<byte *>(s), in, M);
   return s;
 };
@@ -903,9 +862,9 @@ template<u64 M, typename T, typename F, u64 alignment = alignof(T)>
 bool
 rsctypeset_safe(F &s, const T in) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, M) ) return false;
-  __typeset_dispatch<T>(reinterpret_cast<byte *>(&s), in, M);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<T>(__builtin_addressof(s), M) ) return false;
+  __typeset_dispatch<T>(reinterpret_cast<byte *>(__builtin_addressof(s)), in, M);
   return true;
 };
 
@@ -923,7 +882,7 @@ wordset(word *src, const word in, const u64 cnt) noexcept
 inline word &
 rwordset(word &s, const word in, const u64 cnt) noexcept
 {
-  __memset_words(reinterpret_cast<byte *>(&s), static_cast<u64>(in), cnt * sizeof(word));
+  __memset_words(reinterpret_cast<byte *>(__builtin_addressof(s)), static_cast<u64>(in), cnt * sizeof(word));
   return s;
 };
 
@@ -941,7 +900,7 @@ template<u64 M>
 word &
 rcwordset(word &s, const word in) noexcept
 {
-  __memset_words(reinterpret_cast<byte *>(&s), static_cast<u64>(in), M * sizeof(word));
+  __memset_words(reinterpret_cast<byte *>(__builtin_addressof(s)), static_cast<u64>(in), M * sizeof(word));
   return s;
 };
 
@@ -969,7 +928,7 @@ template<u64 M>
 word &
 rscwordset(word &s, const word in) noexcept
 {
-  volatile word *src = reinterpret_cast<volatile word *>(&s);
+  volatile word *src = reinterpret_cast<volatile word *>(__builtin_addressof(s));
   if constexpr ( M % 4 == 0 )
     for ( u64 n = 0; n < M; n += 4 ) {
       src[n] = (in);
@@ -1099,7 +1058,7 @@ swordset(word *src, const word in, const u64 cnt) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, cnt) ) return nullptr;
+  if ( !__is_valid_elements<word>(src, cnt) ) return nullptr;
   __memset_words(reinterpret_cast<byte *>(src), static_cast<u64>(in), cnt * sizeof(word));
   return src;
 };
@@ -1110,8 +1069,8 @@ bool
 rswordset(word &s, const word in, const u64 cnt) noexcept
 {
   if ( !__is_aligned_to_r(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
-  __memset_words(reinterpret_cast<byte *>(&s), static_cast<u64>(in), cnt * sizeof(word));
+  if ( !__is_valid_elements<word>(__builtin_addressof(s), cnt) ) return false;
+  __memset_words(reinterpret_cast<byte *>(__builtin_addressof(s)), static_cast<u64>(in), cnt * sizeof(word));
   return true;
 };
 
@@ -1122,7 +1081,7 @@ scwordset_safe(word *src, const word in) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, M) ) return nullptr;
+  if ( !__is_valid_elements<word>(src, M) ) return nullptr;
   __memset_words(reinterpret_cast<byte *>(src), static_cast<u64>(in), M * sizeof(word));
   return src;
 };
@@ -1150,7 +1109,7 @@ template<typename F, typename M = u64>
 F &
 rzero(F &s, const M cnt) noexcept
 {
-  __memset_bytes(reinterpret_cast<byte *>(&s), static_cast<byte>(0), static_cast<u64>(cnt) * sizeof(F));
+  __memset_bytes(reinterpret_cast<byte *>(__builtin_addressof(s)), static_cast<byte>(0), static_cast<u64>(cnt) * sizeof(F));
   return s;
 };
 
@@ -1182,7 +1141,7 @@ template<u64 M, typename F>
 constexpr F &
 sczero(F &s) noexcept
 {
-  volatile F *src = reinterpret_cast<volatile F *>(&s);
+  volatile F *src = reinterpret_cast<volatile F *>(__builtin_addressof(s));
   for ( u64 n = 0; n < M; n++ ) src[n] = 0x0;
   __mem_barrier();
   return s;
@@ -1311,7 +1270,7 @@ constexpr F &
 rfull(F &s, const M cnt) noexcept
 {
   if !consteval {
-    __memset_bytes(reinterpret_cast<byte *>(&s), static_cast<byte>(0xFF), static_cast<u64>(cnt) * sizeof(F));
+    __memset_bytes(reinterpret_cast<byte *>(__builtin_addressof(s)), static_cast<byte>(0xFF), static_cast<u64>(cnt) * sizeof(F));
     return s;
   }
   for ( M n = 0; n < cnt; n++ ) s[n] = 0xFF;
@@ -1324,7 +1283,7 @@ constexpr F &
 rcfull(F &s) noexcept
 {
   if !consteval {
-    __memset_bytes(reinterpret_cast<byte *>(&s), static_cast<byte>(0xFF), M * sizeof(F));
+    __memset_bytes(reinterpret_cast<byte *>(__builtin_addressof(s)), static_cast<byte>(0xFF), M * sizeof(F));
     return s;
   }
   for ( u64 n = 0; n < M; n++ ) s[n] = 0xFF;
@@ -1463,7 +1422,7 @@ szero(F *src, const M cnt) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, cnt) ) return nullptr;
+  if ( !__is_valid_elements<F>(src, cnt) ) return nullptr;
 
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x0;
   return src;
@@ -1474,10 +1433,10 @@ template<typename F, typename M = u64, u64 alignment = alignof(F)>
 bool
 rszero(F &s, const M cnt) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<F>(__builtin_addressof(s), cnt) ) return false;
 
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x0;
   return true;
 };
@@ -1489,7 +1448,7 @@ sczero(F *src) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, M) ) return nullptr;
+  if ( !__is_valid_elements<F>(src, M) ) return nullptr;
 
   for ( u64 n = 0; n < M; n++ ) src[n] = 0x0;
   return src;
@@ -1500,10 +1459,10 @@ template<u64 M, typename F, u64 alignment = alignof(F)>
 bool
 rsczero(F &s) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, M) ) return false;
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<F>(__builtin_addressof(s), M) ) return false;
 
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( u64 n = 0; n < M; n++ ) src[n] = 0x0;
   return true;
 };
@@ -1515,7 +1474,7 @@ sfull(F *src, const M cnt) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, cnt) ) return nullptr;
+  if ( !__is_valid_elements<F>(src, cnt) ) return nullptr;
 
   for ( M n = 0; n < cnt; n++ ) src[n] = 0xFF;
   return src;
@@ -1526,10 +1485,10 @@ template<typename F, typename M = u64, u64 alignment = alignof(F)>
 bool
 rsfull(F &s, const M cnt) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<F>(__builtin_addressof(s), cnt) ) return false;
 
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0xFF;
   return true;
 };
@@ -1541,7 +1500,7 @@ scfull_safe(F *src) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, M) ) return nullptr;
+  if ( !__is_valid_elements<F>(src, M) ) return nullptr;
 
   for ( u64 n = 0; n < M; n++ ) src[n] = 0xFF;
   return src;
@@ -1552,10 +1511,10 @@ template<u64 M, typename F, u64 alignment = alignof(F)>
 bool
 rscfull_safe(F &s) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, M) ) return false;
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<F>(__builtin_addressof(s), M) ) return false;
 
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( u64 n = 0; n < M; n++ ) src[n] = 0xFF;
   return true;
 };
@@ -1574,7 +1533,7 @@ template<typename F, typename M = u64>
 F &
 rone(F &s, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x01;
   return s;
 };
@@ -1593,7 +1552,7 @@ template<u64 M, typename F>
 constexpr F &
 rcone(F &s) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( u64 n = 0; n < M; n++ ) src[n] = 0x01;
   return s;
 };
@@ -1612,7 +1571,7 @@ template<typename F, typename M = u64>
 F &
 rpattern(F &s, const u8 p, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = p;
   return s;
 };
@@ -1631,7 +1590,7 @@ template<u64 M, typename F>
 constexpr F &
 rcpattern(F &s, const u8 p) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( u64 n = 0; n < M; n++ ) src[n] = p;
   return s;
 };
@@ -1650,7 +1609,7 @@ template<typename F, typename M = u64>
 F &
 ralternating_aa(F &s, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0xAA;
   return s;
 };
@@ -1669,7 +1628,7 @@ template<u64 M, typename F>
 constexpr F &
 rcalternating_aa(F &s) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( u64 n = 0; n < M; n++ ) src[n] = 0xAA;
   return s;
 };
@@ -1688,7 +1647,7 @@ template<typename F, typename M = u64>
 F &
 ralternating_55(F &s, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x55;
   return s;
 };
@@ -1707,7 +1666,7 @@ template<u64 M, typename F>
 constexpr F &
 rcalternating_55(F &s) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( u64 n = 0; n < M; n++ ) src[n] = 0x55;
   return s;
 };
@@ -1726,7 +1685,7 @@ template<typename F, typename M = u64>
 F &
 rhigh_bit(F &s, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x80;
   return s;
 };
@@ -1745,7 +1704,7 @@ template<u64 M, typename F>
 constexpr F &
 rchigh_bit(F &s) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( u64 n = 0; n < M; n++ ) src[n] = 0x80;
   return s;
 };
@@ -1764,7 +1723,7 @@ template<typename F, typename M = u64>
 F &
 rlow_bit(F &s, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x01;
   return s;
 };
@@ -1783,7 +1742,7 @@ template<u64 M, typename F>
 constexpr F &
 rclow_bit(F &s) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( u64 n = 0; n < M; n++ ) src[n] = 0x01;
   return s;
 };

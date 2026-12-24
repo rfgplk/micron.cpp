@@ -488,10 +488,12 @@ struct alignas(micron::math::vec_align_v<T, 16>) vector_16 {
 
                               constexpr vector_16<T> sign() const
   {
-    return { static_cast<T>(isign(x)), static_cast<T>(isign(y)), static_cast<T>(isign(z)), static_cast<T>(isign(w)),
-             static_cast<T>(isign(a)), static_cast<T>(isign(b)), static_cast<T>(isign(c)), static_cast<T>(isign(d)),
-             static_cast<T>(isign(e)), static_cast<T>(isign(f)), static_cast<T>(isign(g)), static_cast<T>(isign(h)),
-             static_cast<T>(isign(i)), static_cast<T>(isign(j)), static_cast<T>(isign(k)), static_cast<T>(isign(l)) };
+    return {
+      static_cast<T>(math::isign(x)), static_cast<T>(math::isign(y)), static_cast<T>(math::isign(z)), static_cast<T>(math::isign(w)),
+      static_cast<T>(math::isign(a)), static_cast<T>(math::isign(b)), static_cast<T>(math::isign(c)), static_cast<T>(math::isign(d)),
+      static_cast<T>(math::isign(e)), static_cast<T>(math::isign(f)), static_cast<T>(math::isign(g)), static_cast<T>(math::isign(h)),
+      static_cast<T>(math::isign(i)), static_cast<T>(math::isign(j)), static_cast<T>(math::isign(k)), static_cast<T>(math::isign(l))
+    };
   }
 
   constexpr vector_16<T>

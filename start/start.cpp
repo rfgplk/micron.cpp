@@ -5,6 +5,10 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #include <micron/bits/__arch.hpp>
+#if defined(__micron_arch_wasm32)
+#include <micron/bits/wasm/start.hpp>
+#else
+#include <micron/bits/__compilers.hpp>
 #include <micron/bits/__pause.hpp>
 #include <micron/config.hpp>
 
@@ -23,6 +27,7 @@
 // The metal and kernel crts, which link no start.cpp, leave this unset and take the header's.
 #define MICRON_CRT_PROVIDES_AEABI 1
 #include <micron/math/__gcc_math_syms.hpp>
+#include <micron/memory/cstring_c.hpp>
 
 #if !defined(MICRON_MX_START)
 // call user declared main from out __micron_user_main
@@ -43,25 +48,16 @@ extern "C" int __micron_mx_user_entry(const micron_mx_entry_args *args) __asm__(
 
 // microns entry/exit points
 // __boot_io_buffers is optional
-extern "C" __attribute__((weak)) void
-__boot_io_buffers(void)
-{
-}
+extern "C" __attribute__((weak)) void __boot_io_buffers(void);
 
 extern "C" __attribute__((weak)) void
 __boot_io_sigpipe(void)
 {
 }
 
-extern "C" __attribute__((weak)) void
-__boot_threadpool(void)
-{
-}
+extern "C" __attribute__((weak)) void __boot_threadpool(void);
 
-extern "C" __attribute__((weak)) void
-__shutdown_io_buffers(void)
-{
-}
+extern "C" __attribute__((weak)) void __shutdown_io_buffers(void);
 
 // mem* tunables probe
 // resolves to null when the binary never pulls in cmemory
@@ -115,6 +111,18 @@ enable_fast_fp() noexcept
 {
 }
 #endif
+
+namespace
+{
+inline void
+__run_initializers(void (**first)(), void (**last)()) noexcept
+{
+  if ( !first || !last ) return;
+  for ( auto p = first; p < last; ++p )
+    if ( *p ) (*p)();
+}
+}      // namespace
+
 #if !defined(MICRON_MX_START)
 
 extern "C" __attribute__((used, visibility("default"), noreturn)) int
@@ -133,28 +141,20 @@ __micron_startc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) 
 
   // NOTE: we must register shutdown io first so it lands at the bottom of the atexit stack,
   // ensuring it runs last
-  micron::atexit([] { __shutdown_io_buffers(); });
+  micron::atexit([] {
+    if ( __shutdown_io_buffers ) __shutdown_io_buffers();
+  });
 
   // threading and sig pipes
-  __boot_threadpool();      // __global_threadpool ready before any user micron::go()
-  __boot_io_sigpipe();      // SIG_IGN installed before any user write()
+  if ( __boot_threadpool ) __boot_threadpool();      // __global_threadpool ready before any user micron::go()
+  __boot_io_sigpipe();                               // SIG_IGN installed before any user write()
 
   // user / third-party global constructors
-  // The null and all-ones slots are SKIPPED, which these walks did not used to do. A legacy .ctors
-  // section carries an all-ones head sentinel and the metal linker scripts merge .ctors into
-  // .init_array, so calling every slot unconditionally means calling 0xFFFF...FF as a function.
-  // src/port/init.hpp has always skipped both; this file is the one that ships, and it did not.
-  //
-  // Deliberately open-coded rather than #include <micron/port/init.hpp>: this TU resolves
-  // <micron/...> against the INSTALLED snapshot on a freestanding link (CLAUDE.md's --start note)
-  // and /usr/include/micron/port does not exist there. Kept in sync by hand; it is four lines.
-  for ( void (**p)(void) = __preinit_array_start; p < __preinit_array_end; ++p )
-    if ( *p != nullptr && *p != reinterpret_cast<void (*)(void)>(~static_cast<usize>(0)) ) (*p)();
-  for ( void (**p)(void) = __init_array_start; p < __init_array_end; ++p )
-    if ( *p != nullptr && *p != reinterpret_cast<void (*)(void)>(~static_cast<usize>(0)) ) (*p)();
+  __run_initializers(__preinit_array_start, __preinit_array_end);
+  __run_initializers(__init_array_start, __init_array_end);
 
   // io buffer init MUST fire AFTER .init_array
-  __boot_io_buffers();
+  if ( __boot_io_buffers ) __boot_io_buffers();
 
   if constexpr ( micron::config::fast_math_x86 ) enable_fast_fp();
 
@@ -203,17 +203,17 @@ __micron_mxc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) noe
 
   if ( __micron_mem_init ) __micron_mem_init();
 
-  micron::atexit([] { __shutdown_io_buffers(); });
+  micron::atexit([] {
+    if ( __shutdown_io_buffers ) __shutdown_io_buffers();
+  });
 
-  __boot_threadpool();
+  if ( __boot_threadpool ) __boot_threadpool();
   __boot_io_sigpipe();
 
-  for ( void (**p)(void) = __preinit_array_start; p < __preinit_array_end; ++p )
-    if ( *p != nullptr && *p != reinterpret_cast<void (*)(void)>(~static_cast<usize>(0)) ) (*p)();
-  for ( void (**p)(void) = __init_array_start; p < __init_array_end; ++p )
-    if ( *p != nullptr && *p != reinterpret_cast<void (*)(void)>(~static_cast<usize>(0)) ) (*p)();
+  __run_initializers(__preinit_array_start, __preinit_array_end);
+  __run_initializers(__init_array_start, __init_array_end);
 
-  __boot_io_buffers();
+  if ( __boot_io_buffers ) __boot_io_buffers();
 
   if constexpr ( micron::config::fast_math_x86 ) enable_fast_fp();
 
@@ -243,10 +243,16 @@ __micron_mxc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) noe
 extern "C" {
 
 int
-__cxa_atexit(void (*dtor)(void *), void *arg, void * /*dso_handle*/) noexcept
+__cxa_atexit(void (*dtor)(void *), void *arg, void *dso_handle) noexcept
 {
   if ( dtor == nullptr ) return -1;
-  return micron::__exit_internal::__push(dtor, arg);
+  return micron::__exit_internal::__push(dtor, arg, dso_handle);
+}
+
+void
+__cxa_finalize(void *dso_handle) noexcept
+{
+  micron::__exit_internal::__finalize_dso(dso_handle);
 }
 
 #if defined(__micron_freestanding) && !defined(__micron_tdtor_real)
@@ -314,7 +320,7 @@ __attribute__((used, visibility("hidden"))) void *__dso_handle = &__dso_handle;
 //
 // weak, wherever we include cmemory those fns will win over these, these are effectively shimmed on purpose
 
-extern "C" [[gnu::weak]] __attribute__((optimize("-fno-tree-loop-distribute-patterns"))) void *
+extern "C" [[gnu::weak]] __micron_optimize_no_tree_loop_distribute void *
 memcpy(void *__restrict d, const void *__restrict s, __SIZE_TYPE__ n) noexcept
 {
   unsigned char *dp = static_cast<unsigned char *>(d);
@@ -323,7 +329,7 @@ memcpy(void *__restrict d, const void *__restrict s, __SIZE_TYPE__ n) noexcept
   return d;
 }
 
-extern "C" [[gnu::weak]] __attribute__((optimize("-fno-tree-loop-distribute-patterns"))) void *
+extern "C" [[gnu::weak]] __micron_optimize_no_tree_loop_distribute void *
 memmove(void *d, const void *s, __SIZE_TYPE__ n) noexcept
 {
   unsigned char *dp = static_cast<unsigned char *>(d);
@@ -337,7 +343,7 @@ memmove(void *d, const void *s, __SIZE_TYPE__ n) noexcept
   return d;
 }
 
-extern "C" [[gnu::weak]] __attribute__((optimize("-fno-tree-loop-distribute-patterns"))) void *
+extern "C" [[gnu::weak]] __micron_optimize_no_tree_loop_distribute void *
 memset(void *d, int c, __SIZE_TYPE__ n) noexcept
 {
   unsigned char *dp = static_cast<unsigned char *>(d);
@@ -345,7 +351,7 @@ memset(void *d, int c, __SIZE_TYPE__ n) noexcept
   return d;
 }
 
-extern "C" [[gnu::weak]] __attribute__((optimize("-fno-tree-loop-distribute-patterns"))) int
+extern "C" [[gnu::weak]] __micron_optimize_no_tree_loop_distribute int
 memcmp(const void *a, const void *b, __SIZE_TYPE__ n) noexcept
 {
   const unsigned char *ap = static_cast<const unsigned char *>(a);
@@ -464,26 +470,26 @@ __attribute__((naked, used)) void
 __aeabi_idivmod() noexcept
 {
   __asm__ volatile(".syntax unified\n"
-                   "push   {r4, r5, lr}\n"
+                   "push   {r4, r5, r6, lr}\n"
                    "mov    r4, r0\n"      // num
                    "mov    r5, r1\n"      // den
                    "bl     __aeabi_idiv\n"
                    "mul    r1, r0, r5\n"      // r1 = quot * den (truncated)
                    "sub    r1, r4, r1\n"      // r1 = num - quot*den = remainder
-                   "pop    {r4, r5, pc}\n");
+                   "pop    {r4, r5, r6, pc}\n");
 }
 
 __attribute__((naked, used)) void
 __aeabi_uidivmod() noexcept
 {
   __asm__ volatile(".syntax unified\n"
-                   "push   {r4, r5, lr}\n"
+                   "push   {r4, r5, r6, lr}\n"
                    "mov    r4, r0\n"
                    "mov    r5, r1\n"
                    "bl     __aeabi_uidiv\n"
                    "mul    r1, r0, r5\n"
                    "sub    r1, r4, r1\n"
-                   "pop    {r4, r5, pc}\n");
+                   "pop    {r4, r5, r6, pc}\n");
 }
 
 __attribute__((used, pcs("aapcs"))) double
@@ -558,3 +564,5 @@ __aeabi_f2lz(float x) noexcept
 }      // extern "C"
 
 #endif      // __micron_arch_arm32
+
+#endif      // __micron_arch_wasm32

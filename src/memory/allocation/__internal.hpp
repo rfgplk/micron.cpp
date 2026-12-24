@@ -16,7 +16,7 @@
 // of MICRON_ABCMALLOC_STD, so a freestanding build that set ABCMALLOC_DISABLE -- which defs.hpp does
 // by itself under a heap-owning sanitizer -- silently pulled <cstdlib> and called ::malloc, in a
 // library whose first hard rule is that there is no libc.
-#if !defined(__micron_abcmalloc_std_backend) && !defined(__micron_bb_alloc)
+#if !defined(__micron_abcmalloc_std_backend) && !defined(__micron_bb_alloc) && !defined(__micron_wasmalloc_backend)
 #if defined(__micron_freestanding)
 #error "micron: no allocator. A freestanding build has no ::malloc to fall back on -- leave MICRON_ABCMALLOC_STD set, or build with -DMICRON_BAREBONES_ALLOC (duck: --kernel)."
 #endif
@@ -24,7 +24,22 @@
 #endif
 namespace micron
 {
-#if defined(__micron_abcmalloc_std_backend)
+#if defined(__micron_abcmalloc_std_backend) || defined(__micron_wasmalloc_backend) || defined(__micron_bb_alloc)
+[[gnu::weak, gnu::used]] bool
+__heap_range(const void *ptr, usize bytes) noexcept
+{
+  if ( !ptr || !abc::within(reinterpret_cast<const addr_t *>(ptr)) ) return false;
+  if ( bytes <= 1 ) return true;
+  // query_size requires a base address. Interior views only have provenance.
+  const usize extent = abc::query_size(static_cast<const byte *>(ptr));
+  if ( extent ) return bytes <= extent;
+  const uintptr_t start = reinterpret_cast<uintptr_t>(ptr);
+  return bytes - 1 <= static_cast<uintptr_t>(-1) - start && abc::within(reinterpret_cast<const addr_t *>(start + bytes - 1));
+}
+#endif
+
+#if defined(__micron_abcmalloc_std_backend) || defined(__micron_wasmalloc_backend)
+
 inline __attribute__((always_inline)) byte *
 __alloc(usize sz)
 {
@@ -49,19 +64,7 @@ __alloc_aligned(usize alignment, usize bytes)
 inline __attribute__((always_inline)) void
 __free_aligned(void *ptr, usize alignment)
 {
-  if ( alignment <= __native_alignment )
-    abc::dealloc(reinterpret_cast<byte *>(ptr));
-  else
-    abc::aligned_free(ptr);
-}
-
-// __seam.hpp declares this [[gnu::weak]] and calls it through micron::__heap_owns, which supplies
-// the conservative answer when no allocator is linked. This is the definition that binds when one
-// is; keep the signature IDENTICAL to the declaration there.
-inline bool
-__heap_owns_provider(const void *__ptr) noexcept
-{
-  return abc::within(reinterpret_cast<const addr_t *>(__ptr));
+  abc::aligned_free(ptr, alignment);
 }
 #elif defined(__micron_bb_alloc)
 // the barebones tier. Same shape as the abc arm above -- abc:: IS bb:: here (abc_shim.hpp) -- but
@@ -103,19 +106,13 @@ __free_aligned(void *ptr, usize alignment)
     micron::bb::aligned_free(ptr);
 }
 
-// see the abc arm above, and __seam.hpp's banner
-inline bool
-__heap_owns_provider(const void *__ptr) noexcept
-{
-  return micron::bb::within(__ptr);
-}
 #else
-// THE ZERO CASE IS NORMALISED TO MATCH THE OTHER TWO ARMS. abc::alloc(0) and bb::alloc(0) both
-// answer nullptr; ::malloc(0) answers a valid unique pointer. Callers that do not special-case zero
-// -- array/parray.hpp, vector/pvector.hpp, string/rope.hpp and maps/itable.hpp all call __alloc
-// directly, and only memory/new.hpp:50,62,134,143 bumps a zero to one -- would otherwise get a
-// different answer per allocator for the same request. nullptr is the one the tree already treats
-// as "nothing was allocated".
+[[gnu::weak, gnu::used]] bool
+__heap_range(const void *, usize) noexcept
+{
+  return false;
+}
+
 inline __attribute__((always_inline)) void *
 __alloc(usize sz)
 {
@@ -142,15 +139,6 @@ inline __attribute__((always_inline)) void
 __free_aligned(void *ptr, usize)
 {
   ::free(ptr);
-}
-
-// the libc arm has NO ownership oracle -- ::malloc will not say whether it handed a pointer out.
-// true is the honest answer for a hint whose only caller (cmemory's __is_valid_address) treats
-// false as "reject this call": answering false here would make every mem* over heap memory refuse.
-inline bool
-__heap_owns_provider(const void *) noexcept
-{
-  return true;
 }
 #endif
 

@@ -17,6 +17,7 @@
 #include "../../concepts.hpp"
 #include "../../types.hpp"
 #include "../../vector/vector.hpp"
+#include "../__precision.hpp"
 #include "../mk.hpp"
 #include "../sqrt.hpp"
 #include "householder.hpp"
@@ -383,6 +384,31 @@ svd3(const mat<F, 3, 3> &A) noexcept
   return r;
 }
 
+__micron_math_precise_begin namespace detail
+{
+  template<ieee754_floating F> inline bool valid_storage(const dynmat<F> &a) noexcept
+  {
+    return !a.rows || !a.cols || (a.ld >= a.cols && a.rows <= a.size() / a.ld && a.data());
+  }
+
+  // Compare a / scale with best / base without losing the pivot decision when
+  // both products overflow or both round to the same subnormal.
+  template<ieee754_floating F> inline bool larger_scaled_pivot(F a, F scale, F best, F base) noexcept
+  {
+    if ( !a || !best ) return a > best;
+    const F left = a * base, right = best * scale;
+    if ( left != right ) return left > right;
+    if ( ieee::is_finite(left) && left >= mkbits::manip::scalbn(F(1), 1 - ieee::traits<F>::exp_bias) ) return false;
+    using mkbits::manip::ilogb;
+    using mkbits::manip::scalbn;
+    if ( !ieee::is_finite(a) || !ieee::is_finite(best) ) return a > best;
+    const int p = ilogb(a), q = ilogb(scale), r = ilogb(best), t = ilogb(base);
+    const int distance = (p - q) - (r - t);
+    if ( distance < -1 || distance > 1 ) return distance > 0;
+    return scalbn(a, distance - p) * scalbn(base, -t) > scalbn(best, -r) * scalbn(scale, -q);
+  }
+}      // namespace detail
+
 template<ieee754_floating F, usize N> struct lu_pivot_result {
   mat<F, N, N> LU;
   usize perm[N];
@@ -394,6 +420,7 @@ template<ieee754_floating F, usize N>
 [[nodiscard]] inline lu_pivot_result<F, N>
 lu_pivot(const mat<F, N, N> &A) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   lu_pivot_result<F, N> r{ A, {}, 1, false };
   for ( usize i = 0; i < N; ++i ) r.perm[i] = i;
 
@@ -415,7 +442,7 @@ lu_pivot(const mat<F, N, N> &A) noexcept
       const F a = math::fabs(r.LU.data[i * N + k]);
       const F si = scale[i];
       if ( si == F(0) ) continue;      // zero row: skip
-      if ( a * best_s > best_a * si ) {
+      if ( detail::larger_scaled_pivot(a, si, best_a, best_s) ) {
         best_a = a;
         best_s = si;
         piv = i;
@@ -441,8 +468,8 @@ lu_pivot(const mat<F, N, N> &A) noexcept
       r.sign = -r.sign;
     }
 
-    const F inv_piv = F(1) / r.LU.data[k * N + k];
-    for ( usize i = k + 1; i < N; ++i ) r.LU.data[i * N + k] *= inv_piv;
+    const F pivot = r.LU.data[k * N + k];
+    for ( usize i = k + 1; i < N; ++i ) r.LU.data[i * N + k] /= pivot;
     for ( usize i = k + 1; i < N; ++i ) {
       const F m = r.LU.data[i * N + k];
       for ( usize j = k + 1; j < N; ++j ) {
@@ -465,6 +492,8 @@ template<ieee754_floating F>
 [[nodiscard]] inline lu_pivot_result_dyn<F>
 lu_pivot(const dynmat<F> &A) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+  if ( A.rows != A.cols || !detail::valid_storage(A) ) return { {}, {}, 1, true };
   lu_pivot_result_dyn<F> r{ A, micron::vector<usize, micron::allocator_serial<>, false>(A.rows), 1, false };
   const usize N = A.rows;
   for ( usize i = 0; i < N; ++i ) r.perm.data()[i] = i;
@@ -489,7 +518,7 @@ lu_pivot(const dynmat<F> &A) noexcept
       const F a = math::fabs(LU[i * ld + k]);
       const F si = scale.data()[i];
       if ( si == F(0) ) continue;
-      if ( a * best_s > best_a * si ) {
+      if ( detail::larger_scaled_pivot(a, si, best_a, best_s) ) {
         best_a = a;
         best_s = si;
         piv = i;
@@ -515,8 +544,8 @@ lu_pivot(const dynmat<F> &A) noexcept
       r.sign = -r.sign;
     }
 
-    const F inv_piv = F(1) / LU[k * ld + k];
-    for ( usize i = k + 1; i < N; ++i ) LU[i * ld + k] *= inv_piv;
+    const F pivot = LU[k * ld + k];
+    for ( usize i = k + 1; i < N; ++i ) LU[i * ld + k] /= pivot;
     for ( usize i = k + 1; i < N; ++i ) {
       const F m = LU[i * ld + k];
       for ( usize j = k + 1; j < N; ++j ) {
@@ -527,9 +556,11 @@ lu_pivot(const dynmat<F> &A) noexcept
   return r;
 }
 
-template<ieee754_floating F, usize N>
-inline void
-lu_solve(const lu_pivot_result<F, N> &lu, vec<F, N> &x_inout) noexcept
+__micron_math_precise_end
+
+    template<ieee754_floating F, usize N>
+    inline void
+    lu_solve(const lu_pivot_result<F, N> &lu, vec<F, N> &x_inout) noexcept
 {
   vec<F, N> b{};
   for ( usize i = 0; i < N; ++i ) b.data[i] = x_inout.data[lu.perm[i]];
@@ -568,15 +599,41 @@ lu_solve(const lu_pivot_result_dyn<F> &lu, dynvec<F> &x_inout) noexcept
   x_inout = micron::move(b);
 }
 
+namespace detail
+{
+__micron_math_precise_begin template<ieee754_floating F, typename Matrix>
+inline F
+diagonal_product(const Matrix &lu, usize n, int sign) noexcept
+{
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+  using mkbits::manip::ilogb;
+  using mkbits::manip::scalbn;
+  F product = F(sign);
+  i64 exponent = 0;
+  for ( usize i = 0; i < n; ++i ) {
+    const F item = lu.at(i, i);
+    if ( !item || !ieee::is_finite(item) ) return product * item;
+    const int shift = ilogb(math::fabs(item));
+    product *= scalbn(item, -shift);
+    exponent += shift;
+    if ( math::fabs(product) >= F(2) ) {
+      product *= F(0.5);
+      ++exponent;
+    }
+  }
+  constexpr int bound = 2 * ieee::traits<F>::exp_bias;
+  return scalbn(product, exponent > bound ? bound : exponent < -bound ? -bound : int(exponent));
+}
+
+__micron_math_precise_end
+}      // namespace detail
+
 template<ieee754_floating F, usize N>
 [[nodiscard]] inline F
 det(const mat<F, N, N> &A) noexcept
 {
   auto lu = lu_pivot<F, N>(A);
-  if ( lu.singular ) return F(0);
-  F p = F(lu.sign);
-  for ( usize i = 0; i < N; ++i ) p *= lu.LU.data[i * N + i];
-  return p;
+  return lu.singular ? F(0) : detail::diagonal_product<F>(lu.LU, N, lu.sign);
 }
 
 template<ieee754_floating F>
@@ -584,12 +641,7 @@ template<ieee754_floating F>
 det(const dynmat<F> &A) noexcept
 {
   auto lu = lu_pivot<F>(A);
-  if ( lu.singular ) return F(0);
-  const usize N = A.rows;
-  const usize ld = lu.LU.ld;
-  F p = F(lu.sign);
-  for ( usize i = 0; i < N; ++i ) p *= lu.LU.data()[i * ld + i];
-  return p;
+  return lu.singular ? F(0) : detail::diagonal_product<F>(lu.LU, A.rows, lu.sign);
 }
 
 template<ieee754_floating F> struct log_det_result {
@@ -745,10 +797,11 @@ template<ieee754_floating F, usize N> struct lu_full_result {
   usize rank;
 };
 
-template<ieee754_floating F, usize N>
+__micron_math_precise_begin template<ieee754_floating F, usize N>
 [[nodiscard]] inline lu_full_result<F, N>
 lu_pivot_full(const mat<F, N, N> &A, F tol = F(0)) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   lu_full_result<F, N> r{ A, {}, {}, 1, false, 0 };
   for ( usize i = 0; i < N; ++i ) {
     r.perm_row[i] = i;
@@ -796,8 +849,8 @@ lu_pivot_full(const mat<F, N, N> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    const F inv_piv = F(1) / r.LU.data[k * N + k];
-    for ( usize i = k + 1; i < N; ++i ) r.LU.data[i * N + k] *= inv_piv;
+    const F pivot = r.LU.data[k * N + k];
+    for ( usize i = k + 1; i < N; ++i ) r.LU.data[i * N + k] /= pivot;
     for ( usize i = k + 1; i < N; ++i ) {
       const F m = r.LU.data[i * N + k];
       for ( usize j = k + 1; j < N; ++j ) {
@@ -822,6 +875,8 @@ template<ieee754_floating F>
 [[nodiscard]] inline lu_full_result_dyn<F>
 lu_pivot_full(const dynmat<F> &A, F tol = F(0)) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+  if ( A.rows != A.cols || !detail::valid_storage(A) ) return { {}, {}, {}, 1, true, 0 };
   const usize N = A.rows;
   lu_full_result_dyn<F> r{
     A, micron::vector<usize, micron::allocator_serial<>, false>(N), micron::vector<usize, micron::allocator_serial<>, false>(N), 1, false,
@@ -874,8 +929,8 @@ lu_pivot_full(const dynmat<F> &A, F tol = F(0)) noexcept
       r.perm_col.data()[pj] = t;
       r.sign = -r.sign;
     }
-    const F inv_piv = F(1) / LU[k * ld + k];
-    for ( usize i = k + 1; i < N; ++i ) LU[i * ld + k] *= inv_piv;
+    const F pivot = LU[k * ld + k];
+    for ( usize i = k + 1; i < N; ++i ) LU[i * ld + k] /= pivot;
     for ( usize i = k + 1; i < N; ++i ) {
       const F m = LU[i * ld + k];
       for ( usize j = k + 1; j < N; ++j ) {
@@ -887,9 +942,11 @@ lu_pivot_full(const dynmat<F> &A, F tol = F(0)) noexcept
   return r;
 }
 
-template<ieee754_floating F, usize N>
-[[nodiscard]] inline vec<F, N>
-lu_full_solve(const lu_full_result<F, N> &lu, const vec<F, N> &b) noexcept
+__micron_math_precise_end
+
+    template<ieee754_floating F, usize N>
+    [[nodiscard]] inline vec<F, N>
+    lu_full_solve(const lu_full_result<F, N> &lu, const vec<F, N> &b) noexcept
 {
   // y = P_r * b
   vec<F, N> y{};
@@ -1014,7 +1071,14 @@ qr_householder_colpiv(const mat<F, R_, C_> &A, F tol = F(0)) noexcept
     for ( usize j = k + 1; j < C_; ++j ) {
       const F akj = r.R.data[k * C_ + j];
       F nc = c[j] - akj * akj;
-      if ( nc < F(0) ) nc = F(0);
+      // A nearly exhausted column can lose its entire residual to cancellation.
+      if ( nc <= c[j] * F(0.125) ) {
+        nc = F(0);
+        for ( usize i = k + 1; i < R_; ++i ) {
+          const F entry = r.R.data[i * C_ + j];
+          nc = math::fma<F>(entry, entry, nc);
+        }
+      }
       c[j] = nc;
     }
   }
@@ -1099,7 +1163,14 @@ qr_householder_colpiv(const dynmat<F> &A, F tol = F(0)) noexcept
     for ( usize j = k + 1; j < C; ++j ) {
       const F akj = r.R.at(k, j);
       F nc = c.data()[j] - akj * akj;
-      if ( nc < F(0) ) nc = F(0);
+      // A nearly exhausted column can lose its entire residual to cancellation.
+      if ( nc <= c.data()[j] * F(0.125) ) {
+        nc = F(0);
+        for ( usize i = k + 1; i < R; ++i ) {
+          const F entry = r.R.at(i, j);
+          nc = math::fma<F>(entry, entry, nc);
+        }
+      }
       c.data()[j] = nc;
     }
   }
@@ -1415,7 +1486,6 @@ template<ieee754_floating F>
 cod(const dynmat<F> &A, F tol = F(0)) noexcept
 {
   auto qr = qr_householder_colpiv<F>(A, tol);
-  const usize R = A.rows;
   const usize C = A.cols;
   const usize K = qr.rank;
 
@@ -1501,51 +1571,59 @@ cod_solve(const cod_result_dyn<F> &c, const dynvec<F> &b) noexcept
   return x;
 }
 
+namespace detail
+{
+// The reciprocal 1-norm condition number is invariant under uniform scaling.
+// Leave enough exponent range in the inverse for subnormal reciprocals.
+__micron_math_precise_begin template<ieee754_floating F, typename Matrix>
+inline F
+scaled_rcond(const Matrix &input, usize n) noexcept
+{
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+  F peak = 0;
+  for ( usize i = 0; i < n; ++i )
+    for ( usize j = 0; j < n; ++j ) {
+      const auto x = math::fabs(input.at(i, j));
+      if ( !ieee::is_finite(x) ) return ieee::qnan_v<F>();
+      if ( x > peak ) peak = x;
+    }
+  if ( !peak ) return F(0);
+  const int shift = ieee::traits<F>::mant_bits + 3 - mkbits::manip::ilogb(peak);
+  Matrix scaled(input);
+  for ( usize i = 0; i < n; ++i )
+    for ( usize j = 0; j < n; ++j ) scaled.at(i, j) = mkbits::manip::scalbn(input.at(i, j), shift);
+  const auto inverse = inv(scaled);
+  if ( inverse.singular ) return F(0);
+  const auto norm_one = [n](const Matrix &matrix) {
+    F largest = 0;
+    for ( usize j = 0; j < n; ++j ) {
+      F sum = 0;
+      for ( usize i = 0; i < n; ++i ) sum += math::fabs(matrix.at(i, j));
+      if ( !ieee::is_finite(sum) ) return F(0);
+      if ( sum > largest ) largest = sum;
+    }
+    return largest;
+  };
+  const F reciprocal = norm_one(inverse.X);
+  return reciprocal ? (F(1) / reciprocal) / norm_one(scaled) : F(0);
+}
+
+__micron_math_precise_end
+}      // namespace detail
+
 template<ieee754_floating F, usize N>
 [[nodiscard]] inline F
 rcond(const mat<F, N, N> &A) noexcept
 {
-  F nA = F(0);
-  for ( usize j = 0; j < N; ++j ) {
-    F s = F(0);
-    for ( usize i = 0; i < N; ++i ) s += math::fabs(A.data[i * N + j]);
-    if ( s > nA ) nA = s;
-  }
-  if ( nA == F(0) ) return F(0);
-  auto inv_r = inv<F, N>(A);
-  if ( inv_r.singular ) return F(0);
-  F nInv = F(0);
-  for ( usize j = 0; j < N; ++j ) {
-    F s = F(0);
-    for ( usize i = 0; i < N; ++i ) s += math::fabs(inv_r.X.data[i * N + j]);
-    if ( s > nInv ) nInv = s;
-  }
-  if ( nInv == F(0) ) return F(0);
-  return F(1) / (nA * nInv);
+  return detail::scaled_rcond<F>(A, N);
 }
 
 template<ieee754_floating F>
 [[nodiscard]] inline F
 rcond(const dynmat<F> &A) noexcept
 {
-  const usize N = A.rows;
-  F nA = F(0);
-  for ( usize j = 0; j < N; ++j ) {
-    F s = F(0);
-    for ( usize i = 0; i < N; ++i ) s += math::fabs(A.at(i, j));
-    if ( s > nA ) nA = s;
-  }
-  if ( nA == F(0) ) return F(0);
-  auto inv_r = inv<F>(A);
-  if ( inv_r.singular ) return F(0);
-  F nInv = F(0);
-  for ( usize j = 0; j < N; ++j ) {
-    F s = F(0);
-    for ( usize i = 0; i < N; ++i ) s += math::fabs(inv_r.X.at(i, j));
-    if ( s > nInv ) nInv = s;
-  }
-  if ( nInv == F(0) ) return F(0);
-  return F(1) / (nA * nInv);
+  if ( A.rows != A.cols || !detail::valid_storage(A) ) return ieee::qnan_v<F>();
+  return detail::scaled_rcond<F>(A, A.rows);
 }
 
 };      // namespace decomp

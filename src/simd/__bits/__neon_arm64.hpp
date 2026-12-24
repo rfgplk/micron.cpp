@@ -19,10 +19,8 @@ namespace simd
 namespace __bits
 {
 
-__micron_diagnostic_push
-__micron_diagnostic_ignored("-Wignored-attributes")
-__micron_diagnostic_ignored("-Wpsabi")
-__micron_diagnostic_ignored("-Wpedantic")
+__micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") __micron_diagnostic_ignored("-Wpsabi")
+    __micron_diagnostic_ignored("-Wpedantic")
 #define __inline_g [[gnu::always_inline, gnu::artificial]] static inline
 
 #define __neon_ldst(T, suffix, ETYPE)                                                                                                      \
@@ -43,7 +41,7 @@ __micron_diagnostic_ignored("-Wpedantic")
   }                                                                                                                                        \
   __inline_g void vst1_##suffix(ETYPE *p, T v) noexcept { __builtin_memcpy(p, &v, sizeof(T)); }
 
-__neon_ldst(int8x16_t, s8, signed char);
+        __neon_ldst(int8x16_t, s8, signed char);
 __neon_ldst(int16x8_t, s16, signed short);
 __neon_ldst(int32x4_t, s32, signed int);
 __neon_ldst(int64x2_t, s64, signed long);
@@ -1015,13 +1013,13 @@ vminq_u32(uint32x4_t a, uint32x4_t b) noexcept
 __inline_g float32x4_t
 vminq_f32(float32x4_t a, float32x4_t b) noexcept
 {
-  return __builtin_aarch64_fminv4sf(a, b);
+  return __builtin_aarch64_fmin_nanv4sf(a, b);
 }
 
 __inline_g float64x2_t
 vminq_f64(float64x2_t a, float64x2_t b) noexcept
 {
-  return __builtin_aarch64_fminv2df(a, b);
+  return __builtin_aarch64_fmin_nanv2df(a, b);
 }
 
 __inline_g int8x16_t
@@ -1063,13 +1061,13 @@ vmaxq_u32(uint32x4_t a, uint32x4_t b) noexcept
 __inline_g float32x4_t
 vmaxq_f32(float32x4_t a, float32x4_t b) noexcept
 {
-  return __builtin_aarch64_fmaxv4sf(a, b);
+  return __builtin_aarch64_fmax_nanv4sf(a, b);
 }
 
 __inline_g float64x2_t
 vmaxq_f64(float64x2_t a, float64x2_t b) noexcept
 {
-  return __builtin_aarch64_fmaxv2df(a, b);
+  return __builtin_aarch64_fmax_nanv2df(a, b);
 }
 
 __inline_g int8x16_t
@@ -2111,7 +2109,13 @@ vaddvq_u64(uint64x2_t v) noexcept
 __inline_g float
 vaddvq_f32(float32x4_t v) noexcept
 {
+#if defined(__clang__)
   return __builtin_aarch64_reduc_plus_scal_v4sf(v);
+#else
+  // GCC 15 folds the reduction left to right for constants, but emits two FADDPs at runtime.
+  const auto pairs = __builtin_aarch64_faddpv4sf(v, v);
+  return __builtin_aarch64_faddpv4sf(pairs, pairs)[0];
+#endif
 }
 
 __inline_g double

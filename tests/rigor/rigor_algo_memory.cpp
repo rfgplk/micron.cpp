@@ -553,6 +553,50 @@ main()
   }
   end_test_case();
 
+  test_case("invalid counts fail before touching typed memory");
+  {
+    u64 a = 1, b = 2;
+    const usize large = ~usize(0) / sizeof(u64) + 1;
+    expect_throw([&]() { micron::set_n(&a, 1, -1); });
+    expect_throw([&]() { micron::copy_n(&a, &b, -1); });
+    expect_throw([&]() { micron::move_n(&a, &b, large); });
+    expect_throw([&]() { micron::zero_n(&a, large); });
+    expect_throw([&]() { micron::compare_n(&a, &b, large); });
+    require_true(a == 1 && b == 2);
+  }
+  end_test_case();
+
+  test_case("constant typed memory counts use complete elements");
+  {
+    u64 a[7] = { 1, 2, 3, 4, 5, 6, 7 };
+    u64 b[7] = { 8, 9, 10, 11, 12, 13, 14 };
+    require_true(micron::cset_n<5>(a + 1, 0xab) == a + 1);
+    require_true(a[0] == 1 && a[6] == 7);
+    for ( int i = 1; i < 6; ++i ) require_true(a[i] == 0xababababababababULL);
+    require_true(micron::ccopy<5>(a + 1, b + 1) == b + 1);
+    require_true(micron::ccompare_n<5>(a + 1, b + 1) == 0);
+    b[5] = 0;
+    require_true(micron::ccompare_n<5>(a + 1, b + 1) > 0);
+    require_true(micron::compare_n(a + 1, b + 1, 4) == 0);
+    require_true(micron::compare_n(a + 1, b + 1, 5) > 0);
+    require_true(micron::cmove<5>(a + 1, b + 1) == b + 1);
+    require_true(a[0] == 1 && a[6] == 7 && b[0] == 8 && b[6] == 14);
+    for ( int i = 1; i < 6; ++i ) require_true(a[i] == 0 && b[i] == 0xababababababababULL);
+    micron::czero_n<5>(b + 1);
+    require_true(micron::cequal_n<5>(a + 1, b + 1));
+    require_true(b[0] == 8 && b[6] == 14);
+  }
+  end_test_case();
+
+  test_case("zeroing a pointer to a character array leaves adjacent arrays intact");
+  {
+    char rows[4][3] = { { 'a', 'b', 'c' }, { 'd', 'e', 'f' }, { 'g', 'h', 'i' }, { 'j', 'k', 'l' } };
+    micron::zero<char>(&rows[1]);
+    require_true(rows[0][2] == 'c' && rows[2][0] == 'g' && rows[3][2] == 'l');
+    for ( auto x : rows[1] ) require_true(x == 0);
+  }
+  end_test_case();
+
   sb::print("=== ALGO/MEMORY RIGOR SUITE PASSED ===");
   return 1;
 }

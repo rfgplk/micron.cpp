@@ -12,7 +12,9 @@
 
 #include "__backend.hpp"
 
-#if defined(__micron_port_linux)
+#if defined(__micron_port_wasm)
+#include "backends/ident_wasm.hpp"
+#elif defined(__micron_port_linux)
 #include "backends/ident_linux.hpp"
 #elif defined(__micron_port_kernel)
 #include "backends/ident_kernel.hpp"

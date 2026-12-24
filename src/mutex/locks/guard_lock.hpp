@@ -5,7 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../mutex.hpp"
+#include "../locks.hpp"
+#include "__guard.hpp"
 
 #include "../../atomic/atomic.hpp"
 #include "../../sync/yield.hpp"
@@ -20,11 +21,33 @@ template<is_mutex M = mutex> class lock_guard
   M *mtx;
   void (M::*rptr)();
 
+  static auto
+  __acquire(M &m)
+  {
+    if constexpr ( !requires { m(); } ) {
+      m.lock();
+      return &M::unlock;
+    } else
+      return m();
+  }
+
+  static auto
+  __adopt(M &m)
+  {
+    if constexpr ( !requires { m.retrieve(); } )
+      return &M::unlock;
+    else
+      return m.retrieve();
+  }
+
 public:
-  lock_guard(M &m, adopt_lock_t) : mtx(&m), rptr(m.retrieve()) { };
-  lock_guard(M &m) : mtx(&m), rptr(m()) { };
-  lock_guard(M *m, adopt_lock_t) : mtx(m), rptr(m->retrieve()) { };
-  lock_guard(M *m) : mtx(m), rptr(m()) { };
+  lock_guard(M &m, adopt_lock_t) : mtx(&m), rptr(__adopt(m)) { }
+
+  lock_guard(M &m) : mtx(&m), rptr(__acquire(m)) { }
+
+  lock_guard(M *m, adopt_lock_t) : mtx(m), rptr(m ? __adopt(*m) : nullptr) { }
+
+  lock_guard(M *m) : mtx(m), rptr(m ? __acquire(*m) : nullptr) { }
 
   lock_guard(const lock_guard &) = delete;      // a copy would double-unlock the same mutex
   lock_guard &operator=(const lock_guard &) = delete;
@@ -33,7 +56,7 @@ public:
 
   ~lock_guard() noexcept
   {
-    if ( mtx && rptr ) (mtx->*rptr)();
+    if ( mtx && rptr ) __impl::__guard_release(*mtx, rptr);
   }
 };
 

@@ -46,8 +46,7 @@ struct nested {
   u64 tag;
 };
 
-struct empty {
-};
+struct empty { };
 
 struct single {
   i32 only;

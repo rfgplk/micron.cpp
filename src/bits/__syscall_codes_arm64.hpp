@@ -339,6 +339,7 @@ template<__nr_t __nr_Base = 0> struct arm64_syscalls {
     static constexpr __nr_t file_setattr = __nr_Base + 469;
     static constexpr __nr_t listns = __nr_Base + 470;
     static constexpr __nr_t rseq_slice_yield = __nr_Base + 471;
+    static constexpr __nr_t fchroot = __nr_Base + 472;
   };
 };
 
@@ -670,3 +671,4 @@ inline constexpr __nr_t SYS_file_getattr = arm64_native::nr::file_getattr;
 inline constexpr __nr_t SYS_file_setattr = arm64_native::nr::file_setattr;
 inline constexpr __nr_t SYS_listns = arm64_native::nr::listns;
 inline constexpr __nr_t SYS_rseq_slice_yield = arm64_native::nr::rseq_slice_yield;
+inline constexpr __nr_t SYS_fchroot = arm64_native::nr::fchroot;

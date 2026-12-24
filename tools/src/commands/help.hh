@@ -56,7 +56,7 @@ help(void)
   mc::console("    splat      print the command(s) duck would issue, verbatim, and run nothing");
   mc::console("               takes any duck command line: `duck splat build src/main.cpp -g -ke`");
   mc::console("               a batchfile is splatted line by line, not run:");
-  mc::console("                   duck splat verify_compile_clang.duck");
+  mc::console("                   duck splat duckfiles/verify_compile_clang.duck");
   mc::console("               `parallel` is accepted and ignored; a nested splat is a noop");
   mc::console("    make       scaffold a new project from template          (reserved)");
   mc::console("    recipes    list/select build recipes                     (reserved)");
@@ -106,6 +106,14 @@ help(void)
   mc::set_color(mc::color::reset);
   mc::console("    --gcc             use gcc / g++                            (default)");
   mc::console("    --clang           use clang / clang++");
+  mc::console("    --wasm32          native browser WebAssembly, Clang + LLD, freestanding; default -O3");
+  mc::console("    --wasm-simd128    enable SIMD128 (default --wasm-scalar)");
+  mc::console("    --wasm-threads    shared linear memory and dedicated workers; no-EH or -ke");
+  mc::console("    --wasm-ubsan-traps target UBSan traps without a runtime library (excludes vptr)");
+  mc::console("    --wasm-initial-memory <bytes>   initial memory, default 16777216; multiple of 65536");
+  mc::console("    --wasm-max-memory <bytes>       maximum memory, default 536870912; multiple of 65536");
+  mc::console("    --wasm-stack-size <bytes>       per-thread stack, default 1048576; multiple of 16");
+  mc::console("    --wasm-runner <path>            Node host CLI for run/test; missing runner is a failure");
   mc::console("    --nasm            use NASM (also implied by .asm/.s sources)");
   mc::console("    -c                treat source as C");
   mc::console("    -cpp              treat source as C++");
@@ -375,6 +383,6 @@ help(void)
   mc::console("    duck build.duck                       # implicit batch (== duck batch ...)");
   mc::console("    duck batch scripts/build_all.duck     # script of duck commands");
   mc::console("    duck splat build src/main.cpp -g -ke  # print the g++ line, compile nothing");
-  mc::console("    duck splat verify_compile_clang.duck  # print every Clang matrix command");
+  mc::console("    duck splat duckfiles/verify_compile_clang.duck  # print every Clang matrix command");
   mc::console("    sh -c \"$(duck splat build src/x.cpp)\"  # ...and run one verbatim");
 }

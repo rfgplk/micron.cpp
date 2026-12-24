@@ -12,7 +12,9 @@
 
 #include "__backend.hpp"
 
-#if defined(__micron_port_linux)
+#if defined(__micron_port_wasm)
+#include "backends/pages_wasm.hpp"
+#elif defined(__micron_port_linux)
 #include "backends/pages_linux.hpp"
 #elif defined(__micron_port_kernel)
 #include "backends/pages_kernel.hpp"

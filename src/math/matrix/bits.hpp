@@ -21,8 +21,7 @@ inline constexpr usize int_matrix_align_v = (C * R * sizeof(B) <= 16)   ? 16
                                                                         : 64;
 
 // internal
-struct __mat_uninit_t {
-};
+struct __mat_uninit_t { };
 
 inline constexpr __mat_uninit_t __mat_uninit{};
 

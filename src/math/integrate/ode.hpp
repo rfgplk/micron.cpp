@@ -162,8 +162,7 @@ struct null_observer {
   }
 };
 
-struct no_event {
-};
+struct no_event { };
 
 template<typename Fn> struct event_spec {
   Fn function;

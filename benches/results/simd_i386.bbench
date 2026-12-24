@@ -1,0 +1,2 @@
+name,time_us,cycles,instructions,branches,branch_misses,total_cycles,cpu_time,context_switches,migrations,cache_misses,l1_cache,l1t_cache,ll_cache,cache_node,bpu
+./bin/benches/stat/simd_bench,728577.8803999999,828634523,967106528,89753430,85986,623893156,214536906,0,0,30588,347750859,0,29783,5099,82695882

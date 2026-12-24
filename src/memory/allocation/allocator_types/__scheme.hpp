@@ -354,8 +354,12 @@ private:
       Alloc::destroy(memory, alignment);
     else if constexpr ( requires { Alloc::deallocate(memory); } )
       Alloc::deallocate(memory);
-    else
+    else if constexpr ( requires { Alloc::destroy(memory); } )
       Alloc::destroy(memory);
+    else if constexpr ( requires { Alloc::deallocate(memory.ptr); } )
+      Alloc::deallocate(memory.ptr);
+    else
+      Alloc::destroy(memory.ptr);
   }
 
   template<usize Alignment>
@@ -367,8 +371,12 @@ private:
       Alloc::template deallocate<Alignment>(memory);
     else if constexpr ( requires { Alloc::template destroy<Alignment>(memory); } )
       Alloc::template destroy<Alignment>(memory);
-    else
+    else if constexpr (
+        requires { Alloc::deallocate(memory, Alignment); } || requires { Alloc::destroy(memory, Alignment); }
+        || requires { Alloc::deallocate(memory); } || requires { Alloc::destroy(memory); } )
       __deallocate_chunk(memory, Alignment);
+    else
+      deallocate<Alignment>(memory.ptr);
   }
 
   static void
@@ -619,24 +627,53 @@ struct __allocator_array_header {
   usize alignment;
 };
 
+template<class Alloc>
+inline constexpr bool __allocator_runtime_allocate = requires(usize n) { Alloc::allocate(n, n); } || requires(usize n) {
+  Alloc::create(n, n);
+} || requires(usize n) { Alloc::allocate(n); } || requires(usize n) { Alloc::create(n); };
+
+template<class Alloc>
+inline constexpr bool __allocator_runtime_deallocate
+    = requires(chunk<byte> c, usize a) { Alloc::deallocate(c, a); } || requires(chunk<byte> c, usize a) { Alloc::destroy(c, a); }
+      || requires(chunk<byte> c) { Alloc::deallocate(c); } || requires(chunk<byte> c) { Alloc::destroy(c); };
+
+template<typename T>
+inline constexpr usize __allocator_array_alignment
+    = alignof(T) < alignof(__allocator_array_header) ? alignof(__allocator_array_header) : alignof(T);
+
+template<class Alloc, typename T, bool Runtime>
+[[nodiscard]] inline T *
+__allocator_sized_array(usize bytes, usize alignment)
+{
+  constexpr usize natural = __allocator_array_alignment<T>;
+  if ( alignment < natural ) alignment = natural;
+  const usize overhead = allocation_add_or_throw(sizeof(__allocator_array_header), alignment - 1);
+  const usize total = allocation_add_or_throw(bytes, overhead);
+  chunk<byte> storage;
+  usize grant = natural;
+  if constexpr ( Runtime && __allocator_runtime_allocate<Alloc> && __allocator_runtime_deallocate<Alloc> ) {
+    grant = alignment;
+    storage = __allocator_create<Alloc>(total, grant);
+  } else {
+    storage = __allocator_create<Alloc, natural>(total);
+  }
+  const uintptr_t first = reinterpret_cast<uintptr_t>(storage.ptr) + sizeof(__allocator_array_header);
+  const uintptr_t aligned = (first + alignment - 1) & ~(static_cast<uintptr_t>(alignment) - 1);
+  T *result = reinterpret_cast<T *>(aligned);
+  auto *header = micron::ptr_cast<__allocator_array_header *>(reinterpret_cast<byte *>(result) - sizeof(__allocator_array_header));
+  new (static_cast<void *>(header)) __allocator_array_header{ storage, grant };
+  return result;
+}
+
 template<class Alloc, typename T>
 [[nodiscard]] inline T *
 __allocator_allocate_array(usize count)
 {
   const usize bytes = allocation_multiply_or_throw(count, sizeof(T));
-  if constexpr ( allocator_traits<Alloc>::template has_unsized_deallocate<alignof(T)> ) {
+  if constexpr ( allocator_traits<Alloc>::template has_unsized_deallocate<alignof(T)> )
     return micron::ptr_cast<T *>(__allocator_create<Alloc, alignof(T)>(bytes).ptr);
-  }
-
-  constexpr usize alignment = alignof(T) < alignof(__allocator_array_header) ? alignof(__allocator_array_header) : alignof(T);
-  const usize overhead = allocation_add_or_throw(sizeof(__allocator_array_header), alignment - 1);
-  chunk<byte> storage = __allocator_create<Alloc, alignment>(allocation_add_or_throw(bytes, overhead));
-  const uintptr_t first = reinterpret_cast<uintptr_t>(storage.ptr) + sizeof(__allocator_array_header);
-  const uintptr_t aligned = (first + alignment - 1) & ~(static_cast<uintptr_t>(alignment) - 1);
-  T *result = reinterpret_cast<T *>(aligned);
-  auto *header = micron::ptr_cast<__allocator_array_header *>(reinterpret_cast<byte *>(result) - sizeof(__allocator_array_header));
-  new (static_cast<void *>(header)) __allocator_array_header{ storage, alignment };
-  return result;
+  else
+    return __allocator_sized_array<Alloc, T, false>(bytes, alignof(T));
 }
 
 template<class Alloc, typename T>
@@ -645,16 +682,24 @@ __allocator_allocate_array(usize count, usize alignment)
 {
   allocation_validate_alignment(alignment);
   if ( alignment < alignof(T) ) alignment = alignof(T);
-  if ( alignment < alignof(__allocator_array_header) ) alignment = alignof(__allocator_array_header);
   const usize bytes = allocation_multiply_or_throw(count, sizeof(T));
-  const usize overhead = allocation_add_or_throw(sizeof(__allocator_array_header), alignment - 1);
-  chunk<byte> storage = __allocator_create<Alloc>(allocation_add_or_throw(bytes, overhead), alignment);
-  const uintptr_t first = reinterpret_cast<uintptr_t>(storage.ptr) + sizeof(__allocator_array_header);
-  const uintptr_t aligned = (first + alignment - 1) & ~(static_cast<uintptr_t>(alignment) - 1);
-  T *result = reinterpret_cast<T *>(aligned);
-  auto *header = reinterpret_cast<__allocator_array_header *>(reinterpret_cast<byte *>(result) - sizeof(__allocator_array_header));
-  new (static_cast<void *>(header)) __allocator_array_header{ storage, alignment };
-  return result;
+  if constexpr ( allocator_traits<Alloc>::template has_unsized_deallocate<alignof(T)> ) {
+    // Only an alignment-independent deleter can take an arbitrary runtime grant.
+    if constexpr (
+        __allocator_runtime_allocate<Alloc> && !requires(byte *p) { Alloc::template deallocate<alignof(T)>(p); }
+        && !requires(byte *p) { Alloc::template destroy<alignof(T)>(p); } ) {
+      return micron::ptr_cast<T *>(__allocator_create<Alloc>(bytes, alignment).ptr);
+    } else {
+      auto storage = __allocator_create<Alloc, alignof(T)>(bytes);
+      if ( (reinterpret_cast<uintptr_t>(storage.ptr) & (alignment - 1)) != 0 ) {
+        allocator_traits<Alloc>::template deallocate<alignof(T)>(storage.ptr);
+        exc<except::memory_error_core_unaligned>("allocator: unsized array cannot meet runtime alignment");
+      }
+      return micron::ptr_cast<T *>(storage.ptr);
+    }
+  } else {
+    return __allocator_sized_array<Alloc, T, true>(bytes, alignment);
+  }
 }
 
 template<class Alloc, typename T>
@@ -664,10 +709,13 @@ __allocator_deallocate_array(T *memory) noexcept
   if ( memory == nullptr ) return;
   if constexpr ( allocator_traits<Alloc>::template has_unsized_deallocate<alignof(T)> ) {
     allocator_traits<Alloc>::template deallocate<alignof(T)>(reinterpret_cast<byte *>(memory));
-    return;
+  } else {
+    auto *header = micron::ptr_cast<__allocator_array_header *>(reinterpret_cast<byte *>(memory) - sizeof(__allocator_array_header));
+    if constexpr ( __allocator_runtime_deallocate<Alloc> )
+      __allocator_destroy<Alloc>(header->storage, header->alignment);
+    else
+      __allocator_destroy<Alloc, __allocator_array_alignment<T>>(header->storage);
   }
-  auto *header = micron::ptr_cast<__allocator_array_header *>(reinterpret_cast<byte *>(memory) - sizeof(__allocator_array_header));
-  __allocator_destroy<Alloc>(header->storage, header->alignment);
 }
 
 };      // namespace micron

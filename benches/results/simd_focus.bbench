@@ -1,0 +1,2 @@
+name,time_us,cycles,instructions,branches,branch_misses,total_cycles,cpu_time,context_switches,migrations,cache_misses,l1_cache,l1t_cache,ll_cache,cache_node,bpu
+./simd_bench,75695.2246,67881466,123526020,10620903,2333,51415090,18156463,0,0,2677,29053321,0,20262,1043,11037997

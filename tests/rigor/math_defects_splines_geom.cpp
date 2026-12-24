@@ -45,7 +45,7 @@ long_double_spline_probe() noexcept
   long double xs[4] = { 0.0L, 1.0L, 2.0L, 3.0L };
   long double ys[4] = { 0.0L, 1.0L, 0.0L, 2.0L };
   auto s = make_cubic<long double>(raw_slice<const long double>(xs, 4), raw_slice<const long double>(ys, 4), bc_kind::natural);
-  return evaluate<long double>(s, 1.5L) + derivative<long double>(s, 1.5L, 1) + integral<long double>(s, 0.0L, 3.0L);
+  return evaluate<long double>(s, 1.5L) + derivative<long double>(s, 1.5L, 1) + splines::integral<long double>(s, 0.0L, 3.0L);
 }
 
 static u64 rng_state = 0x5eed1234abcd9876ULL;
@@ -71,22 +71,22 @@ main()
     f64 ys[3] = { 0.0, 1.0, 0.0 };
     auto s = make_cubic<f64>(raw_slice<const f64>(xs, 3), raw_slice<const f64>(ys, 3), bc_kind::natural);
 
-    require_true(near(integral<f64>(s, 0.0, 2.0), 1.25));
+    require_true(near(splines::integral<f64>(s, 0.0, 2.0), 1.25));
 
-    require_true(near(integral<f64>(s, -3.0, -1.0), 0.0));
-    require_true(near(integral<f64>(s, -5.0, -4.0), 0.0));
-    require_true(near(integral<f64>(s, -1e6, -1.0), 0.0));
-    require_true(near(integral<f64>(s, 3.0, 5.0), 0.0));
-    require_true(near(integral<f64>(s, 5.0, 3.0), 0.0));
-    require_true(near(integral<f64>(s, 10.0, 11.0), 0.0));
-    require_true(near(integral<f64>(s, 2.0, 1e6), 0.0));
+    require_true(near(splines::integral<f64>(s, -3.0, -1.0), 0.0));
+    require_true(near(splines::integral<f64>(s, -5.0, -4.0), 0.0));
+    require_true(near(splines::integral<f64>(s, -1e6, -1.0), 0.0));
+    require_true(near(splines::integral<f64>(s, 3.0, 5.0), 0.0));
+    require_true(near(splines::integral<f64>(s, 5.0, 3.0), 0.0));
+    require_true(near(splines::integral<f64>(s, 10.0, 11.0), 0.0));
+    require_true(near(splines::integral<f64>(s, 2.0, 1e6), 0.0));
 
     // the partially-outside convention is unchanged: clamp to the domain
-    require_true(near(integral<f64>(s, -1.0, 0.5), integral<f64>(s, 0.0, 0.5)));
-    require_true(near(integral<f64>(s, 1.5, 9.0), integral<f64>(s, 1.5, 2.0)));
-    require_true(near(integral<f64>(s, -7.0, 9.0), 1.25));
+    require_true(near(splines::integral<f64>(s, -1.0, 0.5), splines::integral<f64>(s, 0.0, 0.5)));
+    require_true(near(splines::integral<f64>(s, 1.5, 9.0), splines::integral<f64>(s, 1.5, 2.0)));
+    require_true(near(splines::integral<f64>(s, -7.0, 9.0), 1.25));
     // antisymmetry
-    require_true(near(integral<f64>(s, 0.5, 0.0), -integral<f64>(s, 0.0, 0.5)));
+    require_true(near(splines::integral<f64>(s, 0.5, 0.0), -splines::integral<f64>(s, 0.0, 0.5)));
   }
   end_test_case();
 
@@ -333,6 +333,43 @@ main()
   end_test_case();
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+  test_case("geometry handles tiny and huge normals, line directions, offsets and perpendicular residuals");
+  {
+    [[maybe_unused]] const micron::math::__impl::gradual_underflow fp{};
+    using v3 = math::vec<f64, 3>;
+    using plane = geo::hyperplane<f64, 3>;
+    using line = geo::parametrized_line<f64, 3>;
+    for ( const f64 scale : { 0x1p-1074, 0x1p-800, 1., 0x1p800, 0x1p1020 } ) {
+      const auto p = plane{ v3{ 0, 3 * scale, 4 * scale }, -5 * scale }.normalized();
+      require_true(p.normal.data[0] == 0 && near(p.normal.data[1], .6) && near(p.normal.data[2], .8) && near(p.offset, -1.));
+      const auto tri = plane::through3(v3{ 0, 0, 2 }, v3{ scale, 0, 2 }, v3{ 0, scale, 2 });
+      require_true(tri.normal.data[2] == 1 && tri.offset == -2);
+      const auto perpendicular = geo::unit_orthogonal<f64, 3>(v3{ 0, 3 * scale, 4 * scale });
+      require_true(near(perpendicular.data[1], .8) && near(perpendicular.data[2], -.6));
+      const auto axis = geo::unit_orthogonal<f64, 2>(math::vec<f64, 2>{ 4 * scale, 3 * scale });
+      require_true(near(axis.data[0], -.6) && near(axis.data[1], .8));
+      const line ray{ v3{ 3, 5, 0 }, v3{ 0, 0, scale } };
+      require_true(!ray.parallel(tri) && ray.parallel(plane{ v3{ 1, 0, 0 }, -3 }));
+      require_true(ray.distance(v3{ 6, 9, 8 }) == 5);
+      const auto point = ray.intersection_point(tri);
+      require_true(point.data[0] == 3 && point.data[1] == 5 && point.data[2] == 2);
+      if ( scale >= 0x1p-800 ) require_true(ray.intersection_param(tri) == 2 / scale);
+      const line diagonal{ v3{}, v3{ scale, 0, 0 } };
+      require_true(diagonal.distance(v3{ 7, 3 * scale, 4 * scale }) == 5 * scale);
+    }
+    const f64 limit = 0x1.fffffffffffffp1023;
+    const auto plane_at_max = plane::through3(v3{ -limit, 0, 2 }, v3{ limit, 0, 2 }, v3{ -limit, 4, 2 });
+    require_true(plane_at_max.normal.data[2] == 1 && plane_at_max.offset == -2);
+    const auto parallel = plane::through3(v3{}, v3{ 3, 5, 7 }, v3{ 9, 15, 21 });
+    require_true(parallel.normal.data[0] == 0 && parallel.normal.data[1] == 0 && parallel.normal.data[2] == 0);
+    const auto collapsed = plane::through3(v3{}, v3{ 4, 2, 1 }, v3{ 8, 4, 2 });
+    require_true(collapsed.normal.data[0] == 0 && collapsed.normal.data[1] == 0 && collapsed.normal.data[2] == 0);
+    using v2 = math::vec<f32, 2>;
+    const geo::parametrized_line<f32, 2> vertical{ v2{ 3, 0 }, v2{ 0, 0x1p110f } };
+    require_true(vertical.distance(v2{ 5, 7 }) == 2);
+  }
+  end_test_case();
+
   test_case("parametrized_line::distance is stable and unit-direction agnostic");
   {
     geo::parametrized_line<f32, 3> lf{ math::vec<f32, 3>{ 0, 0, 0 }, math::vec<f32, 3>{ 1, 0, 0 } };

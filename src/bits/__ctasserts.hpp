@@ -56,6 +56,7 @@
 // arches
 #if defined(__micron_arch_arm_any)
 #elif defined(__micron_arch_x86_any)
+#elif defined(__micron_arch_wasm32)
 #elif defined(__micron_arch_generic)
 // the scalar generic tier (MICRON_ALLOW_GENERIC_ARCH). no ISA backend and no syscall table --
 // everything reachable is scalar C++. see __arch.hpp
@@ -130,6 +131,10 @@ struct __ct_type_checker {
     static_assert(sizeof(long) == 8, "ARM64 long must be 64-bit");
 #elif defined(__micron_arch_arm32)
     static_assert(sizeof(long) == 4, "ARM32 long must be 32-bit");
+#elif defined(__micron_arch_wasm32)
+    static_assert(sizeof(void *) == 4 && sizeof(long) == 4, "wasm32 uses ILP32");
+    static_assert(sizeof(long double) == 16 && alignof(long double) == 16, "wasm32 long double uses binary128");
+    static_assert(sizeof(__micron_guard_t) == 4, "wasm32 local-static guards are four bytes");
 #endif
 
 #if defined(__GNUC__) && !defined(__clang__) && __cplusplus >= 202300L && defined(__micron_arch_amd64)

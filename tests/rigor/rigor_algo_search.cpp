@@ -422,7 +422,7 @@ main()
       "find_if[ptr] vs naive predicate (10k random)",
       [](u32 raw_n, u32 raw_t) {
         usize n = (raw_n & 0x3f) + 2;
-        int buf[64];
+        int buf[65];
         for ( usize i = 0; i < n; ++i ) buf[i] = static_cast<int>((raw_t + i * 13) & 0xff);
         int target = static_cast<int>(raw_t & 0xff);
         auto pred = [target](int x) { return x >= target; };
@@ -477,7 +477,7 @@ main()
       "find_last[ptr] returns rightmost match (10k random)",
       [](u32 raw_n, u32 raw_t) {
         usize n = (raw_n & 0x3f) + 2;
-        int buf[64];
+        int buf[65];
         for ( usize i = 0; i < n; ++i ) buf[i] = static_cast<int>((raw_t + i * 5) & 0x1f);
         int target = buf[raw_t % n];
         const int *actual = micron::find_last(buf, buf + n, target);
@@ -1381,8 +1381,8 @@ main()
   // search / find_end dispatch tiers
   //
   // search and find_end pick a strategy by pattern width: below kmp_min_width (8) the vector skip
-  // scan, from there to kmp_stack_max (256) KMP off a stack failure table, and above that the skip
-  // scan again because the table would not fit. Every one of those has to answer identically, and
+  // scan, from there to kmp_stack_max (256) KMP off a stack failure table, and above that
+  // two-way search for integer needles. Every one of those has to answer identically, and
   // the interesting inputs are the ones with long self-overlapping prefixes -- that is exactly what
   // KMP's failure links exist for and exactly what a naive scan gets right by brute force.
   // ════════════════════════════════════════════════════════════════════
@@ -1424,7 +1424,7 @@ main()
       return st;
     };
 
-    // widths straddling both boundaries: 1..9 (skip/KMP edge), 255..257 (KMP/skip edge)
+    // widths straddling both boundaries: 1..9 (skip/KMP edge), 255..257 (KMP/two-way edge)
     const usize widths[] = { 1, 2, 3, 7, 8, 9, 16, 64, 255, 256, 257, 400 };
     for ( usize wi = 0; wi < sizeof(widths) / sizeof(widths[0]); ++wi ) {
       const usize m = widths[wi];
@@ -1689,6 +1689,54 @@ main()
       require(static_cast<usize>(micron::count(buf, buf + n, needle)), cnt);
       require_true(micron::find_first_of(buf, buf + n, set, set + 3) == (first_of == n ? nullptr : buf + first_of));
     }
+  }
+  end_test_case();
+
+  test_case("reverse predicates stop at the tail and run searches stay linear");
+  {
+    int a[1024];
+    for ( int i = 0; i < 1024; ++i ) a[i] = (i % 64) != 63;
+    int calls = 0;
+    require_true(micron::search_n(a, a + 1024, 64, 1,
+                                  [&](const int *x, const int *y) {
+                                    ++calls;
+                                    return *x == *y;
+                                  })
+                 == nullptr);
+    require_true(calls <= 1024);
+    calls = 0;
+    require_true(micron::find_last_if(a, a + 1024,
+                                      [&](auto x) {
+                                        ++calls;
+                                        return x == 0;
+                                      })
+                 == a + 1023);
+    require(calls, 1);
+    require_true(micron::find_last_if_not(a, a + 1024,
+                                          [&](auto x) {
+                                            ++calls;
+                                            return x > 0;
+                                          })
+                 == a + 1023);
+    require(calls, 2);
+    constexpr auto positive = [](auto x) { return x > 0; };
+    require_true(micron::find_last_if<positive>(a, a + 1024) == a + 1022);
+    require_true(micron::find_last_if_not<positive>(a, a + 1024) == a + 1023);
+  }
+  end_test_case();
+
+  test_case("periodic long patterns with overlapping matches and mismatched boundaries");
+  {
+    u8 a[2048], b[509];
+    for ( usize i = 0; i < 2048; ++i ) a[i] = i % 3;
+    for ( usize i = 0; i < 509; ++i ) b[i] = i % 3;
+    require_true(micron::search(a, a + 2048, b, b + 509) == a);
+    require_true(micron::find_end(a, a + 2048, b, b + 509) == a + 1539);
+    b[508] = 4;
+    require_true(micron::search(a, a + 2048, b, b + 509) == nullptr);
+    a[2047] = 4;
+    require_true(micron::search(a, a + 2048, b, b + 509) == a + 1539);
+    require_true(micron::find_end(a, a + 2048, b, b + 509) == a + 1539);
   }
   end_test_case();
 

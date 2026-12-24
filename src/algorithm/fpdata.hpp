@@ -7,6 +7,7 @@
 
 #include "../concepts.hpp"
 #include "../function.hpp"
+#include "../memory/addr.hpp"
 #include "../sum.hpp"
 #include "../tuple.hpp"
 #include "../type_traits.hpp"
@@ -107,8 +108,7 @@ flat_map_c(Fn &&fn)
 // chunk  (split container into consecutive chunks of size n)
 template<is_iterable_container Out, is_iterable_container C>
   requires micron::is_same_v<typename Out::value_type::value_type, typename C::value_type>
-micron::option<Out, empty_container_error>
-chunk(const C &c, usize n);
+micron::option<Out, empty_container_error> chunk(const C &c, usize n);
 
 template<is_iterable_container Out, is_iterable_container C>
   requires micron::is_same_v<typename Out::value_type::value_type, typename C::value_type>
@@ -119,11 +119,12 @@ chunk_into(const C &c, usize n)
   Out out;
   if ( n == 0 || c.size() == 0 ) return out;
   const usize total = c.size();
+  if constexpr ( requires { out.reserve(total); } ) out.reserve(1 + (total - 1) / n);
   const auto *first = c.begin();
   usize i = 0;
   while ( i < total ) {
     Inner chunk_val;
-    usize end = (i + n < total) ? i + n : total;
+    const usize end = n < total - i ? i + n : total;
     chunk_val.resize(end - i);
     for ( usize k = 0; k < (end - i); ++k ) chunk_val.begin()[k] = first[i + k];
     out.push_back(micron::move(chunk_val));
@@ -154,6 +155,7 @@ sliding(const C &c, usize n)
   if ( n == 0 || total < n ) return out;
   const auto *first = c.begin();
   const usize windows = total - n + 1;
+  if constexpr ( requires { out.reserve(windows); } ) out.reserve(windows);
   for ( usize i = 0; i < windows; ++i ) {
     Inner w;
     w.resize(n);
@@ -332,6 +334,7 @@ transpose(const O &mat)
     if ( row->size() != cols ) return micron::option<O, bad_zip_error>{ bad_zip_error{} };
 
   O out;
+  if constexpr ( requires { out.reserve(cols); } ) out.reserve(cols);
   for ( usize c = 0; c < cols; ++c ) {
     Inner row;
     row.resize(rows);
@@ -612,7 +615,7 @@ iterate(usize n, Fn fn, typename C::value_type seed)
   auto *dst = out.begin();
   for ( usize i = 0; i < n; ++i ) {
     dst[i] = seed;
-    seed = fn(seed);
+    if ( i + 1 != n ) seed = fn(seed);
   }
   return out;
 }
@@ -627,7 +630,7 @@ iterate(usize n, Fn fn, typename C::value_type seed)
   auto *dst = out.begin();
   for ( usize i = 0; i < n; ++i ) {
     dst[i] = seed;
-    seed = fn(&seed);
+    if ( i + 1 != n ) seed = fn(micron::addressof(seed));
   }
   return out;
 }
@@ -641,7 +644,7 @@ iterate(usize n, micron::function<typename C::value_type(typename C::value_type)
   auto *dst = out.begin();
   for ( usize i = 0; i < n; ++i ) {
     dst[i] = seed;
-    seed = fn(seed);
+    if ( i + 1 != n ) seed = fn(seed);
   }
   return out;
 }

@@ -1,0 +1,18 @@
+# Run from the repository root with duck batch duckfiles/strings.duck.
+test tests/rigor/istring.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/regex_string_input.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/rigor_istring.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/rigor_sstring.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/rigor_string.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/rigor_unistring.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/sstring.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_adv_sstring.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_adv_string.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_adv_strings_ops.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_concat_cross.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_exhaustive.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_format_extensive.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_lifetimes.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_simd.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/unistring.cpp --timeout 300 -i . -i src -i tests -o bin/strings

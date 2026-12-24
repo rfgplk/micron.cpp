@@ -3,13 +3,8 @@
 //  Distributed under the Boost Software License, Version 1.0.
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
-//
-// micron::resources -- the sysinfo(2) snapshot abcmalloc's OOM policy reads
-// (src/memory/allocation/abcmalloc/oom.hpp:43-44).
 
-#include "../../src/memory/allocation/abcmalloc/oom.hpp"
-#include "../../src/print.hpp"
-#include "../../src/std.hpp"
+#include "../../src/port/pages.hpp"
 
 #include "../snowball/snowball.hpp"
 
@@ -22,25 +17,19 @@ main(void)
 {
   test_case("resources reports a live memory snapshot");
   {
-    mc::resources rs;
-    require_true(rs.total_memory > 0);
-    require_true(rs.free_memory <= rs.total_memory);
-    require_true(rs.memory <= rs.total_memory);
-    require_true(rs.free_swap <= rs.total_swap);
-    require_true(rs.procs > 0);
-    require_true(rs.mem_unit > 0);
-    sb::print("total=", rs.total_memory, " free=", rs.free_memory, " procs=", rs.procs);
+    const auto rs = micron::port::heap_extent();
+    require_true(rs.total > 0);
+    require_true(rs.free <= rs.total);
+    sb::print("total=", rs.total, " free=", rs.free);
   }
   end_test_case();
 
   test_case("a second snapshot agrees on the invariants");
   {
-    mc::resources a;
-    mc::resources b;
-    // total ram and the unit scale do not move under us; free ram may
-    require_true(a.total_memory == b.total_memory);
-    require_true(a.mem_unit == b.mem_unit);
-    require_true(b.free_memory <= b.total_memory);
+    const auto a = micron::port::heap_extent();
+    const auto b = micron::port::heap_extent();
+    require_true(a.total == b.total);
+    require_true(b.free <= b.total);
   }
   end_test_case();
 

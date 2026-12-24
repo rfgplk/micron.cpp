@@ -1,0 +1,2 @@
+# Default local test run. The longer suites have separate manifests.
+batch duckfiles/smoke.duck

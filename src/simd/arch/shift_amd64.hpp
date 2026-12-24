@@ -5,27 +5,61 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 #include "../../bits/__arch.hpp"
-#include "../types.hpp"
-
-// file-local AVX-512 feature gates; most of the shift/rotate/double-shift and all
-// of the masked forms below are AVX-512 only
-#if defined(__micron_x86_avx512vl) && defined(__micron_x86_avx512f)
-#define __micron_simd_have_avx512vl 1
-#endif
-#if defined(__micron_x86_avx512vl) && defined(__micron_x86_avx512bw) && defined(__micron_x86_avx512f)
-#define __micron_simd_have_avx512bw 1
-#endif
-#if defined(__micron_x86_avx512vl) && defined(__AVX512VBMI2__) && defined(__micron_x86_avx512bw) && defined(__micron_x86_avx512f)
-#define __micron_simd_have_avx512vbmi2 1
-#endif
+#include "../simd.hpp"
 
 namespace micron
 {
 namespace simd
 {
 
-__micron_diagnostic_push
-__micron_diagnostic_ignored("-Wignored-attributes")
+__micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes")
+
+    // Each count is masked before use as a C++ shift count. Rotates and funnel
+    // shifts wrap modulo lane size. Ordinary shifts saturate at the lane size.
+    template<typename U, bool Left, bool Arithmetic, bool Funnel, typename T, typename C>
+    inline T __shift_lanes(T &a, T &b, C count)
+{
+  using B = typename T::bit_width;
+  typedef U V __attribute__((vector_size(sizeof(B))));
+  constexpr U width = sizeof(U) * 8;
+  const V x = __builtin_bit_cast(V, static_cast<B>(a));
+  V n{};
+  if constexpr ( micron::is_integral_v<C> )
+    n += static_cast<U>(count);
+  else
+    n = __builtin_bit_cast(V, static_cast<B>(count));
+
+  if constexpr ( Funnel ) {
+    const V y = __builtin_bit_cast(V, static_cast<B>(b));
+    n &= width - 1;
+    const V other = (-n) & (width - 1);
+    const V merged = Left ? (x << n) | (y >> other) : (x >> n) | (y << other);
+    return __builtin_bit_cast(B, (n == 0) ? x : merged);
+  } else if constexpr ( Arithmetic ) {
+    using S = micron::make_signed_t<U>;
+    typedef S SV __attribute__((vector_size(sizeof(B))));
+    n = (n < width) ? n : width - 1;
+    return __builtin_bit_cast(B, __builtin_bit_cast(SV, x) >> __builtin_bit_cast(SV, n));
+  } else {
+    const V safe = n & (width - 1);
+    const V shifted = Left ? x << safe : x >> safe;
+    return __builtin_bit_cast(B, (n < width) ? shifted : V{});
+  }
+}
+
+template<typename U, typename T, typename M>
+inline T
+__merge_mask(T src, M mask, T value)
+{
+  using B = typename T::bit_width;
+  typedef U V __attribute__((vector_size(sizeof(B))));
+  V out = __builtin_bit_cast(V, static_cast<B>(src));
+  const V lanes = __builtin_bit_cast(V, static_cast<B>(value));
+  for ( usize i = 0; i < sizeof(B) / sizeof(U); ++i )
+    if ( (static_cast<u64>(mask) >> i) & 1 ) out[i] = lanes[i];
+  return __builtin_bit_cast(B, out);
+}
+
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // byteshifts
 
@@ -82,45 +116,21 @@ template<is_simd_class T>
 inline T
 sll_16(T &o, i128 count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_sll_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_sll_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_sll_epi16(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u16, true, false, false>(o, o, static_cast<u64>(count[0]) > 16 ? 16 : static_cast<unsigned>(count[0]));
 }
 
 template<is_simd_class T>
 inline T
 sll_32(T &o, i128 count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_sll_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_sll_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_sll_epi32(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, true, false, false>(o, o, static_cast<u64>(count[0]) > 32 ? 32 : static_cast<unsigned>(count[0]));
 }
 
 template<is_simd_class T>
 inline T
 sll_64(T &o, i128 count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_sll_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_sll_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_sll_epi64(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, true, false, false>(o, o, static_cast<u64>(count[0]) > 64 ? 64 : static_cast<unsigned>(count[0]));
 }
 
 template<is_simd_class T>
@@ -198,58 +208,25 @@ slli(T &o, int imm8)
   }
 }
 
-#if defined(__micron_simd_have_avx512bw)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512bw,avx512f")]] inline T
-sllv_16(T &o, T &count)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_sllv_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_sllv_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_sllv_epi16(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-#else
 template<is_simd_class T>
 inline T
-sllv_16(T &, T &)
+sllv_16(T &o, T &count)
 {
-  static_assert(!sizeof(T), "sllv_16 requires AVX-512BW+VL");
+  return __shift_lanes<u16, true, false, false>(o, o, count);
 }
-#endif
 
 template<is_simd_class T>
 inline T
 sllv_32(T &o, T &count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_sllv_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_sllv_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_sllv_epi32(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, true, false, false>(o, o, count);
 }
 
 template<is_simd_class T>
 inline T
 sllv_64(T &o, T &count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_sllv_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_sllv_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_sllv_epi64(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, true, false, false>(o, o, count);
 }
 
 template<is_simd_class T>
@@ -274,45 +251,21 @@ template<is_simd_class T>
 inline T
 srl_16(T &o, i128 count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_srl_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_srl_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_srl_epi16(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u16, false, false, false>(o, o, static_cast<u64>(count[0]) > 16 ? 16 : static_cast<unsigned>(count[0]));
 }
 
 template<is_simd_class T>
 inline T
 srl_32(T &o, i128 count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_srl_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_srl_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_srl_epi32(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, false, false, false>(o, o, static_cast<u64>(count[0]) > 32 ? 32 : static_cast<unsigned>(count[0]));
 }
 
 template<is_simd_class T>
 inline T
 srl_64(T &o, i128 count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_srl_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_srl_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_srl_epi64(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, false, false, false>(o, o, static_cast<u64>(count[0]) > 64 ? 64 : static_cast<unsigned>(count[0]));
 }
 
 template<is_simd_class T>
@@ -390,58 +343,25 @@ srli(T &o, int imm8)
   }
 }
 
-#if defined(__micron_simd_have_avx512bw)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512bw,avx512f")]] inline T
-srlv_16(T &o, T &count)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_srlv_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_srlv_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_srlv_epi16(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-#else
 template<is_simd_class T>
 inline T
-srlv_16(T &, T &)
+srlv_16(T &o, T &count)
 {
-  static_assert(!sizeof(T), "srlv_16 requires AVX-512BW+VL");
+  return __shift_lanes<u16, false, false, false>(o, o, count);
 }
-#endif
 
 template<is_simd_class T>
 inline T
 srlv_32(T &o, T &count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_srlv_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_srlv_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_srlv_epi32(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, false, false, false>(o, o, count);
 }
 
 template<is_simd_class T>
 inline T
 srlv_64(T &o, T &count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_srlv_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_srlv_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_srlv_epi64(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, false, false, false>(o, o, count);
 }
 
 template<is_simd_class T>
@@ -463,55 +383,22 @@ template<is_simd_class T>
 inline T
 sra_16(T &o, i128 count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_sra_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_sra_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_sra_epi16(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u16, false, true, false>(o, o, static_cast<u64>(count[0]) > 16 ? 16 : static_cast<unsigned>(count[0]));
 }
 
 template<is_simd_class T>
 inline T
 sra_32(T &o, i128 count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_sra_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_sra_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_sra_epi32(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, false, true, false>(o, o, static_cast<u64>(count[0]) > 32 ? 32 : static_cast<unsigned>(count[0]));
 }
 
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
-sra_64(T &o, i128 count)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_sra_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_sra_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_sra_epi64(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-#else
 template<is_simd_class T>
 inline T
-sra_64(T &, i128)
+sra_64(T &o, i128 count)
 {
-  static_assert(!sizeof(T), "sra_64 requires AVX-512VL");
+  return __shift_lanes<u64, false, true, false>(o, o, static_cast<u64>(count[0]) > 64 ? 64 : static_cast<unsigned>(count[0]));
 }
-#endif
 
 template<is_simd_class T>
 inline T
@@ -558,29 +445,12 @@ srai_32(T &o, int imm8)
   }
 }
 
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
-srai_64(T &o, int imm8)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_srai_epi64(o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_srai_epi64(o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_srai_epi64(o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-#else
 template<is_simd_class T>
 inline T
-srai_64(T &, int)
+srai_64(T &o, int imm8)
 {
-  static_assert(!sizeof(T), "srai_64 requires AVX-512VL");
+  return __shift_lanes<u64, false, true, false>(o, o, imm8);
 }
-#endif
 
 template<is_simd_class T>
 inline T
@@ -597,68 +467,26 @@ srai(T &o, int imm8)
   }
 }
 
-#if defined(__micron_simd_have_avx512bw)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512bw,avx512f")]] inline T
-srav_16(T &o, T &count)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_srav_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_srav_epi16(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_srav_epi16(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-#else
 template<is_simd_class T>
 inline T
-srav_16(T &, T &)
+srav_16(T &o, T &count)
 {
-  static_assert(!sizeof(T), "srav_16 requires AVX-512BW+VL");
+  return __shift_lanes<u16, false, true, false>(o, o, count);
 }
-#endif
 
 template<is_simd_class T>
 inline T
 srav_32(T &o, T &count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_srav_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_srav_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_srav_epi32(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, false, true, false>(o, o, count);
 }
 
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
-srav_64(T &o, T &count)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_srav_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_srav_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_srav_epi64(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-#else
 template<is_simd_class T>
 inline T
-srav_64(T &, T &)
+srav_64(T &o, T &count)
 {
-  static_assert(!sizeof(T), "srav_64 requires AVX-512VL");
+  return __shift_lanes<u64, false, true, false>(o, o, count);
 }
-#endif
 
 template<is_simd_class T>
 inline T
@@ -678,57 +506,22 @@ srav(T &o, T &count)
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // rotates
 
-#if defined(__micron_simd_have_avx512vl)
 template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
+inline T
 rol_32(T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_rol_epi32(o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_rol_epi32(o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_rol_epi32(o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, true, false, true>(o, o, imm8);
 }
-#else
+
 template<int imm8, is_simd_class T>
 inline T
-rol_32(T &)
-{
-  static_assert(!sizeof(T), "rol_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
 rol_64(T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_rol_epi64(o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_rol_epi64(o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_rol_epi64(o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, true, false, true>(o, o, imm8);
 }
-#else
+
 template<int imm8, is_simd_class T>
 inline T
-rol_64(T &)
-{
-  static_assert(!sizeof(T), "rol_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
 rol(T &o)
 {
   if constexpr ( micron::is_same_v<typename T::lane_width, __v32> ) {
@@ -739,66 +532,23 @@ rol(T &o)
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
 }
-#else
-template<int imm8, is_simd_class T>
-inline T
-rol(T &)
-{
-  static_assert(!sizeof(T), "rol requires AVX-512VL");
-}
-#endif
 
-#if defined(__micron_simd_have_avx512vl)
 template<is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
+inline T
 rolv_32(T &o, T &count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_rolv_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_rolv_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_rolv_epi32(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, true, false, true>(o, o, count);
 }
-#else
+
 template<is_simd_class T>
 inline T
-rolv_32(T &, T &)
-{
-  static_assert(!sizeof(T), "rolv_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
 rolv_64(T &o, T &count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_rolv_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_rolv_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_rolv_epi64(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, true, false, true>(o, o, count);
 }
-#else
+
 template<is_simd_class T>
 inline T
-rolv_64(T &, T &)
-{
-  static_assert(!sizeof(T), "rolv_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
 rolv(T &o, T &count)
 {
   if constexpr ( micron::is_same_v<typename T::lane_width, __v32> ) {
@@ -809,66 +559,23 @@ rolv(T &o, T &count)
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
 }
-#else
-template<is_simd_class T>
-inline T
-rolv(T &, T &)
-{
-  static_assert(!sizeof(T), "rolv requires AVX-512VL");
-}
-#endif
 
-#if defined(__micron_simd_have_avx512vl)
 template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
+inline T
 ror_32(T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_ror_epi32(o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_ror_epi32(o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_ror_epi32(o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, false, false, true>(o, o, imm8);
 }
-#else
+
 template<int imm8, is_simd_class T>
 inline T
-ror_32(T &)
-{
-  static_assert(!sizeof(T), "ror_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
 ror_64(T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_ror_epi64(o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_ror_epi64(o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_ror_epi64(o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, false, false, true>(o, o, imm8);
 }
-#else
+
 template<int imm8, is_simd_class T>
 inline T
-ror_64(T &)
-{
-  static_assert(!sizeof(T), "ror_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
 ror(T &o)
 {
   if constexpr ( micron::is_same_v<typename T::lane_width, __v32> ) {
@@ -879,66 +586,23 @@ ror(T &o)
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
 }
-#else
-template<int imm8, is_simd_class T>
-inline T
-ror(T &)
-{
-  static_assert(!sizeof(T), "ror requires AVX-512VL");
-}
-#endif
 
-#if defined(__micron_simd_have_avx512vl)
 template<is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
+inline T
 rorv_32(T &o, T &count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_rorv_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_rorv_epi32(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_rorv_epi32(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, false, false, true>(o, o, count);
 }
-#else
+
 template<is_simd_class T>
 inline T
-rorv_32(T &, T &)
-{
-  static_assert(!sizeof(T), "rorv_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
 rorv_64(T &o, T &count)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_rorv_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_rorv_epi64(o, count);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_rorv_epi64(o, count);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, false, false, true>(o, o, count);
 }
-#else
+
 template<is_simd_class T>
 inline T
-rorv_64(T &, T &)
-{
-  static_assert(!sizeof(T), "rorv_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512f")]] inline T
 rorv(T &o, T &count)
 {
   if constexpr ( micron::is_same_v<typename T::lane_width, __v32> ) {
@@ -949,93 +613,33 @@ rorv(T &o, T &count)
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
 }
-#else
-template<is_simd_class T>
-inline T
-rorv(T &, T &)
-{
-  static_assert(!sizeof(T), "rorv requires AVX-512VL");
-}
-#endif
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // double width shleft
 
-#if defined(__micron_simd_have_avx512vbmi2)
 template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
+inline T
 shldi_16(T &a, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shldi_epi16(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shldi_epi16(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shldi_epi16(a, b, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u16, true, false, true>(a, b, imm8);
 }
-#else
+
 template<int imm8, is_simd_class T>
 inline T
-shldi_16(T &, T &)
-{
-  static_assert(!sizeof(T), "shldi_16 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shldi_32(T &a, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shldi_epi32(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shldi_epi32(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shldi_epi32(a, b, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, true, false, true>(a, b, imm8);
 }
-#else
+
 template<int imm8, is_simd_class T>
 inline T
-shldi_32(T &, T &)
-{
-  static_assert(!sizeof(T), "shldi_32 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shldi_64(T &a, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shldi_epi64(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shldi_epi64(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shldi_epi64(a, b, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, true, false, true>(a, b, imm8);
 }
-#else
+
 template<int imm8, is_simd_class T>
 inline T
-shldi_64(T &, T &)
-{
-  static_assert(!sizeof(T), "shldi_64 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shldi(T &a, T &b)
 {
   if constexpr ( micron::is_same_v<typename T::lane_width, __v16> ) {
@@ -1048,90 +652,30 @@ shldi(T &a, T &b)
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
 }
-#else
-template<int imm8, is_simd_class T>
-inline T
-shldi(T &, T &)
-{
-  static_assert(!sizeof(T), "shldi requires AVX-512VBMI2");
-}
-#endif
 
-#if defined(__micron_simd_have_avx512vbmi2)
 template<is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
+inline T
 shldv_16(T &a, T &b, T &c)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shldv_epi16(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shldv_epi16(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shldv_epi16(a, b, c);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u16, true, false, true>(a, b, c);
 }
-#else
+
 template<is_simd_class T>
 inline T
-shldv_16(T &, T &, T &)
-{
-  static_assert(!sizeof(T), "shldv_16 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shldv_32(T &a, T &b, T &c)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shldv_epi32(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shldv_epi32(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shldv_epi32(a, b, c);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, true, false, true>(a, b, c);
 }
-#else
+
 template<is_simd_class T>
 inline T
-shldv_32(T &, T &, T &)
-{
-  static_assert(!sizeof(T), "shldv_32 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shldv_64(T &a, T &b, T &c)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shldv_epi64(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shldv_epi64(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shldv_epi64(a, b, c);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, true, false, true>(a, b, c);
 }
-#else
+
 template<is_simd_class T>
 inline T
-shldv_64(T &, T &, T &)
-{
-  static_assert(!sizeof(T), "shldv_64 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shldv(T &a, T &b, T &c)
 {
   if constexpr ( micron::is_same_v<typename T::lane_width, __v16> ) {
@@ -1144,93 +688,33 @@ shldv(T &a, T &b, T &c)
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
 }
-#else
-template<is_simd_class T>
-inline T
-shldv(T &, T &, T &)
-{
-  static_assert(!sizeof(T), "shldv requires AVX-512VBMI2");
-}
-#endif
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // double width shift right
 
-#if defined(__micron_simd_have_avx512vbmi2)
 template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
+inline T
 shrdi_16(T &a, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shrdi_epi16(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shrdi_epi16(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shrdi_epi16(a, b, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u16, false, false, true>(a, b, imm8);
 }
-#else
+
 template<int imm8, is_simd_class T>
 inline T
-shrdi_16(T &, T &)
-{
-  static_assert(!sizeof(T), "shrdi_16 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shrdi_32(T &a, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shrdi_epi32(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shrdi_epi32(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shrdi_epi32(a, b, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, false, false, true>(a, b, imm8);
 }
-#else
+
 template<int imm8, is_simd_class T>
 inline T
-shrdi_32(T &, T &)
-{
-  static_assert(!sizeof(T), "shrdi_32 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shrdi_64(T &a, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shrdi_epi64(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shrdi_epi64(a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shrdi_epi64(a, b, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, false, false, true>(a, b, imm8);
 }
-#else
+
 template<int imm8, is_simd_class T>
 inline T
-shrdi_64(T &, T &)
-{
-  static_assert(!sizeof(T), "shrdi_64 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<int imm8, is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shrdi(T &a, T &b)
 {
   if constexpr ( micron::is_same_v<typename T::lane_width, __v16> ) {
@@ -1243,90 +727,30 @@ shrdi(T &a, T &b)
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
 }
-#else
-template<int imm8, is_simd_class T>
-inline T
-shrdi(T &, T &)
-{
-  static_assert(!sizeof(T), "shrdi requires AVX-512VBMI2");
-}
-#endif
 
-#if defined(__micron_simd_have_avx512vbmi2)
 template<is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
+inline T
 shrdv_16(T &a, T &b, T &c)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shrdv_epi16(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shrdv_epi16(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shrdv_epi16(a, b, c);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u16, false, false, true>(a, b, c);
 }
-#else
+
 template<is_simd_class T>
 inline T
-shrdv_16(T &, T &, T &)
-{
-  static_assert(!sizeof(T), "shrdv_16 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shrdv_32(T &a, T &b, T &c)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shrdv_epi32(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shrdv_epi32(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shrdv_epi32(a, b, c);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u32, false, false, true>(a, b, c);
 }
-#else
+
 template<is_simd_class T>
 inline T
-shrdv_32(T &, T &, T &)
-{
-  static_assert(!sizeof(T), "shrdv_32 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shrdv_64(T &a, T &b, T &c)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_shrdv_epi64(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_shrdv_epi64(a, b, c);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_shrdv_epi64(a, b, c);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __shift_lanes<u64, false, false, true>(a, b, c);
 }
-#else
+
 template<is_simd_class T>
 inline T
-shrdv_64(T &, T &, T &)
-{
-  static_assert(!sizeof(T), "shrdv_64 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<is_simd_class T>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 shrdv(T &a, T &b, T &c)
 {
   if constexpr ( micron::is_same_v<typename T::lane_width, __v16> ) {
@@ -1339,737 +763,219 @@ shrdv(T &a, T &b, T &c)
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
 }
-#else
-template<is_simd_class T>
-inline T
-shrdv(T &, T &, T &)
-{
-  static_assert(!sizeof(T), "shrdv requires AVX-512VBMI2");
-}
-#endif
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // masks (avx512ext)
 
-#if defined(__micron_simd_have_avx512bw)
 template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512bw,avx512f")]] inline T
+inline T
 mask_slli_16(T &src, M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_slli_epi16(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_slli_epi16(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_slli_epi16(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u16>(src, k, slli_16(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-mask_slli_16(T &, M, T &, int)
-{
-  static_assert(!sizeof(T), "mask_slli_16 requires AVX-512BW+VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512bw)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512bw,avx512f")]] inline T
 maskz_slli_16(M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_slli_epi16(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_slli_epi16(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_slli_epi16(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u16>(T{}, k, slli_16(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-maskz_slli_16(M, T &, int)
-{
-  static_assert(!sizeof(T), "maskz_slli_16 requires AVX-512BW+VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 mask_slli_32(T &src, M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_slli_epi32(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_slli_epi32(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_slli_epi32(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u32>(src, k, slli_32(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-mask_slli_32(T &, M, T &, int)
-{
-  static_assert(!sizeof(T), "mask_slli_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 maskz_slli_32(M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_slli_epi32(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_slli_epi32(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_slli_epi32(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u32>(T{}, k, slli_32(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-maskz_slli_32(M, T &, int)
-{
-  static_assert(!sizeof(T), "maskz_slli_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 mask_slli_64(T &src, M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_slli_epi64(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_slli_epi64(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_slli_epi64(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(src, k, slli_64(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-mask_slli_64(T &, M, T &, int)
-{
-  static_assert(!sizeof(T), "mask_slli_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 maskz_slli_64(M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_slli_epi64(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_slli_epi64(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_slli_epi64(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(T{}, k, slli_64(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-maskz_slli_64(M, T &, int)
-{
-  static_assert(!sizeof(T), "maskz_slli_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512bw)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512bw,avx512f")]] inline T
 mask_srli_16(T &src, M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_srli_epi16(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_srli_epi16(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_srli_epi16(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u16>(src, k, srli_16(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-mask_srli_16(T &, M, T &, int)
-{
-  static_assert(!sizeof(T), "mask_srli_16 requires AVX-512BW+VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512bw)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512bw,avx512f")]] inline T
 maskz_srli_16(M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_srli_epi16(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_srli_epi16(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_srli_epi16(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u16>(T{}, k, srli_16(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-maskz_srli_16(M, T &, int)
-{
-  static_assert(!sizeof(T), "maskz_srli_16 requires AVX-512BW+VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 mask_srli_32(T &src, M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_srli_epi32(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_srli_epi32(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_srli_epi32(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u32>(src, k, srli_32(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-mask_srli_32(T &, M, T &, int)
-{
-  static_assert(!sizeof(T), "mask_srli_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 maskz_srli_32(M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_srli_epi32(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_srli_epi32(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_srli_epi32(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u32>(T{}, k, srli_32(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-maskz_srli_32(M, T &, int)
-{
-  static_assert(!sizeof(T), "maskz_srli_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 mask_srli_64(T &src, M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_srli_epi64(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_srli_epi64(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_srli_epi64(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(src, k, srli_64(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-mask_srli_64(T &, M, T &, int)
-{
-  static_assert(!sizeof(T), "mask_srli_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 maskz_srli_64(M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_srli_epi64(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_srli_epi64(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_srli_epi64(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(T{}, k, srli_64(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-maskz_srli_64(M, T &, int)
-{
-  static_assert(!sizeof(T), "maskz_srli_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512bw)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512bw,avx512f")]] inline T
 mask_srai_16(T &src, M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_srai_epi16(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_srai_epi16(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_srai_epi16(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u16>(src, k, srai_16(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-mask_srai_16(T &, M, T &, int)
-{
-  static_assert(!sizeof(T), "mask_srai_16 requires AVX-512BW+VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512bw)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512bw,avx512f")]] inline T
 maskz_srai_16(M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_srai_epi16(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_srai_epi16(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_srai_epi16(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u16>(T{}, k, srai_16(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-maskz_srai_16(M, T &, int)
-{
-  static_assert(!sizeof(T), "maskz_srai_16 requires AVX-512BW+VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 mask_srai_32(T &src, M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_srai_epi32(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_srai_epi32(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_srai_epi32(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u32>(src, k, srai_32(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-mask_srai_32(T &, M, T &, int)
-{
-  static_assert(!sizeof(T), "mask_srai_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 maskz_srai_32(M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_srai_epi32(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_srai_epi32(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_srai_epi32(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u32>(T{}, k, srai_32(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-maskz_srai_32(M, T &, int)
-{
-  static_assert(!sizeof(T), "maskz_srai_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 mask_srai_64(T &src, M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_srai_epi64(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_srai_epi64(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_srai_epi64(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(src, k, srai_64(o, imm8));
 }
-#else
+
 template<is_simd_class T, typename M>
 inline T
-mask_srai_64(T &, M, T &, int)
-{
-  static_assert(!sizeof(T), "mask_srai_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 maskz_srai_64(M k, T &o, int imm8)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_srai_epi64(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_srai_epi64(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_srai_epi64(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(T{}, k, srai_64(o, imm8));
 }
-#else
-template<is_simd_class T, typename M>
-inline T
-maskz_srai_64(M, T &, int)
-{
-  static_assert(!sizeof(T), "maskz_srai_64 requires AVX-512VL");
-}
-#endif
 
-#if defined(__micron_simd_have_avx512vl)
 template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
+inline T
 mask_rol_32(T &src, M k, T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_rol_epi32(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_rol_epi32(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_rol_epi32(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u32>(src, k, rol_32<imm8>(o));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-mask_rol_32(T &, M, T &)
-{
-  static_assert(!sizeof(T), "mask_rol_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 maskz_rol_32(M k, T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_rol_epi32(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_rol_epi32(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_rol_epi32(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u32>(T{}, k, rol_32<imm8>(o));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-maskz_rol_32(M, T &)
-{
-  static_assert(!sizeof(T), "maskz_rol_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 mask_rol_64(T &src, M k, T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_rol_epi64(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_rol_epi64(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_rol_epi64(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(src, k, rol_64<imm8>(o));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-mask_rol_64(T &, M, T &)
-{
-  static_assert(!sizeof(T), "mask_rol_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 maskz_rol_64(M k, T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_rol_epi64(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_rol_epi64(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_rol_epi64(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(T{}, k, rol_64<imm8>(o));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-maskz_rol_64(M, T &)
-{
-  static_assert(!sizeof(T), "maskz_rol_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 mask_ror_32(T &src, M k, T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_ror_epi32(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_ror_epi32(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_ror_epi32(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u32>(src, k, ror_32<imm8>(o));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-mask_ror_32(T &, M, T &)
-{
-  static_assert(!sizeof(T), "mask_ror_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 maskz_ror_32(M k, T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_ror_epi32(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_ror_epi32(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_ror_epi32(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u32>(T{}, k, ror_32<imm8>(o));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-maskz_ror_32(M, T &)
-{
-  static_assert(!sizeof(T), "maskz_ror_32 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 mask_ror_64(T &src, M k, T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_ror_epi64(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_ror_epi64(src, k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_ror_epi64(src, k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(src, k, ror_64<imm8>(o));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-mask_ror_64(T &, M, T &)
-{
-  static_assert(!sizeof(T), "mask_ror_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vl)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512f")]] inline T
 maskz_ror_64(M k, T &o)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_ror_epi64(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_ror_epi64(k, o, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_ror_epi64(k, o, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(T{}, k, ror_64<imm8>(o));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-maskz_ror_64(M, T &)
-{
-  static_assert(!sizeof(T), "maskz_ror_64 requires AVX-512VL");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 mask_shldi_64(T &src, M k, T &a, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_shldi_epi64(src, k, a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_shldi_epi64(src, k, a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_shldi_epi64(src, k, a, b, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(src, k, shldi_64<imm8>(a, b));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-mask_shldi_64(T &, M, T &, T &)
-{
-  static_assert(!sizeof(T), "mask_shldi_64 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 maskz_shldi_64(M k, T &a, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_shldi_epi64(k, a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_shldi_epi64(k, a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_shldi_epi64(k, a, b, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(T{}, k, shldi_64<imm8>(a, b));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-maskz_shldi_64(M, T &, T &)
-{
-  static_assert(!sizeof(T), "maskz_shldi_64 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 mask_shrdi_64(T &src, M k, T &a, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mask_shrdi_epi64(src, k, a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mask_shrdi_epi64(src, k, a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_mask_shrdi_epi64(src, k, a, b, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(src, k, shrdi_64<imm8>(a, b));
 }
-#else
+
 template<int imm8, is_simd_class T, typename M>
 inline T
-mask_shrdi_64(T &, M, T &, T &)
-{
-  static_assert(!sizeof(T), "mask_shrdi_64 requires AVX-512VBMI2");
-}
-#endif
-
-#if defined(__micron_simd_have_avx512vbmi2)
-template<int imm8, is_simd_class T, typename M>
-[[gnu::target("avx512vl,avx512vbmi2,avx512bw,avx512f")]] inline T
 maskz_shrdi_64(M k, T &a, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_maskz_shrdi_epi64(k, a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_maskz_shrdi_epi64(k, a, b, imm8);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
-    return _mm512_maskz_shrdi_epi64(k, a, b, imm8);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  return __merge_mask<u64>(T{}, k, shrdi_64<imm8>(a, b));
 }
-#else
-template<int imm8, is_simd_class T, typename M>
-inline T
-maskz_shrdi_64(M, T &, T &)
-{
-  static_assert(!sizeof(T), "maskz_shrdi_64 requires AVX-512VBMI2");
-}
-#endif
 
 __micron_diagnostic_pop
 };      // namespace simd

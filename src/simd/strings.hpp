@@ -1,3 +1,8 @@
+//  Copyright (c) 2024- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
 #include "simd.hpp"
@@ -13,29 +18,46 @@ namespace simd
 inline usize
 sse_strlen(const char *str)
 {
-#if defined(__micron_x86_sse2) && !defined(__micron_simd_generic)
   const char *p = str;
-  i128 zero = _mm_setzero_si128();
-
-  while ( reinterpret_cast<uintptr_t>(p) & 0xF ) {
+#if defined(__micron_x86_sse2) || defined(__micron_arm_neon)
+  // A mapped page can contain several objects. Only load packets within this string's storage.
+  usize remaining = __builtin_dynamic_object_size(str, 1);
+  if ( remaining == static_cast<usize>(-1) ) {
+    while ( *p ) ++p;
+    return static_cast<usize>(p - str);
+  }
+#if defined(__micron_x86_avx2)
+  constexpr usize width = 32;
+#else
+  constexpr usize width = 16;
+#endif
+  // An aligned block cannot cross a page into an inaccessible mapping.
+  while ( remaining && (reinterpret_cast<uintptr_t>(p) & (width - 1)) ) {
     if ( *p == '\0' ) return static_cast<usize>(p - str);
     ++p;
+    --remaining;
   }
-
-  for ( ;; ) {
-    i128 chunk = _mm_load_si128(reinterpret_cast<const i128 *>(p));
-    i128 cmp = _mm_cmpeq_epi8(chunk, zero);
-    int mask = _mm_movemask_epi8(cmp);
-    if ( mask != 0 ) {
-      return static_cast<usize>((p - str) + __builtin_ctz(static_cast<unsigned int>(mask)));
-    }
-    p += 16;
+  for ( ; remaining >= width; p += width, remaining -= width ) {
+#if defined(__micron_x86_avx2)
+    const auto v = _mm256_load_si256(reinterpret_cast<const i256 *>(p));
+    const auto mask = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_setzero_si256()));
+#elif defined(__micron_x86_sse2)
+    const auto v = _mm_load_si128(reinterpret_cast<const i128 *>(p));
+    const auto mask = _mm_movemask_epi8(_mm_cmpeq_epi8(v, _mm_setzero_si128()));
+#else
+    const auto v = vld1q_u8(reinterpret_cast<const u8 *>(p));
+    const auto mask = __neon_movemask_u8(vceqq_u8(v, vdupq_n_u8(0)));
+#endif
+    if ( mask ) return static_cast<usize>((p - str) + __builtin_ctz(static_cast<unsigned>(mask)));
+  }
+  while ( remaining && *p ) {
+    ++p;
+    --remaining;
   }
 #else
-  const char *p = str;
   while ( *p ) ++p;
-  return static_cast<usize>(p - str);
 #endif
+  return static_cast<usize>(p - str);
 }
 
 template<typename T>
@@ -43,7 +65,7 @@ template<typename T>
 __simd_find_byte(const T *p, usize len, T ch) noexcept
 {
   if ( len == 0 ) return len;
-#if defined(__micron_x86_avx2) && !defined(__micron_simd_generic)
+#if defined(__micron_x86_avx2)
   return micron::simd::find_first_set_256(p, len, static_cast<char>(ch));
 #else
   return micron::simd::find_first_set_128(p, len, static_cast<char>(ch));
@@ -68,12 +90,13 @@ __elem_bits(T ch) noexcept
 }
 
 template<typename T>
-concept __scan_width = (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
+concept __scan_width = (micron::is_integral_v<T> || micron::is_enum_v<T> || micron::is_same_v<T, float> || micron::is_same_v<T, double>)
+                       && (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // lane primitives
 
-#if defined(__micron_x86_avx2) && !defined(__micron_simd_generic)
+#if defined(__micron_x86_avx2)
 #define __micron_scan_lanes 1
 
 template<typename T> inline constexpr usize __lane_elems = 32 / sizeof(T);
@@ -106,7 +129,11 @@ template<typename T>
 [[gnu::always_inline]] static inline __m256i
 __lane_cmpeq(__m256i v, __m256i needle) noexcept
 {
-  if constexpr ( sizeof(T) == 1 )
+  if constexpr ( micron::is_same_v<T, float> )
+    return _mm256_castps_si256(_mm256_cmp_ps(_mm256_castsi256_ps(v), _mm256_castsi256_ps(needle), 0));
+  else if constexpr ( micron::is_same_v<T, double> )
+    return _mm256_castpd_si256(_mm256_cmp_pd(_mm256_castsi256_pd(v), _mm256_castsi256_pd(needle), 0));
+  else if constexpr ( sizeof(T) == 1 )
     return _mm256_cmpeq_epi8(v, needle);
   else if constexpr ( sizeof(T) == 2 )
     return _mm256_cmpeq_epi16(v, needle);
@@ -141,7 +168,7 @@ __lane_bits_ne(__m256i cmp) noexcept
   return ~__lane_bits(cmp);
 }
 
-#elif defined(__micron_x86_sse2) && !defined(__micron_simd_generic)
+#elif defined(__micron_x86_sse2)
 #define __micron_scan_lanes 1
 
 template<typename T> inline constexpr usize __lane_elems = 16 / sizeof(T);
@@ -174,14 +201,18 @@ template<typename T>
 [[gnu::always_inline]] static inline __m128i
 __lane_cmpeq(__m128i v, __m128i needle) noexcept
 {
-  if constexpr ( sizeof(T) == 1 )
+  if constexpr ( micron::is_same_v<T, float> )
+    return _mm_castps_si128(_mm_cmpeq_ps(_mm_castsi128_ps(v), _mm_castsi128_ps(needle)));
+  else if constexpr ( micron::is_same_v<T, double> )
+    return _mm_castpd_si128(_mm_cmpeq_pd(_mm_castsi128_pd(v), _mm_castsi128_pd(needle)));
+  else if constexpr ( sizeof(T) == 1 )
     return _mm_cmpeq_epi8(v, needle);
   else if constexpr ( sizeof(T) == 2 )
     return _mm_cmpeq_epi16(v, needle);
   else if constexpr ( sizeof(T) == 4 )
     return _mm_cmpeq_epi32(v, needle);
   else {
-#if defined(__micron_x86_sse4_1) && !defined(__micron_simd_generic)
+#if defined(__micron_x86_sse4_1)
     return _mm_cmpeq_epi64(v, needle);
 #else
     // SSE2 has no 64-bit compare
@@ -216,7 +247,7 @@ __lane_bits_ne(__m128i cmp) noexcept
   return (~__lane_bits(cmp)) & 0xFFFFu;
 }
 
-#elif defined(__micron_arch_arm_any) && defined(__micron_arm_neon) && !defined(__micron_simd_generic)
+#elif defined(__micron_arch_arm_any) && defined(__micron_arm_neon)
 #define __micron_scan_lanes 1
 
 template<typename T> inline constexpr usize __lane_elems = 16 / sizeof(T);
@@ -261,7 +292,13 @@ template<typename T, typename V>
 [[gnu::always_inline]] static inline uint8x16_t
 __lane_cmpeq(V v, V needle) noexcept
 {
-  if constexpr ( sizeof(T) == 1 )
+  if constexpr ( micron::is_same_v<T, float> )
+    return vreinterpretq_u8_u32(vceqq_f32(vreinterpretq_f32_u32(v), vreinterpretq_f32_u32(needle)));
+#if defined(__micron_arch_arm64)
+  else if constexpr ( micron::is_same_v<T, double> )
+    return vreinterpretq_u8_u64(vceqq_f64(vreinterpretq_f64_u64(v), vreinterpretq_f64_u64(needle)));
+#endif
+  else if constexpr ( sizeof(T) == 1 )
     return vceqq_u8(v, needle);
   else if constexpr ( sizeof(T) == 2 )
     return vreinterpretq_u8_u16(vceqq_u16(v, needle));
@@ -304,7 +341,7 @@ __lane_bits_ne(uint8x16_t cmp) noexcept
 
 #if defined(__micron_arch_arm_any) && !defined(__micron_arch_arm64)
 template<typename T>
-concept __lane_ok = (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4);
+concept __lane_ok = __scan_width<T> && (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4);
 #else
 template<typename T>
 concept __lane_ok = __scan_width<T>;
@@ -340,7 +377,7 @@ __lane_popcount(__lane_bits_t m) noexcept
 #if defined(__micron_arch_arm_any)
   return (static_cast<usize>(__builtin_popcountll(m)) >> 2) / sizeof(T);
 #else
-  return static_cast<usize>(__builtin_popcount(m)) / sizeof(T);
+  return static_cast<usize>(_mm_popcnt_u32(m)) / sizeof(T);
 #endif
 }
 
@@ -355,7 +392,7 @@ find_first_elem(const T *p, usize len, T ch) noexcept
   if constexpr ( __lane_ok<T> ) {
     constexpr usize EPV = __lane_elems<T>;
     const auto needle = __lane_bcast(ch);
-    for ( ; i + EPV <= len; i += EPV ) {
+    for ( ; len - i >= EPV; i += EPV ) {
       const __lane_bits_t m = __lane_bits(__lane_cmpeq<T>(__lane_load(p + i), needle));
       if ( m ) return i + __lane_lowest<T>(m);
     }
@@ -376,7 +413,7 @@ find_first_ne_elem(const T *p, usize len, T ch) noexcept
   if constexpr ( __lane_ok<T> ) {
     constexpr usize EPV = __lane_elems<T>;
     const auto needle = __lane_bcast(ch);
-    for ( ; i + EPV <= len; i += EPV ) {
+    for ( ; len - i >= EPV; i += EPV ) {
       const __lane_bits_t m = __lane_bits_ne(__lane_cmpeq<T>(__lane_load(p + i), needle));
       if ( m ) return i + __lane_lowest<T>(m);
     }
@@ -410,6 +447,27 @@ find_last_elem(const T *p, usize len, T ch) noexcept
 
 template<typename T>
 [[gnu::always_inline]] static inline usize
+find_last_ne_elem(const T *p, usize len, T ch) noexcept
+{
+  usize i = len;
+#if defined(__micron_scan_lanes)
+  if constexpr ( __lane_ok<T> ) {
+    constexpr usize EPV = __lane_elems<T>;
+    const auto needle = __lane_bcast(ch);
+    while ( i >= EPV ) {
+      i -= EPV;
+      const __lane_bits_t m = __lane_bits_ne(__lane_cmpeq<T>(__lane_load(p + i), needle));
+      if ( m ) return i + __lane_highest<T>(m);
+    }
+  }
+#endif
+  for ( usize j = i; j-- > 0; )
+    if ( !(p[j] == ch) ) return j;
+  return len;
+}
+
+template<typename T>
+[[gnu::always_inline]] static inline usize
 count_elem(const T *p, usize len, T ch) noexcept
 {
   usize cnt = 0;
@@ -418,7 +476,7 @@ count_elem(const T *p, usize len, T ch) noexcept
   if constexpr ( __lane_ok<T> ) {
     constexpr usize EPV = __lane_elems<T>;
     const auto needle = __lane_bcast(ch);
-    for ( ; i + EPV <= len; i += EPV ) cnt += __lane_popcount<T>(__lane_bits(__lane_cmpeq<T>(__lane_load(p + i), needle)));
+    for ( ; len - i >= EPV; i += EPV ) cnt += __lane_popcount<T>(__lane_bits(__lane_cmpeq<T>(__lane_load(p + i), needle)));
   }
 #endif
   for ( ; i < len; ++i )
@@ -446,11 +504,11 @@ template<typename T>
 find_first_of_elem(const T *p, usize len, const T *chars, usize k, usize pos) noexcept
 {
   usize i = pos;
-  if ( k == 0 ) return len;
+  if ( k == 0 || pos >= len ) return len;
 #if defined(__micron_scan_lanes)
   if constexpr ( __lane_ok<T> ) {
     constexpr usize EPV = __lane_elems<T>;
-    for ( ; i + EPV <= len; i += EPV ) {
+    for ( ; len - i >= EPV; i += EPV ) {
       const __lane_bits_t m = __lane_bits(__any_of_chunk(p + i, chars, k));
       if ( m ) return i + __lane_lowest<T>(m);
     }
@@ -467,11 +525,12 @@ template<typename T>
 find_first_not_of_elem(const T *p, usize len, const T *chars, usize k, usize pos) noexcept
 {
   usize i = pos;
-  if ( k == 0 ) return (pos < len) ? pos : len;
+  if ( pos >= len ) return len;
+  if ( k == 0 ) return pos;
 #if defined(__micron_scan_lanes)
   if constexpr ( __lane_ok<T> ) {
     constexpr usize EPV = __lane_elems<T>;
-    for ( ; i + EPV <= len; i += EPV ) {
+    for ( ; len - i >= EPV; i += EPV ) {
       const __lane_bits_t m = __lane_bits_ne(__any_of_chunk(p + i, chars, k));
       if ( m ) return i + __lane_lowest<T>(m);
     }
@@ -539,26 +598,68 @@ find_last_not_of_elem(const T *p, usize len, const T *chars, usize k) noexcept
   return len;
 }
 
+// A candidate must match both ends. Check the middle only for those
+// candidates, in position order, including overlapping occurrences.
+template<bool Reverse, typename T>
+[[gnu::always_inline]] static inline usize
+__find_substr(const T *h, usize hlen, const T *n, usize nlen) noexcept
+{
+  if ( nlen == 0 ) return Reverse ? hlen : 0;
+  if ( nlen > hlen ) return hlen;
+  if ( nlen == 1 ) return Reverse ? find_last_elem(h, hlen, n[0]) : find_first_elem(h, hlen, n[0]);
+
+  const usize last = nlen - 1;
+  usize begin = 0, end = hlen - last;
+  auto equal_middle = [&](usize i) {
+    for ( usize j = 1; j < last; ++j )
+      if ( !(h[i + j] == n[j]) ) return false;
+    return true;
+  };
+#if defined(__micron_scan_lanes)
+  if constexpr ( __lane_ok<T> ) {
+    constexpr usize width = __lane_elems<T>;
+    constexpr unsigned bits = (sizeof(__lane_bits_t) * 8) / width;
+    // SSE2 uses only half of its 32-bit mask.
+    constexpr unsigned step = sizeof(__lane_bits_t) == 4 ? sizeof(T) : bits;
+    constexpr __lane_bits_t one_per_lane = ~__lane_bits_t(0) / ((__lane_bits_t(1) << step) - 1);
+    if constexpr ( !Reverse ) {
+      begin = find_first_elem(h, end, n[0]);
+      if ( begin == end ) return hlen;
+    }
+    const auto first_key = __lane_bcast(n[0]), last_key = __lane_bcast(n[last]);
+    while ( end - begin >= width ) {
+      const usize base = Reverse ? (end -= width) : begin;
+      if constexpr ( !Reverse ) begin += width;
+      const auto first = __lane_bits(__lane_cmpeq<T>(__lane_load(h + base), first_key));
+      if ( !first ) continue;
+      auto hits = first & __lane_bits(__lane_cmpeq<T>(__lane_load(h + base + last), last_key)) & one_per_lane;
+      while ( hits ) {
+        const usize lane = Reverse ? __lane_highest<T>(hits) : __lane_lowest<T>(hits);
+        if ( equal_middle(base + lane) ) return base + lane;
+        hits &= ~(__lane_bits_t(1) << (lane * step));
+      }
+    }
+  }
+#endif
+  while ( begin < end ) {
+    const usize i = Reverse ? --end : begin++;
+    if ( h[i] == n[0] && h[i + last] == n[last] && equal_middle(i) ) return i;
+  }
+  return hlen;
+}
+
 template<typename T>
 [[gnu::always_inline]] static inline usize
 find_substr_elem(const T *h, usize hlen, const T *n, usize nlen) noexcept
 {
-  if ( nlen == 0 ) return 0;
-  if ( nlen > hlen ) return hlen;
-  const T first = n[0];
-  usize i = 0;
-  while ( i + nlen <= hlen ) {
-    usize f = find_first_elem(h + i, hlen - i, first);
-    if ( f == hlen - i ) return hlen;
-    i += f;
-    if ( i + nlen > hlen ) return hlen;
-    usize j = 1;
-    for ( ; j < nlen; ++j )
-      if ( h[i + j] != n[j] ) break;
-    if ( j == nlen ) return i;
-    ++i;
-  }
-  return hlen;
+  return __find_substr<false>(h, hlen, n, nlen);
+}
+
+template<typename T>
+[[gnu::always_inline]] static inline usize
+find_last_substr_elem(const T *h, usize hlen, const T *n, usize nlen) noexcept
+{
+  return __find_substr<true>(h, hlen, n, nlen);
 }
 
 template<typename T>
@@ -566,7 +667,20 @@ template<typename T>
 lexcmp_elem(const T *a, usize alen, const T *b, usize blen) noexcept
 {
   const usize common = alen < blen ? alen : blen;
-  for ( usize i = 0; i < common; ++i ) {
+  usize i = 0;
+#if defined(__micron_scan_lanes)
+  if constexpr ( __lane_ok<T> && micron::is_integral_v<T> ) {
+    constexpr usize width = __lane_elems<T>;
+    for ( ; common - i >= width; i += width ) {
+      const auto diff = __lane_bits_ne(__lane_cmpeq<T>(__lane_load(a + i), __lane_load(b + i)));
+      if ( diff ) {
+        const usize pos = i + __lane_lowest<T>(diff);
+        return a[pos] < b[pos] ? -1 : 1;
+      }
+    }
+  }
+#endif
+  for ( ; i < common; ++i ) {
     if ( a[i] < b[i] ) return -1;
     if ( a[i] > b[i] ) return 1;
   }
@@ -575,103 +689,130 @@ lexcmp_elem(const T *a, usize alen, const T *b, usize blen) noexcept
   return 0;
 }
 
+#if defined(__micron_scan_lanes)
+template<unsigned First, usize Bytes, typename T>
+[[gnu::always_inline]] static inline auto
+__ascii_chunk(const T *p) noexcept
+{
+  using U = micron::conditional_t<sizeof(T) == 1, u8, micron::conditional_t<sizeof(T) == 2, u16, u32>>;
+  using S = micron::conditional_t<sizeof(T) == 1, i8, micron::conditional_t<sizeof(T) == 2, i16, i32>>;
+  typedef U V __attribute__((vector_size(Bytes)));
+  typedef S Signed __attribute__((vector_size(Bytes)));
+  // Rotate the alphabet to the bottom of the signed lane range. One comparison selects exactly 26 values.
+  constexpr U bias = U(1) << (sizeof(U) * 8 - 1);
+  V v;
+  __builtin_memcpy(&v, p, Bytes);
+  const Signed shifted = __builtin_bit_cast(Signed, v + static_cast<U>(bias - First));
+  const auto mask = shifted < static_cast<S>(bias + 26);
+  return v ^ (__builtin_bit_cast(V, mask) & static_cast<U>(0x20));
+}
+#endif
+
+template<bool Lower, typename T>
+[[gnu::always_inline]] static inline void
+__ascii_case(T *p, usize len) noexcept
+{
+  constexpr unsigned first = Lower ? 'A' : 'a';
+  usize i = 0;
+#if defined(__micron_scan_lanes)
+  if constexpr ( (micron::is_integral_v<T> || micron::is_enum_v<T>) && sizeof(T) <= 4 ) {
+    constexpr usize width = __lane_elems<T>;
+    constexpr usize bytes = width * sizeof(T);
+    if ( len >= width ) {
+      for ( ; len - i >= width; i += width ) {
+        const auto v = __ascii_chunk<first, bytes>(p + i);
+        __builtin_memcpy(p + i, &v, bytes);
+      }
+      // The transform is idempotent, so an overlapping last vector is safe.
+      if ( i < len ) {
+        const auto v = __ascii_chunk<first, bytes>(p + len - width);
+        __builtin_memcpy(p + len - width, &v, bytes);
+      }
+      return;
+    }
+#if defined(__micron_x86_avx2)
+    if ( len >= width / 2 ) {
+      const auto a = __ascii_chunk<first, 16>(p);
+      const auto b = __ascii_chunk<first, 16>(p + len - width / 2);
+      __builtin_memcpy(p, &a, 16);
+      __builtin_memcpy(p + len - width / 2, &b, 16);
+      return;
+    }
+#endif
+  }
+#endif
+  for ( ; i < len; ++i ) {
+    const auto c = static_cast<u64>(p[i]);
+    if ( c - first < 26 ) p[i] = static_cast<T>(c ^ 0x20);
+  }
+}
+
 template<typename T>
 [[gnu::always_inline]] static inline void
 to_lower_elem(T *p, usize len) noexcept
 {
-  usize i = 0;
-#if defined(__micron_x86_avx2) && !defined(__micron_simd_generic)
-  if constexpr ( sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 ) {
-    constexpr usize EPV = 32 / sizeof(T);
-    for ( ; i + EPV <= len; i += EPV ) {
-      __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(p + i));
-      __m256i ge, le, delta, mask;
-      if constexpr ( sizeof(T) == 1 ) {
-        ge = _mm256_cmpgt_epi8(v, _mm256_set1_epi8('A' - 1));
-        le = _mm256_cmpgt_epi8(_mm256_set1_epi8('Z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi8(0x20));
-      } else if constexpr ( sizeof(T) == 2 ) {
-        ge = _mm256_cmpgt_epi16(v, _mm256_set1_epi16('A' - 1));
-        le = _mm256_cmpgt_epi16(_mm256_set1_epi16('Z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi16(0x20));
-      } else {
-        ge = _mm256_cmpgt_epi32(v, _mm256_set1_epi32('A' - 1));
-        le = _mm256_cmpgt_epi32(_mm256_set1_epi32('Z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi32(0x20));
-      }
-      _mm256_storeu_si256(reinterpret_cast<__m256i *>(p + i), _mm256_add_epi8(v, delta));
-    }
-  }
-#endif
-  for ( ; i < len; ++i ) {
-    auto c = static_cast<unsigned long>(p[i]);
-    if ( c >= 'A' && c <= 'Z' ) p[i] = static_cast<T>(c + 0x20);
-  }
+  __ascii_case<true>(p, len);
 }
 
 template<typename T>
 [[gnu::always_inline]] static inline void
 to_upper_elem(T *p, usize len) noexcept
 {
-  usize i = 0;
-#if defined(__micron_x86_avx2) && !defined(__micron_simd_generic)
-  if constexpr ( sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 ) {
-    constexpr usize EPV = 32 / sizeof(T);
-    for ( ; i + EPV <= len; i += EPV ) {
-      __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(p + i));
-      __m256i ge, le, delta, mask;
-      if constexpr ( sizeof(T) == 1 ) {
-        ge = _mm256_cmpgt_epi8(v, _mm256_set1_epi8('a' - 1));
-        le = _mm256_cmpgt_epi8(_mm256_set1_epi8('z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi8(0x20));
-      } else if constexpr ( sizeof(T) == 2 ) {
-        ge = _mm256_cmpgt_epi16(v, _mm256_set1_epi16('a' - 1));
-        le = _mm256_cmpgt_epi16(_mm256_set1_epi16('z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi16(0x20));
-      } else {
-        ge = _mm256_cmpgt_epi32(v, _mm256_set1_epi32('a' - 1));
-        le = _mm256_cmpgt_epi32(_mm256_set1_epi32('z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi32(0x20));
-      }
-      _mm256_storeu_si256(reinterpret_cast<__m256i *>(p + i), _mm256_sub_epi8(v, delta));
-    }
-  }
-#endif
-  for ( ; i < len; ++i ) {
-    auto c = static_cast<unsigned long>(p[i]);
-    if ( c >= 'a' && c <= 'z' ) p[i] = static_cast<T>(c - 0x20);
-  }
+  __ascii_case<false>(p, len);
 }
+
+#if defined(__micron_scan_lanes)
+template<typename T, usize... I>
+[[gnu::always_inline]] static inline auto
+__reverse_chunk(const T *p, micron::index_sequence<I...>) noexcept
+{
+  using U = micron::conditional_t<sizeof(T) == 1, u8,
+                                  micron::conditional_t<sizeof(T) == 2, u16, micron::conditional_t<sizeof(T) == 4, u32, u64>>>;
+  typedef U V __attribute__((vector_size(sizeof(T) * sizeof...(I))));
+  V v;
+  __builtin_memcpy(&v, p, sizeof(v));
+  return __builtin_shufflevector(v, v, (sizeof...(I) - 1 - I)...);
+}
+#endif
 
 template<typename T>
 [[gnu::always_inline]] static inline void
 reverse_elem(T *p, usize len) noexcept
 {
-  for ( usize a = 0, b = (len ? len - 1 : 0); a < b; ++a, --b ) {
-    T t = p[a];
-    p[a] = p[b];
-    p[b] = t;
+  usize begin = 0, end = len;
+#if defined(__micron_scan_lanes)
+  if constexpr ( __lane_ok<T> ) {
+    constexpr usize width = __lane_elems<T>;
+    constexpr auto lanes = micron::make_index_sequence<width>{};
+    while ( end - begin >= 2 * width ) {
+      end -= width;
+      const auto lo = __reverse_chunk(p + begin, lanes);
+      const auto hi = __reverse_chunk(p + end, lanes);
+      __builtin_memcpy(p + begin, &hi, sizeof(hi));
+      __builtin_memcpy(p + end, &lo, sizeof(lo));
+      begin += width;
+    }
+  }
+#endif
+  while ( end - begin > 1 ) {
+    T t = p[begin];
+    p[begin++] = p[--end];
+    p[end] = t;
   }
 }
 
 enum class __byte_op { __xor, __and, __or };
 
-template<__byte_op Op>
-[[gnu::always_inline]] static inline byte
-__apply_byte_op(byte x, byte y) noexcept
+template<__byte_op Op, typename V>
+[[gnu::always_inline]] static inline V
+__apply_byte_op(V x, V y) noexcept
 {
   if constexpr ( Op == __byte_op::__xor )
-    return static_cast<byte>(x ^ y);
+    return static_cast<V>(x ^ y);
   else if constexpr ( Op == __byte_op::__and )
-    return static_cast<byte>(x & y);
+    return static_cast<V>(x & y);
   else
-    return static_cast<byte>(x | y);
+    return static_cast<V>(x | y);
 }
 
 template<__byte_op Op>
@@ -683,23 +824,50 @@ __bytes_cycle(byte *dst, const byte *a, usize an, const byte *b, usize bn) noexc
     return;
   }
   usize i = 0;
-#if defined(__micron_x86_avx2) && !defined(__micron_simd_generic)
-  if ( bn >= an ) {
-    for ( ; i + 32 <= an; i += 32 ) {
-      __m256i va = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(a + i));
-      __m256i vb = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(b + i));
-      __m256i vr;
-      if constexpr ( Op == __byte_op::__xor )
-        vr = _mm256_xor_si256(va, vb);
-      else if constexpr ( Op == __byte_op::__and )
-        vr = _mm256_and_si256(va, vb);
-      else
-        vr = _mm256_or_si256(va, vb);
-      _mm256_storeu_si256(reinterpret_cast<__m256i *>(dst + i), vr);
+#if defined(__micron_scan_lanes)
+  constexpr usize width = __lane_elems<byte>;
+  typedef byte V __attribute__((vector_size(width)));
+  if ( bn == 1 ) {
+    const byte key = b[0];
+    for ( ; i < an; ++i ) dst[i] = __apply_byte_op<Op>(a[i], key);
+    return;
+  }
+  if ( bn < width && an >= 2 * width ) {
+    // At most bn different offsets into the repeating key. Expand only
+    // enough for a full-width load from the last possible offset.
+    byte expanded[2 * width];
+    for ( usize j = 0; j < bn; ++j ) expanded[j] = b[j];
+    for ( usize j = bn; j < width + bn; ++j ) expanded[j] = expanded[j - bn];
+    const usize step = width % bn;
+    usize offset = 0;
+    for ( ; an - i >= width; i += width ) {
+      V va, vb;
+      __builtin_memcpy(&va, a + i, width);
+      __builtin_memcpy(&vb, expanded + offset, width);
+      const V vr = __apply_byte_op<Op>(va, vb);
+      __builtin_memcpy(dst + i, &vr, width);
+      offset += step;
+      if ( offset >= bn ) offset -= bn;
     }
+    for ( usize j = 0; j < an - i; ++j ) dst[i + j] = __apply_byte_op<Op>(a[i + j], expanded[offset + j]);
+    return;
   }
 #endif
-  for ( ; i < an; ++i ) dst[i] = __apply_byte_op<Op>(a[i], b[i % bn]);
+  while ( i < an ) {
+    const usize limit = bn < an - i ? bn : an - i;
+    usize j = 0;
+#if defined(__micron_scan_lanes)
+    for ( ; limit - j >= width; j += width ) {
+      V va, vb;
+      __builtin_memcpy(&va, a + i + j, width);
+      __builtin_memcpy(&vb, b + j, width);
+      const V vr = __apply_byte_op<Op>(va, vb);
+      __builtin_memcpy(dst + i + j, &vr, width);
+    }
+#endif
+    for ( ; j < limit; ++j ) dst[i + j] = __apply_byte_op<Op>(a[i + j], b[j]);
+    i += limit;
+  }
 }
 
 [[gnu::always_inline]] static inline void

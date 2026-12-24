@@ -174,12 +174,7 @@ typed_shift_right(T *base, usize first, usize last)
 {
   if ( first >= last ) return;
   if constexpr ( is_byte_relocatable_v<T> ) {
-    const usize cnt = last - first;
-    using __alias_byte = unsigned char __attribute__((may_alias));
-    __alias_byte *d = reinterpret_cast<__alias_byte *>(base + first + 1);
-    const __alias_byte *s = reinterpret_cast<const __alias_byte *>(base + first);
-    const usize nbytes = cnt * sizeof(T);
-    for ( usize i = nbytes; i > 0; --i ) d[i - 1] = s[i - 1];
+    micron::memmove(base + first + 1, base + first, last - first);
   } else {
     for ( usize i = last; i > first; --i ) {
       new (micron::addr(base[i])) T(micron::move(base[i - 1]));
@@ -188,20 +183,64 @@ typed_shift_right(T *base, usize first, usize last)
   }
 }
 
+// A throwing leaf insertion can leave a different hole in each column.
+// Keep the original hashes in place until both columns are complete.
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+template<typename T> struct shift_guard {
+  T *base;
+  usize gap;
+  const usize last;
+
+  shift_guard(T *p, usize end) noexcept : base(p), gap(end), last(end) { }
+
+  shift_guard(const shift_guard &) = delete;
+  shift_guard &operator=(const shift_guard &) = delete;
+
+  void
+  open(usize first)
+  {
+    if constexpr ( is_byte_relocatable_v<T> || micron::is_nothrow_move_constructible_v<T> ) {
+      typed_shift_right(base, first, last);
+      gap = first;
+    } else {
+      while ( gap > first ) {
+        new (base + gap) T(micron::move(base[gap - 1]));
+        base[--gap].~T();
+      }
+    }
+  }
+
+  void
+  commit() noexcept
+  {
+    gap = last;
+  }
+
+  ~shift_guard()
+  {
+    if ( gap == last ) return;
+    if constexpr ( is_byte_relocatable_v<T> )
+      micron::memmove(base + gap, base + gap + 1, last - gap);
+    else {
+      for ( ; gap < last; ++gap ) {
+        if constexpr ( !micron::is_nothrow_move_constructible_v<T> && micron::is_nothrow_copy_constructible_v<T> )
+          new (base + gap) T(base[gap + 1]);
+        else
+          new (base + gap) T(micron::move(base[gap + 1]));
+        base[gap + 1].~T();
+      }
+    }
+  }
+};
+#endif
+
 template<typename T>
 __attribute__((always_inline)) static inline void
 typed_erase_at(T *base, usize first, usize last)
 {
   if ( first >= last ) return;
   if constexpr ( is_byte_relocatable_v<T> ) {
-    const usize cnt = (first + 1 < last) ? (last - first - 1) : 0;
-    if ( cnt ) {
-      using __alias_byte = unsigned char __attribute__((may_alias));
-      __alias_byte *d = reinterpret_cast<__alias_byte *>(base + first);
-      const __alias_byte *s = reinterpret_cast<const __alias_byte *>(base + first + 1);
-      const usize nbytes = cnt * sizeof(T);
-      for ( usize i = 0; i < nbytes; ++i ) d[i] = s[i];
-    }
+    micron::memmove(base + first, base + first + 1, last - first - 1);
   } else {
     base[first].~T();
     for ( usize i = first + 1; i < last; ++i ) {
@@ -216,30 +255,12 @@ __attribute__((always_inline)) static inline void
 typed_relocate_n(T *dest, T *src, usize cnt)
 {
   if constexpr ( is_byte_relocatable_v<T> ) {
-    using __alias_byte = unsigned char __attribute__((may_alias));
-    __alias_byte *d = reinterpret_cast<__alias_byte *>(dest);
-    const __alias_byte *s = reinterpret_cast<const __alias_byte *>(src);
-    const usize nbytes = cnt * sizeof(T);
-    for ( usize i = 0; i < nbytes; ++i ) d[i] = s[i];
+    micron::memmove(dest, src, cnt);
   } else {
     for ( usize i = 0; i < cnt; ++i ) {
       new (micron::addr(dest[i])) T(micron::move(src[i]));
       src[i].~T();
     }
-  }
-}
-
-__attribute__((always_inline)) static inline void
-trivial_memmove(void *dst, const void *src, usize nbytes) noexcept
-{
-  using __alias_byte = unsigned char __attribute__((may_alias));
-  __alias_byte *d = static_cast<__alias_byte *>(dst);
-  const __alias_byte *s = static_cast<const __alias_byte *>(src);
-  if ( d == s || nbytes == 0 ) return;
-  if ( d < s ) {
-    for ( usize i = 0; i < nbytes; ++i ) d[i] = s[i];
-  } else {
-    for ( usize i = nbytes; i > 0; --i ) d[i - 1] = s[i - 1];
   }
 }
 
@@ -409,8 +430,7 @@ private:
   node_idx leaf_list_head_;
   bool __rehashing;      // re-entrance guard
 
-  struct __rehash_tag {
-  };
+  struct __rehash_tag { };
 
   static constexpr usize __min_buckets = 16;
   static constexpr usize __load_num = 7;
@@ -779,6 +799,11 @@ private:
   usize
   leaf_find_slot(const leaf_node &L, hash64_t h, const K &k) const
   {
+    if ( L.nkeys <= 4 ) {
+      for ( u8 i = 0; i < L.nkeys; ++i )
+        if ( L.hashes[i] == h && L.keys()[i] == k ) return i;
+      return __leaf_fanout;
+    }
     u32 m = __btree_impl::hash_scan_eq(L.hashes, L.nkeys, h);
     while ( m ) {
       u32 bit = static_cast<u32>(__builtin_ctz(m));
@@ -842,6 +867,22 @@ private:
     return const_cast<btree_map *>(this)->find_impl(h, k);
   }
 
+  static void
+  construct_pair(K *key, V *value, const K &k, V &&v)
+  {
+    new (key) K(k);
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+    try {
+      new (value) V(micron::move(v));
+    } catch ( ... ) {
+      key->~K();
+      throw;
+    }
+#else
+    new (value) V(micron::move(v));
+#endif
+  }
+
   V *
   leaf_insert_no_split(node_idx li, hash64_t h, const K &k, V &&v, bool *replaced)
   {
@@ -855,15 +896,33 @@ private:
     const usize ip = leaf_insert_pos(L, h);
     const usize n_before = static_cast<usize>(L.nkeys);
 
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+    if constexpr ( !micron::is_nothrow_copy_constructible_v<K> || !micron::is_nothrow_move_constructible_v<K>
+                   || !micron::is_nothrow_move_constructible_v<V> ) {
+      if ( ip < n_before ) {
+        __btree_impl::shift_guard<K> keys(L.keys(), n_before);
+        __btree_impl::shift_guard<V> values(L.values(), n_before);
+        keys.open(ip);
+        values.open(ip);
+        construct_pair(L.keys() + ip, L.values() + ip, k, micron::move(v));
+        keys.commit();
+        values.commit();
+        micron::memmove(L.hashes + ip + 1, L.hashes + ip, n_before - ip);
+        L.hashes[ip] = h;
+        ++L.nkeys;
+        *replaced = false;
+        return micron::addr(L.values()[ip]);
+      }
+    }
+#endif
     if ( ip < n_before ) {
       const usize count = n_before - ip;
-      __btree_impl::trivial_memmove(micron::addr(L.hashes[ip + 1]), micron::addr(L.hashes[ip]), count * sizeof(hash64_t));
+      micron::memmove(micron::addr(L.hashes[ip + 1]), micron::addr(L.hashes[ip]), count);
       __btree_impl::typed_shift_right(L.keys(), ip, n_before);
       __btree_impl::typed_shift_right(L.values(), ip, n_before);
     }
     L.hashes[ip] = h;
-    new (L.keys() + ip) K(k);
-    new (L.values() + ip) V(micron::move(v));
+    construct_pair(L.keys() + ip, L.values() + ip, k, micron::move(v));
     ++L.nkeys;
     *replaced = false;
     return micron::addr(L.values()[ip]);
@@ -894,7 +953,7 @@ private:
     leaf_node &L = lnode(li);      // re-fetch after potential slab grow
     leaf_node &R = lnode(ri);
     R.nkeys = static_cast<u8>(L.nkeys - mid);
-    __btree_impl::trivial_memmove(micron::addr(R.hashes[0]), micron::addr(L.hashes[mid]), R.nkeys * sizeof(hash64_t));
+    micron::memmove(micron::addr(R.hashes[0]), micron::addr(L.hashes[mid]), R.nkeys);
     __btree_impl::typed_relocate_n(R.keys(), L.keys() + mid, R.nkeys);
     __btree_impl::typed_relocate_n(R.values(), L.values() + mid, R.nkeys);
     L.nkeys = static_cast<u8>(mid);
@@ -911,8 +970,7 @@ private:
     if ( h > leaf_hash ) {
       leaf_node &R = lnode(ri);
       R.hashes[0] = h;
-      new (R.keys()) K(k);
-      new (R.values()) V(micron::move(v));
+      construct_pair(R.keys(), R.values(), k, micron::move(v));
       R.nkeys = 1;
       const node_idx tail = leaf_chain_tail(ni);
       leaf_list_insert_after(tail, ri);
@@ -923,7 +981,7 @@ private:
     leaf_node &L = lnode(ni);
     leaf_node &R = lnode(ri);
     const u8 n = L.nkeys;
-    __btree_impl::trivial_memmove(R.hashes, L.hashes, static_cast<usize>(n) * sizeof(hash64_t));
+    micron::memmove(R.hashes, L.hashes, static_cast<usize>(n));
     __btree_impl::typed_relocate_n(R.keys(), L.keys(), static_cast<usize>(n));
     __btree_impl::typed_relocate_n(R.values(), L.values(), static_cast<usize>(n));
     R.nkeys = n;
@@ -931,8 +989,7 @@ private:
     L.overflow_next = __k_empty;
     L.nkeys = 0;
     L.hashes[0] = h;
-    new (L.keys()) K(k);
-    new (L.values()) V(micron::move(v));
+    construct_pair(L.keys(), L.values(), k, micron::move(v));
     L.nkeys = 1;
     leaf_list_insert_after(ni, ri);
     *out_value = micron::addr(L.values()[0]);
@@ -964,8 +1021,7 @@ private:
     node_idx new_li = alloc_leaf();
     leaf_node &Lnew = lnode(new_li);
     Lnew.hashes[0] = h;
-    new (Lnew.keys()) K(k);
-    new (Lnew.values()) V(micron::move(v));
+    construct_pair(Lnew.keys(), Lnew.values(), k, micron::move(v));
     Lnew.nkeys = 1;
     lnode(tail).overflow_next = new_li;
     leaf_list_insert_after(tail, new_li);
@@ -1095,7 +1151,7 @@ private:
             const usize n_before = static_cast<usize>(C.nkeys);
             if ( p + 1 < n_before ) {
               const usize tail = n_before - p - 1;
-              __btree_impl::trivial_memmove(micron::addr(C.hashes[p]), micron::addr(C.hashes[p + 1]), tail * sizeof(hash64_t));
+              micron::memmove(micron::addr(C.hashes[p]), micron::addr(C.hashes[p + 1]), tail);
             }
             __btree_impl::typed_erase_at(C.keys(), p, n_before);
             __btree_impl::typed_erase_at(C.values(), p, n_before);
@@ -1109,7 +1165,7 @@ private:
         return nullptr;
       }
 
-      {
+      if ( !micron::is_integral_v<K> || lnode(ni).nkeys == __leaf_fanout || lnode(ni).overflow_next != __k_empty ) {
         node_idx cur = ni;
         while ( cur != __k_empty ) {
           leaf_node &C = lnode(cur);
@@ -1182,8 +1238,10 @@ private:
       if ( N.buf_used < __buf_size ) {
         pending_op &op = N.buffer[N.buf_used];
         op.hash = h;
-        new (op.key_ptr()) K(k);
-        if ( tag == OP_INSERT ) new (op.value_ptr()) V(micron::move(*v_for_insert));
+        if ( tag == OP_INSERT )
+          construct_pair(op.key_ptr(), op.value_ptr(), k, micron::move(*v_for_insert));
+        else
+          new (op.key_ptr()) K(k);
         op.tag = tag;
         ++N.buf_used;
         *out_inserted = true;
@@ -1231,7 +1289,10 @@ private:
     V *vp = descend_apply(child, h, k, v_for_insert, tag, &dummy_inserted, &csp, &csr);
     *out_inserted = dummy_inserted;
     if ( csr != __k_empty ) {
+      // Splitting the parent can relocate the slab after the child returned.
+      const usize offset = reinterpret_cast<uintptr_t>(vp) - reinterpret_cast<uintptr_t>(__slab.memory);
       internal_insert_pivot_or_split(ni, ci, csp, csr, out_split_pivot, out_split_right);
+      if ( tag == OP_INSERT ) vp = reinterpret_cast<V *>(reinterpret_cast<uintptr_t>(__slab.memory) + offset);
     }
     return vp;
   }
@@ -1401,6 +1462,12 @@ private:
   V *
   insert_impl(hash64_t h, const K &k, V &&v, bool *out_inserted)
   {
+    // Leaf shifts and buffer drains can move the argument before placement.
+    if ( __maps::in_storage(__slab.memory, __slab.length, k) || __maps::in_storage(__slab.memory, __slab.length, v) ) [[unlikely]] {
+      K saved_key(k);
+      V saved_value(micron::move(v));
+      return insert_impl(h, saved_key, micron::move(saved_value), out_inserted);
+    }
     maybe_rehash();
     bucket_head &b = buckets_[h & mask_];
     if ( b.root == __k_empty ) {
@@ -1408,8 +1475,7 @@ private:
       bucket_head &b2 = buckets_[h & mask_];
       leaf_node &L = lnode(li);
       L.hashes[0] = h;
-      new (L.keys()) K(k);
-      new (L.values()) V(micron::move(v));
+      construct_pair(L.keys(), L.values(), k, micron::move(v));
       L.nkeys = 1;
       b2.root = li;
       ++b2.size;
@@ -1426,7 +1492,9 @@ private:
     V *vp = descend_apply(b3.root, h, k, micron::addr(v), OP_INSERT, &did_op, &split_pivot, &split_right);
     if ( split_right != __k_empty ) {
       bucket_head &b4 = buckets_[h & mask_];
+      const usize offset = reinterpret_cast<uintptr_t>(vp) - reinterpret_cast<uintptr_t>(__slab.memory);
       node_idx new_root = alloc_internal();
+      vp = reinterpret_cast<V *>(reinterpret_cast<uintptr_t>(__slab.memory) + offset);
       internal_node &NR = inode(new_root);
       NR.pivots[0] = split_pivot;
       NR.children[0] = b4.root;
@@ -1449,6 +1517,10 @@ private:
     if ( !buckets_ || n_buckets_ == 0 ) return false;
     bucket_head &b = buckets_[h & mask_];
     if ( b.root == __k_empty ) return false;
+    if ( __maps::in_storage(__slab.memory, __slab.length, k) ) [[unlikely]] {
+      K saved_key(k);
+      return erase_impl(h, saved_key);
+    }
     ensure_root_capacity(b, h);
     bucket_head &b3 = buckets_[h & mask_];
     hash64_t split_pivot = 0;
@@ -1577,10 +1649,12 @@ private:
     node_idx dr = __k_empty;
     drain_internal_buffer(ni, &dp, &dr);
     {
-      internal_node &N = inode(ni);
-      u8 nc = static_cast<u8>(N.nkeys + 1);
-      for ( u8 i = 0; i < nc; ++i )
-        if ( N.children[i] != __k_empty ) drain_recursive(N.children[i]);
+      const u8 nc = static_cast<u8>(inode(ni).nkeys + 1);
+      for ( u8 i = 0; i < nc; ++i ) {
+        // A recursive drain may grow the slab, invalidating node references.
+        const node_idx child = inode(ni).children[i];
+        if ( child != __k_empty ) drain_recursive(child);
+      }
     }
     if ( dr != __k_empty ) {
       drain_recursive(dr);
@@ -2222,9 +2296,9 @@ public:
   void
   for_each(Fn &&fn)
   {
-    for ( auto it = begin(); it != end(); ++it ) {
-      auto kv = *it;
-      fn(kv.key, const_cast<V &>(kv.value));
+    flush_all();
+    for ( node_idx i = leaf_list_head_; i != __k_empty; i = lnode(i).next_leaf ) {
+      for ( u8 j = 0; j < lnode(i).nkeys; ++j ) fn(static_cast<const K &>(lnode(i).keys()[j]), lnode(i).values()[j]);
     }
   }
 
@@ -2233,9 +2307,9 @@ public:
   void
   for_each(Fn &&fn) const
   {
-    for ( auto it = begin(); it != end(); ++it ) {
-      auto kv = *it;
-      fn(kv.key, kv.value);
+    const_cast<btree_map *>(this)->flush_all();
+    for ( node_idx i = leaf_list_head_; i != __k_empty; i = lnode(i).next_leaf ) {
+      for ( u8 j = 0; j < lnode(i).nkeys; ++j ) fn(lnode(i).keys()[j], lnode(i).values()[j]);
     }
   }
 

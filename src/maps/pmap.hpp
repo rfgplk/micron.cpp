@@ -39,9 +39,9 @@ class pmap
   static constexpr usize __log2B = 5;
   static constexpr usize __B = 1u << __log2B;      // 32-way branching
   static constexpr u32 __mask32 = static_cast<u32>(__B - 1u);
-  static constexpr usize __natural_depth = 12;           // 12 * 5 = 60 natural hash bits
-  static constexpr usize __max_depth = 24;               // one re-mix grants 60 more bits
-  static constexpr u32 __split_threshold = 8;            // grow leaf entries up to this, then split
+  static constexpr usize __natural_depth = 12;                            // 12 * 5 = 60 natural hash bits
+  static constexpr usize __max_depth = 24;                                // one re-mix grants 60 more bits
+  static constexpr u32 __split_threshold = 8;                             // grow leaf entries up to this, then split
   static constexpr u32 __immortal_refs = numeric_limits<u32>::max();      // saturating immortal sentinel
 
   //   bit 0 = 1 -> leaf
@@ -153,8 +153,6 @@ class pmap
     void *raw = ::operator new(sizeof(__internal) + n * sizeof(uintptr_t));
     auto *in = static_cast<__internal *>(raw);
     new (in) __internal(bitmap);
-    uintptr_t *cs = __children_of(in);
-    for ( usize i = 0; i < n; ++i ) cs[i] = 0;
     return in;
   }
 
@@ -295,13 +293,14 @@ class pmap
     const uintptr_t *src_cs = __children_of(src);
     uintptr_t *dst_cs = __children_of(out);
     usize phys = __phys_idx(bm, logical_idx);
-    for ( usize i = 0; i < n; ++i ) {
-      if ( i == phys ) {
-        dst_cs[i] = new_child;
-      } else {
-        dst_cs[i] = src_cs[i];
-        __retain(dst_cs[i]);
-      }
+    for ( usize i = 0; i < phys; ++i ) {
+      dst_cs[i] = src_cs[i];
+      __retain(dst_cs[i]);
+    }
+    dst_cs[phys] = new_child;
+    for ( usize i = phys + 1; i < n; ++i ) {
+      dst_cs[i] = src_cs[i];
+      __retain(dst_cs[i]);
     }
     return out;
   }
@@ -453,6 +452,9 @@ class pmap
 
     __internal *in = __alloc_internal(bm);
     uintptr_t *cs = __children_of(in);
+    // Only splitting needs empty slots. The other builders fill every child.
+    const usize count = static_cast<usize>(micron::popcount(bm));
+    for ( usize i = 0; i < count; ++i ) cs[i] = 0;
 
     auto place = [&]<typename Vf>(hash64_t h, const K &k, Vf &&v) {
       u32 idx = __idx_at(h, depth);
@@ -543,19 +545,20 @@ class pmap
   static const V *
   __find_in(uintptr_t n, hash64_t h, const K &k, usize depth)
   {
-    while ( n != 0 ) {
-      if ( __is_leaf(n) ) {
-        const __leaf *l = __as_leaf(n);
-        if ( l->h == h && l->key == k ) return micron::addressof(l->value);
-        return __chain_find(l->overflow, h, k);
-      }
+    if ( !n ) return nullptr;
+    hash64_t route = h;
+    while ( !__is_leaf(n) ) {
       const __internal *in = __as_internal(n);
-      u32 idx = __idx_at(h, depth);
+      const u32 idx = static_cast<u32>(route) & __mask32;
       if ( !__has(in->bitmap, idx) ) return nullptr;
       n = __children_of(in)[__phys_idx(in->bitmap, idx)];
-      ++depth;
+      route >>= __log2B;
+      if ( ++depth == __natural_depth ) [[unlikely]]
+        route = __mix_hash(h);
     }
-    return nullptr;
+    const __leaf *l = __as_leaf(n);
+    if ( l->h == h && l->key == k ) return micron::addressof(l->value);
+    return __chain_find(l->overflow, h, k);
   }
 
   static uintptr_t
@@ -592,26 +595,19 @@ class pmap
       }
 
       erased = false;
-      __retain(n);
-      return n;
+      return 0;
     }
 
     const __internal *in = __as_internal(n);
     u32 idx = __idx_at(h, depth);
     if ( !__has(in->bitmap, idx) ) {
       erased = false;
-      __retain(n);
-      return n;
+      return 0;
     }
     usize phys = __phys_idx(in->bitmap, idx);
     uintptr_t old_child = __children_of(in)[phys];
     uintptr_t new_child = __erase_from(old_child, h, k, depth + 1u, erased);
-    if ( !erased ) {
-
-      __release(new_child);
-      __retain(n);
-      return n;
-    }
+    if ( !erased ) return 0;
     if ( new_child == 0 ) {
       __internal *nn = __internal_remove(in, idx);
       if ( nn == nullptr ) return 0;
@@ -746,7 +742,9 @@ public:
   {
     bool erased = false;
     uintptr_t nr = __erase_from(__root, h, k, 0, erased);
-    return pmap(nr, erased ? __length - 1 : __length);
+    // On a miss only the returned root needs another reference.
+    if ( !erased ) return *this;
+    return pmap(nr, __length - 1);
   }
 
   pmap

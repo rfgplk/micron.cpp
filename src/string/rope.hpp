@@ -881,7 +881,7 @@ public:
     __length = o.size();
   }
 
-  rope(const T restrict *__start, const T *__end) : __flat(nullptr)
+  rope(const T *restrict __start, const T *__end) : __flat(nullptr)
   {
     if ( __start >= __end ) {
       __root = nullptr;
@@ -1631,7 +1631,7 @@ public:
   }
 
   template<typename R>
-  requires requires(const R &__r) { __as_key(__r); }
+    requires requires(const R &__r) { __as_key(__r); }
   rope
   operator^(const R &rhs) const
   {
@@ -1639,7 +1639,7 @@ public:
   }
 
   template<typename R>
-  requires requires(const R &__r) { __as_key(__r); }
+    requires requires(const R &__r) { __as_key(__r); }
   rope &
   operator^=(const R &rhs)
   {
@@ -1648,7 +1648,7 @@ public:
   }
 
   template<typename R>
-  requires requires(const R &__r) { __as_key(__r); }
+    requires requires(const R &__r) { __as_key(__r); }
   rope
   operator&(const R &rhs) const
   {
@@ -1656,7 +1656,7 @@ public:
   }
 
   template<typename R>
-  requires requires(const R &__r) { __as_key(__r); }
+    requires requires(const R &__r) { __as_key(__r); }
   rope &
   operator&=(const R &rhs)
   {
@@ -1665,7 +1665,7 @@ public:
   }
 
   template<typename R>
-  requires requires(const R &__r) { __as_key(__r); }
+    requires requires(const R &__r) { __as_key(__r); }
   rope
   operator|(const R &rhs) const
   {
@@ -1673,7 +1673,7 @@ public:
   }
 
   template<typename R>
-  requires requires(const R &__r) { __as_key(__r); }
+    requires requires(const R &__r) { __as_key(__r); }
   rope &
   operator|=(const R &rhs)
   {

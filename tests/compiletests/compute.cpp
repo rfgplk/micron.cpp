@@ -10,11 +10,9 @@ namespace mcx = micron::math::compute;
 
 enum class dtype : u8 { byte_v = 0 };
 
-struct operation {
-};
+struct operation { };
 
-struct context {
-};
+struct context { };
 
 struct registry {
   using operation_type = operation;

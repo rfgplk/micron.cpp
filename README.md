@@ -6,8 +6,9 @@
 
 #### a core library implementation (& redesign) of libc and the C++ Standard Library
 
-**micron** is a comprehensive core library; a collection of algorithms, containers, iterators, functions, and OS interfaces; a header-only core system library written in c++23 targeting the Linux syscall API.
-Unlike library collections such as Boost et al., *micron* does not intend to merely *augment* the STL, but entirely replace it.
+**micron** is a header-only C++23 implementation of core library facilities for Linux kernel modules,
+bare-metal boards and hosted tests. It provides containers, algorithms, memory management and a
+compile-time interface to the target environment.
 
 </div>
 
@@ -37,13 +38,14 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 
 ## Target profiles
 
-The backend is selected at compile time. `MICRON_PORT_KERNEL` and `MICRON_PORT_METAL` are mutually exclusive; with neither defined, the Linux userspace backend is selected.
+The backend is selected at compile time. `MICRON_PORT_KERNEL` and `MICRON_PORT_METAL` are mutually exclusive. Ordinary native builds use Linux userspace. WebAssembly selects its host interface from the compiler target.
 
 | Profile | Build form | Port backend | Allocator | Output |
 | --- | --- | --- | --- | --- |
 | Linux userspace | ordinary Duck build | Linux syscalls | `abcmalloc` by default | executable |
 | Linux kernel | `duck ... --kernel` or the example kbuild | kernel symbols | `micron::bb` | relocatable module object |
 | Bare metal | `duck ... --metal` or `examples/metal/Makefile` | board hooks | `micron::bb` | linked image |
+| WebAssembly | `bin/duck ... --wasm32` | wasm host imports | `wasmalloc` | wasm32 module |
 
 `--kernel` and `--metal` are not `duck run` targets: the former is linked by kbuild, while the latter needs a board or boot-loader environment. Use the workflows documented below.
 
@@ -60,14 +62,19 @@ are stored in `tools/src/`.
 
 ```sh
 sh scripts/bootstap_duck.sh
+bin/duck batch duckfiles/build.duck
+bin/duck batch duckfiles/test.duck
 ```
 
-The script writes `bin/duck`. An installed `duck` on `PATH` works too.
+Use a full Git checkout. Bootstrap provisions the external files and builds the Linux driver
+against a temporary copy of hosted headers from Git history. Target builds use this branch's
+headers. See [INSTALL](INSTALL) for toolchains and [tests/README.md](tests/README.md) for the
+kernel, metal and cross-target checks.
 
 ### Run a hosted example
 
 ```sh
-duck run examples/concepts.cpp -O2 -o bin/examples
+bin/duck run examples/concepts.cpp -i . -i src -O2 -o bin/examples
 ```
 
 The source examples include headers through the repository's `src/` tree. For a program outside the
@@ -88,7 +95,7 @@ int main()
 From a clone, the `micron -> src` symlink makes `<micron/...>` resolve with `-i .`:
 
 ```sh
-duck run my_program.cpp -i . -i ./src -O2 -o bin/my_program
+bin/duck run my_program.cpp -i . -i ./src -O2 -o bin/my_program
 ```
 
 Use focused headers whenever possible. `std.hpp` supplies foundational types, allocation hooks,
@@ -112,7 +119,7 @@ Freestanding entry code is installed separately:
 sudo python3 scripts/install_start.py
 ```
 
-The barebones CRT default is `/usr/src/mc_start_bb`. A checkout can use `--start ./start` instead;
+`install_start.py` defaults to `/usr/src/mc_start_bb`. A checkout can use `--start ./start` instead;
 when using the repository's `<micron/...>` includes, also pass `-i . -i ./src`.
 
 ## OS layer: `micron::port`
@@ -182,7 +189,7 @@ that allocator where older keep-set headers still name it.
 To exercise the barebones allocator in a hosted test:
 
 ```sh
-duck test tests/rigor/bb_allocator.cpp -O2 \
+bin/duck test tests/rigor/bb_allocator.cpp -i . -i src -i tests --timeout 300 -O2 \
   --def MICRON_BAREBONES_ALLOC --def MICRON_NO_ZZZ_HASH -o bin/bb-test
 ```
 
@@ -219,10 +226,10 @@ The direct architecture targets are:
 On x86, `--isa` selects the instruction-set floor:
 
 ```sh
-duck compile examples/simd.cpp --x86 --isa base -O2
-duck compile examples/simd.cpp --x86 --isa v2 -O2
-duck compile examples/simd.cpp --x86 --isa v3 -O2
-duck compile examples/simd.cpp --x86 --isa v4 -O2
+bin/duck compile examples/simd.cpp -i . -i src --x86 --isa base -O2
+bin/duck compile examples/simd.cpp -i . -i src --x86 --isa v2 -O2
+bin/duck compile examples/simd.cpp -i . -i src --x86 --isa v3 -O2
+bin/duck compile examples/simd.cpp -i . -i src --x86 --isa v4 -O2
 ```
 
 `base` is x86-64 with SSE2, `v2` adds the x86-64-v2 instructions, `v3` adds AVX2/BMI/FMA, and
@@ -261,7 +268,7 @@ module initialization.
 For a standalone object rather than the complete kbuild flow, Duck's kernel recipe is:
 
 ```sh
-duck compile my_module.cpp --x86 --kernel -o bin/kernel
+bin/duck compile my_module.cpp -i . -i src --x86 --kernel -o bin/kernel
 ```
 
 This is an object build, not an executable. Kbuild must supply the final module link and Linux

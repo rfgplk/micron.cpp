@@ -12,7 +12,33 @@
 
 #include "__backend.hpp"
 
-#if defined(__micron_port_linux)
+#if defined(__micron_port_linux) || defined(__micron_port_wasm)
+#include "../types.hpp"
+
+namespace micron::port
+{
+constexpr static const u32 futex_wait = 0;
+constexpr static const u32 futex_wake = 1;
+constexpr static const u32 futex_fd = 2;
+constexpr static const u32 futex_requeue = 3;
+constexpr static const u32 futex_cmp_requeue = 4;
+constexpr static const u32 futex_wake_op = 5;
+constexpr static const u32 futex_lock_pi = 6;
+constexpr static const u32 futex_unlock_pi = 7;
+constexpr static const u32 futex_trylock_pi = 8;
+constexpr static const u32 futex_wait_bitset = 9;
+constexpr static const u32 futex_wake_bitset = 10;
+constexpr static const u32 futex_wait_requeue_pi = 11;
+constexpr static const u32 futex_cmp_requeue_pi = 12;
+constexpr static const u32 futex_futex_lock_pi2 = 13;
+constexpr static const u32 futex_private_flag = 128;
+constexpr static const u32 futex_clock_realtime = 256;
+}      // namespace micron::port
+#endif
+
+#if defined(__micron_port_wasm)
+#include "backends/wait_wasm.hpp"
+#elif defined(__micron_port_linux)
 #include "backends/wait_linux.hpp"
 #elif defined(__micron_port_kernel)
 #include "backends/wait_kernel.hpp"

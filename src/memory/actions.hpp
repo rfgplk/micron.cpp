@@ -10,6 +10,7 @@
 #include "../types.hpp"
 
 #include "../bits/__arch.hpp"
+#include "placement_new.hpp"
 
 // thought really hard on what to name this file
 
@@ -19,14 +20,26 @@
 
 namespace micron
 {
-template<typename T, typename U> struct __mc_is_same { static constexpr bool value = false; };
+template<typename T, typename U> struct __mc_is_same {
+  static constexpr bool value = false;
+};
 
-template<typename T> struct __mc_is_same<T, T> { static constexpr bool value = true; };
+template<typename T> struct __mc_is_same<T, T> {
+  static constexpr bool value = true;
+};
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // allocas
 
-#define alloca(x, T) reinterpret_cast<T *>(__builtin_alloca(x * sizeof(T)))
+constexpr usize
+__alloca_size(usize count, usize width) noexcept
+{
+  usize bytes;
+  if ( __builtin_mul_overflow(count, width, &bytes) ) __builtin_trap();
+  return bytes;
+}
+
+#define alloca(x, T) reinterpret_cast<T *>(__builtin_alloca(::micron::__alloca_size((x), sizeof(T))))
 #define balloca(x, T) reinterpret_cast<T *>(__builtin_alloca(x))
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -62,11 +75,7 @@ template<typename T, typename U>
 constexpr T &&
 forward_like(U &&u) noexcept
 {
-  if constexpr ( micron::is_lvalue_reference_v<U> ) {
-    return static_cast<T &>(u);      // preserve lvalue category
-  } else {
-    return static_cast<T &&>(u);      // preserve rvalue category
-  }
+  return static_cast<T &&>(u);
 }
 
 template<typename T>
@@ -125,8 +134,7 @@ template<typename T, typename... Args>
 constexpr T *
 construct_at(T &p, Args &&...args)
 {
-  return new (static_cast<void *>(reinterpret_cast<addr_t *>(&const_cast<byte &>(reinterpret_cast<const volatile byte &>(p)))))
-      T{ micron::forward<Args>(args)... };
+  return new (const_cast<void *>(static_cast<const volatile void *>(__builtin_addressof(p)))) T{ micron::forward<Args>(args)... };
 }
 
 template<typename T>

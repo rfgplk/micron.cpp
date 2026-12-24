@@ -1,0 +1,19 @@
+record,name,before_ps_per_call,after_ps_per_call,speedup,notes
+metadata,host,,,,Intel Core i7-5960X at 3.00 GHz on shared Linux host pinned to logical CPU 4
+metadata,build,,,,GCC 16.2.1 using g++ -std=c++23 -O3 -march=native -I. benches/math_statistics.cpp
+metadata,before,,,,Before is the incoming Micron working tree with the new math headers prior to these fixes
+metadata,after,,,,After is the optimized working tree with the same benchmark and inputs
+metadata,timing,,,,Thread CPU clock with one warmup and seven measured batches per process
+metadata,sampling,,,,Median of five process medians per version with order alternating each pair
+metadata,input,,,,Input seed 0x5634ae05 with 256 f64 values
+metadata,scratch,,,,Mode and sample quantile include copying the input to mutable scratch
+metadata,variability,,,,Ratios are local measurements and small changes are sensitive to competing work
+measurement,normal_cumulative,32534,33911,0.959,
+measurement,normal_quantile,1520607,217964,6.976,
+measurement,binomial_quantile,1909061,868455,2.198,
+measurement,poisson_quantile,2909732,719951,4.042,
+measurement,round_decimal,91873,16504,5.567,
+measurement,moments[256],5940855,4053961,1.465,
+measurement,z_test[256],5440371,3466429,1.569,
+measurement,mode[256],2869999,2968769,0.967,
+measurement,quantile[256],708925,736975,0.962,

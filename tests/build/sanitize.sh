@@ -101,7 +101,7 @@ DEFAULT_TESTS=(
   tests/rigor/ctrl_scan_tail.cpp
   tests/rigor/hash_table_property.cpp
   tests/rigor/concept_satisfaction.cpp
-  tests/rigor/support_smoke.cpp
+  tests/smoke/support_smoke.cpp
   tests/rigor/rigor_sstring.cpp
   tests/rigor/rigor_string.cpp
   tests/rigor/rigor_istring.cpp

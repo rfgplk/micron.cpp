@@ -56,7 +56,11 @@ fsqrt(double x) noexcept
 constexpr long double
 fsqrt(long double x) noexcept
 {
+#if defined(__micron_arch_wasm_any)
+  return mkbits::sqrt_ns::sqrt<flong>(x);
+#else
   return static_cast<long double>(mkbits::sqrt_ns::sqrt<f64>(f64(x)));
+#endif
 }
 
 constexpr float
@@ -74,7 +78,11 @@ frsqrt(double x) noexcept
 constexpr long double
 frsqrt(long double x) noexcept
 {
+#if defined(__micron_arch_wasm_any)
+  return mkbits::sqrt_ns::rsqrt<flong>(x);
+#else
   return static_cast<long double>(mkbits::sqrt_ns::rsqrt<f64>(f64(x)));
+#endif
 }
 
 constexpr u32
@@ -118,7 +126,7 @@ gsqrt(const float x)
 inline float
 fsqrt_simd(const float x)
 {
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
   return simd::sse::extract_low_f32(simd::sse::sqrt_scalar_f32(simd::sse::set_scalar_f32(x)));
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
   return simd::neon::get_lane_f32<0>(simd::neon::sqrt(simd::neon::splat_f32(x)));
@@ -132,7 +140,7 @@ fsqrt_simd(const float x)
 inline float
 ss_sqrt(const float x)
 {
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
   return simd::sse::extract_low_f32(simd::sse::sqrt_scalar_f32(simd::sse::set_scalar_f32(x)));
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
   return simd::neon::get_lane_f32<0>(simd::neon::sqrt(simd::neon::splat_f32(x)));
@@ -147,7 +155,7 @@ ss_sqrt(const float x)
 inline float
 ss_rsqrt(const float x)
 {
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
   return 1.0f / simd::sse::extract_low_f32(simd::sse::sqrt_scalar_f32(simd::sse::set_scalar_f32(x)));
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
   return 1.0f / simd::neon::get_lane_f32<0>(simd::neon::sqrt(simd::neon::splat_f32(x)));
@@ -159,7 +167,7 @@ ss_rsqrt(const float x)
 inline double
 sd_sqrt(const double x)
 {
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
   return simd::sse::extract_low_f64(simd::sse::sqrt_sd(simd::sse::zero_f64(), simd::sse::set_scalar_f64(x)));
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
   return simd::neon::get_lane_f64<0>(simd::neon::sqrt(simd::neon::splat_f64(x)));
@@ -173,7 +181,7 @@ sd_sqrt(const double x)
 inline double
 sd_rsqrt(const double x)
 {
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
   return 1.0 / simd::sse::extract_low_f64(simd::sse::sqrt_sd(simd::sse::zero_f64(), simd::sse::set_scalar_f64(x)));
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
   return 1.0 / simd::neon::get_lane_f64<0>(simd::neon::sqrt(simd::neon::splat_f64(x)));
@@ -202,7 +210,7 @@ vrsqrt_approx(simd::f128 v) noexcept
 {
   return simd::sse::rsqrt_f32(v);
 }
-#elif defined(__micron_arch_arm_any) && defined(__micron_arm_neon) && !defined(__micron_simd_generic)
+#elif defined(__micron_arch_arm_any) && defined(__micron_arm_neon)
 __attribute__((always_inline)) inline simd::f128
 vsqrt(simd::f128 v) noexcept
 {
@@ -234,7 +242,7 @@ vrsqrt_approx(simd::f128 v) noexcept
 }
 #endif
 
-#if defined(__micron_arch_x86_any) && defined(__micron_x86_avx) && !defined(__micron_simd_generic)
+#if defined(__micron_arch_x86_any) && defined(__micron_x86_avx)
 __attribute__((always_inline)) inline simd::f256
 vsqrt(simd::f256 v) noexcept
 {

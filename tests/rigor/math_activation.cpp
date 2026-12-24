@@ -53,6 +53,16 @@ main()
     require_true(near(activation::gelu<f64>(1.0), 0.8413447460685429, 1e-6));
     // approximation should be close but not bit-equal
     require_true(near(activation::gelu_approx<f64>(1.0), 0.8413447460685429, 1e-3));
+    const f64 tail = activation::gelu<f64>(-10.0);
+    require_true(tail < -7.61985e-23 && tail > -7.61986e-23);
+    const f64 approximate_tail = activation::gelu_approx<f64>(-10.0);
+    require_true(approximate_tail < -1e-38 && approximate_tail > -2e-37);
+    constexpr f64 largest = 0x1.fffffffffffffp1023;
+    constexpr f64 points[]{ 0.25, 1.0, 4.0, 8.0, 20.0, 65.0, largest };
+    for ( const f64 x : points ) {
+      require_true(near(activation::gelu<f64>(x) - activation::gelu<f64>(-x), x, 2e-14));
+      require_true(near(activation::gelu_approx<f64>(x) - activation::gelu_approx<f64>(-x), x, 2e-14));
+    }
   }
   end_test_case();
 
@@ -91,6 +101,35 @@ main()
     require_true(near(v[0], -0.2689414213699951, 1e-7));
     require_true(near(v[1], 0.0));
     require_true(near(v[2], 0.7310585786300049, 1e-7));
+  }
+  end_test_case();
+
+  test_case("parameterized activation containers guard short outputs and handle exact aliasing");
+  {
+    for ( const bool exponential : { false, true } )
+      for ( usize size : { 0, 1, 3, 8, 17, 256, 257 } ) {
+        micron::vector<f64> samples(size, -1.0), destination(size + 1, 19.0);
+        const auto &source = samples;
+        const auto apply = [&](auto &out) {
+          if ( exponential )
+            activation::elu(source, out, .5);
+          else
+            activation::leaky_relu(source, out, .5);
+        };
+        if ( size ) {
+          micron::vector<f64> short_output(size - 1, 19.0);
+          apply(short_output);
+          for ( usize i = 0; i + 1 < size; ++i ) require_true(short_output[i] == 19);
+        }
+        apply(destination);
+        require_true(destination[size] == 19);
+        for ( usize i = 0; i < size; ++i ) {
+          require_true(source[i] == -1);
+          require_true(near(destination[i], exponential ? -.31606027941427883 : -.5, 1e-12));
+        }
+        apply(samples);
+        for ( usize i = 0; i < size; ++i ) require_true(samples[i] == destination[i]);
+      }
   }
   end_test_case();
 

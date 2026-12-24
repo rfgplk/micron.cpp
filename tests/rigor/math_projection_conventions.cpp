@@ -166,6 +166,38 @@ main()
   }
   end_test_case();
 
+  test_case("projection limits use ratios even when the depth product would overflow or underflow");
+  {
+    [[maybe_unused]] const micron::math::__impl::gradual_underflow fp{};
+    for ( const F scale : { 0x1p600, 0x1p-600 } ) {
+      const auto p = mg::perspective_projection(fovy, aspect, scale, 2 * scale);
+      require_true(p.M.data[10] == -3 && p.M.data[11] == -4 * scale && p.M.data[14] == -1);
+      const auto off = mg::frustum<mg::handedness::left, mg::clip_depth::zero_to_one>(-scale, 3 * scale, -scale, scale, scale, 2 * scale);
+      require_true(off.M.data[0] == 0.5 && off.M.data[2] == -0.5 && off.M.data[5] == 1);
+      require_true(off.M.data[10] == 2 && off.M.data[11] == -2 * scale && off.M.data[14] == 1);
+      require_true(is_identity4(mg::inv_perspective(off) * off, F(0)));
+    }
+    const F large = 0x1p1023;
+    const auto full = mg::orthographic_projection(-large, large, large, 1.5 * large, -large, large);
+    require_true(full.M.data[0] == 0x1p-1023 && full.M.data[5] == 0x1p-1021 && full.M.data[7] == -5);
+    require_true(full.M.data[10] == -0x1p-1023 && full.M.data[11] == 0);
+    require_true(is_identity4(mg::inv_orthographic(full) * full, F(0)));
+  }
+  end_test_case();
+
+  test_case("look-at direction and up can have independently extreme exponents");
+  {
+    using vector = m::vec<F, 3>;
+    const F tiny = 0x1p-1074, peak = 0x1p1023;
+    const auto view = mg::look_at(vector{ 0, 0, peak }, vector{ 0, 0, -peak }, vector{ 0, tiny, 0 });
+    require_true(view.M.data[0] == 1 && view.M.data[5] == 1 && view.M.data[10] == 1 && view.M.data[11] == -peak);
+    const auto back = mg::look_at<mg::handedness::left>(vector{}, vector{ 0, 0, tiny }, vector{ 0, peak, 0 });
+    require_true(back.M.data[0] == 1 && back.M.data[5] == 1 && back.M.data[10] == 1 && back.M.data[11] == 0);
+    const auto parallel = mg::look_at(vector{}, vector{ 3, 5, 7 }, vector{ 9, 15, 21 });
+    require_true(parallel.M.data[0] == 0 && parallel.M.data[1] == 0 && parallel.M.data[2] == 0);
+  }
+  end_test_case();
+
   print("=== PROJECTION CONVENTIONS PASSED ===");
   return 1;
 }

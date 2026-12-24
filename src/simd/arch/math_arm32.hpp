@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "../__bits/__round_lane.hpp"
 #include "../namespace.hpp"
 
 #include "../../math/generic.hpp"
@@ -16,14 +17,8 @@ namespace micron
 namespace simd
 {
 
-__micron_diagnostic_push
-__micron_diagnostic_ignored("-Wignored-attributes")
-namespace __sm
-{
-__attribute__((always_inline)) static inline float
-sqrtf(float x) noexcept
-{
-  return math::mkbits::sqrt_ns::sqrt<float>(x);
+__micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") namespace __sm{
+  __attribute__((always_inline)) static inline float sqrtf(float x) noexcept { return math::mkbits::sqrt_ns::sqrt<float>(x);
 }
 
 __attribute__((always_inline)) static inline float
@@ -127,7 +122,7 @@ nearbyintf(float x) noexcept
 {
   return math::mkbits::round_ns::nearbyint<float>(x);
 }
-};      // namespace __sm
+};      // namespace micron
 
 #define _ri8(x) vreinterpretq_s8_s32(x)
 #define _ri16(x) vreinterpretq_s16_s32(x)
@@ -967,47 +962,30 @@ rint(f128 &o)
   return __v7_roundq(o, __sm::rintf);
 }
 
+inline int
+__round_direction(int r)
+{
+  if ( !(r & 4) ) return r & 3;
+  u32 fpscr;
+  __asm__ volatile("vmrs %0, fpscr" : "=r"(fpscr));
+  // VFP orders directed modes as +inf, -inf. The packet API uses -inf, +inf.
+  return ((fpscr >> 23) & 1) | ((fpscr >> 21) & 2);
+}
+
 inline f128
 round(f128 &o, int rounding)
 {
-  switch ( rounding & 0x7 ) {
-  case 0:
-    return __v7_roundq(o, __sm::roundf);
-  case 1:
-    return __v7_roundq(o, __sm::floorf);
-  case 2:
-    return __v7_roundq(o, __sm::ceilf);
-  case 3:
-    return __v7_roundq(o, __sm::truncf);
-  case 4:
-    return __v7_roundq(o, __sm::nearbyintf);
-  default:
-    return __v7_roundq(o, __sm::roundf);
-  }
+  const int mode = __round_direction(rounding);
+  f128 v;
+  for ( usize i = 0; i < 4; ++i ) v[i] = __bits::__round_lane(o[i], mode);
+  return v;
 }
 
 inline f128
 round_ss(f128 a, f128 b, int r)
 {
-  float val;
-  switch ( r & 0x7 ) {
-  case 0:
-    val = __sm::roundf(vgetq_lane_f32(b, 0));
-    break;
-  case 1:
-    val = __sm::floorf(vgetq_lane_f32(b, 0));
-    break;
-  case 2:
-    val = __sm::ceilf(vgetq_lane_f32(b, 0));
-    break;
-  case 3:
-    val = __sm::truncf(vgetq_lane_f32(b, 0));
-    break;
-  default:
-    val = __sm::roundf(vgetq_lane_f32(b, 0));
-    break;
-  }
-  return vsetq_lane_f32(val, a, 0);
+  a[0] = __bits::__round_lane(b[0], __round_direction(r));
+  return a;
 }
 
 inline f128
@@ -1243,5 +1221,7 @@ svml_round(f128 &o)
 #undef _rf32u
 
 __micron_diagnostic_pop
-};      // namespace simd
-};      // namespace micron
+}
+;      // namespace simd
+}
+;      // namespace micron

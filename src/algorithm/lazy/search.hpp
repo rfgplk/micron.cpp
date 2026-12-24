@@ -201,7 +201,7 @@ template<typename T> struct __elem_fn {
     using B = micron::remove_cvref_t<decltype(__v)>;
     using E = micron::ranges::range_value_t<B>;
 
-    if constexpr ( flat_exact<B> && micron::__impl::lane_scannable<E> && micron::is_convertible_v<T, E> ) {
+    if constexpr ( flat_exact<B> && micron::__impl::lane_scannable<E> && micron::is_same_v<T, E> ) {
       const usize __n = static_cast<usize>(__v.__size_exact());
       return micron::__impl::scan_find(micron::ranges::begin(__v), __n, static_cast<E>(__val)) != __n;
     } else {
@@ -229,7 +229,7 @@ template<typename T> struct __find_of_fn {
     using B = micron::remove_cvref_t<decltype(__v)>;
     using E = micron::ranges::range_value_t<B>;
 
-    if constexpr ( flat_exact<B> && micron::__impl::lane_scannable<E> && micron::is_convertible_v<T, E> ) {
+    if constexpr ( flat_exact<B> && micron::__impl::lane_scannable<E> && micron::is_same_v<T, E> ) {
       const usize __n = static_cast<usize>(__v.__size_exact());
       const usize __i = micron::__impl::scan_find(micron::ranges::begin(__v), __n, static_cast<E>(__val));
       return __i == __n ? O{ fp::empty_container_error{} } : O{ __i };

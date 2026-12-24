@@ -33,6 +33,7 @@ __micron_errno_location(void)
 {
   return &__micron_errno;
 }
+
 #ifndef errno
 #define errno (*__micron_errno_location())
 #endif

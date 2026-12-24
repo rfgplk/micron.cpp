@@ -10,7 +10,7 @@
 
 #include "charreach.hpp"
 
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_x86_avx2)
 #include "../simd/aliases/avx2.hpp"
 #include "../simd/aliases/sse.hpp"
 #elif defined(__micron_arm_neon) && defined(__micron_arch_arm64)

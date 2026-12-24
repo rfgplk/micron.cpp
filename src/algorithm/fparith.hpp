@@ -259,9 +259,9 @@ inner_product(const C &a, const C &b, R init = R{}) noexcept
     return micron::__impl::__unroll_inner_product(a.begin(), b.begin(), init, make_index_sequence<C::static_size>{});
   } else {
     const auto *fa = a.begin();
-    const auto *ea = a.end();
+    const auto *ea = a.size() <= b.size() ? a.end() : fa + b.size();
     const auto *fb = b.begin();
-    for ( ; fa != ea; ++fa, ++fb ) init = init + (*fa * *fb);
+    for ( ; fa != ea; ++fa, ++fb ) init = init + static_cast<R>(*fa) * static_cast<R>(*fb);
     return init;
   }
 }
@@ -272,7 +272,7 @@ R
 inner_product(const C &a, const C &b, R init, AddFn add_fn, MulFn mul_fn) noexcept
 {
   const auto *fa = a.begin();
-  const auto *ea = a.end();
+  const auto *ea = a.size() <= b.size() ? a.end() : fa + b.size();
   const auto *fb = b.begin();
   for ( ; fa != ea; ++fa, ++fb ) init = add_fn(micron::move(init), mul_fn(*fa, *fb));
   return init;
@@ -285,7 +285,7 @@ R
 inner_product(const C &a, const C &b, R init, AddFn add_fn, MulFn mul_fn) noexcept
 {
   const auto *fa = a.begin();
-  const auto *ea = a.end();
+  const auto *ea = a.size() <= b.size() ? a.end() : fa + b.size();
   const auto *fb = b.begin();
   for ( ; fa != ea; ++fa, ++fb ) init = add_fn(micron::move(init), mul_fn(fa, fb));
   return init;
@@ -297,7 +297,7 @@ inner_product(const C &a, const C &b, R init, micron::function<R(R, R)> add_fn,
               micron::function<typename C::value_type(typename C::value_type, typename C::value_type)> mul_fn) noexcept
 {
   const auto *fa = a.begin();
-  const auto *ea = a.end();
+  const auto *ea = a.size() <= b.size() ? a.end() : fa + b.size();
   const auto *fb = b.begin();
   for ( ; fa != ea; ++fa, ++fb ) init = add_fn(micron::move(init), mul_fn(*fa, *fb));
   return init;
@@ -314,7 +314,7 @@ negate(C cont) noexcept
   } else {
     auto *first = cont.begin();
     const auto *end = cont.end();
-    for ( ; first != end; ++first ) *first = -(*first);
+    for ( ; first != end; ++first ) *first = micron::__impl::__algo_negate(*first);
   }
   return cont;
 }
@@ -336,7 +336,7 @@ abs(C cont) noexcept
 {
   auto *first = cont.begin();
   const auto *end = cont.end();
-  for ( ; first != end; ++first ) *first = (*first < typename C::value_type{}) ? -(*first) : *first;
+  for ( ; first != end; ++first ) *first = (*first < typename C::value_type{}) ? micron::__impl::__algo_negate(*first) : *first;
   return cont;
 }
 

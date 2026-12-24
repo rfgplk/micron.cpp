@@ -128,7 +128,7 @@ ctrl_occ_mask_avx2(const u8 *__restrict__ p) noexcept
 }
 #endif
 
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_x86_sse2)
 __attribute__((always_inline)) static inline u32
 ctrl_occ_mask_sse2(const u8 *__restrict__ p) noexcept
 {
@@ -152,8 +152,7 @@ ctrl_occ_mask_neon(const u8 *__restrict__ p) noexcept
 
 };      // namespace __impl
 
-// NOTE: hash collisions will yield same map entry - this is by design
-// stores only (key, value)
+// Hash matches are verified against the original key.
 // metadata lives in ctrl
 template<typename K, typename V> struct robin_map_node {
   hash64_t hash;      // pre-computed hash: fast integer filter
@@ -247,13 +246,13 @@ class robin_map: public __immutable_memory_resource<Nd, __maps::storage_allocato
   __attribute__((always_inline)) Nd *
   node_ptr(usize i) noexcept
   {
-    return micron::addressof(__mem::memory[i]);
+    return __mem::memory + i;
   }
 
   __attribute__((always_inline)) const Nd *
   node_ptr(usize i) const noexcept
   {
-    return micron::addressof(__mem::memory[i]);
+    return __mem::memory + i;
   }
 
   __attribute__((always_inline)) V *
@@ -322,9 +321,6 @@ class robin_map: public __immutable_memory_resource<Nd, __maps::storage_allocato
 
       if ( !occupied(j) || stored_dist(j) == 0u ) break;
 
-      // prefetch 2 ctrl bytes ahead ctrl is 1 byte so +2 = next iter + 1
-      __builtin_prefetch(&ctrl_[(j + 2u) & mask_], 0, 1);
-
       usize new_dist = stored_dist(j) - 1;      // capture before any ctrl write
 
       if constexpr ( micron::is_trivially_copyable_v<Nd> ) {
@@ -351,9 +347,6 @@ class robin_map: public __immutable_memory_resource<Nd, __maps::storage_allocato
     for ( ;; ) {
       if ( __builtin_expect(plen > __max_stored_dist, 0) )
         exc<except::library_error>("robin_map: stored distance saturated (>253); table needs larger capacity or better hash");
-
-      __builtin_prefetch(&ctrl_[(index + 4u) & mask_], 1, 1);
-      __builtin_prefetch(node_ptr((index + 2u) & mask_), 1, 0);
 
       if ( !occupied(index) ) {
         new (node_ptr(index)) Nd(kh, micron::move(orig_key), micron::move(value));
@@ -386,90 +379,52 @@ class robin_map: public __immutable_memory_resource<Nd, __maps::storage_allocato
     }
   }
 
-  V *
-  probe_find(hash64_t kh, const K &orig_key)
+  template<class Map>
+  static auto
+  __lookup(Map &m, hash64_t kh, const K &key) -> decltype(m.value_ptr(0))
   {
-    if ( __builtin_expect(!ctrl_ || !n_slots_, 0) ) return nullptr;
-
-    usize index = static_cast<usize>(kh) & mask_;
+    if ( !m.ctrl_ ) [[unlikely]]
+      return nullptr;
+    usize index = static_cast<usize>(kh) & m.mask_;
     usize plen = 0;
 
 #if defined(__micron_x86_avx2) || defined(__micron_x86_sse2) || defined(__micron_arm_neon)
+    // Short probes typically finish before a vector scan pays for itself.
+    for ( ; plen < 4; ++plen ) {
+      if ( m.ctrl_[index] <= plen ) return nullptr;
+      if ( m.node_at(index).hash == kh && m.node_at(index).key == key ) return m.value_ptr(index);
+      index = (index + 1u) & m.mask_;
+    }
+
     constexpr usize W = __impl::__ctrl_window;
-    // plen <= __max_stored_dist guard: above that bound no element exists (insert throws)
-    while ( __builtin_expect(plen <= __max_stored_dist && index + W <= n_slots_, 1) ) {
-      __builtin_prefetch(&ctrl_[index + 16u], 0, 1);
-      __builtin_prefetch(node_ptr(index + 4u), 0, 0);
-
-      usize stop = __impl::ctrl_scan(&ctrl_[index], plen);
-
+    while ( plen <= __max_stored_dist && index + W <= m.n_slots_ ) {
+      const usize stop = __impl::ctrl_scan(m.ctrl_ + index, plen);
       for ( usize i = 0; i < stop; ++i ) {
-        if ( node_at(index + i).hash == kh && __builtin_expect(node_at(index + i).key == orig_key, 0) ) return value_ptr(index + i);
+        if ( m.node_at(index + i).hash == kh && m.node_at(index + i).key == key ) return m.value_ptr(index + i);
       }
-
-      if ( __builtin_expect(stop < W, 0) ) return nullptr;
-
+      if ( stop < W ) return nullptr;
       plen += W;
-      index = (index + W) & mask_;
+      index = (index + W) & m.mask_;
     }
 #endif
-
-    // scalar fallback
-#if defined(__micron_compiler_gcc_compat)
-    __micron_gcc_unroll_4
-#endif
-        while ( ctrl_[index] > plen )
-    {
-      __builtin_prefetch(&ctrl_[(index + 16u) & mask_], 0, 1);
-      __builtin_prefetch(node_ptr((index + 4u) & mask_), 0, 0);
-
-      if ( node_at(index).hash == kh && node_at(index).key == orig_key ) return value_ptr(index);
+    while ( m.ctrl_[index] > plen ) {
+      if ( m.node_at(index).hash == kh && m.node_at(index).key == key ) return m.value_ptr(index);
       ++plen;
-      index = (index + 1u) & mask_;
+      index = (index + 1u) & m.mask_;
     }
     return nullptr;
+  }
+
+  V *
+  probe_find(hash64_t kh, const K &orig_key)
+  {
+    return __lookup(*this, kh, orig_key);
   }
 
   const V *
   probe_find(hash64_t kh, const K &orig_key) const
   {
-    if ( __builtin_expect(!ctrl_ || !n_slots_, 0) ) return nullptr;
-
-    usize index = static_cast<usize>(kh) & mask_;
-    usize plen = 0;
-
-#if defined(__micron_x86_avx2) || defined(__micron_x86_sse2) || defined(__micron_arm_neon)
-    constexpr usize W = __impl::__ctrl_window;
-    while ( __builtin_expect(plen <= __max_stored_dist && index + W <= n_slots_, 1) ) {
-      __builtin_prefetch(&ctrl_[index + 16u], 0, 1);
-      __builtin_prefetch(node_ptr(index + 4u), 0, 0);
-
-      usize stop = __impl::ctrl_scan(&ctrl_[index], plen);
-
-      for ( usize i = 0; i < stop; ++i ) {
-        if ( node_at(index + i).hash == kh && __builtin_expect(node_at(index + i).key == orig_key, 0) ) return value_ptr(index + i);
-      }
-
-      if ( __builtin_expect(stop < W, 0) ) return nullptr;
-
-      plen += W;
-      index = (index + W) & mask_;
-    }
-#endif
-
-#if defined(__micron_compiler_gcc_compat)
-    __micron_gcc_unroll_4
-#endif
-        while ( ctrl_[index] > plen )
-    {
-      __builtin_prefetch(&ctrl_[(index + 16u) & mask_], 0, 1);
-      __builtin_prefetch(node_ptr((index + 4u) & mask_), 0, 0);
-
-      if ( node_at(index).hash == kh && node_at(index).key == orig_key ) return value_ptr(index);
-      ++plen;
-      index = (index + 1u) & mask_;
-    }
-    return nullptr;
+    return __lookup(*this, kh, orig_key);
   }
 
 public:
@@ -974,7 +929,7 @@ public:
       }
     }
 #endif
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_x86_sse2)
     for ( ; i + 16 <= n_slots_; i += 16 ) {
       u32 m = __impl::ctrl_occ_mask_sse2(&ctrl_[i]);
       while ( m ) {
@@ -1016,7 +971,7 @@ public:
       }
     }
 #endif
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_x86_sse2)
     for ( ; i + 16 <= n_slots_; i += 16 ) {
       u32 m = __impl::ctrl_occ_mask_sse2(&ctrl_[i]);
       while ( m ) {

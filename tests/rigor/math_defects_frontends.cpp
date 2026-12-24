@@ -126,7 +126,7 @@ roundodd_failures() noexcept
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // the 256-bit vsqrt overload set tracks AVX, not merely x86
 
-#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
+#if defined(__micron_arch_x86_any)
 // the 256-bit vsqrt block was gated on bare __micron_arch_x86_any, so below --isa v3 it was
 // DECLARED, could not be called (target specific option mismatch at codegen) and emitted
 // -Wpsabi in every TU that merely included math/sqrt.hpp. the box is what makes the requirement

@@ -10,6 +10,10 @@
 //
 // relocated from linux/sys/time.hpp
 
+#include "__arch.hpp"
+#if defined(__micron_arch_wasm32)
+#include "wasm/time.hpp"
+#else
 #include "../types.hpp"
 #include "__posix_types.hpp"
 
@@ -63,3 +67,4 @@ struct timespec_t {
 #endif
 
 };      // namespace micron
+#endif

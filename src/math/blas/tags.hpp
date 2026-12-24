@@ -16,14 +16,11 @@ namespace blas
 
 namespace op
 {
-struct none {
-};
+struct none { };
 
-struct trans {
-};
+struct trans { };
 
-struct conj_trans {
-};
+struct conj_trans { };
 
 template<typename T>
 concept op_tag = micron::same_as<T, none> or micron::same_as<T, trans> or micron::same_as<T, conj_trans>;
@@ -31,11 +28,9 @@ concept op_tag = micron::same_as<T, none> or micron::same_as<T, trans> or micron
 
 namespace side
 {
-struct left {
-};
+struct left { };
 
-struct right {
-};
+struct right { };
 
 template<typename T>
 concept side_tag = micron::same_as<T, left> or micron::same_as<T, right>;
@@ -43,11 +38,9 @@ concept side_tag = micron::same_as<T, left> or micron::same_as<T, right>;
 
 namespace uplo
 {
-struct lower {
-};
+struct lower { };
 
-struct upper {
-};
+struct upper { };
 
 template<typename T>
 concept uplo_tag = micron::same_as<T, lower> or micron::same_as<T, upper>;
@@ -55,11 +48,9 @@ concept uplo_tag = micron::same_as<T, lower> or micron::same_as<T, upper>;
 
 namespace diag
 {
-struct non_unit {
-};
+struct non_unit { };
 
-struct unit {
-};
+struct unit { };
 
 template<typename T>
 concept diag_tag = micron::same_as<T, non_unit> or micron::same_as<T, unit>;

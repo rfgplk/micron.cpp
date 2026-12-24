@@ -24,9 +24,10 @@ namespace integrate
 
 template<ieee754_floating F, callable_real<F> Fn>
 [[nodiscard]] inline F
-romberg(Fn f, F a, F b, F tol, usize max_levels = 12) noexcept
+romberg(Fn f, F a, F b, F tol, usize max_levels, bool &converged) noexcept
 {
-  if ( a == b ) return F(0);
+  converged = a == b;
+  if ( converged ) return F(0);
   constexpr usize cap = 16;
   if ( max_levels > cap ) max_levels = cap;
   F previous[cap]{};
@@ -54,11 +55,22 @@ romberg(Fn f, F a, F b, F tol, usize max_levels = 12) noexcept
 
     const F prev = best;
     best = current[k];
-    if ( k >= 2 && mk::manip::fabs<F>(best - prev) < tol ) return best;
+    if ( k >= 2 && mk::manip::fabs<F>(best - prev) < tol ) {
+      converged = true;
+      return best;
+    }
     h = h_new;
     for ( usize j = 0; j <= k; ++j ) previous[j] = current[j];
   }
   return best;
+}
+
+template<ieee754_floating F, callable_real<F> Fn>
+[[nodiscard]] inline F
+romberg(Fn f, F a, F b, F tol, usize max_levels = 12) noexcept
+{
+  bool converged;
+  return romberg<F, Fn &>(f, a, b, tol, max_levels, converged);
 }
 
 };      // namespace integrate

@@ -21,6 +21,7 @@
 #include "../mk.hpp"
 #include "decomp.hpp"
 #include "decomp_ext.hpp"
+#include "system.hpp"
 #include "types.hpp"
 
 namespace micron
@@ -89,46 +90,57 @@ polyint(const dynvec<F> &c, micron::__type_identity_t<F> k0 = F(0)) noexcept
 }
 
 // least squares polynomial fit
-template<ieee754_floating F>
+__micron_math_precise_begin template<ieee754_floating F>
 [[nodiscard]] inline dynvec<F>
 polyfit(const dynvec<F> &x, const dynvec<F> &y, usize deg) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+  using mkbits::manip::ilogb;
+  using mkbits::manip::scalbn;
   const usize n = x.size();
+  // Empty output denotes invalid dimensions, deficient numerical rank or
+  // coefficients that cannot be represented in the original units.
+  if ( !n || n != y.size() || deg >= n || deg + 1 > (~usize{ 0 } / sizeof(F)) / n ) return dynvec<F>::zero(0);
   const usize m = deg + 1;
-  dynmat<F> V(n, m);
-  const F *__restrict__ xp = x.data();
+  F xmax = 0, ymax = 0;
   for ( usize i = 0; i < n; ++i ) {
-    F xi = xp[i];
-    F p = F(1);
-    F *__restrict__ row = V.data() + i * V.ld;
-    F *__restrict__ rev = row + (m - 1);
-    for ( usize j = 0; j < m; ++j ) {
-      *rev-- = p;
-      p *= xi;
-    }
+    if ( !ieee::is_finite(x[i]) || !ieee::is_finite(y[i]) ) return dynvec<F>::zero(0);
+    if ( math::fabs(x[i]) > xmax ) xmax = math::fabs(x[i]);
+    if ( math::fabs(y[i]) > ymax ) ymax = math::fabs(y[i]);
   }
-
-  auto qr = decomp::qr_householder(V);
-  dynvec<F> qty(n, F(0));
-  const F *__restrict__ yp = y.data();
+  // Scaling before forming powers avoids overflowing the Vandermonde
+  // matrix. Column-pivoted QR stores only the short reflector sequence.
+  const int xe = xmax ? ilogb(xmax) + 1 : 0, ye = ymax ? ilogb(ymax) : 0;
+  dynmat<F> design(n, m), response(n, 1);
   for ( usize i = 0; i < n; ++i ) {
-    F s = F(0);
-    const F *__restrict__ qcol = qr.Q.data() + i;
-    for ( usize k = 0; k < n; ++k ) s = math::fma<F>(qcol[k * qr.Q.ld], yp[k], s);
-    qty[i] = s;
+    const F t = scalbn(x[i], -xe);
+    response.at(i, 0) = scalbn(y[i], -ye);
+    if ( !response.at(i, 0) && y[i] ) return dynvec<F>::zero(0);
+    design.at(i, deg) = F(1);
+    for ( usize j = deg; j; --j ) design.at(i, j - 1) = t * design.at(i, j);
   }
+  const auto solved = decomp::solve(micron::move(design), response, decomp::solve_method::column_qr, [] { return false; });
+  if ( solved.status != decomp::solve_status::ok || solved.rank != m ) return dynvec<F>::zero(0);
   dynvec<F> c(m);
-  for ( usize ii = m; ii-- > 0; ) {
-    F s = qty[ii];
-    const F *__restrict__ row = qr.R.data() + ii * qr.R.ld;
-    for ( usize j = ii + 1; j < m; ++j ) s = math::fma<F>(-row[j], c[j], s);
-    c[ii] = s / row[ii];
+  for ( usize j = 0; j < m; ++j ) {
+    const F value = solved.x.at(j, 0);
+    if ( !value ) {
+      c[j] = F(0);
+      continue;
+    }
+    const i64 exponent = i64(ye) - i64(xe) * i64(deg - j);
+    if ( exponent < -4096 || exponent > 4096 ) return dynvec<F>::zero(0);
+    c[j] = scalbn(value, int(exponent));
+    if ( !c[j] || !ieee::is_finite(c[j]) ) return dynvec<F>::zero(0);
   }
   return c;
 }
 
-// roots of a polynomial via the Frobenius companion matrix
-template<ieee754_floating F> struct roots_result {
+__micron_math_precise_end
+
+    // roots of a polynomial via the Frobenius companion matrix
+    template<ieee754_floating F>
+    struct roots_result {
   dynvec<F> re;
   dynvec<F> im;
   bool converged;
@@ -206,23 +218,69 @@ dispatch_fixed_companion_eigen(usize n, const F *a, F *re, F *im) noexcept
 
 };      // namespace __impl_poly
 
-template<ieee754_floating F>
+__micron_math_precise_begin template<ieee754_floating F>
 [[nodiscard]] inline roots_result<F>
 roots(const dynvec<F> &c) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   usize lead = 0;
   while ( lead < c.size() && c[lead] == F(0) ) ++lead;
   const usize n_eff = (c.size() > lead) ? (c.size() - lead - 1) : 0;
+  if ( n_eff > 11 ) return { dynvec<F>::zero(0), dynvec<F>::zero(0), false };
   roots_result<F> r{ dynvec<F>(n_eff), dynvec<F>(n_eff), true };
+  for ( usize i = lead; i < c.size(); ++i )
+    if ( !ieee::is_finite(c[i]) ) {
+      r.converged = false;
+      return r;
+    }
   if ( n_eff == 0 ) return r;
-  micron::vector<F, micron::allocator_serial<>, false> a(n_eff);
-  const F *__restrict__ cp = c.data() + lead;
-  const F inv_lead = F(1) / cp[0];
-  F *__restrict__ ap = a.data();
-  for ( usize k = 0; k < n_eff; ++k ) ap[k] = cp[n_eff - k] * inv_lead;
-  r.converged = __impl_poly::dispatch_fixed_companion_eigen<F>(n_eff, ap, r.re.data(), r.im.data());
+  const F *cp = c.data() + lead;
+  if ( n_eff == 2 ) {
+    using mkbits::manip::ilogb;
+    using mkbits::manip::scalbn;
+    const F a = cp[0], b = cp[1], d = cp[2];
+    r.im[0] = r.im[1] = F(0);
+    if ( d == F(0) ) {
+      r.re[0] = -b / a;
+      r.re[1] = F(0);
+    } else {
+      // Express b and sqrt(|a*d|) on a common scale. This preserves the
+      // smaller root even when the ratio of the two roots overflows.
+      const int ea = ilogb(math::fabs(a)), ed = ilogb(math::fabs(d));
+      int e = (ea + ed) / 2;
+      if ( b && ilogb(math::fabs(b)) > e ) e = ilogb(math::fabs(b));
+      const F an = scalbn(a, -ea), bn = scalbn(b, -e), dn = scalbn(d, -ed);
+      const F reduced = scalbn(dn, ea + ed - 2 * e);
+      const F product = an * reduced;
+      const F disc = math::fma<F>(bn, bn, -F(4) * product) - F(4) * math::fma<F>(an, reduced, -product);
+      if ( disc < F(0) ) {
+        r.re[0] = r.re[1] = scalbn(-F(0.5) * bn / an, e - ea);
+        r.im[0] = scalbn(F(0.5) * math::fsqrt(-disc) / math::fabs(an), e - ea);
+        r.im[1] = -r.im[0];
+      } else {
+        const F root = math::fsqrt(disc);
+        const F q = -F(0.5) * (bn < F(0) ? bn - root : bn + root);
+        r.re[0] = scalbn(q / an, e - ea);
+        r.re[1] = scalbn(dn / q, ed - e);
+      }
+    }
+  } else {
+    F coefficients[11]{};
+    for ( usize k = 0; k < n_eff; ++k ) {
+      coefficients[k] = cp[n_eff - k] / cp[0];
+      if ( !ieee::is_finite(coefficients[k]) || (!coefficients[k] && cp[n_eff - k]) ) {
+        r.converged = false;
+        return r;
+      }
+    }
+    r.converged = __impl_poly::dispatch_fixed_companion_eigen<F>(n_eff, coefficients, r.re.data(), r.im.data());
+  }
+  for ( usize i = 0; i < n_eff; ++i )
+    if ( !ieee::is_finite(r.re[i]) || !ieee::is_finite(r.im[i]) ) r.converged = false;
   return r;
 }
+
+__micron_math_precise_end
 
 };      // namespace poly
 };      // namespace linalg

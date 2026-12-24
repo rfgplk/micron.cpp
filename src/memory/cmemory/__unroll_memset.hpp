@@ -134,7 +134,7 @@ template<typename F>
 F &
 rmemset(F &s, const byte in, const u64 cnt) noexcept
 {
-  byte *src = reinterpret_cast<byte *>(&s);
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
       src[n] = in;
@@ -190,7 +190,7 @@ template<u64 M, typename F>
 F &
 rcmemset(F &s, const byte in) noexcept
 {
-  byte *src = reinterpret_cast<byte *>(&s);
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   __unroll::assign(src, in, micron::make_index_sequence<M>{});
   return s;
 }
@@ -211,7 +211,7 @@ template<u64 M, typename F>
 F &
 rscmemset(F &s, const byte in) noexcept
 {
-  volatile byte *src = reinterpret_cast<volatile byte *>(&s);
+  volatile byte *src = reinterpret_cast<volatile byte *>(__builtin_addressof(s));
   __unroll::vassign(src, in, micron::make_index_sequence<M>{});
   __mem_barrier();
   return s;
@@ -282,9 +282,9 @@ template<typename F, u64 alignment = alignof(F)>
 bool
 rsmemset(F &s, const byte in, const u64 cnt) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
-  byte *src = reinterpret_cast<byte *>(&s);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_address(__builtin_addressof(s), cnt) ) return false;
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
       src[n] = in;
@@ -315,9 +315,9 @@ template<u64 M, typename F, u64 alignment = alignof(F)>
 bool
 rscmemset_safe(F &s, const byte in) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, M) ) return false;
-  byte *src = reinterpret_cast<byte *>(&s);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_address(__builtin_addressof(s), M) ) return false;
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   __unroll::assign(src, in, micron::make_index_sequence<M>{});
   return true;
 }
@@ -359,7 +359,7 @@ template<typename F>
 F &
 rbyteset(F &s, const byte in, const u64 cnt) noexcept
 {
-  byte *src = reinterpret_cast<byte *>(&s);
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
       src[n] = in;
@@ -404,7 +404,7 @@ template<u64 N, typename F>
 F &
 rcbyteset(F &s, const byte in) noexcept
 {
-  byte *src = reinterpret_cast<byte *>(&s);
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   __unroll::assign(src, in, micron::make_index_sequence<N>{});
   return s;
 }
@@ -441,7 +441,7 @@ template<u64 N, typename F>
 F &
 rscbyteset(F &s, const byte in) noexcept
 {
-  volatile byte *src = reinterpret_cast<volatile byte *>(&s);
+  volatile byte *src = reinterpret_cast<volatile byte *>(__builtin_addressof(s));
   __unroll::vassign(src, in, micron::make_index_sequence<N>{});
   __mem_barrier();
   return s;
@@ -577,9 +577,9 @@ template<typename F, u64 alignment = 1>
 bool
 rsbyteset(F &s, const byte in, const u64 cnt) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
-  byte *src = reinterpret_cast<byte *>(&s);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_address(__builtin_addressof(s), cnt) ) return false;
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
       src[n] = in;
@@ -627,9 +627,9 @@ template<u64 N, typename F, u64 alignment = 1>
 bool
 rscbyteset_safe(F &s, const byte in) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, N) ) return false;
-  byte *src = reinterpret_cast<byte *>(&s);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_address(__builtin_addressof(s), N) ) return false;
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(s));
   __unroll::assign(src, in, micron::make_index_sequence<N>{});
   return true;
 }
@@ -660,7 +660,7 @@ template<u64 M, typename F>
 constexpr F &
 cbzero(F &_src) noexcept
 {
-  byte *src = reinterpret_cast<byte *>(&_src);
+  byte *src = reinterpret_cast<byte *>(__builtin_addressof(_src));
   __unroll::assign(src, byte(0x0), micron::make_index_sequence<M>{});
   return _src;
 }
@@ -682,7 +682,7 @@ template<u64 M, typename F>
 constexpr F &
 scbzero(F &_src) noexcept
 {
-  volatile byte *src = reinterpret_cast<volatile byte *>(&_src);
+  volatile byte *src = reinterpret_cast<volatile byte *>(__builtin_addressof(_src));
   __unroll::vassign(src, byte(0x0), micron::make_index_sequence<M>{});
   __mem_barrier();
   return _src;
@@ -728,7 +728,7 @@ template<typename T, typename F>
 F &
 rtypeset(F &s, const T in, const u64 cnt) noexcept
 {
-  T *src = reinterpret_cast<T *>(&s);
+  T *src = reinterpret_cast<T *>(__builtin_addressof(s));
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
       src[n] = in;
@@ -756,7 +756,7 @@ template<u64 M, typename T, typename F>
 F &
 rctypeset(F &s, const T in) noexcept
 {
-  T *src = reinterpret_cast<T *>(&s);
+  T *src = reinterpret_cast<T *>(__builtin_addressof(s));
   __unroll::assign(src, in, micron::make_index_sequence<M>{});
   return s;
 }
@@ -777,7 +777,7 @@ template<u64 M, typename T, typename F>
 F &
 rsctypeset(F &s, const T in) noexcept
 {
-  volatile T *src = reinterpret_cast<volatile T *>(&s);
+  volatile T *src = reinterpret_cast<volatile T *>(__builtin_addressof(s));
   __unroll::vassign(src, in, micron::make_index_sequence<M>{});
   __mem_barrier();
   return s;
@@ -791,7 +791,7 @@ stypeset(F *s, const T in, const u64 cnt) noexcept
 {
   if ( s == nullptr ) return nullptr;
   if ( !__is_aligned_to(s, alignment) ) return nullptr;
-  if ( !__is_valid_address(s, cnt) ) return nullptr;
+  if ( !__is_valid_elements<T>(s, cnt) ) return nullptr;
   T *src = reinterpret_cast<T *>(s);
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
@@ -811,9 +811,9 @@ template<typename T, typename F, u64 alignment = alignof(T)>
 bool
 rstypeset(F &s, const T in, const u64 cnt) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
-  T *src = reinterpret_cast<T *>(&s);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<T>(__builtin_addressof(s), cnt) ) return false;
+  T *src = reinterpret_cast<T *>(__builtin_addressof(s));
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
       src[n] = in;
@@ -833,7 +833,7 @@ sctypeset_safe(F *s, const T in) noexcept
 {
   if ( s == nullptr ) return nullptr;
   if ( !__is_aligned_to(s, alignment) ) return nullptr;
-  if ( !__is_valid_address(s, M) ) return nullptr;
+  if ( !__is_valid_elements<T>(s, M) ) return nullptr;
   T *src = reinterpret_cast<T *>(s);
   __unroll::assign(src, in, micron::make_index_sequence<M>{});
   return reinterpret_cast<F *>(src);
@@ -844,9 +844,9 @@ template<u64 M, typename T, typename F, u64 alignment = alignof(T)>
 bool
 rsctypeset_safe(F &s, const T in) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, M) ) return false;
-  T *src = reinterpret_cast<T *>(&s);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<T>(__builtin_addressof(s), M) ) return false;
+  T *src = reinterpret_cast<T *>(__builtin_addressof(s));
   __unroll::assign(src, in, micron::make_index_sequence<M>{});
   return true;
 }
@@ -901,7 +901,7 @@ template<u64 M>
 word &
 rcwordset(word &s, const word in) noexcept
 {
-  word *src = reinterpret_cast<word *>(&s);
+  word *src = reinterpret_cast<word *>(__builtin_addressof(s));
   __unroll::assign(src, in, micron::make_index_sequence<M>{});
   return s;
 }
@@ -922,7 +922,7 @@ template<u64 M>
 word &
 rscwordset(word &s, const word in) noexcept
 {
-  volatile word *src = reinterpret_cast<volatile word *>(&s);
+  volatile word *src = reinterpret_cast<volatile word *>(__builtin_addressof(s));
   __unroll::vassign(src, in, micron::make_index_sequence<M>{});
   __mem_barrier();
   return s;
@@ -977,7 +977,7 @@ swordset(word *src, const word in, const u64 cnt) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, cnt) ) return nullptr;
+  if ( !__is_valid_elements<word>(src, cnt) ) return nullptr;
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
       src[n] = in;
@@ -996,8 +996,8 @@ bool
 rswordset(word &s, const word in, const u64 cnt) noexcept
 {
   if ( !__is_aligned_to_r(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
-  word *src = reinterpret_cast<word *>(&s);
+  if ( !__is_valid_elements<word>(__builtin_addressof(s), cnt) ) return false;
+  word *src = reinterpret_cast<word *>(__builtin_addressof(s));
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
       src[n] = in;
@@ -1017,7 +1017,7 @@ scwordset_safe(word *src, const word in) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, M) ) return nullptr;
+  if ( !__is_valid_elements<word>(src, M) ) return nullptr;
   __unroll::assign(src, in, micron::make_index_sequence<M>{});
   return src;
 }
@@ -1078,7 +1078,7 @@ template<u64 M, typename F>
 constexpr F &
 sczero(F &s) noexcept
 {
-  volatile F *src = reinterpret_cast<volatile F *>(&s);
+  volatile F *src = reinterpret_cast<volatile F *>(__builtin_addressof(s));
   __unroll::vassign(src, F(0), micron::make_index_sequence<M>{});
   __mem_barrier();
   return s;
@@ -1180,7 +1180,7 @@ template<u64 M, typename F>
 constexpr F &
 rscfull(F &s) noexcept
 {
-  volatile F *src = reinterpret_cast<volatile F *>(&s);
+  volatile F *src = reinterpret_cast<volatile F *>(__builtin_addressof(s));
   __unroll::vassign(src, static_cast<F>(0xFF), micron::make_index_sequence<M>{});
   __mem_barrier();
   return s;
@@ -1226,7 +1226,7 @@ szero(F *src, const M cnt) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, cnt) ) return nullptr;
+  if ( !__is_valid_elements<F>(src, cnt) ) return nullptr;
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x0;
   return src;
 }
@@ -1235,9 +1235,9 @@ template<typename F, typename M = u64, u64 alignment = alignof(F)>
 bool
 rszero(F &s, const M cnt) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
-  F *src = reinterpret_cast<F *>(&s);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<F>(__builtin_addressof(s), cnt) ) return false;
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x0;
   return true;
 }
@@ -1249,7 +1249,7 @@ sczero(F *src) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, M) ) return nullptr;
+  if ( !__is_valid_elements<F>(src, M) ) return nullptr;
   __unroll::assign(src, F(0), micron::make_index_sequence<M>{});
   return src;
 }
@@ -1259,9 +1259,9 @@ template<u64 M, typename F, u64 alignment = alignof(F)>
 bool
 rsczero(F &s) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, M) ) return false;
-  F *src = reinterpret_cast<F *>(&s);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<F>(__builtin_addressof(s), M) ) return false;
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   __unroll::assign(src, F(0), micron::make_index_sequence<M>{});
   return true;
 }
@@ -1273,7 +1273,7 @@ sfull(F *src, const M cnt) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, cnt) ) return nullptr;
+  if ( !__is_valid_elements<F>(src, cnt) ) return nullptr;
   for ( M n = 0; n < cnt; n++ ) src[n] = 0xFF;
   return src;
 }
@@ -1282,9 +1282,9 @@ template<typename F, typename M = u64, u64 alignment = alignof(F)>
 bool
 rsfull(F &s, const M cnt) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, cnt) ) return false;
-  F *src = reinterpret_cast<F *>(&s);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<F>(__builtin_addressof(s), cnt) ) return false;
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0xFF;
   return true;
 }
@@ -1296,7 +1296,7 @@ scfull_safe(F *src) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if ( !__is_aligned_to(src, alignment) ) return nullptr;
-  if ( !__is_valid_address(src, M) ) return nullptr;
+  if ( !__is_valid_elements<F>(src, M) ) return nullptr;
   __unroll::assign(src, static_cast<F>(0xFF), micron::make_index_sequence<M>{});
   return src;
 }
@@ -1305,9 +1305,9 @@ template<u64 M, typename F, u64 alignment = alignof(F)>
 bool
 rscfull_safe(F &s) noexcept
 {
-  if ( !__is_aligned_to(s, alignment) ) return false;
-  if ( !__is_valid_address(s, M) ) return false;
-  F *src = reinterpret_cast<F *>(&s);
+  if ( !__is_aligned_to_r(s, alignment) ) return false;
+  if ( !__is_valid_elements<F>(__builtin_addressof(s), M) ) return false;
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   __unroll::assign(src, static_cast<F>(0xFF), micron::make_index_sequence<M>{});
   return true;
 }
@@ -1325,7 +1325,7 @@ template<typename F, typename M = u64>
 F &
 rone(F &s, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x01;
   return s;
 }
@@ -1343,7 +1343,7 @@ template<u64 M, typename F>
 constexpr F &
 rcone(F &s) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   __unroll::assign(src, static_cast<F>(0x01), micron::make_index_sequence<M>{});
   return s;
 }
@@ -1361,7 +1361,7 @@ template<typename F, typename M = u64>
 F &
 rpattern(F &s, const u8 p, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = p;
   return s;
 }
@@ -1379,7 +1379,7 @@ template<u64 M, typename F>
 constexpr F &
 rcpattern(F &s, const u8 p) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   __unroll::assign(src, static_cast<F>(p), micron::make_index_sequence<M>{});
   return s;
 }
@@ -1397,7 +1397,7 @@ template<typename F, typename M = u64>
 F &
 ralternating_aa(F &s, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0xAA;
   return s;
 }
@@ -1415,7 +1415,7 @@ template<u64 M, typename F>
 constexpr F &
 rcalternating_aa(F &s) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   __unroll::assign(src, static_cast<F>(0xAA), micron::make_index_sequence<M>{});
   return s;
 }
@@ -1433,7 +1433,7 @@ template<typename F, typename M = u64>
 F &
 ralternating_55(F &s, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x55;
   return s;
 }
@@ -1451,7 +1451,7 @@ template<u64 M, typename F>
 constexpr F &
 rcalternating_55(F &s) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   __unroll::assign(src, static_cast<F>(0x55), micron::make_index_sequence<M>{});
   return s;
 }
@@ -1469,7 +1469,7 @@ template<typename F, typename M = u64>
 F &
 rhigh_bit(F &s, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x80;
   return s;
 }
@@ -1487,7 +1487,7 @@ template<u64 M, typename F>
 constexpr F &
 rchigh_bit(F &s) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   __unroll::assign(src, static_cast<F>(0x80), micron::make_index_sequence<M>{});
   return s;
 }
@@ -1505,7 +1505,7 @@ template<typename F, typename M = u64>
 F &
 rlow_bit(F &s, const M cnt) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   for ( M n = 0; n < cnt; n++ ) src[n] = 0x01;
   return s;
 }
@@ -1523,7 +1523,7 @@ template<u64 M, typename F>
 constexpr F &
 rclow_bit(F &s) noexcept
 {
-  F *src = reinterpret_cast<F *>(&s);
+  F *src = reinterpret_cast<F *>(__builtin_addressof(s));
   __unroll::assign(src, static_cast<F>(0x01), micron::make_index_sequence<M>{});
   return s;
 }

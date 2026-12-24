@@ -72,8 +72,7 @@ main()
     require(v | lz::fold(0, [](int a, int x) { return a + x; }), 55);
     require(v | lz::foldl(1, [](int a, int x) { return a * x; }), 3628800);
     // the eager equivalent, written with the pointer predicate it insists on
-    require(v | lz::fold(0, [](int a, int x) { return a + x; }),
-            micron::fold_left(v, 0, [](int a, const int *x) { return a + *x; }));
+    require(v | lz::fold(0, [](int a, int x) { return a + x; }), micron::fold_left(v, 0, [](int a, const int *x) { return a + *x; }));
   }
   end_test_case();
 
@@ -121,8 +120,7 @@ main()
     require(v | lz::count(), usize(10));
     require(v | lz::filter([](int x) { return (x & 1) == 0; }) | lz::count(), usize(5));
     require(v | lz::count_if([](int x) { return x > 7; }), usize(3));
-    require(static_cast<umax_t>(v | lz::count_if([](int x) { return x > 7; })),
-            micron::count_if(v, [](const int *x) { return *x > 7; }));
+    require(static_cast<umax_t>(v | lz::count_if([](int x) { return x > 7; })), micron::count_if(v, [](const int *x) { return *x > 7; }));
     require(v | lz::count_of(4), usize(1));
     require(static_cast<umax_t>(v | lz::count_of(4)), micron::count(v, 4));
     vec_i e;
@@ -210,7 +208,10 @@ main()
   test_case("min / max / safe_min / safe_max against fp::safe_min / fp::safe_max");
   {
     vec_i v;
-    v.push_back(5); v.push_back(-3); v.push_back(9); v.push_back(0);
+    v.push_back(5);
+    v.push_back(-3);
+    v.push_back(9);
+    v.push_back(0);
     require(v | lz::min(), -3);
     require(v | lz::max(), 9);
     require((v | lz::safe_min()).cast<int>(), micron::fp::safe_min(v).cast<int>());
@@ -251,7 +252,8 @@ main()
     require_true((v | lz::safe_inner_product<f64>(v)).cast<f64>() == e);
 
     vec_i sh;
-    sh.push_back(1); sh.push_back(2);
+    sh.push_back(1);
+    sh.push_back(2);
     require_true((v | lz::inner_product<f64>(sh)) == 5.0);      // 1*1 + 2*2
     require_true((v | lz::safe_inner_product<f64>(sh)).is_second());
     require_true((sh | lz::safe_inner_product<f64>(v)).is_second());
@@ -310,7 +312,11 @@ main()
   test_case("find_first / find_last / find_index / find_of / elem against fp::");
   {
     vec_i v;
-    v.push_back(1); v.push_back(4); v.push_back(2); v.push_back(4); v.push_back(3);
+    v.push_back(1);
+    v.push_back(4);
+    v.push_back(2);
+    v.push_back(4);
+    v.push_back(3);
     auto pf = [](int x) { return x == 4; };
 
     require((v | lz::find_first(pf)).cast<int>(), micron::fp::find_first(v, pf).cast<int>());
@@ -329,7 +335,7 @@ main()
   {
     auto v = iota_vec(1, 30);
     auto p = [](int x) { return (x % 7) == 0; };
-    const auto rev = v | lz::find_last(p);              // walks backwards
+    const auto rev = v | lz::find_last(p);                                             // walks backwards
     const auto fwd = v | lz::filter([](int) { return true; }) | lz::find_last(p);      // full forward scan
     require_true(rev.is_first() && fwd.is_first());
     require(rev.cast<int>(), fwd.cast<int>());
@@ -425,9 +431,9 @@ main()
     auto v = iota_vec(1, 10);
     usize calls = 0;
     auto ok = v | lz::traverse<vec_i>([&](int x) {
-      ++calls;
-      return opt_i{ x * 2 };
-    });
+                ++calls;
+                return opt_i{ x * 2 };
+              });
     require_true(ok.is_first());
     require(ok.cast<vec_i>().size(), usize(10));
     require(ok.cast<vec_i>()[4], 10);
@@ -435,9 +441,9 @@ main()
 
     calls = 0;
     auto bad = v | lz::traverse<vec_i>([&](int x) {
-      ++calls;
-      return x >= 3 ? opt_i{ micron::fp::empty_container_error{} } : opt_i{ x };
-    });
+                 ++calls;
+                 return x >= 3 ? opt_i{ micron::fp::empty_container_error{} } : opt_i{ x };
+               });
     require_true(bad.is_second());
     // stopped ON the failure and pulled nothing after it. fp::traverse has already resized its
     // output to c.size() before it can do this.
@@ -536,7 +542,8 @@ main()
 
     // ragged: lazy yields min(n, m) elements, eager returns all of `a` with the overlap modified
     vec_i sh;
-    sh.push_back(100); sh.push_back(200);
+    sh.push_back(100);
+    sh.push_back(200);
     auto lr = a | lz::add_zip(sh) | lz::collect<vec_i>();
     auto er = micron::fp::add_zip(a, sh);
     require(lr.size(), usize(2));
@@ -626,10 +633,11 @@ main()
     require((lz::empty<int>() | lz::count()), usize(0));
 
     using op = micron::option<micron::pair<int, int>, micron::fp::empty_container_error>;
-    auto u = lz::unfold([](const int &s) { return s < 5 ? op{ micron::pair<int, int>{ s * s, s + 1 } }
-                                                        : op{ micron::fp::empty_container_error{} }; },
-                        0)
-             | lz::collect<vec_i>();
+    auto u
+        = lz::unfold(
+              [](const int &s) { return s < 5 ? op{ micron::pair<int, int>{ s * s, s + 1 } } : op{ micron::fp::empty_container_error{} }; },
+              0)
+          | lz::collect<vec_i>();
     require(u.size(), usize(5));
     require(u[4], 16);
 
@@ -649,6 +657,116 @@ main()
     vec_i zero;
     require((zero | lz::init() | lz::count()), usize(0));
     require((zero | lz::tail() | lz::count()), usize(0));
+  }
+  end_test_case();
+
+  test_case("empty exact zips, unknown length and owned right sides");
+  {
+    auto add = [](int x, int y) { return x + y; };
+    auto v = iota_vec(1, 5);
+    vec_i e;
+    require((e | lz::zip_with(v, add) | lz::count()), usize(0));
+    require((v | lz::zip_with(e, add) | lz::collect<vec_i>()).size(), usize(0));
+    require((v | lz::add_zip(e) | lz::count()), usize(0));
+    require((e | lz::add_zip(v) | lz::collect<vec_i>()).size(), usize(0));
+    auto temporary = v | lz::add_zip(iota_vec(2, 3));
+    require((temporary | lz::sum()), umax_t(15));
+    auto finite = [](int n) { return lz::counting(1) | lz::take_while([n](int x) { return x <= n; }); };
+    auto pairwise = finite(3) | lz::zip_with(finite(5), add) | lz::collect<vec_i>();
+    require(pairwise.size(), usize(3));
+    require(pairwise[2], 6);
+    require((finite(4) | lz::add_zip(finite(2)) | lz::count()), usize(2));
+    require((v | lz::step_by(~usize(0)) | lz::count()), usize(1));
+  }
+  end_test_case();
+
+  test_case("separators and projections materialize values returned by transforms");
+  {
+    auto v = iota_vec(1, 3);
+    auto got = v | lz::fmap([](int x) { return -x; }) | lz::intersperse(0) | lz::collect<vec_i>();
+    require(got.size(), usize(5));
+    require(got[0], -1);
+    require(got[1], 0);
+    require(got[4], -3);
+    require_true((v | lz::enumerate() | lz::keys() | lz::sum()) == umax_t(3));
+    require_true((v | lz::enumerate() | lz::values() | lz::sum()) == umax_t(6));
+    micron::vector<u8> bytes{ 1, 2 };
+    require_false(bytes | lz::elem(257));
+    require((bytes | lz::count_of(257)), usize(0));
+  }
+  end_test_case();
+
+  test_case("safe terminals make one pass and take(0) makes none");
+  {
+    int calls = 0;
+    vec_i v{ -5, -3, -1 };
+    auto flow = v | lz::filter([&](int) {
+                  ++calls;
+                  return true;
+                });
+    require((flow | lz::take(0) | lz::collect<vec_i>()).size(), usize(0));
+    require(calls, 0);
+    require((flow | lz::safe_min()).cast<int>(), -5);
+    require(calls, 3);
+    require_true((flow | lz::safe_sum()).cast<umax_t>() == static_cast<umax_t>(-9));
+    require(calls, 6);
+    require_true((flow | lz::safe_mean()).cast<f64>() == -3.);
+    require(calls, 9);
+    require_true((v | lz::mean()) == -3.);
+    require_true((flow | lz::mean()) == -3.);
+    require(calls, 12);
+  }
+  end_test_case();
+
+  test_case("floating overflow handling does not replay a pull source");
+  {
+    vec_d values{ 1e308, 0., 0., 0., 1e308, 0., 0., 0. };
+    int calls = 0;
+    auto flow = values | lz::filter([&](f64) {
+                  ++calls;
+                  return true;
+                });
+    const auto total = flow | lz::sum();
+    require(calls, 8);
+    if constexpr ( sizeof(f128) > sizeof(f64) ) require_true(total == f128(1e308) * 2);
+    calls = 0;
+    auto exact = values | lz::fmap([&](f64 x) {
+                   ++calls;
+                   return x;
+                 });
+    const auto mean = exact | lz::safe_mean();
+    require(calls, 8);
+    require(__builtin_bit_cast(u64, mean.cast<f64>()), __builtin_bit_cast(u64, 2.5e307));
+  }
+  end_test_case();
+
+  test_case("minimum signed negation follows the same modular rule as micron math");
+  {
+    constexpr int low = -2147483647 - 1;
+    vec_i a{ low, -1, 0, 2 };
+    auto negated = a | lz::negate() | lz::collect<vec_i>();
+    auto magnitudes = a | lz::abs() | lz::collect<vec_i>();
+    require(negated[0], low);
+    require(magnitudes[0], low);
+    require(micron::fp::negate(a)[0], low);
+    require(micron::fp::abs(a)[0], low);
+  }
+  end_test_case();
+
+  test_case("eager products widen before multiplication and iterate ends with its last output");
+  {
+    vec_i a{ 100000, 2, 3 }, b{ 100000, 5 };
+    require_true(micron::fp::inner_product(a, b, i64(0)) == 10000000010LL);
+    int calls = 0;
+    auto seq = micron::fp::iterate<vec_i>(
+        4,
+        [&](int x) {
+          ++calls;
+          return x + 1;
+        },
+        10);
+    require(seq[3], 13);
+    require(calls, 3);
   }
   end_test_case();
 

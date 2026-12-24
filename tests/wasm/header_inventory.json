@@ -1,0 +1,1345 @@
+{
+  "version": 1,
+  "scope": "All root Micron .hpp entry points and selected portable subsystem entry points; selected Canvas seams only. Each header is parsed independently. This inventory is compile coverage, not a claim of full template instantiation or application support.",
+  "profiles": [
+    "scalar",
+    "simd128"
+  ],
+  "exceptions": "native Wasm EH enabled for both profiles",
+  "canvas": "Optional --canvas checkout, CANVAS_NULL=1, read-only source probe against this Micron working tree. The installed Micron snapshot and Canvas build files are unchanged. No graphics execution.",
+  "reproduce": "python3 scripts/check_wasm_headers.py --canvas /code/C++/canvas",
+  "headers": [
+    {
+      "project": "micron",
+      "header": "alloc.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "allocator.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "array.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "attributes.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "bitfield.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "bits-types.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "bits.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "bytewise.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "chrono.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "circle_buffer.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "closures.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "cmalloc.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "compare.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "concepts.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "config.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "defs.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "doublelist.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "endian.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "errno.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "except.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "exit.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "function.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "iterator.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "list.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "lz.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "map.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "maps.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "match.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "math.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "mem.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory_block.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "meta.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "new.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "numerics.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "pointer.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "queue.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "range.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "reflect.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "regex.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "rng.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "settle_fwd.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "slice.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "slice_forward.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "span.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "stack.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "start.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "std.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "strings.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "sum.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "tags.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "trees.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "tuple.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "type_traits.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "types.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "vector.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "version.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "view.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory/cmemory.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory/addr.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory/memory.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory/allocation/kmemory.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory/allocation/resources.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory/pointers/atomic.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory/pointers/shared.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory/pointers/unique.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory/pointers/hazard.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "vector/pvector.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "array/parray.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "maps/itable.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "string/rope.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "string/strings.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "sort/sort.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "sort/sorts.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "algorithm/algorithm.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "atomic/atomic.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "mutex/mutex.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "simd/simd.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "math/mk.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "math/linalg.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "math/quants/vecs.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "math/matrix/mat.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "math/quaternions/quaternions.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "chrono/posix.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "chrono/units.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "hash/hash.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "queue/spsc_queue.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "queue/static_mpmc.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "math/blas/blas.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "memory/allocation/kmapping.hpp",
+      "status": {
+        "scalar": "blocked",
+        "simd128": "blocked"
+      },
+      "boundary_message": "micron: Linux virtual-memory mappings are unavailable on WebAssembly",
+      "reason": "Linear memory does not support native virtual memory reservation and protection.",
+      "diagnostics": {
+        "scalar": [
+          "micron/memory/allocation/kmapping.hpp:11:2: error: \"micron: Linux virtual-memory mappings are unavailable on WebAssembly\""
+        ],
+        "simd128": [
+          "micron/memory/allocation/kmapping.hpp:11:2: error: \"micron: Linux virtual-memory mappings are unavailable on WebAssembly\""
+        ]
+      }
+    },
+    {
+      "project": "micron",
+      "header": "vector/reserved_vector.hpp",
+      "status": {
+        "scalar": "blocked",
+        "simd128": "blocked"
+      },
+      "boundary_message": "micron: reserved_vector requires virtual memory reservation and protection, unavailable in WebAssembly",
+      "reason": "Linear memory does not support native virtual memory reservation and protection.",
+      "diagnostics": {
+        "scalar": [
+          "micron/vector/reserved_vector.hpp:10:2: error: \"micron: reserved_vector requires virtual memory reservation and protection, unavailable in WebAssembly\""
+        ],
+        "simd128": [
+          "micron/vector/reserved_vector.hpp:10:2: error: \"micron: reserved_vector requires virtual memory reservation and protection, unavailable in WebAssembly\""
+        ]
+      }
+    },
+    {
+      "project": "micron",
+      "header": "algorithm.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "print.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "simd.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "port/port.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "bits/wasm/thread_api.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "micron",
+      "header": "sync/futex.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "types.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "math/math.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "geometry/gen2d.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "geometry/gen3d.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "text/text.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "ui/document.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "ui/layout.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "ui/interact.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "ui/text_edit.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "ui/strokes/strokes.hpp",
+      "status": {
+        "scalar": "blocked",
+        "simd128": "blocked"
+      },
+      "diagnostics": {
+        "scalar": [
+          "micron/io.hpp:10:2: error: \"micron: native filesystem I/O is unavailable in WebAssembly; use micron/io/console.hpp for diagnostics\"",
+          "canvas/src/ui/strokes/../../core/shader_source.hpp:118:22: error: no member named 'io' in namespace 'micron'",
+          "canvas/src/ui/strokes/../../core/shader_source.hpp:118:36: error: unexpected type name 'string': expected expression",
+          "canvas/src/ui/strokes/../../core/shader_source.hpp:118:52: error: no member named 'io' in namespace 'micron'"
+        ],
+        "simd128": [
+          "micron/io.hpp:10:2: error: \"micron: native filesystem I/O is unavailable in WebAssembly; use micron/io/console.hpp for diagnostics\"",
+          "canvas/src/ui/strokes/../../core/shader_source.hpp:118:22: error: no member named 'io' in namespace 'micron'",
+          "canvas/src/ui/strokes/../../core/shader_source.hpp:118:36: error: unexpected type name 'string': expected expression",
+          "canvas/src/ui/strokes/../../core/shader_source.hpp:118:52: error: no member named 'io' in namespace 'micron'"
+        ]
+      },
+      "boundary_message": "micron: native filesystem I/O is unavailable in WebAssembly; use micron/io/console.hpp for diagnostics",
+      "reason": "Canvas core/shader_source.hpp includes native filesystem I/O. Future Canvas host asset/shader loading work; no Canvas changes in the Micron backend."
+    },
+    {
+      "project": "canvas",
+      "header": "ui/strokes/state.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "ui/strokes/theme.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    },
+    {
+      "project": "canvas",
+      "header": "ui/theme.hpp",
+      "status": {
+        "scalar": "pass",
+        "simd128": "pass"
+      },
+      "diagnostics": {
+        "scalar": [],
+        "simd128": []
+      }
+    }
+  ]
+}

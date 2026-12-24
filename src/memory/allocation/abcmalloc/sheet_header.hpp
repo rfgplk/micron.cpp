@@ -95,7 +95,9 @@ __oor_owner_of(const void *p) noexcept
   if ( __oor_live.get(micron::memory_order_acquire) == 0 ) return nullptr;
   const uintptr_t a = reinterpret_cast<uintptr_t>(p);
   for ( __oor_sheet *n = __oor_head.get(micron::memory_order_acquire); n != nullptr; n = n->next ) {
-    if ( a >= n->lo && a < n->hi ) return __atomic_load_n(&n->owner, __ATOMIC_ACQUIRE);
+    // Reusing an older mapping can leave a newer, retired overlap ahead of it.
+    if ( a >= n->lo && a < n->hi )
+      if ( auto *owner = __atomic_load_n(&n->owner, __ATOMIC_ACQUIRE) ) return owner;
   }
   return nullptr;
 }
@@ -131,9 +133,11 @@ __sheet_unregister(const void *base, usize len) noexcept
 [[gnu::always_inline]] inline __arena *
 __owner_of(const void *p) noexcept
 {
-  if ( !__va_contains(p) ) [[unlikely]]
+  const auto base = reinterpret_cast<uintptr_t>(__va_base.get(micron::memory_order_relaxed));
+  const auto off = reinterpret_cast<uintptr_t>(p) - base;
+  if ( !base || off >= __va_reservation_size ) [[unlikely]]
     return __oor_owner_of(p);
-  return __atomic_load_n(&__block_owner_table[__block_index(p)], __ATOMIC_ACQUIRE);
+  return __atomic_load_n(&__block_owner_table[off >> __sheet_align_log2], __ATOMIC_ACQUIRE);
 }
 
 };      // namespace abc

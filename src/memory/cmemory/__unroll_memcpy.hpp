@@ -120,8 +120,12 @@ __memcpy_32(T *__restrict d, const F *__restrict s, const S n) noexcept
     return __memcpy_ur<31>(d, s);
   case 32:
     return __memcpy_ur<32>(d, s);
-  default:
+  default: {
+    byte *dest = reinterpret_cast<byte *>(d);
+    const byte *src = reinterpret_cast<const byte *>(s);
+    for ( S i = 0; i < n; ++i ) dest[i] = src[i];
     return d;
+  }
   }
 }
 
@@ -129,7 +133,7 @@ template<typename T, typename F, typename S = u64>
 T *
 _rmemcpy_32(T &restrict _d, const F &restrict _s, const S n) noexcept
 {
-  return __memcpy_32(&_d, &_s, n);
+  return __memcpy_32(__builtin_addressof(_d), __builtin_addressof(_s), n);
 }
 
 template<typename F, typename D>
@@ -208,8 +212,8 @@ template<typename F, typename D>
 F &
 rmemcpy(F &restrict dest, const D &restrict src, const u64 cnt) noexcept
 {
-  F *d = &dest;
-  const D *s = &src;
+  F *d = __builtin_addressof(dest);
+  const D *s = __builtin_addressof(src);
   if ( cnt % 4 == 0 ) [[likely]]
     for ( u64 n = 0; n < cnt; n += 4 ) {
       d[n] = static_cast<F>(s[n]);
@@ -244,8 +248,8 @@ template<typename F, typename D>
 constexpr F &
 constexpr_rmemcpy(F &restrict dest, const D &restrict src, const u64 cnt) noexcept
 {
-  F *d = &dest;
-  const D *s = &src;
+  F *d = __builtin_addressof(dest);
+  const D *s = __builtin_addressof(src);
   if ( cnt % 4 == 0 )
     for ( u64 n = 0; n < cnt; n += 4 ) {
       d[n] = static_cast<F>(s[n]);
@@ -274,8 +278,8 @@ template<u64 M, typename F, typename D>
 F &
 crmemcpy(F &restrict dest, const D &restrict src) noexcept
 {
-  F *d = &dest;
-  const D *s = &src;
+  F *d = __builtin_addressof(dest);
+  const D *s = __builtin_addressof(src);
   if constexpr ( M * sizeof(F) <= __unroll::unroll_limit ) {
     __unroll::copy(d, s, micron::make_index_sequence<M>{});
   } else {
@@ -288,6 +292,7 @@ template<typename F, typename D, u64 alignment = alignof(F)>
 F *
 smemcpy(F *restrict dest, const D *restrict src, const u64 cnt) noexcept
 {
+  if ( cnt > static_cast<usize>(-1) / sizeof(F) || cnt > static_cast<usize>(-1) / sizeof(D) ) return nullptr;
   if ( dest == nullptr || src == nullptr ) return nullptr;
   if ( !__is_aligned_to(dest, alignment) || !__is_aligned_to(src, alignment) ) return nullptr;
   if ( cnt % 4 == 0 ) [[likely]]
@@ -307,9 +312,10 @@ template<typename F, typename D, u64 alignment = alignof(F)>
 bool
 rsmemcpy(F &restrict dest, const D &restrict src, const u64 cnt) noexcept
 {
+  if ( cnt > static_cast<usize>(-1) / sizeof(F) || cnt > static_cast<usize>(-1) / sizeof(D) ) return false;
   if ( !__is_aligned_to_r(dest, alignment) || !__is_aligned_to_r(src, alignment) ) return false;
-  F *d = &dest;
-  const D *s = &src;
+  F *d = __builtin_addressof(dest);
+  const D *s = __builtin_addressof(src);
   if ( cnt % 4 == 0 ) [[likely]]
     for ( u64 n = 0; n < cnt; n += 4 ) {
       d[n] = static_cast<F>(s[n]);
@@ -327,6 +333,7 @@ template<u64 M, typename F, typename D, u64 alignment = alignof(F)>
 F *
 scmemcpy(F *restrict dest, const D *restrict src) noexcept
 {
+  if ( M > static_cast<usize>(-1) / sizeof(F) || M > static_cast<usize>(-1) / sizeof(D) ) return nullptr;
   if ( dest == nullptr || src == nullptr ) return nullptr;
   if ( !__is_aligned_to(dest, alignment) || !__is_aligned_to(src, alignment) ) return nullptr;
   if constexpr ( M * sizeof(F) <= __unroll::unroll_limit ) {
@@ -342,9 +349,10 @@ template<u64 M, typename F, typename D, u64 alignment = alignof(F)>
 bool
 rscmemcpy(F &restrict dest, const D &restrict src) noexcept
 {
-  if ( !__is_aligned_to(dest, alignment) || !__is_aligned_to(src, alignment) ) return false;
-  F *d = &dest;
-  const D *s = &src;
+  if ( M > static_cast<usize>(-1) / sizeof(F) || M > static_cast<usize>(-1) / sizeof(D) ) return false;
+  if ( !__is_aligned_to_r(dest, alignment) || !__is_aligned_to_r(src, alignment) ) return false;
+  F *d = __builtin_addressof(dest);
+  const D *s = __builtin_addressof(src);
   if constexpr ( M * sizeof(F) <= __unroll::unroll_limit ) {
     __unroll::copy(d, s, micron::make_index_sequence<M>{});
   } else {
@@ -378,8 +386,8 @@ template<typename F, typename D>
 F &
 rbytecpy(F &restrict _dest, const D &restrict _src, const u64 cnt) noexcept
 {
-  byte *dest = reinterpret_cast<byte *>(&_dest);
-  const byte *src = reinterpret_cast<const byte *>(&_src);
+  byte *dest = reinterpret_cast<byte *>(__builtin_addressof(_dest));
+  const byte *src = reinterpret_cast<const byte *>(__builtin_addressof(_src));
   if ( cnt % 4 == 0 ) [[likely]]
     for ( u64 n = 0; n < cnt; n += 4 ) {
       dest[n] = src[n];
@@ -397,6 +405,10 @@ template<typename F, typename D>
 constexpr F *
 constexpr_bytecpy(F *restrict _dest, const D *restrict _src, const u64 cnt) noexcept
 {
+  if consteval {
+    __ct_memory::copy(_dest, _src, cnt, false);
+    return _dest;
+  }
   byte *dest = reinterpret_cast<byte *>(_dest);
   const byte *src = reinterpret_cast<const byte *>(_src);
   if ( cnt % 4 == 0 )
@@ -431,8 +443,8 @@ template<u64 M, typename F, typename D>
 F &
 crbytecpy(F &restrict _dest, const D &restrict _src) noexcept
 {
-  byte *dest = reinterpret_cast<byte *>(&_dest);
-  const byte *src = reinterpret_cast<const byte *>(&_src);
+  byte *dest = reinterpret_cast<byte *>(__builtin_addressof(_dest));
+  const byte *src = reinterpret_cast<const byte *>(__builtin_addressof(_src));
   if constexpr ( M <= __unroll::unroll_limit ) {
     __unroll::bcopy(dest, src, micron::make_index_sequence<M>{});
   } else {
@@ -446,6 +458,7 @@ template<typename F, typename D, u64 alignment = 1>
 F *
 sbytecpy(F *restrict _dest, const D *restrict _src, const u64 cnt) noexcept
 {
+  if ( cnt > static_cast<usize>(-1) ) return nullptr;
   if ( _dest == nullptr || _src == nullptr ) return nullptr;
   if ( !__is_aligned_to(_dest, alignment) || !__is_aligned_to(_src, alignment) ) return nullptr;
   byte *dest = reinterpret_cast<byte *>(_dest);
@@ -468,9 +481,10 @@ template<typename F, typename D, u64 alignment = 1>
 bool
 rsbytecpy(F &restrict _dest, const D &restrict _src, const u64 cnt) noexcept
 {
-  if ( !__is_aligned_to(_dest, alignment) || !__is_aligned_to(_src, alignment) ) return false;
-  byte *dest = reinterpret_cast<byte *>(&_dest);
-  const byte *src = reinterpret_cast<const byte *>(&_src);
+  if ( cnt > static_cast<usize>(-1) ) return false;
+  if ( !__is_aligned_to_r(_dest, alignment) || !__is_aligned_to_r(_src, alignment) ) return false;
+  byte *dest = reinterpret_cast<byte *>(__builtin_addressof(_dest));
+  const byte *src = reinterpret_cast<const byte *>(__builtin_addressof(_src));
   if ( cnt % 4 == 0 ) [[likely]]
     for ( u64 n = 0; n < cnt; n += 4 ) {
       dest[n] = src[n];
@@ -489,6 +503,7 @@ template<u64 M, typename F, typename D, u64 alignment = 1>
 F *
 scbytecpy(F *restrict _dest, const D *restrict _src) noexcept
 {
+  if ( M > static_cast<usize>(-1) ) return nullptr;
   if ( _dest == nullptr || _src == nullptr ) return nullptr;
   if ( !__is_aligned_to(_dest, alignment) || !__is_aligned_to(_src, alignment) ) return nullptr;
   byte *dest = reinterpret_cast<byte *>(_dest);
@@ -507,9 +522,10 @@ template<u64 M, typename F, typename D, u64 alignment = 1>
 bool
 rscbytecpy(F &restrict _dest, const D &restrict _src) noexcept
 {
-  if ( !__is_aligned_to(_dest, alignment) || !__is_aligned_to(_src, alignment) ) return false;
-  byte *dest = reinterpret_cast<byte *>(&_dest);
-  const byte *src = reinterpret_cast<const byte *>(&_src);
+  if ( M > static_cast<usize>(-1) ) return false;
+  if ( !__is_aligned_to_r(_dest, alignment) || !__is_aligned_to_r(_src, alignment) ) return false;
+  byte *dest = reinterpret_cast<byte *>(__builtin_addressof(_dest));
+  const byte *src = reinterpret_cast<const byte *>(__builtin_addressof(_src));
   if constexpr ( M <= __unroll::unroll_limit ) {
     __unroll::bcopy(dest, src, micron::make_index_sequence<M>{});
   } else {
@@ -519,11 +535,7 @@ rscbytecpy(F &restrict _dest, const D &restrict _src) noexcept
   return true;
 }
 
-// `inline`: this is a plain function definition in a header included by most of the tree, so two
-// TUs is `multiple definition of micron::voidcpy` -- the same class as errno.hpp's __micron_errno
-// and except::__write_n before it. Found by tests/build/seam_link.cpp, the first cell that links two
-// objects. The template siblings below were never affected; only the non-template one.
-inline void *
+[[gnu::used]] inline void *
 voidcpy(void *restrict _dest, const void *restrict _src, const u64 cnt) noexcept
 {
   byte *dest = reinterpret_cast<byte *>(_dest);
@@ -544,6 +556,7 @@ template<u64 alignment = 1>
 void *
 svoidcpy(void *restrict _dest, const void *restrict _src, const u64 cnt) noexcept
 {
+  if ( cnt > static_cast<usize>(-1) ) return nullptr;
   if ( _dest == nullptr || _src == nullptr ) return nullptr;
   if ( !__is_aligned_to(_dest, alignment) || !__is_aligned_to(_src, alignment) ) return nullptr;
   byte *dest = reinterpret_cast<byte *>(_dest);

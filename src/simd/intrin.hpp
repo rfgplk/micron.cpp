@@ -73,7 +73,7 @@
 #endif
 
 // x86 / amd64
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_arch_x86_any) && !defined(__micron_simd_generic)
 
 #include "__bits/__mask_types.hpp"
 #include "__bits/__round_modes.hpp"

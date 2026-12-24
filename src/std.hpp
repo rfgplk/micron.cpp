@@ -49,8 +49,8 @@
 */
 
 // types FIRST
-#include "concepts.hpp"
 #include "bits/__posix_types.hpp"
+#include "concepts.hpp"
 #include "type_traits.hpp"
 #include "types.hpp"
 
@@ -108,7 +108,7 @@
 // scalar generic tier in Phase 1; this one did not, so MICRON_ALLOW_GENERIC_ARCH still could not get
 // through std.hpp. barebones_core.cpp includes the module umbrellas directly, so no gate saw it.
 #if defined(__micron_arch_amd64) || defined(__micron_arch_x86) || defined(__micron_arch_arm32) || defined(__micron_arch_arm64)     \
-    || defined(__micron_arch_generic)
+    || defined(__micron_arch_generic) || defined(__micron_arch_wasm32)
 #else
 #error "micron: unrecognised architecture. amd64/i386/armv7-a/aarch64 are supported directly; for anything else define MICRON_ALLOW_GENERIC_ARCH to enter the scalar generic tier."
 #endif

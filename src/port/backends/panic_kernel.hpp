@@ -39,18 +39,17 @@ write_diag(const char *__s) noexcept
   write_diag(__s, diag_len(__s));
 }
 
-[[noreturn]] inline void
+[[noreturn, gnu::always_inline]] inline void
 halt(int __code) noexcept
 {
   ::mc_kport_halt(__code);
-  __builtin_unreachable();
+  __builtin_trap();
 }
 
-[[noreturn]] inline void
+[[noreturn, gnu::always_inline]] inline void
 halt_local(int __code) noexcept
 {
-  ::mc_kport_halt(__code);
-  __builtin_unreachable();
+  halt(__code);
 }
 
 inline void

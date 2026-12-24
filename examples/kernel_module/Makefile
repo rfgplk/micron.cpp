@@ -12,27 +12,16 @@
 KVER    ?= $(shell uname -r)
 KDIR    ?= /lib/modules/$(KVER)/build
 PWD     := $(shell pwd)
-MICRON  := $(PWD)/../..
 
-# mc_kport.c and mc_libgcc.cpp live in the crt directory
-LINKED := mc_kport.c mc_libgcc.cpp
-
-all: $(LINKED)
+all:
 	$(MAKE) -C $(KDIR) M=$(PWD) modules
 	sh $(PWD)/check_sections.sh micron_demo.ko
-
-mc_kport.c:
-	ln -sf $(MICRON)/start/kernel/mc_kport.c $@
-
-mc_libgcc.cpp:
-	ln -sf $(MICRON)/start/kernel/mc_libgcc.cpp $@
 
 check:
 	sh $(PWD)/check_sections.sh micron_demo.ko
 
 clean:
 	$(MAKE) -C $(KDIR) M=$(PWD) clean
-	rm -f $(LINKED)
 
 load: all
 	-sudo rmmod micron_demo 2>/dev/null

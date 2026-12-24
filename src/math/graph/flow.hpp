@@ -475,15 +475,18 @@ verify_flow(
     CapacityMap capacity_map)
 {
   using C = typename decltype(flow.flow)::value_type;
-  if ( flow.status != algorithm_status::ok ) return false;
+  if ( flow.status != algorithm_status::ok || !G::is_directed || !graph.has_vertex(source) || !graph.has_vertex(sink) || source == sink
+       || flow.flow.size() < graph.edge_slots() || __impl::invalid_weight(flow.value) )
+    return false;
   micron::vector<C, micron::allocator_serial<>, false> incoming(graph.vertex_slots(), C{});
   micron::vector<C, micron::allocator_serial<>, false> outgoing(graph.vertex_slots(), C{});
   for ( auto edge : graph.edges() ) {
     const C value = flow.flow.data()[static_cast<usize>(edge.id.value)];
     const C capacity = static_cast<C>(__impl::weight(capacity_map, graph, edge.id));
-    if ( value < C{} || capacity < value ) return false;
-    outgoing.data()[static_cast<usize>(edge.source.value)] += value;
-    incoming.data()[static_cast<usize>(edge.target.value)] += value;
+    if ( __impl::invalid_weight(value) || __impl::invalid_weight(capacity) || capacity < value ) return false;
+    auto &sent = outgoing.data()[static_cast<usize>(edge.source.value)];
+    auto &received = incoming.data()[static_cast<usize>(edge.target.value)];
+    if ( !__impl::add_distance(sent, value, sent) || !__impl::add_distance(received, value, received) ) return false;
   }
   for ( auto vertex : graph.vertices() ) {
     if ( vertex == source || vertex == sink ) continue;

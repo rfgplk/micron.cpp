@@ -21,12 +21,21 @@ struct hazard_entry {
 constexpr static const usize __max_hazard_threads = 256;
 inline hazard_entry __hazard_table[__max_hazard_threads];
 
+// Only make_hazard owns an object. Keep it separate from the published address,
+// which can be reset or replaced while the handle remains alive.
+struct __hazard_owner {
+  void *object;
+  void (*destroy)(void *);
+};
+
+inline __hazard_owner __hazard_owners[__max_hazard_threads]{};
+
 inline __attribute__((always_inline)) usize
 __emplace_hazard(void)
 {
   for ( usize i = 0; i < __max_hazard_threads; ++i ) {
     bool _f = false;
-    if ( __hazard_table[i].occupied.compare_exchange_strong(_f, true, memory_order::relaxed) ) {
+    if ( __hazard_table[i].occupied.compare_exchange_strong(_f, true, memory_order::acquire) ) {
       __hazard_table[i].ptr.__store(0, memory_order::relaxed);
       return i;
     }
@@ -37,12 +46,19 @@ __emplace_hazard(void)
 inline __attribute__((always_inline)) void
 __pop_hazard(usize _id) noexcept
 {
-  __hazard_table[_id].ptr.__store(0, memory_order::relaxed);
-  __hazard_table[_id].occupied.__store(false, memory_order::relaxed);
+  __hazard_table[_id].ptr.__store(nullptr, memory_order::release);
+  auto &owner = __hazard_owners[_id];
+  if ( owner.object ) {
+    owner.destroy(owner.object);
+    owner = {};
+  }
+  __hazard_table[_id].occupied.__store(false, memory_order::release);
 }
 
 class hazard_pointer
 {
+  template<typename Type, typename... Args> friend hazard_pointer make_hazard(Args &&...args);
+
   using pointer_type = threaded_pointer_tag;
   using category_type = pointer_tag;
   using mutability_type = mutable_tag;
@@ -56,7 +72,7 @@ class hazard_pointer
   {
     if ( _id == _end ) _id = __emplace_hazard();
     if ( _id != _end ) [[likely]]
-      __hazard_table[_id].ptr.__store(static_cast<void *>(_ptr), memory_order::seq_cst);
+      __hazard_table[_id].ptr.__store(const_cast<void *>(static_cast<const volatile void *>(_ptr)), memory_order::seq_cst);
   }
 
   inline void
@@ -101,7 +117,8 @@ public:
     for ( ;; ) {
       T *ptr = src.__get(memory_order::acquire);
       __update_seqcst(ptr);
-      if ( ptr == src.__get(memory_order::acquire) ) return ptr;
+      if ( _id == _end ) return nullptr;
+      if ( ptr == src.__get(memory_order::seq_cst) ) return ptr;
     }
   }
 
@@ -109,14 +126,16 @@ public:
   bool
   try_protect(T *&ptr, const atomic<T *> &src) noexcept
   {
-    T *p = src.__get(memory_order::acquire);
-    __update_seqcst(p);
-    ptr = p;
-    bool ok = (p == src.__get(memory_order::acquire));
-    if ( !ok ) {
-      __hazard_table[_id].ptr.__store(0, memory_order::release);
+    __update_seqcst(ptr);
+    if ( _id == _end ) {
+      ptr = nullptr;
+      return false;
     }
-    return ok;
+    T *current = src.__get(memory_order::seq_cst);
+    if ( ptr == current ) return true;
+    __hazard_table[_id].ptr.__store(nullptr, memory_order::release);
+    ptr = current;
+    return false;
   }
 
   template<class T>
@@ -140,9 +159,13 @@ template<typename Type, typename... Args>
 hazard_pointer
 make_hazard(Args &&...args)
 {
-  Type *raw_ptr = __internal_pointer_alloc<Type>::__impl_alloc(forward<Args>(args)...);
-  atomic<Type *> a_ptr{ raw_ptr };
-  return hazard_pointer(a_ptr);
+  hazard_pointer result;
+  if ( result._id == hazard_pointer::_end ) exc<except::memory_error>("make_hazard: no free slot");
+  Type *p = __internal_pointer_alloc<Type>::__impl_alloc(micron::forward<Args>(args)...);
+  __hazard_owners[result._id]
+      = { const_cast<void *>(static_cast<const volatile void *>(p)), [](void *ptr) { __delete(static_cast<Type *>(ptr)); } };
+  result.__update_seqcst(p);
+  return result;
 }
 
 };      // namespace micron

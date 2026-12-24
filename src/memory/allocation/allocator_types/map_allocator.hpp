@@ -14,20 +14,23 @@
 namespace micron
 {
 
+// The arm64 allocation granularity is 64 KiB, but mmap may only guarantee 4 KiB.
+inline constexpr usize __map_alignment_floor = 4096;
+
 inline chunk<byte>
-__map_create_aligned(usize capacity, usize alignment, i32 extra_flags = 0)
+__map_region(usize capacity, usize alignment, i32 protection, i32 extra_flags)
 {
   allocation_validate_alignment(alignment);
   capacity = allocation_round_up_or_throw(capacity, page_size);
   if ( capacity == 0 ) return { nullptr, 0 };
 
   usize mapping_len = capacity;
-  if ( alignment > page_size ) mapping_len = allocation_add_or_throw(capacity, alignment);
+  if ( alignment > __map_alignment_floor ) mapping_len = allocation_add_or_throw(capacity, alignment);
 
-  addr_t *mapping = micron::mmap(nullptr, mapping_len, prot_read | prot_write, map_private | map_anonymous | extra_flags, -1, 0);
+  addr_t *mapping = micron::mmap(nullptr, mapping_len, protection, map_private | map_anonymous | extra_flags, -1, 0);
   if ( micron::mmap_failed(mapping) ) exc<except::memory_error>("allocator: mmap failed");
 
-  if ( alignment <= page_size ) return { reinterpret_cast<byte *>(mapping), capacity };
+  if ( alignment <= __map_alignment_floor ) return { reinterpret_cast<byte *>(mapping), capacity };
 
   const uintptr_t raw = reinterpret_cast<uintptr_t>(mapping);
   const uintptr_t aligned = (raw + alignment - 1) & ~(static_cast<uintptr_t>(alignment) - 1);
@@ -36,6 +39,12 @@ __map_create_aligned(usize capacity, usize alignment, i32 extra_flags = 0)
   if ( prefix != 0 ) micron::munmap(mapping, prefix);
   if ( suffix != 0 ) micron::munmap(reinterpret_cast<addr_t *>(aligned + capacity), suffix);
   return { reinterpret_cast<byte *>(aligned), capacity };
+}
+
+inline chunk<byte>
+__map_create_aligned(usize capacity, usize alignment, i32 extra_flags = 0)
+{
+  return __map_region(capacity, alignment, prot_read | prot_write, extra_flags);
 }
 
 template<is_policy P = serial_allocation_policy> class map_allocator
@@ -88,7 +97,7 @@ public:
     const usize capacity = __capacity(bytes);
     const usize overlap = micron::min(old.len, capacity);
 
-    if ( alignment <= page_size && preserve_bytes >= overlap ) {
+    if ( capacity != 0 && alignment <= __map_alignment_floor && preserve_bytes >= overlap ) {
       addr_t *result = micron::mremap(micron::ptr_cast<addr_t *>(old.ptr), old.len, capacity, mremap_maymove);
       if ( !micron::mmap_failed(result) ) return { reinterpret_cast<byte *>(result), capacity };
     }

@@ -10,7 +10,7 @@
 //
 // Everything micron needs from the thing it is running inside, and nothing else. One namespace,
 // one backend selected at compile time by __backend.hpp: userspace Linux (the reference), a Linux
-// kernel module, or bare metal.
+// kernel module, bare metal or WebAssembly.
 //
 // This umbrella pulls all EIGHT facets. Depend on the single facet you need instead --
 // port/yield.hpp costs 17 headers, this costs every backend's dependencies at once.

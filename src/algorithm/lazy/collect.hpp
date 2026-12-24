@@ -71,7 +71,7 @@ collect_into(V &&__v)
                 "micron::lz::collect: this pipeline never terminates -- put a take(n) or take_while(p) before it");
 
   if constexpr ( kind_of<B> == size_kind::exact && sizable<Out> ) {
-    const usize __n = static_cast<usize>(micron::ranges::reserve_hint(__v));
+    const usize __n = static_cast<usize>(micron::ranges::size(__v));
     Out __out = __impl::__sized<Out>(__n);
     auto *__restrict __dst = __out.begin();
     auto __i = micron::ranges::begin(__v);

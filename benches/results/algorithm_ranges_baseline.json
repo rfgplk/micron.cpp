@@ -1,0 +1,447 @@
+{
+  "benchmark": "algorithm_ranges_bench",
+  "date_utc": "2026-12-24",
+  "cpu": "Intel Core i7-5960X CPU @ 3.00GHz",
+  "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+  "build": "duck build benches/algorithm_ranges_bench.cpp -i . -i ./src --perf --fp --no-ssp --no-lto -o bin/timing",
+  "run": "taskset -c 5 bin/timing/algorithm_ranges_bench",
+  "timer": "bbench::benchmark_batch CLOCK_REALTIME nanoseconds per batch",
+  "warmup_batches": 2,
+  "measured_batches": 7,
+  "repetitions_per_batch": 16,
+  "elements": 4096,
+  "needle_elements": 513,
+  "run_length": 256,
+  "notes": [
+    "Bounds and binary searches each process 4096 deterministic keys per repetition.",
+    "The partition timing includes input copying. Each permutation repetition enumerates all 40320 permutations of eight elements.",
+    "Random searches use seeded byte strings. Periodic searches use all ones with one mismatch near the end of the needle.",
+    "Original search data uses the same search cases and build flags with the pre-review headers and excludes newly added APIs.",
+    "The workload ran on a shared machine. Samples include scheduling delays."
+  ],
+  "results": {
+    "partition_point": {
+      "checksum": 133470848,
+      "median_ns": 10122986,
+      "samples_ns": [
+        14930013,
+        8963368,
+        27076614,
+        13879221,
+        10122986,
+        9816701,
+        9551413
+      ]
+    },
+    "lower_bound": {
+      "checksum": 133470848,
+      "median_ns": 10442999,
+      "samples_ns": [
+        16153445,
+        10442999,
+        12208411,
+        8528839,
+        9460536,
+        15663985,
+        7319164
+      ]
+    },
+    "upper_bound": {
+      "checksum": 133503616,
+      "median_ns": 10324634,
+      "samples_ns": [
+        21151942,
+        10324634,
+        9743627,
+        12592882,
+        6781139,
+        15654703,
+        6866513
+      ]
+    },
+    "binary_search": {
+      "checksum": 32768,
+      "median_ns": 10704888,
+      "samples_ns": [
+        5375012,
+        11067424,
+        6818366,
+        10200652,
+        10704888,
+        10887750,
+        15159651
+      ]
+    },
+    "equal_range": {
+      "checksum": 32768,
+      "median_ns": 10462041,
+      "samples_ns": [
+        10462041,
+        10684414,
+        9825970,
+        10430212,
+        14034643,
+        6790015,
+        11469245
+      ]
+    },
+    "partition_copy": {
+      "checksum": 32704,
+      "median_ns": 74574,
+      "samples_ns": [
+        144172,
+        84301,
+        77460,
+        74574,
+        73013,
+        72299,
+        70019
+      ]
+    },
+    "copy_then_partition": {
+      "checksum": 32704,
+      "median_ns": 173194,
+      "samples_ns": [
+        2290995,
+        183117,
+        173194,
+        163204,
+        164757,
+        185320,
+        155774
+      ]
+    },
+    "is_partitioned": {
+      "checksum": 16,
+      "median_ns": 17854,
+      "samples_ns": [
+        19074,
+        17772,
+        17867,
+        18249,
+        17791,
+        17727,
+        17854
+      ]
+    },
+    "includes": {
+      "checksum": 16,
+      "median_ns": 154816,
+      "samples_ns": [
+        161801,
+        154775,
+        154816,
+        154332,
+        155548,
+        162443,
+        154475
+      ]
+    },
+    "lexicographical_compare": {
+      "checksum": 16,
+      "median_ns": 34905,
+      "samples_ns": [
+        32406,
+        28939,
+        34561,
+        39367,
+        36250,
+        35359,
+        34905
+      ]
+    },
+    "set_union": {
+      "checksum": 109216,
+      "median_ns": 178247,
+      "samples_ns": [
+        185966,
+        178792,
+        178247,
+        174929,
+        176027,
+        184590,
+        177812
+      ]
+    },
+    "set_intersection": {
+      "checksum": 21856,
+      "median_ns": 128070,
+      "samples_ns": [
+        121481,
+        128070,
+        128291,
+        135468,
+        5807071,
+        127676,
+        121860
+      ]
+    },
+    "set_difference": {
+      "checksum": 43680,
+      "median_ns": 136276,
+      "samples_ns": [
+        136276,
+        132112,
+        134341,
+        142236,
+        173397,
+        136413,
+        135168
+      ]
+    },
+    "set_symmetric_difference": {
+      "checksum": 87360,
+      "median_ns": 117200,
+      "samples_ns": [
+        124449,
+        117200,
+        117657,
+        116734,
+        117138,
+        117148,
+        3000260
+      ]
+    },
+    "for_each": {
+      "checksum": 268369920,
+      "median_ns": 5636,
+      "samples_ns": [
+        7425,
+        5875,
+        5636,
+        5581,
+        5475,
+        5555,
+        5657
+      ]
+    },
+    "for_each_n": {
+      "checksum": 268369920,
+      "median_ns": 5681,
+      "samples_ns": [
+        6664,
+        5677,
+        5723,
+        5505,
+        5681,
+        5701,
+        5520
+      ]
+    },
+    "iota": {
+      "checksum": 65520,
+      "median_ns": 9867,
+      "samples_ns": [
+        10105,
+        32718,
+        10185,
+        9789,
+        9867,
+        9783,
+        9793
+      ]
+    },
+    "inclusive_scan": {
+      "checksum": 268369920,
+      "median_ns": 39544,
+      "samples_ns": [
+        40475,
+        39110,
+        39544,
+        39566,
+        38793,
+        40309,
+        38078
+      ]
+    },
+    "exclusive_scan": {
+      "checksum": 268238880,
+      "median_ns": 30884,
+      "samples_ns": [
+        39587,
+        30280,
+        30884,
+        29628,
+        32791,
+        31568,
+        28723
+      ]
+    },
+    "adjacent_difference": {
+      "checksum": 32,
+      "median_ns": 40477,
+      "samples_ns": [
+        36970,
+        37558,
+        38644,
+        40477,
+        41272,
+        41323,
+        41779
+      ]
+    },
+    "next_permutation": {
+      "checksum": 645120,
+      "median_ns": 11860467,
+      "samples_ns": [
+        13348305,
+        9070499,
+        3448709,
+        13010952,
+        16956908,
+        11860467,
+        6459842
+      ]
+    },
+    "prev_permutation": {
+      "checksum": 645120,
+      "median_ns": 11782170,
+      "samples_ns": [
+        7100600,
+        11986179,
+        11782170,
+        18740225,
+        9160855,
+        13523616,
+        8846559
+      ]
+    },
+    "search_random_miss": {
+      "checksum": 16,
+      "median_ns": 6030,
+      "samples_ns": [
+        8832,
+        6217,
+        5964,
+        6030,
+        5752,
+        5750,
+        6070
+      ]
+    },
+    "find_end_random_miss": {
+      "checksum": 16,
+      "median_ns": 5790,
+      "samples_ns": [
+        19532,
+        5733,
+        5790,
+        5819,
+        5609,
+        5901,
+        5762
+      ]
+    },
+    "search_periodic_miss": {
+      "checksum": 16,
+      "median_ns": 166621,
+      "samples_ns": [
+        166621,
+        163340,
+        163230,
+        167844,
+        171585,
+        154706,
+        8794144
+      ]
+    },
+    "find_end_periodic_miss": {
+      "checksum": 16,
+      "median_ns": 89065,
+      "samples_ns": [
+        93289,
+        89065,
+        89989,
+        90646,
+        84329,
+        65781,
+        71699
+      ]
+    },
+    "search_n_predicate_miss": {
+      "checksum": 16,
+      "median_ns": 52727,
+      "samples_ns": [
+        61103,
+        53100,
+        53757,
+        52727,
+        48446,
+        46866,
+        49323
+      ]
+    }
+  },
+  "original_search": {
+    "search_random_miss": {
+      "checksum": 16,
+      "median_ns": 6105,
+      "samples_ns": [
+        13103,
+        6688,
+        6105,
+        6028,
+        5720,
+        5856,
+        6153
+      ]
+    },
+    "find_end_random_miss": {
+      "checksum": 16,
+      "median_ns": 123446,
+      "samples_ns": [
+        118980,
+        2767830,
+        124353,
+        123078,
+        123568,
+        123446,
+        122805
+      ]
+    },
+    "search_periodic_miss": {
+      "checksum": 16,
+      "median_ns": 64979018,
+      "samples_ns": [
+        54130100,
+        48490169,
+        59041194,
+        69302951,
+        64979018,
+        66124284,
+        89290791
+      ]
+    },
+    "find_end_periodic_miss": {
+      "checksum": 16,
+      "median_ns": 65969683,
+      "samples_ns": [
+        84950875,
+        92578370,
+        65275569,
+        68818719,
+        65969683,
+        63125351,
+        55821980
+      ]
+    },
+    "search_n_predicate_miss": {
+      "checksum": 16,
+      "median_ns": 31313995,
+      "samples_ns": [
+        45243127,
+        15366399,
+        16858489,
+        44341761,
+        15939322,
+        43097376,
+        31313995
+      ]
+    }
+  },
+  "bbench": {
+    "result": "algorithm_ranges_baseline.bbench",
+    "command": "taskset -c 4 bbench -n 3 -x , -o algorithm_ranges_baseline.bbench ./algorithm_ranges_bench",
+    "method": "Separate whole-process measurement with the bbench CLI compiled against external/bbench."
+  }
+}

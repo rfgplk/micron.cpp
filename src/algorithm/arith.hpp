@@ -62,7 +62,11 @@ template<typename T, typename Y>
 void
 pow(T *__restrict first, T *__restrict end, const Y y) noexcept
 {
-  for ( ; first != end; ++first ) *first = math::power(*first, y);      // for clarity
+  if constexpr ( micron::is_floating_point_v<T> ) {
+    for ( ; first != end; ++first ) *first = math::powerf(*first, y);
+  } else {
+    for ( ; first != end; ++first ) *first = math::power(*first, y);
+  }
 }
 
 template<is_iterable_container T>
@@ -280,6 +284,11 @@ template<is_mutable_map M, typename Y>
 void
 pow(M &m, const Y y) noexcept
 {
-  __impl::visit_kv(m, [&](const auto &, auto &v) { v = math::power(v, y); });
+  __impl::visit_kv(m, [&](const auto &, auto &v) {
+    if constexpr ( micron::is_floating_point_v<Y> )
+      v = math::powerf(v, y);
+    else
+      v = math::power(v, y);
+  });
 }
 };      // namespace micron

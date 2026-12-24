@@ -24,7 +24,7 @@
 //  _mm_hsubs_epi16      : vuzpq + vqsubq
 //  _mm_mullo_epi16      : vmulq_s16
 //  _mm_mullo_epi32      : vmulq_s32
-//  _mm_mullo_epi64      : NONE
+//  _mm_mullo_epi64      : low 64 bits of a widening lane product
 //  _mm_mulhi_epi16      : vshrn_n_s32 x vmull_s16
 //  _mm_mulhi_epu16      : vshrn_n_u32 x vmull_u16
 //  _mm_mul_epi32        : vmull_s32 on even 32-bit lanes
@@ -54,19 +54,6 @@ namespace micron
 {
 namespace simd
 {
-
-template<typename T>
-concept is_neon_simd_class = requires {
-  typename T::bit_width;
-  typename T::lane_width;
-};
-
-template<is_neon_simd_class T>
-__attribute__((always_inline)) static inline typename T::bit_width
-__r(T &v) noexcept
-{
-  return static_cast<typename T::bit_width>(v);
-}
 
 #define _ri8(x) vreinterpretq_s8_s32(x)
 #define _ri16(x) vreinterpretq_s16_s32(x)
@@ -416,16 +403,14 @@ template<is_neon_simd_class T>
 inline T
 hadd_16(T &o, T &b)
 {
-  auto uzp = vuzpq_s16(_ri16(__r(o)), _ri16(__r(b)));
-  return _ri16r(vaddq_s16(uzp.val[0], uzp.val[1]));
+  return _ri16r(vaddq_s16(vuzp1q_s16(_ri16(__r(o)), _ri16(__r(b))), vuzp2q_s16(_ri16(__r(o)), _ri16(__r(b)))));
 }
 
 template<is_neon_simd_class T>
 inline T
 hadd_32(T &o, T &b)
 {
-  auto uzp = vuzpq_s32(__r(o), __r(b));
-  return vaddq_s32(uzp.val[0], uzp.val[1]);
+  return vaddq_s32(vuzp1q_s32(__r(o), __r(b)), vuzp2q_s32(__r(o), __r(b)));
 }
 
 template<is_neon_simd_class T>
@@ -444,24 +429,21 @@ template<is_neon_simd_class T>
 inline T
 hadds_16(T &o, T &b)
 {
-  auto uzp = vuzpq_s16(_ri16(__r(o)), _ri16(__r(b)));
-  return _ri16r(vqaddq_s16(uzp.val[0], uzp.val[1]));
+  return _ri16r(vqaddq_s16(vuzp1q_s16(_ri16(__r(o)), _ri16(__r(b))), vuzp2q_s16(_ri16(__r(o)), _ri16(__r(b)))));
 }
 
 template<is_neon_simd_class T>
 inline T
 hsub_16(T &o, T &b)
 {
-  auto uzp = vuzpq_s16(_ri16(__r(o)), _ri16(__r(b)));
-  return _ri16r(vsubq_s16(uzp.val[0], uzp.val[1]));
+  return _ri16r(vsubq_s16(vuzp1q_s16(_ri16(__r(o)), _ri16(__r(b))), vuzp2q_s16(_ri16(__r(o)), _ri16(__r(b)))));
 }
 
 template<is_neon_simd_class T>
 inline T
 hsub_32(T &o, T &b)
 {
-  auto uzp = vuzpq_s32(__r(o), __r(b));
-  return vsubq_s32(uzp.val[0], uzp.val[1]);
+  return vsubq_s32(vuzp1q_s32(__r(o), __r(b)), vuzp2q_s32(__r(o), __r(b)));
 }
 
 template<is_neon_simd_class T>
@@ -480,43 +462,55 @@ template<is_neon_simd_class T>
 inline T
 hsubs_16(T &o, T &b)
 {
-  auto uzp = vuzpq_s16(_ri16(__r(o)), _ri16(__r(b)));
-  return _ri16r(vqsubq_s16(uzp.val[0], uzp.val[1]));
+  return _ri16r(vqsubq_s16(vuzp1q_s16(_ri16(__r(o)), _ri16(__r(b))), vuzp2q_s16(_ri16(__r(o)), _ri16(__r(b)))));
+}
+
+template<is_neon_simd_class T>
+inline T
+mullo_8(T &o, T &b)
+{
+  using B = typename T::bit_width;
+  return __lane_product<__v8>(static_cast<B>(o), static_cast<B>(b));
 }
 
 template<is_neon_simd_class T>
 inline T
 mullo_16(T &o, T &b)
 {
-  return _ri16r(vmulq_s16(_ri16(__r(o)), _ri16(__r(b))));
+  using B = typename T::bit_width;
+  return __lane_product<__v16>(static_cast<B>(o), static_cast<B>(b));
 }
 
 template<is_neon_simd_class T>
 inline T
 mullo_32(T &o, T &b)
 {
-  return vmulq_s32(__r(o), __r(b));
+  using B = typename T::bit_width;
+  return __lane_product<__v32>(static_cast<B>(o), static_cast<B>(b));
 }
 
 template<is_neon_simd_class T>
 inline T
-mullo_64(T &, T &)
+mullo_64(T &o, T &b)
 {
-  static_assert(!micron::is_same_v<T, T>, "mullo_64: no hardware vmulq_s64 on NEON");
+  using B = typename T::bit_width;
+  return __lane_product<__v64>(static_cast<B>(o), static_cast<B>(b));
 }
 
 template<is_neon_simd_class T>
 inline T
 mullo(T &o, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::lane_width, __v16> )
+  if constexpr ( micron::is_same_v<typename T::lane_width, __v8> )
+    return mullo_8(o, b);
+  else if constexpr ( micron::is_same_v<typename T::lane_width, __v16> )
     return mullo_16(o, b);
   else if constexpr ( micron::is_same_v<typename T::lane_width, __v32> )
     return mullo_32(o, b);
   else if constexpr ( micron::is_same_v<typename T::lane_width, __v64> )
     return mullo_64(o, b);
   else
-    static_assert(!sizeof(T), "mullo: unsupported lane width (16/32 only; 64 has no NEON multiply)");
+    static_assert(!sizeof(T), "mullo: unsupported integer lane width");
 }
 
 template<is_neon_simd_class T>
@@ -1030,21 +1024,21 @@ template<is_neon_simd_class T>
 inline T
 unpacklo_8(T &o, T &b)
 {
-  return _ri8r(vzipq_s8(_ri8(__r(o)), _ri8(__r(b))).val[0]);
+  return _ri8r(vzip1q_s8(_ri8(__r(o)), _ri8(__r(b))));
 }
 
 template<is_neon_simd_class T>
 inline T
 unpacklo_16(T &o, T &b)
 {
-  return _ri16r(vzipq_s16(_ri16(__r(o)), _ri16(__r(b))).val[0]);
+  return _ri16r(vzip1q_s16(_ri16(__r(o)), _ri16(__r(b))));
 }
 
 template<is_neon_simd_class T>
 inline T
 unpacklo_32(T &o, T &b)
 {
-  return vzipq_s32(__r(o), __r(b)).val[0];
+  return vzip1q_s32(__r(o), __r(b));
 }
 
 template<is_neon_simd_class T>
@@ -1074,21 +1068,21 @@ template<is_neon_simd_class T>
 inline T
 unpackhi_8(T &o, T &b)
 {
-  return _ri8r(vzipq_s8(_ri8(__r(o)), _ri8(__r(b))).val[1]);
+  return _ri8r(vzip2q_s8(_ri8(__r(o)), _ri8(__r(b))));
 }
 
 template<is_neon_simd_class T>
 inline T
 unpackhi_16(T &o, T &b)
 {
-  return _ri16r(vzipq_s16(_ri16(__r(o)), _ri16(__r(b))).val[1]);
+  return _ri16r(vzip2q_s16(_ri16(__r(o)), _ri16(__r(b))));
 }
 
 template<is_neon_simd_class T>
 inline T
 unpackhi_32(T &o, T &b)
 {
-  return vzipq_s32(__r(o), __r(b)).val[1];
+  return vzip2q_s32(__r(o), __r(b));
 }
 
 template<is_neon_simd_class T>

@@ -1,0 +1,3 @@
+# Full native sweep, including platform-specific and long-running tests.
+# Review tests/rigor/FAILING.md for resource requirements before running.
+test tests/rigor/ -i . -i src -i tests --timeout 900 -o bin/rigor

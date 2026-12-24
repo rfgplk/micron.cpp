@@ -1,0 +1,25 @@
+# Statistics, distributions and decimal conversions. Run from the repository root.
+test tests/rigor/math_statistics.cpp      -i . -i src -i tests -o bin/statistics/native --timeout 120 -f
+test tests/fuzz/math_statistics_fuzz.cpp -i . -i src -i tests -o bin/statistics/native --timeout 120 -f
+test tests/rigor/math_distributions.cpp   -i . -i src -i tests -o bin/statistics/native --timeout 120 -f
+test tests/rigor/math_reduce.cpp          -i . -i src -i tests -o bin/statistics/native --timeout 120 -f
+test tests/rigor/math_numeric.cpp         -i . -i src -i tests -o bin/statistics/native --timeout 120 -f
+test tests/rigor/math_round_decimal.cpp   -i . -i src -i tests -o bin/statistics/native --timeout 120 -f
+test tests/rigor/decimal.cpp              -i . -i src -i tests -o bin/statistics/native --timeout 120 -f
+
+# Fast math, strict arithmetic and the portable x86 instruction set.
+test tests/rigor/math_statistics.cpp      -i . -i src -i tests -o bin/statistics/clang --clang --no-lto --timeout 120 -f
+test tests/fuzz/math_statistics_fuzz.cpp -i . -i src -i tests -o bin/statistics/clang --clang --no-lto --timeout 120 -f
+test tests/rigor/math_distributions.cpp   -i . -i src -i tests -o bin/statistics/clang --clang --no-lto --timeout 120 -f
+test tests/rigor/math_round_decimal.cpp   -i . -i src -i tests -o bin/statistics/clang --clang --no-lto --timeout 120 -f
+test tests/fuzz/math_statistics_fuzz.cpp -i . -i src -i tests -o bin/statistics/base --isa base -O2 --no-lto --timeout 120 -f
+test tests/fuzz/math_statistics_fuzz.cpp -i . -i src -i tests -o bin/statistics/asan --asan -O1 --no-lto --timeout 180 -f
+test tests/fuzz/math_statistics_fuzz.cpp -i . -i src -i tests -o bin/statistics/ubsan --ubsan -O1 --no-lto --timeout 180 -f
+
+# Freestanding execution with the in-tree crt.
+test tests/rigor/math_statistics.cpp      -i . -i src -i tests -o bin/statistics/i386  -k --start ./start --i386 -s -O2 --no-lto --timeout 180 -f
+test tests/fuzz/math_statistics_fuzz.cpp -i . -i src -i tests -o bin/statistics/i386  -k --start ./start --i386 -s -O2 --no-lto --timeout 180 -f
+test tests/rigor/math_statistics.cpp      -i . -i src -i tests -o bin/statistics/arm32 -k --start ./start --arm -s -O2 --no-lto --timeout 180 -f
+test tests/fuzz/math_statistics_fuzz.cpp -i . -i src -i tests -o bin/statistics/arm32 -k --start ./start --arm -s -O2 --no-lto --timeout 180 -f
+test tests/rigor/math_statistics.cpp      -i . -i src -i tests -o bin/statistics/arm64 -k --start ./start --arm64 -s -O2 --no-lto --timeout 180 -f
+test tests/fuzz/math_statistics_fuzz.cpp -i . -i src -i tests -o bin/statistics/arm64 -k --start ./start --arm64 -s -O2 --no-lto --timeout 180 -f

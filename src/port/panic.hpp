@@ -12,7 +12,9 @@
 
 #include "__backend.hpp"
 
-#if defined(__micron_port_linux)
+#if defined(__micron_port_wasm)
+#include "backends/panic_wasm.hpp"
+#elif defined(__micron_port_linux)
 #include "backends/panic_linux.hpp"
 #elif defined(__micron_port_kernel)
 #include "backends/panic_kernel.hpp"

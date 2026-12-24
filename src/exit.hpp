@@ -5,6 +5,11 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "bits/__arch.hpp"
+#if defined(__micron_arch_wasm32)
+#include "bits/wasm/exit.hpp"
+#else
+
 #include "atomic/intrin.hpp"
 #include "bits/__pause.hpp"
 #include "bits/__profile.hpp"
@@ -14,24 +19,21 @@
 #include "bits/__attach_hook.hpp"
 #include "bits/__thread_exit_hook.hpp"
 
-extern "C" {
-// weakly stubbed in start.cpp. The strong definition used to live in io/__std.hpp, which Phase 4
-// deleted -- so on this branch the weak stub is the only definition and the null test below is
-// what makes that correct rather than a link error.
-extern void __shutdown_io_buffers(void) __attribute__((weak));
-}
+#if defined(__micron_port_linux)
+extern "C" void __shutdown_io_buffers(void) __attribute__((weak));
+#endif
 
 namespace micron
 {
 
-// hard exit path
-__attribute__((noreturn)) inline void
+// Keep the kernel trap in the caller. Objtool cannot infer noreturn across weak C++ wrappers.
+__attribute__((noreturn, always_inline)) inline void
 sys_exit(int ret)
 {
   micron::port::halt_local(ret);
 }
 
-__attribute__((noreturn)) inline void
+__attribute__((noreturn, always_inline)) inline void
 sys_group_exit(int ret)
 {
 #if defined(__micron_attach_capable)
@@ -68,18 +70,22 @@ quick_exit(const int s)
 }
 
 // on abort we must drain buffers before exiting, otherwise data will be dropped
-__attribute__((noreturn)) inline void
+__attribute__((noreturn, always_inline)) inline void
 abort(void)
 {
+#if defined(__micron_port_linux)
   if ( __shutdown_io_buffers ) __shutdown_io_buffers();
+#endif
   sys_group_exit(6);
   __builtin_unreachable();
 }
 
-__attribute__((noreturn)) inline void
+__attribute__((noreturn, always_inline)) inline void
 abort(int ret)
 {
+#if defined(__micron_port_linux)
   if ( __shutdown_io_buffers ) __shutdown_io_buffers();
+#endif
   sys_group_exit(ret);
   __builtin_unreachable();
 }
@@ -92,6 +98,7 @@ using __atexit_fn_t = void (*)(void *);
 struct __atexit_entry {
   __atexit_fn_t func;
   void *arg;
+  void *dso;
 };
 
 #ifndef MICRON_ATEXIT_CAP
@@ -108,7 +115,7 @@ inline u32 __atexit_count = 0;
 inline u64 __atexit_pub[(__atexit_cap + 63) / 64] = {};
 inline u32 __atexit_dropped = 0;      // reserved but never published entries the drain gave up on; should stay 0
 inline bool __exit_in_progress = false;
-inline bool __fini_fired = false;      // .fini_array is one shot, even across concurrent drainers
+inline bool __fini_fired = false;      // .fini_array is one shot
 
 // how many no progress passes the drain will make waiting on a publication before giving up
 inline constexpr u32 __atexit_publish_rounds = 1u << 16;
@@ -127,7 +134,7 @@ __atexit_thunk(void *p) noexcept
 }
 
 inline int
-__push(__atexit_fn_t func, void *arg) noexcept
+__push(__atexit_fn_t func, void *arg, void *dso = nullptr) noexcept
 {
   u32 idx = micron::atom::load(&__atexit_count, micron::atomic_acquire);
   for ( ;; ) {
@@ -135,6 +142,7 @@ __push(__atexit_fn_t func, void *arg) noexcept
     if ( micron::atom::compare_exchange(&__atexit_count, &idx, idx + 1u, false, micron::atomic_acq_rel, __ATOMIC_ACQUIRE) ) break;
   }
   __atexit_table[idx].arg = arg;
+  __atexit_table[idx].dso = dso;
   __atomic_store_n(&__atexit_table[idx].func, func, __ATOMIC_RELAXED);
   __atomic_fetch_or(&__atexit_pub[idx / 64], 1ull << (idx % 64), __ATOMIC_ACQ_REL);      // releases both fields
   return 0;
@@ -146,6 +154,25 @@ __claim(u32 idx) noexcept
 {
   if ( !__published(idx) ) return nullptr;
   return __atomic_exchange_n(&__atexit_table[idx].func, static_cast<__atexit_fn_t>(nullptr), __ATOMIC_ACQ_REL);
+}
+
+// WARNING: claim destructors (of potential external libs/so/dlls/drivers) while the DSO is still mapped
+inline void
+__finalize_dso(void *dso) noexcept
+{
+  for ( ;; ) {
+    const u32 count = micron::atom::load(&__atexit_count, micron::atomic_acquire);
+    bool called = false;
+    for ( u32 i = count; i-- > 0; ) {
+      if ( !__published(i) || (dso && __atexit_table[i].dso != dso) ) continue;
+      if ( auto function = __claim(i); function ) {
+        function(__atexit_table[i].arg);
+        called = true;
+        break;      // NOTE: destructors registered by this callback precede the remaining older ones
+      }
+    }
+    if ( !called ) return;
+  }
 }
 
 };      // namespace __exit_internal
@@ -172,6 +199,7 @@ __drain_atexit_table() noexcept
   while ( lo != hi ) {
     u32 pending = hi;      // lowest index seen reserved but unpublished this pass
     bool progress = false;
+    bool restart = false;
     for ( u32 i = hi; i-- != lo; ) {
       if ( !__published(i) ) {
         pending = i;
@@ -181,6 +209,16 @@ __drain_atexit_table() noexcept
       if ( f == nullptr ) continue;      // another drainer got there first
       progress = true;
       f(__atexit_table[i].arg);      // arg is safe to read
+      const u32 next = micron::atom::load(&__atexit_count, micron::atomic_acquire);
+      if ( next != hi ) {
+        hi = next;
+        restart = true;
+        break;      // new registrations precede the remaining older callbacks
+      }
+    }
+    if ( restart ) {
+      stall = 0;
+      continue;
     }
     const u32 next = micron::atom::load(&__atexit_count, micron::atomic_acquire);
     if ( pending == hi ) {      // everything below hi is accounted for
@@ -203,7 +241,13 @@ __drain_atexit_table() noexcept
     lo = pending;
     hi = next;
   }
+}
+
+inline void
+__run_fini_array() noexcept
+{
 #if !defined(MICRON_ATTACH_MODULE)
+  using namespace __exit_internal;
   bool __fini_expected = false;
   if ( !micron::atom::compare_exchange(&__fini_fired, &__fini_expected, true, false, micron::atomic_seq_cst, __ATOMIC_RELAXED) ) return;
   if ( __fini_array_start && __fini_array_end ) {
@@ -213,6 +257,19 @@ __drain_atexit_table() noexcept
     }
   }
 #endif
+}
+
+inline void
+__settle_exit_callbacks() noexcept
+{
+  for ( ;; ) {
+    const u32 before = micron::atom::load(&__exit_internal::__atexit_count, micron::atomic_acquire);
+    __drain_atexit_table();
+#if !defined(MICRON_ATTACH_MODULE)
+    micron::__run_thread_dtors();
+#endif
+    if ( micron::atom::load(&__exit_internal::__atexit_count, micron::atomic_acquire) == before ) return;
+  }
 }
 
 // WARNING: a guest module must not do this; its __run_thread_dtors() forwards to the hosts list, so a guest calling exit() would destroy
@@ -225,9 +282,11 @@ __run_exit_sequence(void) noexcept
 #if !defined(MICRON_ATTACH_MODULE)
   micron::__run_thread_dtors();
 #endif
-  __drain_atexit_table();
+  __settle_exit_callbacks();
+  __run_fini_array();
+  __settle_exit_callbacks();
 #if !defined(MICRON_ATTACH_MODULE)
-  micron::__run_thread_dtors();
+  if ( micron::__dynamic_tls_exit_hook ) micron::__dynamic_tls_exit_hook();
 #endif
 }
 
@@ -309,3 +368,5 @@ __cxa_deleted_virtual()
 
 }      // extern "C"
 #endif
+
+#endif      // __micron_arch_wasm32

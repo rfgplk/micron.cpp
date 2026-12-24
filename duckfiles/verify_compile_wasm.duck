@@ -1,0 +1,27 @@
+# Native WASM compile/link matrix; no browser canvas sources.
+# tests/wasm/suite.py runs the full runtime matrix and checks emitted instructions.
+build tests/wasm/arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 -i tests -o bin/wasm-matrix/scalar
+build tests/compiletests/wasm_arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --raw-obj -i tests -o bin/wasm-matrix/scalar
+build tests/wasm/arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 -ke -i tests -o bin/wasm-matrix/scalar-eh
+build tests/compiletests/wasm_arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 -ke --raw-obj -i tests -o bin/wasm-matrix/scalar-eh
+build tests/wasm/arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-threads -i tests -o bin/wasm-matrix/scalar-threads
+build tests/compiletests/wasm_arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-threads --raw-obj -i tests -o bin/wasm-matrix/scalar-threads
+build tests/wasm/arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-threads -ke -i tests -o bin/wasm-matrix/scalar-threads-eh
+build tests/compiletests/wasm_arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-threads -ke --raw-obj -i tests -o bin/wasm-matrix/scalar-threads-eh
+build tests/wasm/arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-simd128 -i tests -o bin/wasm-matrix/simd
+build tests/compiletests/wasm_arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-simd128 --raw-obj -i tests -o bin/wasm-matrix/simd
+build tests/wasm/arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-simd128 -ke -i tests -o bin/wasm-matrix/simd-eh
+build tests/compiletests/wasm_arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-simd128 -ke --raw-obj -i tests -o bin/wasm-matrix/simd-eh
+build tests/wasm/arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-simd128 --wasm-threads -i tests -o bin/wasm-matrix/simd-threads
+build tests/compiletests/wasm_arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-simd128 --wasm-threads --raw-obj -i tests -o bin/wasm-matrix/simd-threads
+build tests/wasm/arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-simd128 --wasm-threads -ke -i tests -o bin/wasm-matrix/simd-threads-eh
+build tests/compiletests/wasm_arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-simd128 --wasm-threads -ke --raw-obj -i tests -o bin/wasm-matrix/simd-threads-eh
+compile tests/compiletests/port.cpp --wasm32 --std c++23 --start ./start -i . -i src -i tests -O2 --raw-obj -o bin/wasm-matrix/port
+# Regression and fuzz codegen, including target-side UB instrumentation.
+build tests/compiletests/conversion_io.cpp --wasm32 --std c++23 --start start -i . -O2 --raw-obj -i src -i tests -o bin/wasm-matrix/conversion-scalar
+build tests/compiletests/conversion_io.cpp --wasm32 --wasm-simd128 --std c++23 --start start -i . -O2 --raw-obj -i src -i tests -o bin/wasm-matrix/conversion-simd
+build tests/wasm/math_edges.cpp --wasm32 --std c++23 --start start -i . -i src -O2 -i tests -o bin/wasm-matrix/regressions
+build tests/wasm/fuzz_simd.cpp --wasm32 --std c++23 --start start -i . -i src -O3 --wasm-simd128 --wasm-ubsan-traps -i tests -o bin/wasm-matrix/regressions
+build tests/wasm/fuzz_chrono.cpp --wasm32 --std c++23 --start start -i . -i src -O3 -ke --wasm-ubsan-traps -i tests -o bin/wasm-matrix/regressions
+build tests/wasm/runtime_cancel.cpp --wasm32 --std c++23 --start start -i . -i src -O0 --no-lto --wasm-threads -ke -i tests -o bin/wasm-matrix/regressions
+build tests/wasm/runtime_join_reuse.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --wasm-threads -i tests -o bin/wasm-matrix/regressions

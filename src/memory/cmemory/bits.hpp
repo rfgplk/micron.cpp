@@ -11,30 +11,14 @@
 #include "../../simd/intrin.hpp"
 #include "../../simd/memory.hpp"
 
-#include "../stack_constants.hpp"
-
-#if defined(__micron_freestanding)
 #include "../stack.hpp"
-#endif
 
-// the mem* family's one dependency on the allocator: "is this heap-owned", the bounds hint at :519.
-// ONE declaration-only seam for every arm now -- this used to be a two-branch #if naming abc::
-// directly, and the barebones branch pulled the whole allocator in behind a header that sits under
-// every container in the library. See allocation/__seam.hpp for the measurement and the cycle it
-// also closed.
-#include "../../defs.hpp"
-#include "../../memory/allocation/__seam.hpp"
+#include "../allocation/__seam.hpp"
 
 namespace micron
 {
 // byte threshold below which mem* dispatch uses the scalar fast path
 constexpr u64 __simd_dispatch_threshold = 32;
-
-#if !defined(__micron_freestanding)
-auto get_stack(void) -> stack_t;
-auto get_stack_start(void) -> addr_t *;
-auto get_stack_size(void) -> usize;
-#endif
 
 inline void
 __mem_barrier() noexcept
@@ -59,6 +43,51 @@ broadcast_byte(byte b) noexcept
     return static_cast<umax_t>(b);
   }
 }
+
+// During constant evaluation byte pointers cannot alias an arbitrary object.
+// Assemble each destination element in its native object representation.
+namespace __ct_memory
+{
+template<typename T> struct representation {
+  byte data[sizeof(T)];
+};
+
+template<typename F, typename D>
+constexpr bool
+backwards(F *dest, D *src, u64 count) noexcept
+{
+  if constexpr ( micron::is_same_v<micron::remove_cv_t<F>, micron::remove_cv_t<D>> ) {
+    for ( u64 i = 1; i < count; ++i )
+      if ( dest == src + i ) return true;
+  }
+  return false;
+}
+
+template<typename F, typename Get>
+constexpr void
+write(F *dest, u64 bytes, Get read, bool reverse = false) noexcept
+{
+  const u64 full = bytes / sizeof(F);
+  const u64 tail = bytes % sizeof(F);
+  const u64 count = full + (tail != 0);
+  for ( u64 pos = 0; pos < count; ++pos ) {
+    const u64 i = reverse ? count - 1 - pos : pos;
+    representation<F> value{};
+    if ( i == full ) value = __builtin_bit_cast(representation<F>, dest[i]);
+    const u64 n = i == full ? tail : sizeof(F);
+    for ( u64 j = 0; j < n; ++j ) value.data[j] = read(i * sizeof(F) + j);
+    dest[i] = __builtin_bit_cast(F, value);
+  }
+}
+
+template<typename F, typename D>
+constexpr void
+copy(F *dest, const D *src, u64 bytes, bool overlap) noexcept
+{
+  const bool reverse = overlap && backwards(dest, src, bytes / sizeof(D) + (bytes % sizeof(D) != 0));
+  write(dest, bytes, [src](u64 i) { return __builtin_bit_cast(representation<D>, src[i / sizeof(D)]).data[i % sizeof(D)]; }, reverse);
+}
+}      // namespace __ct_memory
 
 // %%%%%%%%%%%%%%%%%%%%%%%%
 // mem* dispatch
@@ -325,7 +354,11 @@ __set_le32(byte *d, const u64 w, const u64 n) noexcept
 {
   // n in [0, 32]
   if ( n > 16 ) {
+#if defined(__micron_arch_wasm32)
+    const __v16 v = simd::__wasm_splat<__v16>(w);
+#else
     const __v16 v = { w, w };
+#endif
     __st16(d, v);
     __st16(d + n - 16, v);
   } else if ( n ) {
@@ -342,7 +375,11 @@ __set_33_64(byte *d, const u64 w, const u64 n) noexcept
   __st32(d, v);
   __st32(d + n - 32, v);
 #else
+#if defined(__micron_arch_wasm32)
+  const __v16 v = simd::__wasm_splat<__v16>(w);
+#else
   const __v16 v = { w, w };
+#endif
   __st16(d, v);
   __st16(d + 16, v);
   __st16(d + n - 32, v);
@@ -381,7 +418,11 @@ __set_129_256(byte *d, const u64 w, const u64 n) noexcept
 __set_65_128(byte *d, const u64 w, const u64 n) noexcept
 {
   // n in (64, 128]
+#if defined(__micron_arch_wasm32)
+  const __v16 v = simd::__wasm_splat<__v16>(w);
+#else
   const __v16 v = { w, w };
+#endif
   __st16(d, v);
   __st16(d + 16, v);
   __st16(d + 32, v);
@@ -399,7 +440,11 @@ __wset_le64(byte *d, const u64 w, const u64 n) noexcept
 {
   // n in [1, 64]
   if ( n >= 16 ) {
+#if defined(__micron_arch_wasm32)
+    const __v16 v = simd::__wasm_splat<__v16>(w);
+#else
     const __v16 v = { w, w };
+#endif
     __st16(d, v);
     if ( n > 16 ) __st16(d + n - 16, v);
     if ( n > 32 ) __st16(d + 16, v);
@@ -421,14 +466,14 @@ template<typename F>
 constexpr bool
 __is_aligned_to(const F *ptr, const u64 alignment) noexcept
 {
-  return (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0;
+  return alignment != 0 && (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0;
 };
 
 template<typename F>
 constexpr bool
 __is_aligned_to_r(const F &ref, const u64 alignment) noexcept
 {
-  return (reinterpret_cast<uintptr_t>(&ref) % alignment) == 0;
+  return alignment != 0 && (reinterpret_cast<uintptr_t>(__builtin_addressof(ref)) % alignment) == 0;
 };
 
 template<typename F>
@@ -442,14 +487,14 @@ template<typename F>
 constexpr bool
 __is_aligned(const F &ref) noexcept
 {
-  return (reinterpret_cast<uintptr_t>(&ref) % alignof(F)) == 0;
+  return (reinterpret_cast<uintptr_t>(__builtin_addressof(ref)) % alignof(F)) == 0;
 };
 
 template<typename F>
 constexpr bool
 __is_region_aligned_to(const F *ptr, const u64 size, const u64 alignment) noexcept
 {
-  return (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0 && (size % alignment) == 0;
+  return alignment != 0 && (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0 && (size % alignment) == 0;
 };
 
 template<typename F>
@@ -457,7 +502,7 @@ constexpr bool
 __is_aligned_to_s(const F *ptr, const u64 alignment) noexcept
 {
   if ( ptr == nullptr ) return false;
-  return (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0;
+  return alignment != 0 && (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0;
 };
 
 template<typename F>
@@ -473,7 +518,7 @@ constexpr bool
 __is_region_aligned_to_s(const F *ptr, const u64 size, const u64 alignment) noexcept
 {
   if ( ptr == nullptr ) return false;
-  return (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0 && (size % alignment) == 0;
+  return alignment != 0 && (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0 && (size % alignment) == 0;
 };
 
 // all of these functions slow you down a lot - be warned!
@@ -495,7 +540,7 @@ template<typename F>
 bool
 __is_at_stack(F &ref, const u64 size) noexcept
 {
-  const uintptr_t a = reinterpret_cast<uintptr_t>(&ref);
+  const uintptr_t a = reinterpret_cast<uintptr_t>(__builtin_addressof(ref));
   stack_t st = get_stack();
   const uintptr_t lo = reinterpret_cast<uintptr_t>(st.start);
   const uintptr_t hi = lo + st.size;
@@ -507,7 +552,7 @@ template<typename F>
 bool
 __is_at_stack(const F &ref, const u64 size) noexcept
 {
-  const uintptr_t a = reinterpret_cast<uintptr_t>(&ref);
+  const uintptr_t a = reinterpret_cast<uintptr_t>(__builtin_addressof(ref));
   stack_t st = get_stack();
   const uintptr_t lo = reinterpret_cast<uintptr_t>(st.start);
   const uintptr_t hi = lo + st.size;
@@ -522,41 +567,83 @@ template<typename F>
 bool
 __is_at_heap(const F *ptr) noexcept
 {
-  return micron::__heap_owns(static_cast<const void *>(ptr));
+  return __heap_owns(ptr);
 }
 
 template<typename F>
 bool
 __is_at_heap(F &ref) noexcept
 {
-  return micron::__heap_owns(static_cast<const void *>(&ref));
+  return __heap_owns(__builtin_addressof(ref));
 }
 
 template<typename F>
 bool
 __is_at_heap(const F &ref) noexcept
 {
-  return micron::__heap_owns(static_cast<const void *>(&ref));
+  return __heap_owns(__builtin_addressof(ref));
 }
 
+#if defined(__micron_sanitize_asan)
+extern "C" void *__asan_get_current_fake_stack();
+extern "C" void *__asan_addr_is_in_fake_stack(void *, void *, void **, void **);
+extern "C" const char *__asan_locate_address(void *, char *, usize, void **, usize *);
+extern "C" void *__asan_region_is_poisoned(void *, usize);
+#endif
+
 template<typename F>
-bool
+[[gnu::always_inline]] inline bool
 __is_valid_address(const F *ptr, const u64 size) noexcept
 {
-  return (__is_at_stack(ptr, size) or __is_at_heap(ptr));
+  if ( !ptr || (size && size - 1 > static_cast<uintptr_t>(-1) - reinterpret_cast<uintptr_t>(ptr)) ) return false;
+#if defined(__micron_sanitize_asan)
+  // ASan can move local arrays onto a fake stack outside the native stack interval.
+  void *address = const_cast<void *>(static_cast<const void *>(ptr));
+  char name[2]{};
+  void *base = nullptr;
+  usize bytes = 0;
+  void *end = nullptr;
+  if ( __asan_addr_is_in_fake_stack(__asan_get_current_fake_stack(), address, nullptr, &end) )
+    return size <= reinterpret_cast<uintptr_t>(end) - reinterpret_cast<uintptr_t>(address)
+           && !__asan_region_is_poisoned(address, static_cast<usize>(size));
+  const char *kind = __asan_locate_address(address, name, sizeof(name), &base, &bytes);
+  if ( base ) {
+    const uintptr_t offset = reinterpret_cast<uintptr_t>(address) - reinterpret_cast<uintptr_t>(base);
+    return offset <= bytes && size <= bytes - offset && !__asan_region_is_poisoned(address, static_cast<usize>(size));
+  }
+  // GCC's ASan can classify a fake stack frame without reporting its bounds.
+  if ( kind && __builtin_strcmp(kind, "stack") == 0 )
+    return size <= default_stack_size && !__asan_region_is_poisoned(address, static_cast<usize>(size));
+#endif
+  const usize extent = __builtin_dynamic_object_size(ptr, 0);
+  if ( extent != static_cast<usize>(-1) ) return size <= extent;
+  return __is_at_stack(ptr, size) || (__heap_range && __heap_range(ptr, static_cast<usize>(size)));
 }
 
 template<typename F>
-bool
+[[gnu::always_inline]] inline bool
 __is_valid_address(F &ref, const u64 size) noexcept
 {
-  return (__is_at_stack(ref, size) or __is_at_heap(ref));
+  if constexpr ( micron::is_pointer_v<F> )
+    return __is_valid_address(static_cast<const micron::remove_pointer_t<F> *>(ref), size);
+  else
+    return __is_valid_address(__builtin_addressof(ref), size);
 }
 
 template<typename F>
-bool
+[[gnu::always_inline]] inline bool
 __is_valid_address(const F &ref, const u64 size) noexcept
 {
-  return (__is_at_stack(ref, size) or __is_at_heap(ref));
+  if constexpr ( micron::is_pointer_v<F> )
+    return __is_valid_address(static_cast<const micron::remove_pointer_t<F> *>(ref), size);
+  else
+    return __is_valid_address(__builtin_addressof(ref), size);
+}
+
+template<typename T, typename F>
+[[gnu::always_inline]] inline bool
+__is_valid_elements(const F *ptr, u64 count) noexcept
+{
+  return count <= static_cast<usize>(-1) / sizeof(T) && __is_valid_address(ptr, count * sizeof(T));
 }
 };      // namespace micron

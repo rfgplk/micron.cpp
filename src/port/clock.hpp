@@ -12,7 +12,9 @@
 
 #include "__backend.hpp"
 
-#if defined(__micron_port_linux)
+#if defined(__micron_port_wasm)
+#include "backends/clock_wasm.hpp"
+#elif defined(__micron_port_linux)
 #include "backends/clock_linux.hpp"
 #elif defined(__micron_port_kernel)
 #include "backends/clock_kernel.hpp"

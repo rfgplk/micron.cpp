@@ -12,7 +12,9 @@
 
 #include "__backend.hpp"
 
-#if defined(__micron_port_linux)
+#if defined(__micron_port_wasm)
+#include "backends/rawmap_metal.hpp"
+#elif defined(__micron_port_linux)
 #include "backends/rawmap_linux.hpp"
 #elif defined(__micron_port_kernel)
 #include "backends/rawmap_kernel.hpp"

@@ -130,6 +130,89 @@ main()
   }
   end_test_case();
 
+  test_case("binary64 vector views agree with integer models across every packed tail and starting alignment");
+  {
+    alignas(64) f64 left[144], right[144], output[144];
+    u32 seed = 0x7de2c345;
+    const auto sample = [&] {
+      seed = seed * 1664525u + 1013904223u;
+      return i32((seed >> 8) % 31u) - 15;
+    };
+    for ( usize offset = 1; offset <= 8; ++offset )
+      for ( usize count = 1; count <= 129; ++count ) {
+        quants::vec_view<f64> x{ left + offset, count }, y{ right + 9 - offset, count }, z{ output + offset, count };
+        output[offset - 1] = -83;
+        output[offset + count] = 92;
+        i64 dot = 0, abs_sum = 0, squares = 0;
+        usize largest = 0, smallest = 0;
+        i32 low = 16, high = -1;
+        for ( usize i = 0; i < count; ++i ) {
+          const auto a = sample(), b = sample();
+          x[i] = f64(a);
+          y[i] = f64(b);
+          const auto magnitude = a < 0 ? -a : a;
+          dot += a * b;
+          abs_sum += magnitude;
+          squares += a * a;
+          if ( magnitude < low ) {
+            low = magnitude;
+            smallest = i;
+          }
+          if ( magnitude > high ) {
+            high = magnitude;
+            largest = i;
+          }
+        }
+        require_true(blas::level1::iamax<f64>(x) == largest && blas::level1::iamin<f64>(x) == smallest);
+        require_true(blas::level1::asum<f64>(x) == f64(abs_sum) && blas::level1::dot<f64>(x, y) == f64(dot));
+        const auto stable = blas::level1::nrm2<f64>(x), fast = blas::level1::nrm2_fast<f64>(x);
+        require_true(near(stable * stable, f64(squares), 1e-8) && near(fast * fast, f64(squares), 1e-8));
+        blas::level1::copy<f64>(y, z);
+        blas::level1::axpby<f64>(2, x, -1, z);
+        for ( usize i = 0; i < count; ++i ) require_true(z[i] == 2 * x[i] - y[i]);
+        blas::level1::scal<f64>(-1, z);
+        blas::level1::axpy<f64>(2, x, z);
+        for ( usize i = 0; i < count; ++i ) require_true(z[i] == y[i]);
+        require_true(output[offset - 1] == -83 && output[offset + count] == 92);
+      }
+  }
+  end_test_case();
+
+  test_case("rotg handles finite lengths near the largest exponent and preserves a subnormal direction");
+  {
+    f64 a = 0x1.8p1023, b = 0x1p1023, c, s;
+    blas::level1::rotg(a, b, c, s);
+    require_true(ieee::is_finite(a) && near(a * 0x1p-1022, 3.605551275463989));
+    require_true(near(c * c + s * s, 1) && near(c, s * 1.5));
+    a = b = 0x1p-1074;
+    blas::level1::rotg(a, b, c, s);
+    require_true(near(c, 0.7071067811865475) && c == s);
+  }
+  end_test_case();
+
+  test_case("rotmg scales both rows repeatedly, annihilates y and refuses overflow");
+  {
+    for ( const f64 scale : { f64(0x1p-200), f64(1), f64(0x1p200) } )
+      for ( const f64 x : { f64(0.5), f64(2) } ) {
+        f64 d1 = scale, d2 = scale, x1 = x, param[5]{};
+        blas::level1::rotmg<f64>(d1, d2, x1, 1, param);
+        require_true(param[0] == (scale == 1 ? (x > 1 ? 0 : 1) : -1));
+        f64 xs[]{ x, 101 }, ys[]{ 1, 102 };
+        blas::level1::rotm<f64>(1, xs, 2, ys, 2, param);
+        require_true(near(xs[0] / x1, 1) && ys[0] == 0 && xs[1] == 101 && ys[1] == 102);
+        require_true(near((d1 * x1) * x1 / scale, x * x + 1));
+      }
+    f64 d1 = 0x1p1022, d2 = -0x1.ffp1021, x1 = 1, param[5]{};
+    blas::level1::rotmg<f64>(d1, d2, x1, 1, param);
+    require_true(ieee::is_nan(param[0]));
+    d1 = 1;
+    d2 = 2;
+    x1 = 3;
+    blas::level1::rotmg<f64>(d1, d2, x1, 0, param);
+    require_true(param[0] == -2 && d1 == 1 && d2 == 2 && x1 == 3);
+  }
+  end_test_case();
+
   test_case("vec_view + container overloads");
   {
     micron::vector<f64> x(3, 0.0);

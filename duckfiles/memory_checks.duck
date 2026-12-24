@@ -1,0 +1,21 @@
+# Targeted checked-memory, allocation and ownership tests. Hosted i386 requires multilib.
+test tests/memory/mem_checked.cpp --x86 -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/amd64
+test tests/memory/mem_helpers.cpp --def MICRON_ALLOCATOR_STATS --x86 -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/amd64
+test tests/rigor/memory_boundaries.cpp --x86 -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/amd64
+test tests/rigor/pointer_ownership.cpp --x86 -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/amd64
+test tests/memory/mem_checked.cpp --i386 -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/i386
+test tests/memory/mem_helpers.cpp --def MICRON_ALLOCATOR_STATS --i386 -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/i386
+test tests/rigor/memory_boundaries.cpp --i386 -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/i386
+test tests/rigor/pointer_ownership.cpp --i386 -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/i386
+test tests/memory/mem_checked.cpp --arm -s -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/arm32
+test tests/memory/mem_helpers.cpp --def MICRON_ALLOCATOR_STATS --arm -s -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/arm32
+test tests/rigor/memory_boundaries.cpp --arm -s -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/arm32
+test tests/rigor/pointer_ownership.cpp --arm -s -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/arm32
+test tests/memory/mem_checked.cpp --arm64 -s -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/arm64
+test tests/memory/mem_helpers.cpp --def MICRON_ALLOCATOR_STATS --arm64 -s -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/arm64
+test tests/rigor/memory_boundaries.cpp --arm64 -s -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/arm64
+test tests/rigor/pointer_ownership.cpp --arm64 -s -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/memory/checks/arm64
+test tests/memory/mem_checked.cpp -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/memory/checks/crt
+test tests/memory/mem_helpers.cpp --def MICRON_ALLOCATOR_STATS -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/memory/checks/crt
+test tests/memory/mem_checked.cpp --i386 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/memory/checks/crt32
+test tests/memory/mem_helpers.cpp --def MICRON_ALLOCATOR_STATS --i386 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/memory/checks/crt32

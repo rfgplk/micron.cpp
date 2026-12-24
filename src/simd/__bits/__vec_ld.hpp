@@ -8,6 +8,10 @@
 #include "../../bits/__arch.hpp"
 #include "../../types.hpp"
 
+#if defined(__micron_arch_wasm_any)
+#include "../../bits/wasm/simd/vec_ld.hpp"
+#else
+
 // WARNING: (!!!!!!) CPP UNALIGNED MAY_ALIAS LOADS/STORES
 // these ____MUST____ stay ordinary loads/stores, NEVER asm
 // non-volatile asm whose only effect is a "=m" output is DCE eligible and
@@ -18,10 +22,8 @@ namespace micron
 namespace __ml
 {
 
-__micron_diagnostic_push
-__micron_diagnostic_ignored("-Wpsabi")
-__micron_diagnostic_ignored("-Wignored-attributes")
-typedef u16 __u16u __attribute__((aligned(1), may_alias));
+__micron_diagnostic_push __micron_diagnostic_ignored("-Wpsabi") __micron_diagnostic_ignored("-Wignored-attributes") typedef u16 __u16u
+    __attribute__((aligned(1), may_alias));
 typedef u32 __u32u __attribute__((aligned(1), may_alias));
 typedef u64 __u64u __attribute__((aligned(1), may_alias));
 #if defined(__micron_simd_generic)
@@ -147,3 +149,5 @@ __pin4(__v32 &a, __v32 &b, __v32 &c, __v32 &e) noexcept
 __micron_diagnostic_pop
 };      // namespace __ml
 };      // namespace micron
+
+#endif      // __micron_arch_wasm_any

@@ -20,23 +20,6 @@ namespace micron
 namespace port
 {
 
-constexpr static const u32 futex_wait = 0;
-constexpr static const u32 futex_wake = 1;
-constexpr static const u32 futex_fd = 2;
-constexpr static const u32 futex_requeue = 3;
-constexpr static const u32 futex_cmp_requeue = 4;
-constexpr static const u32 futex_wake_op = 5;
-constexpr static const u32 futex_lock_pi = 6;
-constexpr static const u32 futex_unlock_pi = 7;
-constexpr static const u32 futex_trylock_pi = 8;
-constexpr static const u32 futex_wait_bitset = 9;
-constexpr static const u32 futex_wake_bitset = 10;
-constexpr static const u32 futex_wait_requeue_pi = 11;
-constexpr static const u32 futex_cmp_requeue_pi = 12;
-constexpr static const u32 futex_futex_lock_pi2 = 13;
-constexpr static const u32 futex_private_flag = 128;
-constexpr static const u32 futex_clock_realtime = 256;
-
 #if defined(__micron_arch_width_32)
 
 struct __futex_old_ts {
@@ -57,6 +40,7 @@ __futex_linux(u32 *addr, int futex, u32 val, micron::timespec_t *timeout, u32 *a
       if ( r != -38L ) return r;
       atom::store(&__futex_time64_demoted, 1u, micron::atomic_relaxed);
     }
+    if ( timeout->tv_sec < 0 || timeout->tv_nsec < 0 || timeout->tv_nsec >= 1'000'000'000 ) return -22L;
     const __futex_old_ts __old{ static_cast<i32>(timeout->tv_sec > 0x7FFF'FFFFll ? 0x7FFF'FFFFll : timeout->tv_sec),
                                 static_cast<i32>(timeout->tv_nsec) };
     return micron::syscall(SYS_futex, addr, futex, val, &__old, addr2, val2);

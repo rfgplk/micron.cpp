@@ -193,12 +193,6 @@ struct host_domains {
   release(domain_type, void *pointer, usize, usize alignment) noexcept
   {
     if ( !pointer ) return;
-    // the predicate is micron::__native_alignment, and it used to be abc::__hdr_offset. Those are
-    // NOT the same number: abcmalloc derives native_block_alignment as `__default_redzone ? 16 :
-    // __hdr_offset` (malloc.hpp:368) and routes aligned_balloc on it (:410), so under
-    // MICRON_ABC_REDZONE an alignment of 32 allocated through the over-aligned path -- returning an
-    // INTERIOR pointer with a prefix in front of it -- and was freed here as if it were a block
-    // start. Same defect memory/new.hpp:125 records for the other half of the pattern.
     micron::__free_aligned(pointer, alignment);
   }
 

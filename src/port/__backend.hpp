@@ -18,7 +18,12 @@
 #error "micron port: MICRON_PORT_KERNEL and MICRON_PORT_METAL are mutually exclusive -- pick one target."
 #endif
 
-#if defined(MICRON_PORT_KERNEL)
+#if defined(__micron_arch_wasm32)
+#if defined(MICRON_PORT_KERNEL) || defined(MICRON_PORT_METAL) || defined(MICRON_BAREBONES_ALLOC)
+#error "micron: wasm32 uses its own host and linear-memory allocator"
+#endif
+#define __micron_port_wasm 1
+#elif defined(MICRON_PORT_KERNEL)
 #define __micron_port_kernel 1
 #elif defined(MICRON_PORT_METAL)
 #define __micron_port_metal 1

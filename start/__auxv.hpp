@@ -18,11 +18,12 @@
 //
 // The move is nearly free because this code was ALREADY fully self-declaring: it defines its own
 // phdr_t and ehdr_t with the 32/64 fork intact (the fork matters -- CLAUDE.md warns that the
-// library's own phdr_t is always the ELF64 record). All it borrowed from elf/ were three PT_
+// library's own phdr_t is always the ELF64 record). All it borrowed from elf/ were PT_ and PF_
 // constants, inlined below.
 namespace micron::elf
 {
 constexpr static const u32 pt_load = 1;
+constexpr static const u32 pf_r = 4;
 constexpr static const u32 pt_tls = 7;
 constexpr static const u32 pt_phdr = 6;
 };      // namespace micron::elf
@@ -152,48 +153,6 @@ struct tls_image {
   u64 align;              // p_align from PT_TLS (0 if no PT_TLS)
 };
 
-// computes the PIE / static-pie load bias from PT_PHDR (0 for ET_EXEC) so the returned image pointer is the runtime address of the .tdata
-// template under -pie/-static-pie the template would be read from the link-time vaddr
-//
-// WARNING: this cannot compute a bias when the image has no PT_PHDR, and the bias is not recoverable from these three arguments alone
-// ld emits PT_PHDR for a dynamic PIE and for anything with a PT_INTERP, but not for static ET_EXECs (bias is genuinely 0)
-// but _not_ for --static-pie (NOT HARMLESS: bias stays 0 yet out.image is the link-time vaddr)
-inline __attribute__((always_inline)) tls_image
-find_tls_in_phdrs(unsigned long phdr_addr, unsigned long phent, unsigned long phnum) noexcept
-{
-  tls_image out{ nullptr, 0, 0, 0 };
-  if ( phdr_addr == 0 || phent == 0 || phnum == 0 ) return out;
-
-  const byte *p = reinterpret_cast<const byte *>(phdr_addr);
-
-  u64 bias = 0;
-  for ( unsigned long i = 0; i < phnum; ++i ) {
-    const phdr_t *ph = micron::ptr_cast<const phdr_t *>(p + i * phent);
-    if ( ph->p_type == elf::pt_phdr ) {
-      bias = static_cast<u64>(phdr_addr) - static_cast<u64>(ph->p_vaddr);
-      break;
-    }
-  }
-
-  for ( unsigned long i = 0; i < phnum; ++i ) {
-    const phdr_t *ph = micron::ptr_cast<const phdr_t *>(p + i * phent);
-    if ( ph->p_type == elf::pt_tls ) {
-      out.image = reinterpret_cast<const byte *>(static_cast<u64>(ph->p_vaddr) + bias);
-      out.filesz = ph->p_filesz;
-      out.memsz = ph->p_memsz;
-      out.align = ph->p_align;
-      return out;
-    }
-  }
-  return out;
-}
-
-inline __attribute__((always_inline)) tls_image
-__auxv_find_tls(const auxv_t *av) noexcept
-{
-  return find_tls_in_phdrs(__auxv_lookup(av, at_phdr), __auxv_lookup(av, at_phent), __auxv_lookup(av, at_phnum));
-}
-
 #if defined(__micron_arch_amd64) || (__SIZEOF_POINTER__ == 8)
 struct ehdr_t {
   byte e_ident[16];
@@ -237,50 +196,92 @@ __ehdr_usable(void) noexcept
   if ( __ehdr_start == nullptr ) return false;
   const ehdr_t *eh = micron::ptr_cast<const ehdr_t *>(__ehdr_start);
   if ( eh->e_ident[0] != 0x7f or eh->e_ident[1] != 'E' or eh->e_ident[2] != 'L' or eh->e_ident[3] != 'F' ) return false;
-  return eh->e_phoff != 0 and eh->e_phentsize != 0 and eh->e_phnum != 0;
+  return eh->e_phoff >= sizeof(ehdr_t) && eh->e_phoff <= ~uintptr_t(0) - reinterpret_cast<uintptr_t>(eh)
+         && eh->e_phentsize == sizeof(phdr_t) && eh->e_phnum != 0;
 }
 
-// WARNING: the load bias is not derived from PT_PHDR alone
-inline tls_image
-find_tls_from_ehdr(void) noexcept
+// A static PIE can have no PT_PHDR. Use the linker's header and its offset-zero PT_LOAD
+// only when they describe this very table (a guest module's __ehdr_start can differ).
+inline bool
+__tls_from_phdrs(unsigned long phdr_addr, unsigned long phent, unsigned long phnum, tls_image &out) noexcept
 {
-  tls_image out{ nullptr, 0, 0, 0 };
-  if ( !__ehdr_usable() ) return out;
+  out = {};
+  if ( !phdr_addr || phdr_addr % alignof(phdr_t) || phent != sizeof(phdr_t) || !phnum || phnum > 0xffff
+       || phnum * phent > ~uintptr_t(0) - phdr_addr )
+    return false;
 
-  const ehdr_t *eh = micron::ptr_cast<const ehdr_t *>(__ehdr_start);
-  const byte *p = __ehdr_start + eh->e_phoff;
+  const auto *table = reinterpret_cast<const phdr_t *>(phdr_addr);
+  const phdr_t *tls = nullptr;
+  const phdr_t *phdr = nullptr;
+  const phdr_t *first_load = nullptr;
+  for ( usize i = 0; i < phnum; ++i ) {
+    const auto &ph = table[i];
+    if ( ph.p_type == elf::pt_tls ) {
+      if ( tls ) return false;
+      tls = &ph;
+    }
+    if ( ph.p_type == elf::pt_phdr ) phdr = &ph;
+    if ( ph.p_type == elf::pt_load && !ph.p_offset && !first_load ) first_load = &ph;
+  }
+  if ( !tls ) return true;
+  if ( tls->p_filesz > tls->p_memsz || (tls->p_align && (tls->p_align & (tls->p_align - 1))) ) return false;
 
-  u64 bias = 0;
-  bool have_bias = false;
-  for ( u16 i = 0; i < eh->e_phnum; ++i ) {
-    const phdr_t *ph = micron::ptr_cast<const phdr_t *>(p + static_cast<usize>(i) * eh->e_phentsize);
-    if ( ph->p_type == elf::pt_phdr ) {
-      bias = reinterpret_cast<u64>(p) - static_cast<u64>(ph->p_vaddr);
-      have_bias = true;
-      break;
+  uintptr_t runtime_address = 0, linked = 0;
+  if ( phdr ) {
+    runtime_address = phdr_addr;
+    linked = phdr->p_vaddr;
+  } else if ( first_load && __ehdr_usable() ) {
+    const auto *eh = micron::ptr_cast<const ehdr_t *>(__ehdr_start);
+    if ( reinterpret_cast<uintptr_t>(eh) + eh->e_phoff == phdr_addr ) {
+      runtime_address = reinterpret_cast<uintptr_t>(eh);
+      linked = first_load->p_vaddr;
     }
   }
-  if ( !have_bias ) {
-    for ( u16 i = 0; i < eh->e_phnum; ++i ) {
-      const phdr_t *ph = micron::ptr_cast<const phdr_t *>(p + static_cast<usize>(i) * eh->e_phentsize);
-      if ( ph->p_type == elf::pt_load and ph->p_offset == 0 ) {
-        bias = reinterpret_cast<u64>(__ehdr_start) - static_cast<u64>(ph->p_vaddr);
+
+  uintptr_t address;
+  if ( runtime_address >= linked ) {
+    if ( __builtin_add_overflow(tls->p_vaddr, runtime_address - linked, &address) ) return false;
+  } else if ( __builtin_sub_overflow(tls->p_vaddr, linked - runtime_address, &address) )
+    return false;
+  if ( tls->p_filesz ) {
+    if ( !address || tls->p_filesz > ~uintptr_t(0) - address ) return false;
+    // Only .tdata must be mapped. The .tbss tail may overlap another section in the executable.
+    bool mapped = false;
+    for ( usize i = 0; i < phnum; ++i ) {
+      const auto &ph = table[i];
+      if ( ph.p_type != elf::pt_load || !(ph.p_flags & elf::pf_r) || ph.p_vaddr > tls->p_vaddr || ph.p_filesz > ph.p_memsz ) continue;
+      const auto offset = tls->p_vaddr - ph.p_vaddr;
+      if ( offset <= ph.p_filesz && tls->p_filesz <= ph.p_filesz - offset ) {
+        mapped = true;
         break;
       }
     }
+    if ( !mapped ) return false;
   }
+  out = { reinterpret_cast<const byte *>(address), tls->p_filesz, tls->p_memsz, tls->p_align };
+  return true;
+}
 
-  for ( u16 i = 0; i < eh->e_phnum; ++i ) {
-    const phdr_t *ph = micron::ptr_cast<const phdr_t *>(p + static_cast<usize>(i) * eh->e_phentsize);
-    if ( ph->p_type == elf::pt_tls ) {
-      out.image = reinterpret_cast<const byte *>(static_cast<u64>(ph->p_vaddr) + bias);
-      out.filesz = ph->p_filesz;
-      out.memsz = ph->p_memsz;
-      out.align = ph->p_align;
-      return out;
-    }
-  }
+inline __attribute__((always_inline)) tls_image
+find_tls_in_phdrs(unsigned long phdr_addr, unsigned long phent, unsigned long phnum) noexcept
+{
+  tls_image out{};
+  __tls_from_phdrs(phdr_addr, phent, phnum, out);
   return out;
+}
+
+inline __attribute__((always_inline)) tls_image
+__auxv_find_tls(const auxv_t *av) noexcept
+{
+  return find_tls_in_phdrs(__auxv_lookup(av, at_phdr), __auxv_lookup(av, at_phent), __auxv_lookup(av, at_phnum));
+}
+
+inline tls_image
+find_tls_from_ehdr(void) noexcept
+{
+  if ( !__ehdr_usable() ) return {};
+  const auto *eh = micron::ptr_cast<const ehdr_t *>(__ehdr_start);
+  return find_tls_in_phdrs(reinterpret_cast<uintptr_t>(eh) + eh->e_phoff, eh->e_phentsize, eh->e_phnum);
 }
 
 };      // namespace micron

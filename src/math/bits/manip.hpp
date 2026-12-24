@@ -87,6 +87,9 @@ template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 frexp(F x, int *e) noexcept
 {
+#if defined(__micron_arch_wasm_any)
+  return micron::wasm::math::frexp(x, e);
+#endif
   using T = ieee::traits<F>;
   using U = typename T::uint_type;
   U bits = ieee::to_bits(x);
@@ -121,6 +124,9 @@ template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 ldexp(F x, int n) noexcept
 {
+#if defined(__micron_arch_wasm_any)
+  return micron::wasm::math::scalbn(x, n);
+#endif
   using T = ieee::traits<F>;
   using U = typename T::uint_type;
   if ( x == F(0) || ieee::is_nan(x) || ieee::is_inf(x) ) return x;
@@ -135,10 +141,14 @@ ldexp(F x, int n) noexcept
     r = r * m;
     n -= chunk;
   }
+  // Keep the significand normal until the last multiply. If an
+  // intermediate product is subnormal, at least mant_bits + 2 more
+  // downward shifts remain, so even rounding up cannot change the result.
+  constexpr int down = T::exp_bias - 1 - (T::mant_bits + 1);
   while ( n < -chunk ) {
-    F m = ieee::from_bits<F>(U(T::exp_bias - chunk) << T::mant_bits);
+    F m = ieee::from_bits<F>(U(T::exp_bias - down) << T::mant_bits);
     r = r * m;
-    n += chunk;
+    n += down;
   }
   if ( n != 0 ) {
     F m = ieee::from_bits<F>(U(T::exp_bias + n) << T::mant_bits);

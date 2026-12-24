@@ -13,8 +13,7 @@
 namespace micron::math::graphs
 {
 
-struct null_visitor {
-};
+struct null_visitor { };
 
 template<micron::integral I> struct traversal_workspace {
   using vertex_descriptor = vertex_id<I>;

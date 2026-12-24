@@ -17,11 +17,7 @@ template<class T>
 void *
 voidify(const T *ptr)
 {
-  using erase_type = micron::remove_cv_t<decltype(ptr)>;
-  if ( ptr != nullptr )
-    return const_cast<void *>(static_cast<const void *>(static_cast<erase_type>(ptr)));
-  else
-    return (void *)nullptr;
+  return const_cast<void *>(static_cast<const volatile void *>(ptr));
 };
 
 // arbitrary regular pointer -> regular pointer
@@ -65,8 +61,8 @@ cast(P &&p) noexcept
   using src = micron::remove_reference_t<P>;
   if constexpr ( (micron::is_pointer_v<T> || micron::is_member_pointer_v<T>) && micron::is_null_pointer_v<src> )
     return static_cast<T>(nullptr);
-  else if constexpr ( micron::is_convertible_v<src, T> )
-    return static_cast<T>(p);      // value conv / cv-add / adjusted upcast
+  else if constexpr ( micron::is_convertible_v<P &&, T> )
+    return static_cast<T>(static_cast<P &&>(p));      // value conv / cv-add / adjusted upcast
   else if constexpr ( micron::is_pointer_v<T> && micron::is_pointer_v<src> )
     return micron::ptr_cast<T>(p);      // arbitrary ptr->ptr (const-strip, unrelated)
   else if constexpr ( micron::is_member_pointer_v<T> && micron::is_member_pointer_v<src> )
@@ -112,7 +108,10 @@ template<typename T>
 usize
 max_cast(T &&t)
 {
-  return static_cast<usize>(const_cast<micron::remove_const<T>::type>(t));
+  if constexpr ( micron::is_pointer_v<micron::remove_cvref_t<T>> )
+    return reinterpret_cast<usize>(t);
+  else
+    return static_cast<usize>(t);
 }
 
 template<typename P>
@@ -171,8 +170,8 @@ template<typename T>
 T *
 not_null(T *p)
 {
-  if ( p == nullptr ) {
-  }      // exc<except::memory_error>("not_null was nullptr");
+  if ( !p ) [[unlikely]]
+    __builtin_trap();
   return p;
 }
 };      // namespace micron

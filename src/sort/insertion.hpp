@@ -30,7 +30,7 @@ __insertion(T &arr, typename T::size_type start, typename T::size_type end, Cmp 
   for ( typename T::size_type i = start + 1; i < end; ++i ) {
     value_t key = arr[i];
     typename T::size_type j = i;
-    while ( j > 0 && comp(key, arr[j - 1]) ) {
+    while ( j > start && comp(key, arr[j - 1]) ) {
       arr[j] = arr[j - 1];
       --j;
     }

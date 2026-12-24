@@ -125,7 +125,7 @@ memmove128(T *dest, const T *src, const u64 count) noexcept
 
   if ( d < s || d >= s + bytes ) {
     const u64 n = bytes / 16;
-    for ( u64 i = 0; i < n; i++ ) __bits::__block_copy_16(d + i * 16, s + i * 16);
+    for ( u64 i = 0; i < n; i++ ) __bits::__block_move_16(d + i * 16, s + i * 16);
     const u64 rem = bytes % 16;
     if ( rem ) {
       for ( u64 i = 0; i < rem; i++ ) d[n * 16 + i] = s[n * 16 + i];

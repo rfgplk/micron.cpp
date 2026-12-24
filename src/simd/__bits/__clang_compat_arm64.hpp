@@ -22,9 +22,14 @@ template<typename V>
 [[gnu::always_inline]] static inline V
 __clang_arm_absdiff(V a, V b) noexcept
 {
+  if constexpr ( __is_floating_point(decltype(+a[0])) ) return __builtin_elementwise_abs(a - b);
   V out{};
   constexpr unsigned n = sizeof(V) / sizeof(a[0]);
-  for ( unsigned i = 0; i < n; ++i ) out[i] = a[i] < b[i] ? b[i] - a[i] : a[i] - b[i];
+  for ( unsigned i = 0; i < n; ++i ) {
+    // SABD compares signed lanes but the magnitude can span their entire unsigned range.
+    const auto x = static_cast<unsigned>(a[i]), y = static_cast<unsigned>(b[i]);
+    out[i] = a[i] < b[i] ? y - x : x - y;
+  }
   return out;
 }
 
@@ -115,10 +120,13 @@ template<typename V>
 [[gnu::always_inline]] static inline auto
 __clang_arm_reduce_add(V v) noexcept
 {
-  auto value = v[0];
-  constexpr unsigned n = sizeof(V) / sizeof(v[0]);
-  for ( unsigned i = 1; i < n; ++i ) value += v[i];
-  return value;
+  if constexpr ( __is_floating_point(decltype(+v[0])) ) {
+    if constexpr ( sizeof(v[0]) == 4 )
+      return __builtin_neon_vaddvq_f32(v);
+    else
+      return __builtin_neon_vaddvq_f64(v);
+  } else
+    return __builtin_reduce_add(v);
 }
 
 template<typename V>
@@ -196,8 +204,16 @@ __mc_arm_binary(__builtin_aarch64_fminv2df, __builtin_elementwise_min(a, b))
 __mc_arm_binary(__builtin_aarch64_fmaxv4sf, __builtin_elementwise_max(a, b))
 __mc_arm_binary(__builtin_aarch64_fmaxv2df, __builtin_elementwise_max(a, b))
 
-[[gnu::always_inline]] static inline __Int8x16_t
-__builtin_aarch64_uminv16qi(__Int8x16_t a, __Int8x16_t b) noexcept
+// NEON FMIN/FMAX propagate NaNs. Clang encodes 4xf32 and 2xf64 as 41 and 42.
+#define __mc_arm_fp_extrema(name, op, lanes)                                                                                               \
+  __mc_arm_binary(name, __builtin_bit_cast(V, op(__builtin_bit_cast(int8x16_t, a), __builtin_bit_cast(int8x16_t, b), lanes)))
+__mc_arm_fp_extrema(__builtin_aarch64_fmin_nanv4sf, __builtin_neon_vminq_v, 41)
+    __mc_arm_fp_extrema(__builtin_aarch64_fmin_nanv2df, __builtin_neon_vminq_v, 42)
+        __mc_arm_fp_extrema(__builtin_aarch64_fmax_nanv4sf, __builtin_neon_vmaxq_v, 41)
+            __mc_arm_fp_extrema(__builtin_aarch64_fmax_nanv2df, __builtin_neon_vmaxq_v, 42)
+#undef __mc_arm_fp_extrema
+
+                [[gnu::always_inline]] static inline __Int8x16_t __builtin_aarch64_uminv16qi(__Int8x16_t a, __Int8x16_t b) noexcept
 {
   return (__Int8x16_t)__builtin_elementwise_min((uint8x16_t)a, (uint8x16_t)b);
 }
@@ -444,16 +460,16 @@ __mc_arm_reduce(__builtin_aarch64_reduc_smin_scal_v4si, __clang_arm_reduce_min(v
 __mc_arm_reduce(__builtin_aarch64_reduc_umin_scal_v16qi_uu, __clang_arm_reduce_min(v))
 __mc_arm_reduce(__builtin_aarch64_reduc_umin_scal_v8hi_uu, __clang_arm_reduce_min(v))
 __mc_arm_reduce(__builtin_aarch64_reduc_umin_scal_v4si_uu, __clang_arm_reduce_min(v))
-__mc_arm_reduce(__builtin_aarch64_reduc_smin_nan_scal_v4sf, __clang_arm_reduce_min(v))
-__mc_arm_reduce(__builtin_aarch64_reduc_smin_nan_scal_v2df, __clang_arm_reduce_min(v))
+__mc_arm_reduce(__builtin_aarch64_reduc_smin_nan_scal_v4sf, __builtin_neon_vminvq_f32(v))
+__mc_arm_reduce(__builtin_aarch64_reduc_smin_nan_scal_v2df, __builtin_neon_vminvq_f64(v))
 __mc_arm_reduce(__builtin_aarch64_reduc_smax_scal_v16qi, __clang_arm_reduce_max(v))
 __mc_arm_reduce(__builtin_aarch64_reduc_smax_scal_v8hi, __clang_arm_reduce_max(v))
 __mc_arm_reduce(__builtin_aarch64_reduc_smax_scal_v4si, __clang_arm_reduce_max(v))
 __mc_arm_reduce(__builtin_aarch64_reduc_umax_scal_v16qi_uu, __clang_arm_reduce_max(v))
 __mc_arm_reduce(__builtin_aarch64_reduc_umax_scal_v8hi_uu, __clang_arm_reduce_max(v))
 __mc_arm_reduce(__builtin_aarch64_reduc_umax_scal_v4si_uu, __clang_arm_reduce_max(v))
-__mc_arm_reduce(__builtin_aarch64_reduc_smax_nan_scal_v4sf, __clang_arm_reduce_max(v))
-__mc_arm_reduce(__builtin_aarch64_reduc_smax_nan_scal_v2df, __clang_arm_reduce_max(v))
+__mc_arm_reduce(__builtin_aarch64_reduc_smax_nan_scal_v4sf, __builtin_neon_vmaxvq_f32(v))
+__mc_arm_reduce(__builtin_aarch64_reduc_smax_nan_scal_v2df, __builtin_neon_vmaxvq_f64(v))
 
 [[gnu::always_inline]] static inline int8x8_t
 __builtin_aarch64_sqmovnv8hi(int16x8_t v) noexcept

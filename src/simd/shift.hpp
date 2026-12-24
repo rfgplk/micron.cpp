@@ -2,9 +2,11 @@
 
 #include "../bits/__arch.hpp"
 
-// the scalar tier wins outright: MICRON_NO_SIMD, the generic arch tier, x86 below SSE2,
+// the native scalar tier handles MICRON_NO_SIMD, the generic arch tier, x86 below SSE2,
 // or ARM without NEON. see bits/__arch.hpp
-#if defined(__micron_simd_generic)
+#if defined(__micron_arch_wasm_any)
+#include "../bits/wasm/simd/shift.hpp"
+#elif defined(__micron_simd_generic)
 #include "arch/shift_generic.hpp"
 #elif defined(__micron_arm_neon) && defined(__micron_arch_arm64)
 #include "arch/shifts_arm64.hpp"

@@ -1,0 +1,8 @@
+# Allocator traits, edge cases and fuzzing.
+test tests/rigor/allocator_edge_cases.cpp -i . -i src -i tests -o bin/allocator/x64 --timeout 300
+test tests/fuzz/allocator_fuzz.cpp -i . -i src -i tests -o bin/allocator/x64 --timeout 300
+test tests/rigor/allocator_traits.cpp -i . -i src -i tests -o bin/allocator/x64 --timeout 300
+test tests/rigor/allocator_edge_cases.cpp --asan -i . -i src -i tests -o bin/allocator/asan --timeout 300
+test tests/fuzz/allocator_fuzz.cpp --asan -i . -i src -i tests -o bin/allocator/asan --timeout 300
+test tests/rigor/allocator_edge_cases.cpp --ubsan -i . -i src -i tests -o bin/allocator/ubsan --timeout 300
+test tests/fuzz/allocator_fuzz.cpp --ubsan -i . -i src -i tests -o bin/allocator/ubsan --timeout 300

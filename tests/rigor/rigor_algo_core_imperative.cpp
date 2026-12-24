@@ -28,6 +28,7 @@
 // end - 1.
 
 #include "../../src/algorithm/algorithm.hpp"
+#include "../../src/algorithm/filter.hpp"
 #include "../../src/algorithm/find.hpp"
 #include "../../src/array/bisect_array.hpp"
 #include "../../src/maps/heap_swiss.hpp"
@@ -107,9 +108,24 @@ main()
   }
   end_test_case();
 
-  // NOTE: fill(ptr, ptr, lambda) is ambiguous between the (const P&) value
-  // overload and the (Fn) generator overload — both match callable types.
-  // Use fill<Fn>(...) for compile-time generators instead.
+  test_case("callable fill and fill_n are unambiguous");
+  {
+    int a[8];
+    int calls = 0;
+    auto gen = [&] { return ++calls; };
+    micron::fill(a, a + 8, gen);
+    for ( int i = 0; i < 8; ++i ) require(a[i], i + 1);
+    require_true(micron::fill_n(a, 2, gen) == a + 2);
+    require(a[1], 10);
+    require(a[2], 3);
+    micron::vector<int> b(4);
+    micron::fill(b, gen);
+    require(b[0], 11);
+    micron::fill_n(b, 8, gen);
+    require(b[3], 18);
+    require(calls, 18);
+  }
+  end_test_case();
 
   test_case("fill<Fn>(ptr) compile-time function");
   {
@@ -154,8 +170,6 @@ main()
     });
   }
   end_test_case();
-
-  // (fill(container, lambda) skipped — same overload ambiguity)
 
   // NOTE: the mask here used to be `& 0xff`, which is precisely the range in which a fill value
   // truncated to a byte is indistinguishable from a correct one. fill() did truncate -- it handed
@@ -1178,23 +1192,24 @@ main()
   }
   end_test_case();
 
-  // The f64 Neumaier lanes saturate at 1.79e308; the declared return type does not. Every check
-  // here compares BITS: duck's default -Ofast carries -ffinite-math-only, under which `x == 100.0`
-  // is true for a NaN x -- which is exactly the value the unfixed code produced, so a plain
-  // equality would have called the defect a pass (verified).
-  test_case("sum(floating) does not overflow the f64 lanes");
+  // Compare bits so finite-math assumptions cannot turn a NaN into a pass.
+  test_case("floating reductions preserve finite means when a lane overflows");
   {
-    // 100 * 1e307 = 1e309: outside f64 entirely, and each lane reaches 2.5e308 on the way
     micron::vector<f64> v(100, 1e307);
-    const f64 got = static_cast<f64>(micron::sum(v) / static_cast<f128>(1e307));
-    require(__builtin_bit_cast(u64, got), __builtin_bit_cast(u64, 100.0));
-
-    // two elements, one lane, one add -- the shortest overflow there is
-    micron::vector<f64> w;
-    w.push_back(1e308);
-    w.push_back(1e308);
-    const f64 two = static_cast<f64>(micron::sum(w) / static_cast<f128>(1e308));
-    require(__builtin_bit_cast(u64, two), __builtin_bit_cast(u64, 2.0));
+    micron::vector<f64> w{ 1e308, 1e308 };
+    if constexpr ( sizeof(f128) > sizeof(f64) ) {
+      const f64 got = static_cast<f64>(micron::sum(v) / static_cast<f128>(1e307));
+      require(__builtin_bit_cast(u64, got), __builtin_bit_cast(u64, 100.0));
+      const f64 two = static_cast<f64>(micron::sum(w) / static_cast<f128>(1e308));
+      require(__builtin_bit_cast(u64, two), __builtin_bit_cast(u64, 2.0));
+    } else {
+      constexpr u64 infinity = 0x7ff0000000000000ull;
+      require(__builtin_bit_cast(u64, static_cast<f64>(micron::sum(v))), infinity);
+      require(__builtin_bit_cast(u64, static_cast<f64>(micron::sum(w))), infinity);
+    }
+    require(__builtin_bit_cast(u64, micron::mean<f64>(w)), __builtin_bit_cast(u64, 1e308));
+    w.push_back(-1e308);
+    require(__builtin_bit_cast(u64, static_cast<f64>(micron::sum(w))), __builtin_bit_cast(u64, 1e308));
 
     // and the compensation the lanes exist for is still live
     micron::vector<f64> u;
@@ -1254,6 +1269,54 @@ main()
     micron::fill(v, 7);
     require(micron::count(v, 7), umax_t(50));
     require(micron::count(v, 0), umax_t(0));
+  }
+  end_test_case();
+
+  test_case("compile-time generic value callbacks");
+  {
+    micron::vector<int> a{ 1, 2, 3 };
+    micron::transform<[](auto x) { return x * x; }>(a);
+    require(a[2], 9);
+    auto selected = micron::where<[](auto x) { return (x > 1); }>(a);
+    require_true(selected.size() == 2 && selected[0] == 4 && selected[1] == 9);
+    auto reverse = micron::reverse_copy<[](auto x) { return x < 5; }>(a);
+    require_true(reverse.size() == 2 && reverse[0] == 4 && reverse[1] == 1);
+    micron::reverse<[](auto x, auto y) { return x < y; }>(a);
+    require(a[0], 9);
+  }
+  end_test_case();
+
+  test_case("container transforms and bounded filtering respect the shortest range");
+  {
+    micron::vector<int> a{ 2, 4, 6, 8 }, b{ 3, 5 }, dst{ -1, -1, -1 };
+    micron::transform(a, b, dst, [](auto x, auto y) { return x * y; });
+    require(dst[0], 6);
+    require(dst[1], 20);
+    require(dst[2], -1);
+    micron::reverse_copy(a, dst);
+    require(dst[0], 8);
+    require(dst[2], 4);
+    micron::transform(a, a, dst, [](auto x, auto y) { return x + y; });
+    require(dst[2], 12);
+    require_true(micron::filter(a, [](int x) { return x > 0; }, dst, 7) == dst.end());
+    require_true(micron::prune(a, [](const int *x) { return *x > 0; }, dst, 7) == a.begin() + 3);
+    require(dst[0], 2);
+    require(dst[2], 6);
+  }
+  end_test_case();
+
+  test_case("signed means and integer means at the limits");
+  {
+    constexpr i64 high = 0x7fffffffffffffffLL;
+    constexpr i64 low = -high - 1;
+    require_true(micron::mean(micron::vector<int>{ -7, 1, -3 }) == -3.);
+    require_true(micron::mean(micron::vector<i64>{ low, high }) == -0.5);
+    require_true(micron::mean(micron::vector<i64>{ low, low }) == -0x1p63);
+    require_true(micron::mean(micron::vector<u64>{ ~u64(0), ~u64(0) }) == 0x1p64);
+    require_true(micron::mean(micron::vector<i64>{ high, high, low, low }) == -0.5);
+    require_true(micron::mean<int>(micron::vector<int>{ 0x7fffffff, 0x7fffffff }) == 0x7fffffff);
+    require_true(micron::mean<u64>(micron::vector<u64>{ ~u64(0), ~u64(0), ~u64(0) - 1 }) == ~u64(0) - 1);
+    require_true(micron::mean<i64>(micron::vector<i64>{ low, low, low + 1 }) == low + 1);
   }
   end_test_case();
 

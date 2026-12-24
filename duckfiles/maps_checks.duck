@@ -1,0 +1,11 @@
+# All maps, including the alias defaults, duplicate policy and snapshot lifetime.
+test tests/rigor/maps_defaults.cpp --clang --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/maps-checks/hosted
+test tests/rigor/maps_defaults.cpp --clang --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start -o bin/maps-checks/x86
+test tests/rigor/maps_defaults.cpp --clang --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start --i386 -o bin/maps-checks/i386
+test tests/rigor/maps_defaults.cpp --clang --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start --arm -o bin/maps-checks/arm
+test tests/rigor/maps_defaults.cpp --clang --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -k --start ./start --arm64 -o bin/maps-checks/arm64
+# Rollback tests deliberately throw. Enable the exception runtime in the freestanding cell.
+test tests/rigor/maps_lifetime.cpp --clang --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -ke --start ./start -o bin/maps-checks/eh
+test tests/rigor/maps_lifetime.cpp --gcc --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --isa base --def MICRON_NO_SIMD -o bin/maps-checks/scalar
+test tests/rigor/maps_lifetime.cpp --clang --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --asan --ubsan -o bin/maps-checks/san
+test tests/rigor/maps_defaults.cpp --clang --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --asan --ubsan -o bin/maps-checks/san

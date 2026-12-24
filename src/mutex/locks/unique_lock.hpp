@@ -5,6 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../locks.hpp"
+#include "__guard.hpp"
+
 #include "../../atomic/atomic.hpp"
 #include "../../sync/yield.hpp"
 
@@ -26,8 +29,7 @@ template<lock_starts S, is_mutex M = mutex> class unique_lock
 public:
   ~unique_lock()
   {
-    if ( rptr )
-      if ( mtx ) (mtx->*rptr)();
+    if ( mtx && rptr ) __impl::__guard_release(*mtx, rptr);
   }
 
   unique_lock(M *m)
@@ -75,8 +77,8 @@ public:
   unique_lock &
   operator=(unique_lock &&o)
   {
-    if ( this == &o ) return *this;         // self-move must not discard our own lock
-    if ( rptr && mtx ) (mtx->*rptr)();      // release the lock we currently hold before taking over o's
+    if ( this == &o ) return *this;                              // self-move must not discard our own lock
+    if ( rptr && mtx ) __impl::__guard_release(*mtx, rptr);      // release the lock we currently hold before taking over o's
     mtx = o.mtx;
     rptr = o.rptr;
     o.mtx = nullptr;
@@ -108,7 +110,7 @@ public:
   unlock()
   {
     __verify();
-    if ( rptr ) (mtx->*rptr)();
+    if ( rptr ) __impl::__guard_release(*mtx, rptr);
     rptr = nullptr;
   }
 

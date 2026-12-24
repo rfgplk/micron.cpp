@@ -9,6 +9,7 @@
 #include "../concepts.hpp"
 #include "../memory/actions.hpp"
 #include "../memory/addr.hpp"
+#include "../memory/allocation/__internal.hpp"
 #include "../memory/allocation/resources.hpp"
 #include "../memory/allocation/__internal.hpp"
 #include "../memory/memory.hpp"
@@ -101,10 +102,10 @@ class immutable_map
   __alloc_node()
   {
     if constexpr ( alignof(__node) <= micron::__native_alignment ) {
-      return micron::__alloc(sizeof(__node));
+      return micron::ptr_cast<byte *>(micron::__alloc(sizeof(__node)));
     } else {
       constexpr usize bytes = (sizeof(__node) + alignof(__node) - 1) & ~(alignof(__node) - 1);
-      return reinterpret_cast<byte *>(micron::__alloc_aligned(alignof(__node), bytes));
+      return micron::ptr_cast<byte *>(micron::__alloc_aligned(alignof(__node), bytes));
     }
   }
 
@@ -204,21 +205,23 @@ class immutable_map
     __node *stack[__stack_cap];
     usize depth = 0;
 
-    while ( n ) [[likely]] {
-      if ( !__release_ref(n) ) [[likely]]
-        break;
-      __node *l = n->left();
-      __node *r = n->right;
-      __dealloc_node(n);
-      if ( l ) {
-        if ( depth < __stack_cap ) [[likely]]
-          stack[depth++] = l;
-        else
-          __release_subtree(l);      // overflow
+    for ( ;; ) {
+      if ( n && __release_ref(n) ) {
+        __node *l = n->left();
+        __node *r = n->right;
+        __dealloc_node(n);
+        if ( l ) {
+          if ( depth < __stack_cap ) [[likely]]
+            stack[depth++] = l;
+          else
+            __release_subtree(l);
+        }
+        n = r;
+      } else {
+        if ( !depth ) return;
+        n = stack[--depth];
       }
-      n = r;
     }
-    while ( depth > 0 ) __release_subtree(stack[--depth]);
   }
 
   // fast path
@@ -235,6 +238,27 @@ class immutable_map
     if ( l ) __release_subtree(l);
     if ( r ) __release_subtree(r);
   }
+
+  // Rotations and color changes consume their input reference. Keep it
+  // owned while key/value construction or recursive path copying can throw.
+  struct __node_guard {
+    __node *ptr;
+
+    explicit __node_guard(__node *n) noexcept : ptr(n) { }
+
+    __node_guard(const __node_guard &) = delete;
+    __node_guard &operator=(const __node_guard &) = delete;
+
+    ~__node_guard() { __release(ptr); }
+
+    __node *
+    take() noexcept
+    {
+      __node *n = ptr;
+      ptr = nullptr;
+      return n;
+    }
+  };
 
   static inline __node *
   __copy_node(const __node *h)
@@ -289,6 +313,7 @@ class immutable_map
     }
 
     // x shared
+    __node_guard owner(h);
     K xk = x->key;
     V xv = x->value;
     bool h_color = h->red();
@@ -300,7 +325,7 @@ class immutable_map
     h->right = xl;
     h->set_red(true);
 
-    return __make_node(micron::move(xk), micron::move(xv), h, xr, h_color);
+    return __make_node(micron::move(xk), micron::move(xv), owner.take(), xr, h_color);
   }
 
   static inline __node *
@@ -317,6 +342,7 @@ class immutable_map
       return x;
     }
 
+    __node_guard owner(h);
     K xk = x->key;
     V xv = x->value;
     bool h_color = h->red();
@@ -328,12 +354,13 @@ class immutable_map
     h->set_left(xr);
     h->set_red(true);
 
-    return __make_node(micron::move(xk), micron::move(xv), xl, h, h_color);
+    return __make_node(micron::move(xk), micron::move(xv), xl, owner.take(), h_color);
   }
 
   static inline __node *
   __flip_colors(__node *h)
   {
+    __node_guard owner(h);
     h->set_red(!h->red());
 
     if ( __node *l = h->left() ) [[likely]] {
@@ -356,7 +383,7 @@ class immutable_map
       }
     }
 
-    return h;
+    return owner.take();
   }
 
   static inline __node *
@@ -376,8 +403,11 @@ class immutable_map
   {
     h = __flip_colors(h);
     if ( h->right && __is_red(h->right->left()) ) [[unlikely]] {
-      h->right = __rotate_right(h->right);
-      h = __rotate_left(h);
+      __node_guard owner(h);
+      __node *right = h->right;
+      h->right = nullptr;
+      h->right = __rotate_right(right);
+      h = __rotate_left(owner.take());
       h = __flip_colors(h);
     }
     return h;
@@ -479,11 +509,12 @@ class immutable_map
     if ( !__is_red(n->left()) && n->left() && !__is_red(n->left()->left()) ) [[unlikely]]
       n = __move_red_left(n);
 
+    __node_guard owner(n);
     __node *old_left = n->left();
     n->set_left(__erase_min_impl(old_left));
     __release(old_left);
 
-    return __fixup(n);
+    return __fixup(owner.take());
   }
 
   static __node *
@@ -494,40 +525,40 @@ class immutable_map
       return nullptr;
     }
 
-    __node *n = __acquire_mutable(h);
+    __node_guard owner(__acquire_mutable(h));
+    __node *&n = owner.ptr;
     const bool less = k < n->key;
 
     if ( less ) {
       if ( !n->left() ) [[unlikely]] {
         erased = false;
-        return n;
+        return owner.take();
       }
 
       if ( !__is_red(n->left()) && n->left() && !__is_red(n->left()->left()) ) [[unlikely]]
-        n = __move_red_left(n);
+        n = __move_red_left(owner.take());
 
       __node *old_left = n->left();
       n->set_left(__erase_impl(old_left, k, erased));
       __release(old_left);
     } else {
       if ( __is_red(n->left()) ) [[unlikely]]
-        n = __rotate_right(n);
+        n = __rotate_right(owner.take());
 
       const bool equal = !less && !(n->key < k);
 
       if ( equal && !n->right ) [[unlikely]] {
         erased = true;
-        __release(n);
         return nullptr;
       }
 
       if ( !n->right ) [[unlikely]] {
         erased = false;
-        return __fixup(n);
+        return __fixup(owner.take());
       }
 
       if ( !__is_red(n->right) && n->right && !__is_red(n->right->left()) ) [[unlikely]]
-        n = __move_red_right(n);
+        n = __move_red_right(owner.take());
 
       if ( equal ) [[unlikely]] {
         const __node *m = __find_min(n->right);
@@ -547,20 +578,26 @@ class immutable_map
       }
     }
 
-    return __fixup(n);
+    return __fixup(owner.take());
   }
 
   static inline const __node *
   __find_impl(const __node *h, const K &k)
   {
     while ( h ) [[likely]] {
-      const bool less = k < h->key;
-      if ( less )
-        h = h->left();
-      else if ( h->key < k )
-        h = h->right;
-      else
-        return h;
+      if constexpr ( micron::is_integral_v<K> ) {
+        if ( k == h->key ) return h;
+        const uintptr_t left = uintptr_t(0) - uintptr_t(k < h->key);
+        const uintptr_t next = (h->__packed_left & left) | (reinterpret_cast<uintptr_t>(h->right) & ~left);
+        h = reinterpret_cast<const __node *>(next & ~uintptr_t(1));
+      } else {
+        if ( k < h->key )
+          h = h->left();
+        else if ( h->key < k )
+          h = h->right;
+        else
+          return h;
+      }
     }
     return nullptr;
   }
@@ -668,9 +705,8 @@ public:
     if ( !__root ) [[unlikely]]
       return immutable_map();
     bool erased = false;
-    __retain(__root);
+    __node_guard pin(__retain(__root));
     __node *nr = __ensure_black_root(__erase_impl(__root, k, erased));
-    __release(__root);
     return immutable_map(nr, erased ? __length - 1 : __length);
   }
 

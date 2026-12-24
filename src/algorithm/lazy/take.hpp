@@ -32,8 +32,7 @@ public:
   static constexpr usize __static_size = no_static_size;
   static constexpr bool __is_materializing = false;
 
-  struct sentinel {
-  };
+  struct sentinel { };
 
   class counting_it
   {
@@ -97,6 +96,9 @@ public:
     if constexpr ( kind_of<V> == size_kind::exact ) {
       const usize __s = static_cast<usize>(micron::ranges::size(__base));
       return __n < __s ? __n : __s;
+    } else if constexpr ( kind_of<V> == size_kind::bounded ) {
+      const auto hint = micron::ranges::reserve_hint(__base);
+      return __n < hint ? __n : hint;
     } else {
       return __n;
     }
@@ -107,8 +109,12 @@ public:
   {
     if constexpr ( __collapses )
       return micron::ranges::begin(__base);
-    else
+    else {
+      if constexpr ( micron::is_default_constructible_v<counting_it> ) {
+        if ( !__n ) return counting_it{};
+      }
       return counting_it{ micron::ranges::begin(__base), micron::ranges::end(__base), __n };
+    }
   }
 
   constexpr auto
@@ -246,8 +252,7 @@ public:
   static constexpr usize __static_size = no_static_size;
   static constexpr bool __is_materializing = false;
 
-  struct sentinel {
-  };
+  struct sentinel { };
 
   class iterator
   {
@@ -415,8 +420,7 @@ public:
   static constexpr usize __static_size = no_static_size;
   static constexpr bool __is_materializing = false;
 
-  struct sentinel {
-  };
+  struct sentinel { };
 
   class iterator
   {

@@ -27,6 +27,56 @@ template<typename C> auto __elem_deduce(C &c) -> micron::remove_reference_t<decl
 
 template<typename C> using elem_t = decltype(__elem_deduce(micron::declval<C &>()));
 
+template<typename D, typename S>
+constexpr bool
+same_storage(D &dest, S &src) noexcept
+{
+  if constexpr ( requires {
+                   dest.data();
+                   src.data();
+                 } )
+    return static_cast<const void *>(dest.data()) == static_cast<const void *>(src.data());
+  else
+    return static_cast<const void *>(__builtin_addressof(dest)) == static_cast<const void *>(__builtin_addressof(src));
+}
+
+// A range continues to own its moved-from elements. Only the raw relocation
+// overloads end source lifetimes.
+template<bool Move, typename D, typename S>
+inline void
+construct_range(D &dest, S &src)
+{
+  if ( same_storage(dest, src) ) return;
+  using T = elem_t<D>;
+  auto out = dest.begin();
+  const auto last = dest.end();
+  auto in = src.begin();
+  const auto end = src.end();
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+  try {
+#endif
+    for ( ; out != last && in != end; ++out, ++in ) {
+      if constexpr ( Move )
+        new (__builtin_addressof(*out)) T(micron::move(*in));
+      else
+        new (__builtin_addressof(*out)) T(*in);
+    }
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+  } catch ( ... ) {
+    for ( auto it = dest.begin(); it != out; ++it ) micron::destroy_at(__builtin_addressof(*it));
+    throw;
+  }
+#endif
+}
+
+template<typename D, typename S>
+constexpr usize
+count(D &dest, S &src) noexcept
+{
+  if ( same_storage(dest, src) ) return 0;
+  return micron::min<usize>(dest.size(), src.size());
+}
+
 };      // namespace __impl_fresh
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -65,14 +115,14 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_shallow_copy(D &dest, const S &src) noexcept
 {
-  __impl_container::shallow_copy(dest.data(), src.data(), src.size());
+  __impl_container::shallow_copy(dest.data(), src.data(), __impl_fresh::count(dest, src));
 }
 
 template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_shallow_copy(D &dest, S &src) noexcept
 {
-  __impl_container::shallow_copy(dest.data(), src.data(), src.size());
+  __impl_container::shallow_copy(dest.data(), src.data(), __impl_fresh::count(dest, src));
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -111,20 +161,14 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_deep_copy(D &dest, const S &src)
 {
-  auto dit = dest.begin();
-  auto sit = src.cbegin();
-  using T = __impl_fresh::elem_t<D>;
-  for ( ; dit != dest.end() && sit != src.cend(); ++dit, ++sit ) new (micron::addr(*dit)) T(*sit);
+  __impl_fresh::construct_range<false>(dest, src);
 }
 
 template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_deep_copy(D &dest, S &src)
 {
-  auto dit = dest.begin();
-  auto sit = src.begin();
-  using T = __impl_fresh::elem_t<D>;
-  for ( ; dit != dest.end() && sit != src.end(); ++dit, ++sit ) new (micron::addr(*dit)) T(*sit);
+  __impl_fresh::construct_range<false>(dest, src);
 }
 
 template<is_iterable D, is_iterable S>
@@ -132,10 +176,7 @@ template<is_iterable D, is_iterable S>
 inline void
 fresh_deep_copy(D &dest, S &src)
 {
-  auto dit = dest.begin();
-  auto sit = src.begin();
-  using T = __impl_fresh::elem_t<D>;
-  for ( ; dit != dest.end() && sit != src.end(); ++dit, ++sit ) new (micron::addr(*dit)) T(*sit);
+  __impl_fresh::construct_range<false>(dest, src);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -174,6 +215,7 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_deep_copy_assign(D &dest, const S &src)
 {
+  if ( __impl_fresh::same_storage(dest, src) ) return;
   auto dit = dest.begin();
   auto sit = src.cbegin();
   for ( ; dit != dest.end() && sit != src.cend(); ++dit, ++sit ) *dit = *sit;
@@ -183,6 +225,7 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_deep_copy_assign(D &dest, S &src)
 {
+  if ( __impl_fresh::same_storage(dest, src) ) return;
   auto dit = dest.begin();
   auto sit = src.begin();
   for ( ; dit != dest.end() && sit != src.end(); ++dit, ++sit ) *dit = *sit;
@@ -193,6 +236,7 @@ template<is_iterable D, is_iterable S>
 inline void
 fresh_deep_copy_assign(D &dest, S &src)
 {
+  if ( __impl_fresh::same_storage(dest, src) ) return;
   auto dit = dest.begin();
   auto sit = src.begin();
   for ( ; dit != dest.end() && sit != src.end(); ++dit, ++sit ) *dit = *sit;
@@ -220,7 +264,7 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_shallow_move(D &dest, S &src)
 {
-  __impl_container::shallow_move(dest.data(), src.data(), src.size());
+  __impl_container::shallow_move(dest.data(), src.data(), __impl_fresh::count(dest, src));
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -245,13 +289,7 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_deep_move(D &dest, S &src)
 {
-  auto dit = dest.begin();
-  auto sit = src.begin();
-  using T = __impl_fresh::elem_t<D>;
-  for ( ; dit != dest.end() && sit != src.end(); ++dit, ++sit ) {
-    new (micron::addr(*dit)) T(micron::move(*sit));
-    sit->~T();
-  }
+  __impl_fresh::construct_range<true>(dest, src);
 }
 
 template<is_iterable D, is_iterable S>
@@ -259,13 +297,7 @@ template<is_iterable D, is_iterable S>
 inline void
 fresh_deep_move(D &dest, S &src)
 {
-  auto dit = dest.begin();
-  auto sit = src.begin();
-  using T = __impl_fresh::elem_t<D>;
-  for ( ; dit != dest.end() && sit != src.end(); ++dit, ++sit ) {
-    new (micron::addr(*dit)) T(micron::move(*sit));
-    sit->~T();
-  }
+  __impl_fresh::construct_range<true>(dest, src);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -290,6 +322,7 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_deep_move_assign(D &dest, S &src)
 {
+  if ( __impl_fresh::same_storage(dest, src) ) return;
   auto dit = dest.begin();
   auto sit = src.begin();
   for ( ; dit != dest.end() && sit != src.end(); ++dit, ++sit ) *dit = micron::move(*sit);
@@ -300,6 +333,7 @@ template<is_iterable D, is_iterable S>
 inline void
 fresh_deep_move_assign(D &dest, S &src)
 {
+  if ( __impl_fresh::same_storage(dest, src) ) return;
   auto dit = dest.begin();
   auto sit = src.begin();
   for ( ; dit != dest.end() && sit != src.end(); ++dit, ++sit ) *dit = micron::move(*sit);
@@ -340,14 +374,14 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_copy(D &dest, const S &src)
 {
-  __impl_container::copy(dest.data(), src.data(), src.size());
+  __impl_container::copy(dest.data(), src.data(), __impl_fresh::count(dest, src));
 }
 
 template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_copy(D &dest, S &src)
 {
-  __impl_container::copy(dest.data(), src.data(), src.size());
+  __impl_container::copy(dest.data(), src.data(), __impl_fresh::count(dest, src));
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -385,14 +419,14 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_copy_assign(D &dest, const S &src)
 {
-  __impl_container::copy_assign(dest.data(), src.data(), src.size());
+  __impl_container::copy_assign(dest.data(), src.data(), __impl_fresh::count(dest, src));
 }
 
 template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_copy_assign(D &dest, S &src)
 {
-  __impl_container::copy_assign(dest.data(), src.data(), src.size());
+  __impl_container::copy_assign(dest.data(), src.data(), __impl_fresh::count(dest, src));
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -416,7 +450,10 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_move(D &dest, S &src)
 {
-  __impl_container::move(dest.data(), src.data(), src.size());
+  if constexpr ( micron::is_trivially_copyable_v<__impl_fresh::elem_t<D>> )
+    __impl_container::move(dest.data(), src.data(), __impl_fresh::count(dest, src));
+  else
+    __impl_fresh::construct_range<true>(dest, src);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -440,7 +477,7 @@ template<is_iterable_container D, is_iterable_container S>
 inline void
 fresh_move_assign(D &dest, S &src)
 {
-  __impl_container::move_assign(dest.data(), src.data(), src.size());
+  __impl_container::move_assign(dest.data(), src.data(), __impl_fresh::count(dest, src));
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

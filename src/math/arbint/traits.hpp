@@ -18,11 +18,9 @@ namespace math
 namespace __arb
 {
 
-template<class T> struct is_arbuint: micron::false_type {
-};
+template<class T> struct is_arbuint: micron::false_type { };
 
-template<usize B, arb_solver S, class A> struct is_arbuint<arbuint<B, S, A>>: micron::true_type {
-};
+template<usize B, arb_solver S, class A> struct is_arbuint<arbuint<B, S, A>>: micron::true_type { };
 
 template<class T> inline constexpr bool is_arbuint_v = is_arbuint<T>::value;
 

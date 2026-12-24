@@ -17,7 +17,7 @@ namespace micron
 template<typename T>
   requires(!micron::is_null_pointer_v<T>)
 T *
-memchr(const T &restrict src, byte c, u64 n) noexcept
+memchr(const T *restrict src, byte c, u64 n) noexcept
 {
   if ( src == nullptr ) return nullptr;
   if constexpr ( sizeof(T) == 1 ) {
@@ -40,28 +40,11 @@ memchr(const T &restrict src, byte c, u64 n) noexcept
 }
 
 template<typename T>
-  requires(!micron::is_null_pointer_v<T>)
+  requires(!micron::is_null_pointer_v<T> && !micron::is_array_v<T> && !micron::is_pointer_v<T>)
 T *
-memchr(const T *restrict src, byte c, u64 n) noexcept
+memchr(const T &restrict src, byte c, u64 n) noexcept
 {
-  if ( src == nullptr ) return nullptr;
-  if constexpr ( sizeof(T) == 1 ) {
-    const u64 bytes = n;
-    if ( bytes < __simd_dispatch_threshold ) {
-      for ( u64 i = 0; i < bytes; i++ )
-        if ( src[i] == static_cast<T>(c) ) return const_cast<T *>(src + i);
-      return nullptr;
-    }
-#if defined(__micron_x86_avx2)
-    return simd::memchr256<T>(src, c, n);
-#else
-    return simd::memchr128<T>(src, c, n);
-#endif
-  } else {
-    for ( u64 i = 0; i < n; i++ )
-      if ( src[i] == c ) return const_cast<T *>(src + i);
-    return nullptr;
-  }
+  return micron::memchr<T>(__builtin_addressof(src), c, n);
 }
 
 // %%%%%%%%%%%%%%%%%%%%

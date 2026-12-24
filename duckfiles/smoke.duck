@@ -1,0 +1,2 @@
+# Short hosted checks. Duck grades exit 1 as a pass and exit 6 as a failed assertion.
+test tests/smoke/ --std c++23 -O2 --no-lto -i . -i src -i tests --timeout 60 -o bin/smoke

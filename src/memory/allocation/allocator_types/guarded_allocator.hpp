@@ -50,8 +50,7 @@ public:
     const usize data_len = allocation_round_up_or_throw(capacity, page_size);
     const usize guards = allocation_multiply_or_throw(page_size, 2);
     const usize mapping_len = allocation_add_or_throw(data_len, guards);
-    addr_t *base = micron::mmap(nullptr, mapping_len, prot_none, map_private | map_anonymous, -1, 0);
-    if ( micron::mmap_failed(base) ) exc<except::memory_error>("allocator_guarded: mmap failed");
+    addr_t *base = micron::ptr_cast<addr_t *>(__map_region(mapping_len, alignment, prot_none, 0).ptr);
 
     addr_t *data = micron::ptr_cast<addr_t *>(reinterpret_cast<byte *>(base) + page_size);
     addr_t *trailing = micron::ptr_cast<addr_t *>(reinterpret_cast<byte *>(data) + data_len);
@@ -97,10 +96,11 @@ public:
   {
     if ( memory.ptr == nullptr ) return;
     const uintptr_t ptr = reinterpret_cast<uintptr_t>(memory.ptr);
-    const uintptr_t data_page = ptr & ~(static_cast<uintptr_t>(page_size) - 1);
-    const uintptr_t base = data_page - page_size;
-    const uintptr_t trailing = ptr + memory.len;
-    const usize mapping_len = static_cast<usize>(trailing - base) + page_size;
+    // Recover the mapping from the exact trailing guard address, even on smaller kernel pages.
+    usize data_len;
+    if ( !allocation_checked_round_up(memory.len, page_size, data_len) ) return;
+    const uintptr_t base = ptr + memory.len - data_len - page_size;
+    const usize mapping_len = data_len + 2 * page_size;
     (void)abc::unregister_external(memory.ptr, memory.len);
     micron::munmap(reinterpret_cast<addr_t *>(base), mapping_len);
   }

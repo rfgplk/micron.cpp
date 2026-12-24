@@ -13,7 +13,9 @@
 #include "../types.hpp"
 
 // WARNING: USED IS NOT OPTIONAL HERE WEAK ALONE ISN'T ENOUGH
+#ifndef __mc_libgcc_sym
 #define __mc_libgcc_sym __attribute__((weak, used, retain))
+#endif
 
 #if !defined(__x86_64__) && !defined(__aarch64__)
 
@@ -228,19 +230,18 @@ __popcountdi2(unsigned long long v) noexcept
 }
 
 #if defined(__SIZEOF_INT128__)
-__micron_diagnostic_push
-__micron_diagnostic_ignored("-Wpedantic")
-extern "C" __mc_libgcc_sym __micron_optimize_no_tree_loop_distribute unsigned __int128
-__udivti3(unsigned __int128 n, unsigned __int128 d) noexcept
+__micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") extern "C" __mc_libgcc_sym __micron_optimize_no_tree_loop_distribute
+    unsigned __int128 __udivti3(unsigned __int128 n, unsigned __int128 d) noexcept
 {
   if ( d == 0 ) __builtin_trap();
   unsigned __int128 q = 0;
   unsigned __int128 r = 0;
   for ( int i = 0; i < 128; ++i ) {
+    const bool carry = (r >> 127) != 0;
     r = (r << 1) | static_cast<unsigned __int128>(n >> 127);
     n <<= 1;
     q <<= 1;
-    if ( r >= d ) {
+    if ( carry || r >= d ) {
       r -= d;
       q |= 1;
     }
@@ -254,11 +255,109 @@ __umodti3(unsigned __int128 n, unsigned __int128 d) noexcept
   if ( d == 0 ) __builtin_trap();
   unsigned __int128 r = 0;
   for ( int i = 0; i < 128; ++i ) {
+    const bool carry = (r >> 127) != 0;
     r = (r << 1) | static_cast<unsigned __int128>(n >> 127);
     n <<= 1;
-    if ( r >= d ) r -= d;
+    if ( carry || r >= d ) r -= d;
   }
   return r;
+}
+
+extern "C" __mc_libgcc_sym __int128
+__divti3(__int128 n, __int128 d) noexcept
+{
+  const auto un = static_cast<unsigned __int128>(n);
+  const auto ud = static_cast<unsigned __int128>(d);
+  const auto q = __udivti3(n < 0 ? 0 - un : un, d < 0 ? 0 - ud : ud);
+  return static_cast<__int128>((n < 0) != (d < 0) ? 0 - q : q);
+}
+
+extern "C" __mc_libgcc_sym __int128
+__modti3(__int128 n, __int128 d) noexcept
+{
+  const auto un = static_cast<unsigned __int128>(n);
+  const auto ud = static_cast<unsigned __int128>(d);
+  const auto r = __umodti3(n < 0 ? 0 - un : un, d < 0 ? 0 - ud : ud);
+  return static_cast<__int128>(n < 0 ? 0 - r : r);
+}
+
+// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+// TI-MODE SHIFTS. A VARIABLE-DISTANCE SHIFT OF AN __int128 *IS* THE LIBCALL BEING DEFINED HERE, so
+// writing these as `u << b` makes each one call itself. The constant distances above (`<< 1`,
+// `>> 127`) are fine -- those expand inline -- but a runtime distance does not, which is why these
+// split into 64-bit halves where the shift is a native instruction.
+//
+// __gcc_fp128_syms.hpp needs __lshrti3 for its own normalisation shifts, so without this an aarch64
+// freestanding link fails at the very header that exists to keep it linking. The other two are the
+// rest of the family: a sibling missing from a ladder is how that gap arrived in the first place.
+// The shift count is `int` -- libgcc2.h's shift_count_type, which aarch64 does not override.
+// Wasm lowering can speculate a range-guarded i128 shift before discarding its poison result.
+// Keep these compiler helpers total there; source-level shift checks still precede their calls.
+extern "C" __mc_libgcc_sym __int128
+__ashlti3(__int128 u, int b) noexcept
+{
+#if defined(__micron_arch_wasm32)
+  b = static_cast<unsigned>(b) & 127u;
+#endif
+  if ( b == 0 ) return u;
+  const unsigned __int128 uu = static_cast<unsigned __int128>(u);
+  const unsigned long long lo = static_cast<unsigned long long>(uu);
+  const unsigned long long hi = static_cast<unsigned long long>(uu >> 64);
+  const int bm = 64 - b;
+  unsigned long long rlo, rhi;
+  if ( bm <= 0 ) {
+    rlo = 0;
+    rhi = lo << (-bm);
+  } else {
+    rlo = lo << b;
+    rhi = (hi << b) | (lo >> bm);
+  }
+  return static_cast<__int128>((static_cast<unsigned __int128>(rhi) << 64) | rlo);
+}
+
+extern "C" __mc_libgcc_sym __int128
+__lshrti3(__int128 u, int b) noexcept
+{
+#if defined(__micron_arch_wasm32)
+  b = static_cast<unsigned>(b) & 127u;
+#endif
+  if ( b == 0 ) return u;
+  const unsigned __int128 uu = static_cast<unsigned __int128>(u);
+  const unsigned long long lo = static_cast<unsigned long long>(uu);
+  const unsigned long long hi = static_cast<unsigned long long>(uu >> 64);
+  const int bm = 64 - b;
+  unsigned long long rlo, rhi;
+  if ( bm <= 0 ) {
+    rhi = 0;
+    rlo = hi >> (-bm);
+  } else {
+    rhi = hi >> b;
+    rlo = (lo >> b) | (hi << bm);
+  }
+  return static_cast<__int128>((static_cast<unsigned __int128>(rhi) << 64) | rlo);
+}
+
+extern "C" __mc_libgcc_sym __int128
+__ashrti3(__int128 u, int b) noexcept
+{
+#if defined(__micron_arch_wasm32)
+  b = static_cast<unsigned>(b) & 127u;
+#endif
+  if ( b == 0 ) return u;
+  const unsigned __int128 uu = static_cast<unsigned __int128>(u);
+  const unsigned long long lo = static_cast<unsigned long long>(uu);
+  const long long hi = static_cast<long long>(static_cast<unsigned long long>(uu >> 64));
+  const int bm = 64 - b;
+  unsigned long long rlo;
+  long long rhi;
+  if ( bm <= 0 ) {
+    rhi = hi >> 63;      // the sign bit smeared the whole way down
+    rlo = static_cast<unsigned long long>(hi >> (-bm));
+  } else {
+    rhi = hi >> b;
+    rlo = (lo >> b) | (static_cast<unsigned long long>(hi) << bm);
+  }
+  return static_cast<__int128>((static_cast<unsigned __int128>(static_cast<unsigned long long>(rhi)) << 64) | rlo);
 }
 
 __micron_diagnostic_pop

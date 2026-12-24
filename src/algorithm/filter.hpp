@@ -26,7 +26,7 @@ template<typename Fn, typename T> struct __deref_pred {
   [[no_unique_address]] Fn __fn;
 
   [[gnu::always_inline]] constexpr bool
-  operator()(const T *__p) const
+  operator()(const T *__p)
   {
     return static_cast<bool>(__fn(*__p));
   }
@@ -114,8 +114,11 @@ filter_inplace(C &c, F fn)
   auto *first = c.begin();
   auto *last = c.end();
   auto *out = first;
-  for ( ; first != last; ++first )
-    if ( fn(first) ) *out++ = *first;
+  for ( ; first != last; ++first ) {
+    if ( !fn(first) ) continue;
+    if ( out != first ) *out = micron::move(*first);
+    ++out;
+  }
   c.resize(static_cast<typename C::size_type>(out - c.begin()));
   return c;
 }
@@ -147,6 +150,7 @@ template<is_iterable_container C, is_iterable_container O, typename Fn>
 typename O::value_type *
 filter(const C &c_in, Fn fn, O &c_out, usize limit)
 {
+  if ( limit > c_out.size() ) limit = c_out.size();
   return filter(c_in.begin(), c_in.end(), fn, c_out.begin(), limit);
 }
 
@@ -156,6 +160,7 @@ template<is_iterable_container C, is_iterable_container O, typename Fn>
 const typename C::value_type *
 prune(const C &c_in, Fn fn, O &c_out, usize limit)
 {
+  if ( limit > c_out.size() ) limit = c_out.size();
   return prune(c_in.begin(), c_in.end(), fn, c_out.begin(), limit);
 }
 

@@ -6,6 +6,7 @@
 #pragma once
 #include "../../tags.hpp"
 #include "bits.hpp"
+#include "unique.hpp"
 
 namespace micron
 {
@@ -181,7 +182,7 @@ public:
   inline P
   assume_ownership() noexcept
   {
-    return P(micron::move(internal_pointer));      // nulls internal_pointer
+    return P(release());
   }
 };
 };      // namespace micron

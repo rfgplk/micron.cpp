@@ -7,6 +7,10 @@
 
 #include "defs.hpp"
 
+#if defined(__micron_wasmalloc_backend)
+#include "memory/allocation/wasmalloc/malloc-c.hpp"
+#include "memory/allocation/wasmalloc/wasmalloc.hpp"
+#else
 // only if we're not already including abcmalloc externally
 #if defined(__micron_abcmalloc_present)
 #include "memory/allocation/abcmalloc/__abc.hpp"
@@ -16,6 +20,7 @@
 // the barebones tier: micron::bb, with namespace abc aliased onto it so that the 18 keep-set
 // headers naming abc:: resolve unchanged. See defs.hpp for why abcmalloc is not an option here.
 #include "memory/allocation/barebones/abc_shim.hpp"
+#endif
 #endif
 
 // alias the namespaces

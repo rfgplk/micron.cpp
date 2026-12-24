@@ -1,64 +1,44 @@
 #!/usr/bin/env bash
 #  Copyright (c) 2024- David Lucius Severus
 #  Distributed under the Boost Software License, Version 1.0.
-#
-# check_simd_intrinsics.sh [--arch amd64|arm64|arm32|all] [SRC.cpp]
-#
-# Compile-probe the micron SIMD layer across amd64 / arm64 / arm32 by building a
-# translation unit with the real `duck` toolchains. A successful build proves
-# every SIMD intrinsic that TU references is available for that target -- which
-# is far more reliable than grepping src/simd/__bits, since the intrinsics are
-# macro-generated (e.g. `__neon_ldst(uint32x4_t, u32, ...)` -> vld1q_u32).
-#
-# Default SRC is scripts/simd_intrinsics_probe.cpp (probes the reduce.hpp set).
-# Pass any other .cpp to check its SIMD usage cross-arch.
-#
-# Toolchains (see ~/.claude memory aarch64-build-run):
-#   amd64 : `duck build <src>`
-#   arm64 : `bin/main build <src> --arm64`   (patched duck; falls back to duck)
-#   arm32 : `bin/main build <src> --arm`     (falls back to duck)
-set -u
+set -eu
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "$here/.." && pwd)"
-
-arch="all"
-src="$here/simd_intrinsics_probe.cpp"
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --arch) arch="$2"; shift 2 ;;
-    --arch=*) arch="${1#*=}"; shift ;;
-    -h|--help) sed -n '3,18p' "$0"; exit 0 ;;
-    *) src="$1"; shift ;;
-  esac
-done
-
-cd "$root"
-host_duck="${DUCK:-duck}"
-cross_duck="$root/bin/main"
-[ -x "$cross_duck" ] || cross_duck="$host_duck"
-
-fail=0
-want() { [ "$arch" = "all" ] || [ "$arch" = "$1" ]; }
-
-run() { # label, cmd...
-  local label="$1"; shift
-  printf '== %-6s : ' "$label"
-  local out
-  if out="$("$@" 2>&1)"; then
-    echo "PASS"
-  else
-    echo "FAIL"
-    printf '%s\n' "$out" | sed 's/^/      /'
-    fail=1
-  fi
+usage() {
+  echo "Usage: $0 [--arch amd64|i386|arm64|arm32|all] [SRC.cpp]"
+  echo 'Compile the SIMD probe or a custom translation unit with GCC and Clang.'
 }
 
-echo "probe src: $src"
-echo "----------------------------------------------------------------"
-want amd64 && run amd64 $host_duck build "$src"
-want arm64 && run arm64 $cross_duck build "$src" --arm64
-want arm32 && run arm32 $cross_duck build "$src" --arm
-echo "----------------------------------------------------------------"
-if [ $fail -eq 0 ]; then echo "ALL SIMD INTRINSIC PROBES PASSED"; else echo "SOME SIMD INTRINSIC PROBES FAILED"; fi
-exit $fail
+arch=all
+src=
+while (( $# )); do
+  case "$1" in
+    --arch) (( $# > 1 )) || { usage >&2; exit 2; }; arch=$2; shift ;;
+    --arch=*) arch=${1#*=} ;;
+    -h|--help) usage; exit 0 ;;
+    -*) usage >&2; exit 2 ;;
+    *) [[ -z $src && -f $1 ]] || { usage >&2; exit 2; }
+       src=$(realpath -- "$1") ;;
+  esac
+  shift
+done
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+duck=${DUCK:-bin/duck}
+if [[ -z ${DUCK:-} && ! -x $duck ]]; then duck=duck; fi
+manifest=duckfiles/simd_intrinsics.duck
+if [[ $arch == all && -z $src ]]; then
+  exec "$duck" batch "$manifest"
+fi
+
+# Each output directory ends in its target name.
+count=0
+fail=0
+while read -r -a row; do
+  [[ ${row[0]:-} == compile ]] || continue
+  [[ $arch == all || ${row[-1]##*/} == "$arch" ]] || continue
+  if [[ -n $src ]]; then row[1]=$src; fi
+  count=$((count + 1))
+  "$duck" "${row[@]}" || fail=1
+done < "$manifest"
+(( count )) || { usage >&2; exit 2; }
+exit "$fail"
