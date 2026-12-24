@@ -1232,8 +1232,9 @@ __attribute__((nonnull)) inline u8 *
 __memset_bulk(u8 *__restrict d, const u8 v, const u64 n) noexcept
 {
   const __m256i vv = __bits::__broadcast_byte_32(v);
-  __bits::__block_set_32(d, vv);
-  u8 *p = reinterpret_cast<u8 *>((reinterpret_cast<uintptr_t>(d) + 32) & ~static_cast<uintptr_t>(31));
+  const auto prefix = (-reinterpret_cast<uintptr_t>(d)) & 31;
+  if ( prefix ) __bits::__block_set_32(d, vv);
+  u8 *p = d + prefix;
   u8 *const e = d + n;
   // The final four stores cover the last 128 bytes, including any overlap.
   for ( ; p < e - 128; p += 128 ) {
