@@ -1,0 +1,25 @@
+# Hosted GCC and the freestanding Clang CRT. Each TLS row exercises a wave per stack size.
+test tests/rigor/thread_stack_tls.cpp --gcc --i386 --def MICRON_STACK_ROUNDS=1 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/i386
+test tests/rigor/thread_stack_sizes.cpp --gcc --i386 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/i386
+test tests/rigor/thread_stack_lifetime.cpp --gcc --i386 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/i386
+test tests/rigor/thread_stack_launch.cpp --gcc --i386 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/i386
+test tests/rigor/thread_stack_tls.cpp --clang --i386 -k --start ./start --def MICRON_STACK_ROUNDS=1 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/i386
+test tests/rigor/thread_stack_sizes.cpp --clang --i386 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/i386
+test tests/rigor/thread_stack_lifetime.cpp --clang --i386 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/i386
+test tests/rigor/thread_stack_launch.cpp --clang --i386 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/i386
+test tests/rigor/thread_stack_tls.cpp --gcc --arm64 -s --def MICRON_STACK_ROUNDS=1 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/arm64
+test tests/rigor/thread_stack_sizes.cpp --gcc --arm64 -s --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/arm64
+test tests/rigor/thread_stack_lifetime.cpp --gcc --arm64 -s --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/arm64
+test tests/rigor/thread_stack_launch.cpp --gcc --arm64 -s --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/arm64
+test tests/rigor/thread_stack_tls.cpp --clang --arm64 -k --start ./start --def MICRON_STACK_ROUNDS=1 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/arm64
+test tests/rigor/thread_stack_sizes.cpp --clang --arm64 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/arm64
+test tests/rigor/thread_stack_lifetime.cpp --clang --arm64 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/arm64
+test tests/rigor/thread_stack_launch.cpp --clang --arm64 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/arm64
+test tests/rigor/thread_stack_tls.cpp --gcc --arm -s --def MICRON_STACK_ROUNDS=1 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/arm
+test tests/rigor/thread_stack_sizes.cpp --gcc --arm -s --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/arm
+test tests/rigor/thread_stack_lifetime.cpp --gcc --arm -s --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/arm
+test tests/rigor/thread_stack_launch.cpp --gcc --arm -s --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/arm
+test tests/rigor/thread_stack_tls.cpp --clang --arm -k --start ./start --def MICRON_STACK_ROUNDS=1 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/arm
+test tests/rigor/thread_stack_sizes.cpp --clang --arm -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/arm
+test tests/rigor/thread_stack_lifetime.cpp --clang --arm -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/arm
+test tests/rigor/thread_stack_launch.cpp --clang --arm -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/arm

@@ -1,0 +1,11 @@
+# Group lifecycle, worker dispatch and cooperative cancellation.
+test tests/rigor/thread_status.cpp -k --start ./start --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
+test tests/rigor/thread_solo_api.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
+test tests/rigor/thread_auto.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
+test tests/rigor/thread_reg.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
+test tests/rigor/thread_group.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
+test tests/rigor/thread_async.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
+test tests/rigor/thread_void.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
+test tests/rigor/thread_patches.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
+test tests/rigor/tls_dtor_thread.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads
+test tests/rigor/thread_hosted_allocator.cpp --gcc --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/threads

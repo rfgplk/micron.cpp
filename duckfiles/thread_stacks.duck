@@ -1,0 +1,21 @@
+# Stack ownership, setup rollback, TLS and large launch payloads at -O2.
+test tests/rigor/thread_stack_sizes.cpp --gcc --x86 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/hosted
+test tests/rigor/thread_stack_tls.cpp --gcc --x86 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/hosted
+test tests/rigor/thread_stack_lifetime.cpp --gcc --x86 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/hosted
+test tests/rigor/thread_stack_launch.cpp --gcc --x86 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/hosted
+test tests/rigor/thread_group.cpp --gcc --x86 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/hosted
+test tests/rigor/thread_stack_sizes.cpp --gcc --x86 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/freestanding
+test tests/rigor/thread_stack_tls.cpp --gcc --x86 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/freestanding
+test tests/rigor/thread_stack_lifetime.cpp --gcc --x86 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/freestanding
+test tests/rigor/thread_stack_launch.cpp --gcc --x86 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/freestanding
+test tests/rigor/thread_group.cpp --gcc --x86 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/gcc/freestanding
+test tests/rigor/thread_stack_sizes.cpp --clang --x86 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/hosted
+test tests/rigor/thread_stack_tls.cpp --clang --x86 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/hosted
+test tests/rigor/thread_stack_lifetime.cpp --clang --x86 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/hosted
+test tests/rigor/thread_stack_launch.cpp --clang --x86 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/hosted
+test tests/rigor/thread_group.cpp --clang --x86 --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/hosted
+test tests/rigor/thread_stack_sizes.cpp --clang --x86 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/freestanding
+test tests/rigor/thread_stack_tls.cpp --clang --x86 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/freestanding
+test tests/rigor/thread_stack_lifetime.cpp --clang --x86 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/freestanding
+test tests/rigor/thread_stack_launch.cpp --clang --x86 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/freestanding
+test tests/rigor/thread_group.cpp --clang --x86 -k --start ./start --std c++23 -O2 --no-lto --fp -i . -i src -i tests --timeout 180 -o bin/thread_stacks/clang/freestanding
