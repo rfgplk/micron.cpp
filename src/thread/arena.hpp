@@ -528,10 +528,17 @@ class __concurrent_arena
                                                // here to actually munmap at teardown (else every stack leaks).
   mutable micron::mutex mtx;
 
+  // The AArch64 GNU pthread backend requires 128 KiB above the guard.
+#if defined(__micron_arch_arm64) && !defined(__micron_freestanding)
+  static constexpr usize __mapping_size = Sz < 131072 + __micron_page_size_default ? 131072 + __micron_page_size_default : Sz;
+#else
+  static constexpr usize __mapping_size = Sz;
+#endif
+
   addr_t *
   __create_stack(void) const
   {
-    addr_t *fstack = micron::addrmap(Sz);
+    addr_t *fstack = micron::addrmap(__mapping_size);
     if ( micron::mmap_failed(fstack) )
       micron::exc<except::thread_error>("micron concurrent_arena::__create_stack(): failed to allocate stack");
     return fstack;
@@ -541,7 +548,7 @@ class __concurrent_arena
   __free_stack(umax_t idx)
   {
     if ( __stacks[idx] == nullptr ) return;
-    int r = micron::try_unmap(__stacks[idx], Sz);
+    int r = micron::try_unmap(__stacks[idx], __mapping_size);
     __stacks[idx] = nullptr;
     if ( r < 0 ) {
       micron::exc<except::memory_error>("micron concurrent_arena::__free_stack(): failed to unmap thread stack");
@@ -588,11 +595,13 @@ public:
     micron::lock_guard l(mtx);
     if ( counter >= concurrent_threads ) micron::exc<except::thread_error>("micron concurrent_arena::create(): too many created threads");
     addr_t *stack_ptr = __create_stack();
-    __stacks[counter] = stack_ptr;      // remember the stack so the arena can unmap it at teardown
-    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_other, stack_ptr, Sz);
+    __owned_stack_rollback rollback{ stack_ptr, __mapping_size };
+    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_other, stack_ptr, __mapping_size);
     // WARNING: important, make sure no temporaries are created
     auto __cn = cpu_t<true>();
     new (&threads.mut(counter)) thread_t<Tr>{ micron::move(__cn), micron::move(attrs), f, micron::forward<Args>(args)... };
+    __stacks[counter] = stack_ptr;
+    rollback.armed = false;
     sstring<16> thread_name = "c/" + int_to_string_stack<u32, char, 12>(static_cast<u32>(counter));
     thread_name[15] = 0x0;
     micthread::set_name(threads.mut(counter).thread.native_handle(), thread_name.c_str());
@@ -605,11 +614,13 @@ public:
     micron::lock_guard l(mtx);
     if ( counter >= concurrent_threads ) micron::exc<except::thread_error>("micron concurrent_arena::create(): too many created threads");
     addr_t *stack_ptr = __create_stack();
-    __stacks[counter] = stack_ptr;      // remember the stack so the arena can unmap it at teardown
-    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_other, stack_ptr, Sz);
+    __owned_stack_rollback rollback{ stack_ptr, __mapping_size };
+    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_other, stack_ptr, __mapping_size);
     // WARNING: important, make sure no temporaries are created
     auto __cn = cpu_t<true>();
     new (&threads.mut(static_cast<usize>(counter))) thread_t<Tr>{ micron::move(__cn), micron::move(attrs) };
+    __stacks[counter] = stack_ptr;
+    rollback.armed = false;
     sstring<16> thread_name = "c/" + int_to_string_stack<u32, char, 12>(static_cast<u32>(counter));
     thread_name[15] = 0x0;
     micthread::set_name(threads.mut(static_cast<usize>(counter)).thread.native_handle(), thread_name.c_str());
