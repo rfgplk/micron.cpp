@@ -12,4 +12,5 @@
 #include "linalg/householder.hpp"
 #include "linalg/matfunc.hpp"
 #include "linalg/ops.hpp"
+#include "linalg/system.hpp"
 #include "linalg/types.hpp"

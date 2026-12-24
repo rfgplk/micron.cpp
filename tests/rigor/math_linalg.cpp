@@ -49,6 +49,92 @@ main()
 {
   print("=== MATH::LINALG TESTS ===");
 
+  test_case("one decomposition solves multiple right-hand sides, including deficient and nearly dependent columns");
+  {
+    [[maybe_unused]] const micron::math::__impl::gradual_underflow fp{};
+    const auto proceed = [] { return false; };
+    using method = solve_method;
+    for ( const auto policy : { method::partial_lu, method::full_lu, method::column_qr, method::full_qr, method::minimum_norm } ) {
+      for ( const f64 scale : { 0x1p-1074, 0x1p-820, 1.0, 0x1p900 } ) {
+        dynmat<f64> a(2, 2), b(2, 2);
+        a.at(0, 0) = scale;
+        a.at(0, 1) = scale * 4;
+        a.at(1, 0) = scale * 2;
+        a.at(1, 1) = scale;
+        b.at(0, 0) = scale * 6;
+        b.at(1, 0) = scale * 5;
+        b.at(0, 1) = -scale;
+        b.at(1, 1) = -scale * 2;
+        auto result = solve(a, b, policy, proceed);
+        require(result.status == solve_status::ok && result.rank == 2 && result.x.rows == 2 && result.x.cols == 2);
+        require(near(result.x[0], 2) && near(result.x[1], -1) && near(result.x[2], 1) && near(result.x[3], 0));
+        require(a[0] == scale && b[0] == scale * 6);
+        int checks = 0;
+        auto stopped = solve(a, b, policy, [&] { return ++checks == 4; });
+        require(stopped.status == solve_status::cancelled && stopped.x.empty());
+      }
+    }
+    dynmat<f64> a(2, 2, 1.0), b(2, 1, 2.0);
+    require(solve(a, b, method::partial_lu, proceed).status == solve_status::singular);
+    require(solve(a, b, method::full_lu, proceed).status == solve_status::singular);
+    auto deficient = solve(a, b, method::minimum_norm, proceed);
+    require(deficient.rank == 1 && near(deficient.x[0], 1) && near(deficient.x[1], 1));
+    a[3] += 0x1p-35;
+    b[1] += 0x1p-35;
+    for ( const auto policy : { method::column_qr, method::full_qr, method::minimum_norm } ) {
+      auto independent = solve(a, b, policy, proceed);
+      require(independent.rank == 2 && near(independent.x[0], 1, 0.0001) && near(independent.x[1], 1, 0.0001));
+    }
+    dynmat<f64> wide(2, 3, 0.0);
+    wide[0] = wide[4] = wide[2] = wide[5] = 1;
+    b[1] = 1;
+    auto minimal = solve(wide, b, method::minimum_norm, proceed);
+    require(minimal.x.rows == 3 && minimal.x.cols == 1 && near(minimal.x[0], 1) && near(minimal.x[1], 0) && near(minimal.x[2], 1));
+    require(solve(wide, b, method::partial_lu, proceed).status == solve_status::bad_shape);
+    const dynmat<f64> zero(2, 4, 0.0);
+    auto null = solve(zero, b, method::minimum_norm, proceed);
+    require(!null.rank && null.x.size() == 4 && null.x[0] == 0 && null.x[3] == 0);
+    wide[0] = math::ieee::qnan_v<f64>();
+    require(solve(wide, b, method::column_qr, proceed).status == solve_status::nonfinite);
+  }
+  end_test_case();
+
+  test_case("pivot decisions, determinants and reciprocal condition numbers at extreme scales");
+  {
+    [[maybe_unused]] const micron::math::__impl::gradual_underflow fp{};
+    for ( const f64 scale : { 0x1p-1074, 0x1p-900, 1.0, 0x1p900, 0x1p1022 } ) {
+      mat<f64, 2, 2> fixed{};
+      dynmat<f64> dynamic(2, 2);
+      fixed.at(0, 0) = dynamic.at(0, 0) = scale;
+      fixed.at(0, 1) = dynamic.at(0, 1) = scale * 3;
+      fixed.at(1, 0) = dynamic.at(1, 0) = scale * 2;
+      fixed.at(1, 1) = dynamic.at(1, 1) = scale;
+      require(lu_pivot(fixed).perm[0] == 1 && lu_pivot(dynamic).perm.data()[0] == 1);
+      // ||A||_1 = 4s and ||inv(A)||_1 = 4/(5s).
+      require(near(rcond(fixed), 5.0 / 16) && near(rcond(dynamic), 5.0 / 16));
+    }
+    dynmat<f64> tiny(2, 2, 0.0);
+    tiny.at(0, 0) = tiny.at(1, 1) = 0x1p-1074;
+    require(rcond(tiny) == 1.0 && !lu_pivot(tiny).singular && !lu_pivot_full(tiny).singular);
+    require(lu_pivot(tiny).LU.at(1, 0) == 0 && lu_pivot_full(tiny).LU.at(1, 0) == 0);
+    tiny.at(0, 0) = 1;
+    require(rcond(tiny) == 0x1p-1074);
+    tiny.at(1, 1) = 0;
+    require(rcond(tiny) == 0);
+    for ( int direction : { -1, 1 } ) {
+      mat<f64, 4, 4> fixed{};
+      dynmat<f64> dynamic(4, 4, 0.0);
+      for ( usize i = 0; i < 4; ++i ) {
+        const f64 value = (i < 2) == (direction < 0) ? 0x1p-800 : 0x1p800;
+        fixed.at(i, i) = dynamic.at(i, i) = i == 3 ? -value : value;
+      }
+      require(decomp::det(fixed) == -1.0 && decomp::det(dynamic) == -1.0);
+      const auto logged = log_det(dynamic);
+      require(logged.sign == -1 && near(logged.log_abs, 0.0));
+    }
+  }
+  end_test_case();
+
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // size contracts
   test_case("size contracts — single cache line");
