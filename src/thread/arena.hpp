@@ -72,7 +72,11 @@ template<typename Tr> struct thread_t {
   name() const
   {
     sstring<32, char> n = {};
-    if ( micthread::get_name(thread.native_handle(), n.data(), 32) != 0 ) n = "couldn't get name";
+    const auto tid = thread.native_handle();
+    if ( tid <= 0 || micthread::get_name(tid, n.data(), 32) != 0 )
+      n = "couldn't get name";
+    else
+      n.adjust_size();
     return n;
   }
 
@@ -96,6 +100,22 @@ class __empty_arena
 {
 };
 
+inline bool
+__match_tid(pid_t tid, pthread_t handle) noexcept
+{
+  return tid > 0 && static_cast<pthread_t>(tid) == handle;
+}
+
+inline void
+__adjust_priority(pid_t tid, i64 delta)
+{
+  if ( tid <= 0 ) return;
+  const int raw = posix::get_priority(posix::prio_process, tid);
+  if ( raw < 0 ) return;
+  const i64 nice = 20 - raw + delta;
+  micron::set_priority(static_cast<int>(nice < -20 ? -20 : (nice > 19 ? 19 : nice)), tid);
+}
+
 // Arenas are structures meant to hold and oversee a collection of threads
 // __default_arena is the standard arena structure, containing regular threads, nothing special.
 // runs on a stack for performance reasons, it's possible to stall out or overload the arena by having the last added
@@ -107,31 +127,72 @@ class __default_arena
   micron::fsstack<thread_t<Tr>, maximum_threads> threads;
   mutable micron::mutex mtx;
 
-  addr_t *
-  __create_stack(void) const
+  bool
+  __verify_domain(const thread_t<Tr> *ptr) const
   {
-    addr_t *fstack = micron::addrmap(Sz);
-    if ( micron::mmap_failed(fstack) ) micron::exc<except::thread_error>("micron arena::__create_stack(): failed to allocate stack");
-    return fstack;
+    for ( usize i = 0; i < threads.size(); ++i )
+      if ( &threads[i] == ptr ) return true;
+    return false;
   }
 
-  bool
-  __verify_domain(thread_t<Tr> *ptr)
+  // CPU numbers in the caller's affinity mask may be sparse, even on a
+  // machine reporting only a handful of available cores.
+  void
+  __least_busy(cpu_t<true> &c) const
   {
-    if ( ptr < reinterpret_cast<thread_t<Tr> *>(&threads) or ptr > &threads.top() ) return false;
-    return true;
+    posix::cpu_set_t allowed;
+    if ( posix::sched_getaffinity(0, sizeof(allowed), allowed) < 0 ) allowed = c.get();
+    u32 load[posix::cpu_setsize]{};
+    for ( usize i = 0; i < threads.size(); ++i ) {
+      const auto &worker = threads[i].thread;
+      if ( !worker.alive() ) continue;
+      const auto tid = worker.thread_id();
+      posix::cpu_set_t mask;
+      if ( tid <= 0 || posix::sched_getaffinity(tid, sizeof(mask), mask) < 0 ) continue;
+      for ( usize k = 0; k < posix::cpu_setsize; ++k )
+        if ( mask.cpu_isset(k) ) ++load[k];
+    }
+    usize best = posix::cpu_setsize;
+    for ( usize k = 0; k < posix::cpu_setsize; ++k )
+      if ( allowed.cpu_isset(k) && (best == posix::cpu_setsize || load[k] < load[best]) ) best = k;
+    if ( best != posix::cpu_setsize ) {
+      c.clear();
+      c.get().cpu_set(best);
+    }
+  }
+
+  template<typename Func, typename... Args>
+  auto &
+  __create(const cpu_t<true> &mask, bool pin, u32 priority, Func &&f, Args &&...args)
+  {
+    if ( threads.full_or_overflowed() ) [[unlikely]]
+      micron::exc<except::thread_error>("micron arena::create(): arena is full");
+    auto *stack = micron::addrmap(Sz);
+    if ( !micthread::__stack_extent_valid(stack, Sz) ) {
+      if ( stack && !micron::mmap_failed(stack) ) micron::try_unmap(stack, Sz);
+      micron::exc<except::thread_error>("micron arena::create(): invalid stack mapping");
+    }
+    auto attrs = micron::__thread_attr_with_stack(posix::getpid(), priority ? posix::sched_fifo : posix::sched_other, stack, Sz, priority);
+    threads.emplace(mask, micron::move(attrs), micron::forward<Func>(f), micron::forward<Args>(args)...);
+    auto &entry = threads.top();
+    const auto tid = entry.thread.native_handle();
+    if ( tid > 0 && entry.thread.alive() ) {
+      sstring<16> name = "arena/" + int_to_string_stack<u32, char, 12>(static_cast<u32>(threads.size()));
+      micthread::set_name(tid, name.c_str());
+      if ( pin ) posix::sched_setaffinity(tid, sizeof(mask.get()), mask.get());
+      if ( priority ) {
+        posix::sched_param sp{ .sched_priority = static_cast<int>(priority) };
+        posix::sched_setscheduler(tid, posix::sched_fifo, sp);      // best effort, requires CAP_SYS_NICE
+      }
+    }
+    return entry;
   }
 
 public:
   using type = thread_t<Tr>;
   using thread_class = Tr;
 
-  ~__default_arena()
-  {
-    // forcing stops
-    join_all(500);
-    // force_clean();
-  }
+  ~__default_arena() { join_all(500); }
 
   __default_arena(void) : threads() { }
 
@@ -140,256 +201,145 @@ public:
   __default_arena &operator=(const __default_arena &) = delete;
   __default_arena &operator=(__default_arena &&) = delete;
 
-  // thread creation functions
-  // Create a new thread automatically, without any config. Uses generally standard best practices config options
   template<typename Func, typename... Args>
-    requires(micron::is_invocable_v<Func, Args...>)
+    requires(micron::is_invocable_v<micron::decay_t<Func>, micron::decay_t<Args> &...>)
   auto &
   create(Func f, Args &&...args)
   {
     micron::lock_guard l(mtx);
-    // safety check
-    if ( threads.full_or_overflowed() ) [[unlikely]]
-      micron::exc<except::thread_error>("micron arena::create(): Arena is full or corrupted");
-    addr_t *stack_ptr = __create_stack();
-    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_other, stack_ptr, Sz);
-    threads.emplace(cpu_t<true>(), micron::move(attrs), f, micron::forward<Args>(args)...);
-    sstring<16> thread_name = "arena/" + int_to_string_stack<u32, char, 12>(static_cast<u32>(threads.size()));
-    thread_name[15] = 0x0;
-    micthread::set_name(threads.top().thread.native_handle(), thread_name.c_str());
-    return threads.top();
+    return __create(cpu_t<true>{}, false, 0, micron::move(f), micron::forward<Args>(args)...);
   }
 
-  // Create a new thread at a specific core/unit
   template<typename Func, typename... Args>
-    requires(micron::is_invocable_v<Func, Args...>)
+    requires(micron::is_invocable_v<micron::decay_t<Func>, micron::decay_t<Args> &...>)
   auto &
   create_at(usize n, Func f, Args &&...args)
   {
     micron::lock_guard l(mtx);
-    if ( threads.full_or_overflowed() ) [[unlikely]]
-      micron::exc<except::thread_error>("micron arena::create(): Arena is full or corrupted");
     cpu_t<true> c;
     c.clear();
     c.set_core(n);
-    addr_t *stack_ptr = __create_stack();
-
-    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_other, stack_ptr, Sz);
-    threads.emplace(c, micron::move(attrs), f, micron::forward<Args>(args)...);
-    sstring<16> thread_name = "arena/" + int_to_string_stack<u32, char, 12>(static_cast<u32>(threads.size()));
-    thread_name[15] = 0x0;
-    micthread::set_name(threads.top().thread.native_handle(), thread_name.c_str());
-
-    posix::sched_setaffinity(threads.top().thread.thread_id(), sizeof(c.get()), c.get());      // best-effort
-    return threads.top();
+    return __create(c, true, 0, micron::move(f), micron::forward<Args>(args)...);
   }
 
   template<typename Func, typename... Args>
-    requires(micron::is_invocable_v<Func, Args...>)
+    requires(micron::is_invocable_v<micron::decay_t<Func>, micron::decay_t<Args> &...>)
+  auto &
+  create_realtime_at(usize n, u32 priority, Func f, Args &&...args)
+  {
+    if ( !priority || priority > 99 ) micron::exc<except::thread_error>("micron arena: invalid FIFO priority");
+    micron::lock_guard l(mtx);
+    cpu_t<true> c;
+    c.clear();
+    c.set_core(n);
+    return __create(c, true, priority, micron::move(f), micron::forward<Args>(args)...);
+  }
+
+  template<typename Func, typename... Args>
+    requires(micron::is_invocable_v<micron::decay_t<Func>, micron::decay_t<Args> &...>)
   auto &
   create_realtime_at(usize n, Func f, Args &&...args)
   {
-    micron::lock_guard l(mtx);
-    if ( threads.full_or_overflowed() ) [[unlikely]]
-      micron::exc<except::thread_error>("micron arena::create(): Arena is full or corrupted");
-    cpu_t<true> c;
-    c.clear();
-    c.set_core(n);
-    addr_t *stack_ptr = __create_stack();
-
-    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_fifo, stack_ptr, Sz, 1);
-    threads.emplace(c, micron::move(attrs), f, micron::forward<Args>(args)...);
-    sstring<16> thread_name = "arena/" + int_to_string_stack<u32, char, 12>(static_cast<u32>(threads.size()));
-    thread_name[15] = 0x0;
-    micthread::set_name(threads.top().thread.native_handle(), thread_name.c_str());
-
-    posix::sched_setaffinity(threads.top().thread.thread_id(), sizeof(c.get()), c.get());      // best-effort
-    {
-      posix::sched_param __sp{};
-      __sp.sched_priority = 1;
-      posix::sched_setscheduler(threads.top().thread.thread_id(), posix::sched_fifo, __sp);      // best-effort (needs CAP_SYS_NICE)
-    }
-    return threads.top();
+    return create_realtime_at(n, 1, micron::move(f), micron::forward<Args>(args)...);
   }
 
-  // Create a new thread at a specific core that is currently more free than the rest
   template<typename Func, typename... Args>
-    requires(micron::is_invocable_v<Func, Args...>)
+    requires(micron::is_invocable_v<micron::decay_t<Func>, micron::decay_t<Args> &...>)
   auto &
   create_burden(Func f, Args &&...args)
   {
     micron::lock_guard l(mtx);
-    if ( threads.full_or_overflowed() ) [[unlikely]]
-      micron::exc<except::thread_error>("micron arena::create(): Arena is full or corrupted");
-    fvector<i32> cores(cpu_count());
-
     cpu_t<true> c;
-    for ( u64 i = 0; i < threads.size(); ++i ) {
-      c.clear();
-      posix::sched_getaffinity(threads[i].thread.thread_id(), sizeof(c.get()), c.get());
-      for ( u64 k = 0; k < cores.size(); ++k )
-        if ( c[k] ) cores[k]++;
-    }
-
-    fvector<i32>::const_iterator smallest = min_at(cores);
-    if ( smallest != cores.cbegin() ) {
-      c.clear();
-      c.set_core(smallest - cores.cbegin());
-      goto start_thread;
-    }
-    c.clear();
-    c.set_core(0);
-  start_thread:
-    addr_t *stack_ptr = __create_stack();
-    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_other, stack_ptr, Sz);
-    threads.emplace(c, micron::move(attrs), f, micron::forward<Args>(args)...);
-    sstring<16> thread_name = "arena/" + int_to_string_stack<u32, char, 12>(static_cast<u32>(threads.size()));
-    thread_name[15] = 0x0;
-    micthread::set_name(threads.top().thread.native_handle(), thread_name.c_str());
-    posix::sched_setaffinity(threads.top().thread.thread_id(), sizeof(c.get()), c.get());      // best-effort
-    return threads.top();
+    __least_busy(c);
+    return __create(c, true, 0, micron::move(f), micron::forward<Args>(args)...);
   }
 
   template<typename Func, typename... Args>
-    requires(micron::is_invocable_v<Func, Args...>)
+    requires(micron::is_invocable_v<micron::decay_t<Func>, micron::decay_t<Args> &...>)
   auto &
   create_burden_realtime(Func f, Args &&...args)
   {
     micron::lock_guard l(mtx);
-    if ( threads.full_or_overflowed() ) [[unlikely]]
-      micron::exc<except::thread_error>("micron arena::create(): Arena is full or corrupted");
-    fvector<i32> cores(cpu_count());
-
     cpu_t<true> c;
-    for ( u64 i = 0; i < threads.size(); ++i ) {
-      c.clear();
-      posix::sched_getaffinity(threads[i].thread.thread_id(), sizeof(c.get()), c.get());
-      for ( u64 k = 0; k < cores.size(); ++k )
-        if ( c[k] ) cores[k]++;
-    }
-
-    fvector<i32>::const_iterator smallest = min_at(cores);
-    if ( smallest != cores.cbegin() ) {
-      c.clear();
-      c.set_core(smallest - cores.cbegin());
-      goto start_thread;
-    }
-    c.clear();
-    c.set_core(0);
-  start_thread:
-    addr_t *stack_ptr = __create_stack();
-    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_fifo, stack_ptr, Sz, 1);
-    threads.emplace(c, micron::move(attrs), f, micron::forward<Args>(args)...);
-    sstring<16> thread_name = "arena/" + int_to_string_stack<u32, char, 12>(static_cast<u32>(threads.size()));
-    thread_name[15] = 0x0;
-    micthread::set_name(threads.top().thread.native_handle(), thread_name.c_str());
-    posix::sched_setaffinity(threads.top().thread.thread_id(), sizeof(c.get()), c.get());      // best-effort
-    {
-      posix::sched_param __sp{};
-      __sp.sched_priority = 1;
-      posix::sched_setscheduler(threads.top().thread.thread_id(), posix::sched_fifo, __sp);      // best-effort (needs CAP_SYS_NICE)
-    }
-    return threads.top();
+    __least_busy(c);
+    return __create(c, true, 1, micron::move(f), micron::forward<Args>(args)...);
   }
 
-  // cleanup functions
   void
   clean(void)
   {
-    micron::lock_guard l(mtx);
-    int r = 0;
-    // NOTE: think about checking if thread is alive first before try_joining, although i believe the end result is the
-    // same
-    while ( !threads.empty() ) {
-      // the thread might be busy, in which case stall until it ends operation
-      if ( r = solo::try_join(threads.top().thread); r == error::busy ) {
-        __cpu_pause();
-        continue;
-      } else if ( r == error::invalid_arg ) {
-        micron::abort();
-      }
-      threads.pop();
-    }
+    if ( join_all() ) micron::exc<except::thread_error>("micron arena::clean(): failed to join");
   }
 
   void
   force_clean(void)
   {
-    micron::lock_guard l(mtx);
-    int r = 0;
-    while ( !threads.empty() ) {
-      // the thread might be busy, in which case stall until it ends operation
-      if ( r = solo::try_join(threads.top().thread); r == error::busy ) {
-        solo::terminate(threads.top().thread);
-      } else if ( r == error::invalid_arg ) {
-        micron::abort();
-      } else if ( r == 0 or r == error::no_process ) {
+    {
+      micron::lock_guard l(mtx);
+      for ( usize i = 0; i < threads.size(); ++i ) {
+        auto &worker = threads[i].thread;
+        if ( !worker.alive() ) continue;
+        worker.payload.park.store(__park_dying, memory_order_release);
+        micron::wake_futex(worker.payload.park.ptr(), 1);
       }
-      threads.pop();
     }
+    clean();
   }
 
-  // NOTE: retries technically isn't forever, but it works
+  // Never wait while holding the arena lock. A callback may need it to
+  // inspect the arena or enqueue another child before it can finish.
   i32
   join_all(u64 retries = numeric_limits<u64>::max())
   {
-    micron::lock_guard l(mtx);
-    int r = 0;
-    while ( !threads.empty() ) {
-      if ( threads.top().thread.alive() ) {
-      retry_join:
-        if ( r = solo::try_join(threads.top().thread); r == error::busy ) {
-          cpu_pause<10000>();      // 10 us
-          if ( --retries != 0 )
-            goto retry_join;
-          else
-            goto force_join;
-        } else if ( r == error::invalid_arg ) {
-          micron::exc<except::thread_error>("micron arena::join_all(): invalid argument");
-        } else if ( r == error::deadlock ) {
-          micron::exc<except::thread_error>("micron arena::join_all(): deadlock occured");
-          return r;
-        } else if ( r == 0 or r == error::no_process ) {
+    if ( micron::__micron_thread_alive_word ) {
+      micron::lock_guard l(mtx);
+      for ( usize i = 0; i < threads.size(); ++i )
+        if ( __thread_owns(&threads[i].thread.payload) ) return error::deadlock;
+    }
+    for ( ;; ) {
+      {
+        micron::lock_guard l(mtx);
+        if ( threads.empty() ) return 0;
+        const int r = solo::try_join(threads.top().thread);
+        if ( r == 0 ) {
           threads.pop();
-        } else
-          micron::exc<except::thread_error>("micron arena::join_all(): something went wrong");
-
+          continue;
+        }
+        if ( r != error::busy ) return r;
+      }
+      if ( retries ) {
+        --retries;
+        __cpu_pause();
       } else {
-      force_join:
-        solo::join(threads.top().thread);
-        threads.pop();
+        cpu_pause<10000>();
       }
     }
-    return 0;
   }
 
   i32
   join(pthread_t pid, u64 retries = numeric_limits<u64>::max())
   {
-    // don't pop
-    micron::lock_guard l(mtx);
-    for ( u64 i = 0; i < threads.size(); ++i ) {
-      if ( threads[i].thread.native_handle() != pid ) continue;
+    if ( !pid ) return error::invalid_arg;
+    for ( ;; ) {
       int r = 0;
-      do {
-        r = solo::try_join(threads[i].thread);
-        if ( r == error::busy ) {
-          __cpu_pause();
-          if ( retries == 0 ) return r;
-          --retries;
-          continue;
+      {
+        micron::lock_guard l(mtx);
+        for ( usize i = 0; i < threads.size(); ++i ) {
+          if ( !__match_tid(threads[i].thread.native_handle(), pid) ) continue;
+          r = solo::try_join(threads[i].thread);
+          break;
         }
-        if ( r == error::invalid_arg ) return r;
-        if ( r == 0 or r == error::no_process ) return 0;
-      } while ( r == error::busy );
-      return r;
+      }
+      if ( r != error::busy || retries == 0 ) return r;
+      --retries;
+      __cpu_pause();
     }
-    return 0;
   }
 
   usize
   count() const
   {
+    micron::lock_guard l(mtx);
     return threads.size();
   }
 
@@ -407,7 +357,7 @@ public:
   {
     micron::lock_guard l(mtx);
     if ( !__verify_domain(&rf) ) micron::exc<except::thread_error>("micron arena::lower_priority(): invalid thread");
-    micron::set_priority(rf.priority + n, rf.thread.thread_id());
+    __adjust_priority(rf.thread.thread_id(), n);
   }
 
   void
@@ -415,7 +365,7 @@ public:
   {
     micron::lock_guard l(mtx);
     if ( !__verify_domain(&rf) ) micron::exc<except::thread_error>("micron arena::increase_priority(): invalid thread");
-    micron::set_priority(rf.priority - n, rf.thread.thread_id());
+    __adjust_priority(rf.thread.thread_id(), -static_cast<i64>(n));
     // NOTE: can't go below 0 without root or CAP_SYS_NICE
   }
 
@@ -425,9 +375,12 @@ public:
     micron::lock_guard l(mtx);
 
     if ( !__verify_domain(&rf) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
-    rf.cpu_mask.clear();
-    rf.cpu_mask.set_core(to_core);
-    posix::sched_setaffinity(rf.thread_id(), sizeof(rf.get()), rf.get());
+    const auto tid = rf.thread.thread_id();
+    if ( tid <= 0 || !rf.thread.alive() ) return;
+    auto next = rf.cpu_mask;
+    next.clear();
+    next.set_core(to_core);
+    if ( posix::sched_setaffinity(tid, sizeof(next.get()), next.get()) == 0 ) rf.cpu_mask = next;
   }
 
   // check if arena controls thread
@@ -435,70 +388,72 @@ public:
   contains(const thread_t<Tr> &t) const
   {
     micron::lock_guard l(mtx);
-    for ( u64 i = 0; i < threads.size(); ++i )
-      if ( threads[i].thread.native_handle() == t.native_handle() ) return true;
-    return false;
+    return __verify_domain(&t);
   }
 
   bool
   contains(const pthread_t pid) const
   {
+    if ( !pid ) return false;
     micron::lock_guard l(mtx);
     for ( u64 i = 0; i < threads.size(); ++i )
-      if ( threads[i].thread.native_handle() == pid ) return true;
+      if ( __match_tid(threads[i].thread.native_handle(), pid) ) return true;
     return false;
   }
 
   posix::rusage_t
   stats(const pthread_t pid) const
   {
+    if ( !pid ) return {};
     micron::lock_guard l(mtx);
     for ( u64 i = 0; i < threads.size(); ++i )
-      if ( threads[i].thread.native_handle() == pid ) return threads[i].thread.stats();
+      if ( __match_tid(threads[i].thread.native_handle(), pid) ) return threads[i].thread.stats();
     return posix::rusage_t{};
   }
 
   posix::rusage_t
   stats(const thread_t<Tr> &t) const
   {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
+    micron::lock_guard l(mtx);
+    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::stats(): invalid thread");
     return t.stats();
   }
 
   auto
   sleep(thread_t<Tr> &t)
   {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
+    micron::lock_guard l(mtx);
+    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::sleep(): invalid thread");
     return t().sleep();
   }
 
   auto
   awaken(thread_t<Tr> &t)
   {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
+    micron::lock_guard l(mtx);
+    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::awaken(): invalid thread");
     return t().awaken();
   }
 
   void
   throttle(thread_t<Tr> &t)
   {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
+    micron::lock_guard l(mtx);
+    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::throttle(): invalid thread");
     t().sleep_second();
   }
 
   auto
   cancel(thread_t<Tr> &t)
   {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
+    if ( !contains(t) ) micron::exc<except::thread_error>("micron arena::cancel(): invalid thread");
     t().cancel();
   }
 
-  // WARNING: if a thread dies unexpectedly, and/or you kill/cancel it before it completes naturally, this WILL stall
-  // forever. that is by design
   auto
   await(thread_t<Tr> &t)
   {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
+    if ( !contains(t) ) micron::exc<except::thread_error>("micron arena::await(): invalid thread");
     t().wait_for();
   }
 
@@ -522,33 +477,36 @@ class __concurrent_arena
 {
   umax_t counter;
   umax_t add_counter;
-  micron::iarray<thread_t<Tr>, concurrent_threads> threads;
+
+  // Construct exactly the live prefix. A failed constructor leaves its
+  // slot inactive and destruction visits only the preceding entries.
+  union {
+    thread_t<Tr> threads[concurrent_threads];
+  };
+
+  static_assert(sizeof(threads) == sizeof(micron::iarray<thread_t<Tr>, concurrent_threads>));
+  static_assert(alignof(decltype(threads)) == alignof(micron::iarray<thread_t<Tr>, concurrent_threads>));
   addr_t *__stacks[concurrent_threads]{};      // arena owns the worker stacks. void_thread::__release() nulls
                                                // its own copy of stack_addr, so the arena must remember them
                                                // here to actually munmap at teardown (else every stack leaks).
   mutable micron::mutex mtx;
 
-  // The AArch64 GNU pthread backend requires 128 KiB above the guard.
-#if defined(__micron_arch_arm64) && !defined(__micron_freestanding)
-  static constexpr usize __mapping_size = Sz < 131072 + __micron_page_size_default ? 131072 + __micron_page_size_default : Sz;
-#else
-  static constexpr usize __mapping_size = Sz;
-#endif
-
-  addr_t *
-  __create_stack(void) const
+  static usize
+  __mapping_size()
   {
-    addr_t *fstack = micron::addrmap(__mapping_size);
-    if ( micron::mmap_failed(fstack) )
-      micron::exc<except::thread_error>("micron concurrent_arena::__create_stack(): failed to allocate stack");
-    return fstack;
+#if defined(__micron_arch_arm64) && !defined(__micron_freestanding)
+    const usize minimum = 131072 + micthread::__guard_size();
+    return Sz < minimum ? minimum : Sz;
+#else
+    return Sz;
+#endif
   }
 
   void
   __free_stack(umax_t idx)
   {
     if ( __stacks[idx] == nullptr ) return;
-    int r = micron::try_unmap(__stacks[idx], __mapping_size);
+    int r = micron::try_unmap(__stacks[idx], __mapping_size());
     __stacks[idx] = nullptr;
     if ( r < 0 ) {
       micron::exc<except::memory_error>("micron concurrent_arena::__free_stack(): failed to unmap thread stack");
@@ -556,117 +514,146 @@ class __concurrent_arena
   }
 
   bool
-  __verify_domain(thread_t<Tr> *ptr)
+  __verify_domain(const thread_t<Tr> *ptr) const
   {
-    if ( ptr < reinterpret_cast<thread_t<Tr> *>(&threads) or ptr > &threads.top() ) return false;
-    return true;
+    for ( usize i = 0; i < counter; ++i )
+      if ( &threads[i] == ptr ) return true;
+    return false;
+  }
+
+  template<typename... Args>
+  auto &
+  __create(Args &&...args)
+  {
+    micron::lock_guard l(mtx);
+    if ( counter >= concurrent_threads ) micron::exc<except::thread_error>("micron concurrent_arena::create(): arena is full");
+    const auto size = __mapping_size();
+    auto *stack = micron::addrmap(size);
+    if ( !stack || micron::mmap_failed(stack) )
+      micron::exc<except::thread_error>("micron concurrent_arena::create(): failed to allocate stack");
+    __owned_stack_rollback rollback{ stack, size };
+    auto attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_other, stack, size);
+    auto *worker = new (&threads[counter]) thread_t<Tr>{ cpu_t<true>{}, micron::move(attrs), micron::forward<Args>(args)... };
+    __stacks[counter] = stack;
+    rollback.armed = false;
+    const auto index = static_cast<u32>(counter++);
+    sstring<16> name = "c/" + int_to_string_stack<u32, char, 12>(index);
+    micthread::set_name(worker->thread.native_handle(), name.c_str());
+    return *worker;
   }
 
 public:
   using type = thread_t<Tr>;
   using thread_class = Tr;
 
-  ~__concurrent_arena()
-  {
-    stop_all();
-    join_all();
-    umax_t n = 0;
-    {
-      // NOTE: important so we don't race/lock accidentally
-      micron::lock_guard l(mtx);
-      n = counter;
-    }
-    for ( umax_t i = 0; i < n; ++i ) __free_stack(i);
-  }
+  ~__concurrent_arena() { __reset(); }
 
-  __concurrent_arena(void) : counter{ 0 }, add_counter{ 0 }, threads() { }
+  __concurrent_arena(void) : counter{ 0 }, add_counter{ 0 } { }
 
   __concurrent_arena(const __concurrent_arena &) = delete;
   __concurrent_arena(__concurrent_arena &&) = delete;
   __concurrent_arena &operator=(const __concurrent_arena &) = delete;
   __concurrent_arena &operator=(__concurrent_arena &&) = delete;
 
-  // thread creation functions
   template<typename Func, typename... Args>
-    requires(micron::is_invocable_v<Func, Args...>)
+    requires(micron::is_invocable_v<micron::decay_t<Func>, micron::decay_t<Args> &...>)
   auto &
   create(Func f, Args &&...args)
   {
-    micron::lock_guard l(mtx);
-    if ( counter >= concurrent_threads ) micron::exc<except::thread_error>("micron concurrent_arena::create(): too many created threads");
-    addr_t *stack_ptr = __create_stack();
-    __owned_stack_rollback rollback{ stack_ptr, __mapping_size };
-    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_other, stack_ptr, __mapping_size);
-    // WARNING: important, make sure no temporaries are created
-    auto __cn = cpu_t<true>();
-    new (&threads.mut(counter)) thread_t<Tr>{ micron::move(__cn), micron::move(attrs), f, micron::forward<Args>(args)... };
-    __stacks[counter] = stack_ptr;
-    rollback.armed = false;
-    sstring<16> thread_name = "c/" + int_to_string_stack<u32, char, 12>(static_cast<u32>(counter));
-    thread_name[15] = 0x0;
-    micthread::set_name(threads.mut(counter).thread.native_handle(), thread_name.c_str());
-    return threads.mut(counter++);
+    return __create(micron::move(f), micron::forward<Args>(args)...);
   }
 
   auto &
   create(void)
   {
-    micron::lock_guard l(mtx);
-    if ( counter >= concurrent_threads ) micron::exc<except::thread_error>("micron concurrent_arena::create(): too many created threads");
-    addr_t *stack_ptr = __create_stack();
-    __owned_stack_rollback rollback{ stack_ptr, __mapping_size };
-    thread_attr_t attrs = micron::__thread_attr_with_stack(posix::getpid(), posix::sched_other, stack_ptr, __mapping_size);
-    // WARNING: important, make sure no temporaries are created
-    auto __cn = cpu_t<true>();
-    new (&threads.mut(static_cast<usize>(counter))) thread_t<Tr>{ micron::move(__cn), micron::move(attrs) };
-    __stacks[counter] = stack_ptr;
-    rollback.armed = false;
-    sstring<16> thread_name = "c/" + int_to_string_stack<u32, char, 12>(static_cast<u32>(counter));
-    thread_name[15] = 0x0;
-    micthread::set_name(threads.mut(static_cast<usize>(counter)).thread.native_handle(), thread_name.c_str());
-    return threads.mut(static_cast<usize>(counter++));
+    return __create();
   }
 
   void clean(void) = delete;
   void force_clean(void) = delete;
 
   template<typename Fn, typename... Args>
-    requires(micron::is_invocable_v<Fn, Args...>)
+    requires(micron::is_invocable_v<micron::decay_t<Fn>, micron::decay_t<Args> &...>)
   auto &
   add(Fn &&fn, Args &&...args)
   {
+    thread_t<Tr> *slot;
+    {
+      micron::lock_guard l(mtx);
+      if ( !counter ) micron::exc<except::thread_error>("micron concurrent_arena::add(): empty arena");
+      slot = &threads[add_counter];
+      slot->thread.payload.reserve();
+      if ( ++add_counter == counter ) add_counter = 0;
+    }
+    // A full queue may have to wait for a worker which itself needs mtx.
+    slot->thread.payload.publish(micron::forward<Fn>(fn), micron::forward<Args>(args)...);
+    return static_cast<const thread_t<Tr> &>(*slot);
+  }
+
+  bool
+  __current_worker() const
+  {
+    if ( !micron::__micron_thread_alive_word ) return false;
     micron::lock_guard l(mtx);
-    if ( !counter ) micron::exc<except::thread_error>("micron concurrent_arena::add(): empty arena");
-    threads.mut(static_cast<usize>(add_counter)).thread[micron::forward<Fn &&>(fn), micron::forward<Args &&>(args)...];
-    umax_t __ot = add_counter;
-    if ( ++add_counter >= counter ) add_counter = 0;
-    return threads[static_cast<usize>(__ot)];
+    for ( usize i = 0; i < counter; ++i )
+      if ( __thread_owns(&threads[i].thread.payload) ) return true;
+    return false;
   }
 
   void
   stop_all(void)
   {
     micron::lock_guard l(mtx);
-    for ( umax_t i = 0; i < counter; ++i ) {
-      threads.mut(i).thread.stop();
-    }
+    for ( usize i = 0; i < counter; ++i ) threads[i].thread.stop();
   }
 
-  // NOTE: retries technically isn't forever, but it works
   i32
   join_all(void)
   {
-    micron::lock_guard l(mtx);
-    for ( umax_t i = 0; i < counter; ++i ) {
-      solo::join(threads.mut(i).thread);
+    usize n;
+    {
+      micron::lock_guard l(mtx);
+      n = counter;
+      for ( usize i = 0; i < n; ++i )
+        if ( __thread_owns(&threads[i].thread.payload) ) return error::deadlock;
+      for ( usize i = 0; i < n; ++i ) threads[i].thread.stop();
+    }
+    for ( usize i = 0; i < n; ) {
+      {
+        micron::lock_guard l(mtx);
+        if ( i >= counter ) return 0;
+        const int r = threads[i].thread.try_join();
+        if ( !r ) {
+          ++i;
+          continue;
+        }
+        if ( r != error::busy ) return r;
+      }
+      __cpu_pause();
     }
     return 0;
+  }
+
+  // Ordinary join keeps the borrowed stacks mapped. Explicit pool shutdown
+  // and arena destruction retire the slots and their mappings together.
+  void
+  __reset()
+  {
+    if ( join_all() != 0 ) micron::exc<except::thread_error>("micron concurrent_arena: cannot join worker");
+    micron::lock_guard l(mtx);
+    while ( counter ) {
+      const auto i = --counter;
+      threads[i].~type();
+      __free_stack(i);
+    }
+    add_counter = 0;
   }
 
   usize
   count() const
   {
-    return threads.size();
+    micron::lock_guard l(mtx);
+    return counter;
   }
 
   ivector<const thread_t<Tr> *>
@@ -674,7 +661,7 @@ public:
   {
     micron::lock_guard l(mtx);
     ivector<const thread_t<Tr> *> r(0);
-    for ( umax_t i = 0; i < threads.size(); ++i ) r = r.push_back(&threads[i]);
+    for ( umax_t i = 0; i < counter; ++i ) r = r.push_back(&threads[i]);
     return r;
   }
 
@@ -683,7 +670,7 @@ public:
   {
     micron::lock_guard l(mtx);
     if ( !__verify_domain(&rf) ) micron::exc<except::thread_error>("micron arena::lower_priority(): invalid thread");
-    micron::set_priority(rf.priority + n, rf.thread.thread_id());
+    __adjust_priority(rf.thread.thread_id(), n);
   }
 
   void
@@ -691,7 +678,7 @@ public:
   {
     micron::lock_guard l(mtx);
     if ( !__verify_domain(&rf) ) micron::exc<except::thread_error>("micron arena::increase_priority(): invalid thread");
-    micron::set_priority(rf.priority - n, rf.thread.thread_id());
+    __adjust_priority(rf.thread.thread_id(), -static_cast<i64>(n));
     // NOTE: can't go below 0 without root or CAP_SYS_NICE
   }
 
@@ -700,71 +687,48 @@ public:
   contains(const thread_t<Tr> &t) const
   {
     micron::lock_guard l(mtx);
-    for ( u64 i = 0; i < threads.size(); ++i )
-      if ( threads[i].thread.native_handle() == t.native_handle() ) return true;
-    return false;
+    return __verify_domain(&t);
   }
 
   bool
   contains(const pthread_t pid) const
   {
+    if ( !pid ) return false;
     micron::lock_guard l(mtx);
-    for ( u64 i = 0; i < threads.size(); ++i )
-      if ( threads[i].thread.native_handle() == pid ) return true;
+    for ( u64 i = 0; i < counter; ++i )
+      if ( __match_tid(threads[i].thread.native_handle(), pid) ) return true;
     return false;
   }
 
   posix::rusage_t
   stats(const pthread_t pid) const
   {
+    if ( !pid ) return {};
     micron::lock_guard l(mtx);
-    for ( u64 i = 0; i < threads.size(); ++i )
-      if ( threads[i].thread.native_handle() == pid ) return threads[i].thread.stats();
+    for ( u64 i = 0; i < counter; ++i )
+      if ( __match_tid(threads[i].thread.native_handle(), pid) ) return threads[i].thread.stats();
     return posix::rusage_t{};
   }
 
   posix::rusage_t
   stats(const thread_t<Tr> &t) const
   {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
+    micron::lock_guard l(mtx);
+    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::stats(): invalid thread");
     return t.stats();
   }
 
-  auto
-  sleep(thread_t<Tr> &t)
-  {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
-    return t().sleep();
-  }
+  // Persistent workers do not expose the per-thread cancellation API.
+  auto sleep(thread_t<Tr> &) = delete;
+  auto awaken(thread_t<Tr> &) = delete;
+  void throttle(thread_t<Tr> &) = delete;
+  auto cancel(thread_t<Tr> &) = delete;
 
-  auto
-  awaken(thread_t<Tr> &t)
-  {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
-    return t().awaken();
-  }
-
-  void
-  throttle(thread_t<Tr> &t)
-  {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
-    t().sleep_second();
-  }
-
-  auto
-  cancel(thread_t<Tr> &t)
-  {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
-    t().cancel();
-  }
-
-  // WARNING: if a thread dies unexpectedly, and/or you kill/cancel it before it completes naturally, this WILL stall
-  // forever. that is by design
   auto
   await(thread_t<Tr> &t)
   {
-    if ( !__verify_domain(&t) ) micron::exc<except::thread_error>("micron arena::move_thread(): invalid thread");
-    t().wait_for();
+    if ( !contains(t) || __thread_owns(&t.thread.payload) ) micron::exc<except::thread_error>("micron arena::await(): invalid worker");
+    while ( t.thread.is_working() ) __cpu_pause();
   }
 
   auto

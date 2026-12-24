@@ -27,48 +27,48 @@ namespace micron
 
 // new thread
 template<typename Fn, typename... Args>
-  requires(micron::is_invocable_v<Fn, Args...>)
+  requires(micron::is_invocable_v<micron::decay_t<Fn>, micron::decay_t<Args> &...>)
 auto &
 go(Fn fn, Args &&...args)
 {
   if ( __global_threadpool == nullptr ) [[unlikely]]
     exc<except::system_error>("micron thread::go(): system arena is uninitialized/nullptr");
-  return __global_threadpool->create_burden(fn, micron::forward<Args &&>(args)...);
+  return __global_threadpool->create_burden(micron::move(fn), micron::forward<Args>(args)...);
 }
 
 // new thread at core
 template<typename Fn, typename... Args>
-  requires(micron::is_invocable_v<Fn, Args...>)
+  requires(micron::is_invocable_v<micron::decay_t<Fn>, micron::decay_t<Args> &...>)
 auto &
 go(u32 at, Fn fn, Args &&...args)
 {
   if ( __global_threadpool == nullptr ) [[unlikely]]
     exc<except::system_error>("micron thread::go(): system arena is uninitialized/nullptr");
-  return __global_threadpool->create_at(at, fn, micron::forward<Args &&>(args)...);
+  return __global_threadpool->create_at(at, micron::move(fn), micron::forward<Args>(args)...);
 }
 
 // start a realtime thread
 // specifically start a thread with a sched_fifo scheduling policy
 // NOTE: process must have the cap_sys_nice or cap_sys_admin capability OR rlimit_rtprio must not be zero
 template<typename Fn, typename... Args>
-  requires(micron::is_invocable_v<Fn, Args...>)
+  requires(micron::is_invocable_v<micron::decay_t<Fn>, micron::decay_t<Args> &...>)
 auto &
 realtime(Fn fn, Args &&...args)
 {
   if ( __global_threadpool == nullptr ) [[unlikely]]
     exc<except::system_error>("micron thread::go(): system arena is uninitialized/nullptr");
-  return __global_threadpool->create_burden_realtime(fn, micron::forward<Args &&>(args)...);
+  return __global_threadpool->create_burden_realtime(micron::move(fn), micron::forward<Args>(args)...);
 }
 
 // at core, see above
 template<typename Fn, typename... Args>
-  requires(micron::is_invocable_v<Fn, Args...>)
+  requires(micron::is_invocable_v<micron::decay_t<Fn>, micron::decay_t<Args> &...>)
 auto &
 realtime(u32 at, u32 prio, Fn fn, Args &&...args)
 {
   if ( __global_threadpool == nullptr ) [[unlikely]]
     exc<except::system_error>("micron thread::go(): system arena is uninitialized/nullptr");
-  return __global_threadpool->create_realtime_at(at, prio, fn, micron::forward<Args &&>(args)...);
+  return __global_threadpool->create_realtime_at(at, prio, micron::move(fn), micron::forward<Args>(args)...);
 }
 
 template<typename Tr>
@@ -77,7 +77,7 @@ sleep(thread_t<Tr> &t)
 {
   if ( __global_threadpool == nullptr ) [[unlikely]]
     exc<except::system_error>("micron thread::go(): system arena is uninitialized/nullptr");
-  return __global_threadpool->sleep(t);
+  (void)__global_threadpool->sleep(t);
 }
 
 template<typename Tr>
@@ -86,7 +86,7 @@ awaken(thread_t<Tr> &t)
 {
   if ( __global_threadpool == nullptr ) [[unlikely]]
     exc<except::system_error>("micron thread::go(): system arena is uninitialized/nullptr");
-  return __global_threadpool->awaken(t);
+  (void)__global_threadpool->awaken(t);
 }
 
 template<typename Tr>
@@ -117,7 +117,7 @@ await(thread_t<Tr> &t)
 }
 
 // lists all threads
-auto
+inline auto
 threads(void)
 {
   if ( __global_threadpool == nullptr ) [[unlikely]]
@@ -127,7 +127,7 @@ threads(void)
   //__global_threadpool->unlock(lck);
 }
 
-auto
+inline auto
 lock()
 {
   if ( __global_threadpool == nullptr ) [[unlikely]]
