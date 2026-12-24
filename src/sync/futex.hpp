@@ -7,6 +7,7 @@
 
 #include "../types.hpp"
 
+#include "../bits/__pause.hpp"
 #include "../errno.hpp"
 #if defined(__micron_arch_wasm32)
 #include "../bits/wasm/futex.hpp"
@@ -69,6 +70,7 @@ __futex(u32 *addr, int futex, u32 val, timespec_t *timeout, u32 *addr2, u32 val2
       if ( r != -static_cast<long>(error::bad_syscall) ) return r;
       __futex_time64_gate.demote();
     }
+    if ( timeout->tv_sec < 0 || timeout->tv_nsec < 0 || timeout->tv_nsec >= 1'000'000'000 ) return -static_cast<long>(error::invalid_arg);
     // pre-5.1: narrow into the old layout rather than pass a struct the kernel will misread
     const __futex_old_ts __old{ static_cast<i32>(timeout->tv_sec > 0x7FFF'FFFFll ? 0x7FFF'FFFFll : timeout->tv_sec),
                                 static_cast<i32>(timeout->tv_nsec) };
@@ -79,6 +81,21 @@ __futex(u32 *addr, int futex, u32 val, timespec_t *timeout, u32 *addr2, u32 val2
 }
 
 #endif
+
+// Timed retries use one monotonic deadline, including after interrupted waits.
+inline bool
+__futex_deadline(timespec_t &absolute, const timespec_t &relative) noexcept
+{
+  if ( relative.tv_sec < 0 || relative.tv_nsec < 0 || relative.tv_nsec >= 1'000'000'000 ) return false;
+  if ( micron::clock_gettime(clock_monotonic, absolute) < 0 ) return false;
+  absolute.tv_nsec += relative.tv_nsec;
+  const bool carry = absolute.tv_nsec >= 1'000'000'000;
+  if ( carry ) absolute.tv_nsec -= 1'000'000'000;
+  if ( __builtin_add_overflow(absolute.tv_sec, relative.tv_sec, &absolute.tv_sec)
+       || __builtin_add_overflow(absolute.tv_sec, static_cast<int>(carry), &absolute.tv_sec) )
+    absolute = { 0x7fffffffffffffffLL, 999'999'999 };
+  return true;
+}
 
 // A single recoverable wait. Callers recheck their predicate after every
 // return, including interruptions, value changes and spurious wakeups.
@@ -95,7 +112,7 @@ template<typename T>
 void
 wait_futex(T *ptr, decay_t<T> expected)
 {
-  while ( atom::load(ptr, (int)memory_order_relaxed) == expected ) {
+  while ( atom::load(ptr, (int)memory_order_acquire) == expected ) {
     auto ret = __futex(reinterpret_cast<u32 *>(const_cast<decay_t<T> *>(ptr)), futex_wait | futex_private_flag, static_cast<u32>(expected),
                        nullptr, nullptr, 0);
     if ( ret < 0 and ret != -11 and ret != -4 ) {
@@ -140,11 +157,15 @@ struct futex {
   {
     for ( ;; ) {
       T expected = __D;
-      if ( atom::cmp_exchange_weak(&__value, &expected, __L) ) return;
-      auto ret
-          = __futex(reinterpret_cast<u32 *>(&__value), futex_wait | futex_private_flag, static_cast<u32>(expected), nullptr, nullptr, 0);
-      if ( ret < 0 && ret != -11 && ret != -4 ) {
-        micron::exc<except::thread_error>("futex wait failed");
+      // A spurious weak-CAS failure on __D would park on an unlocked word.
+      if ( atom::cmp_exchange_strong(&__value, &expected, __L) ) return;
+      if constexpr ( sizeof(T) == sizeof(u32) ) {
+        auto ret
+            = __futex(reinterpret_cast<u32 *>(&__value), futex_wait | futex_private_flag, static_cast<u32>(expected), nullptr, nullptr, 0);
+        if ( ret < 0 && ret != -error::try_again && ret != -error::interrupted ) micron::exc<except::thread_error>("futex wait failed");
+      } else {
+        // Linux compares exactly four bytes. Never include a neighbour or truncate a sentinel.
+        while ( atom::load(&__value, atomic_relaxed) != __D ) __cpu_pause();
       }
     }
   }
@@ -153,7 +174,7 @@ struct futex {
   release()
   {
     atom::store(&__value, __D, atomic_seq_cst);
-    __futex(reinterpret_cast<u32 *>(&__value), futex_wake | futex_private_flag, 1, nullptr, nullptr, 0);
+    if constexpr ( sizeof(T) == sizeof(u32) ) micron::wake_futex(&__value);
   }
 };
 

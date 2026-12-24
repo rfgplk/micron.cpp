@@ -29,13 +29,133 @@ namespace micron
 template<class T> class futex_future;
 template<class T> class futex_promise;
 
+// Keep the futex word strictly 0/1. Reserve publication separately so that
+// construction, including failed construction, cannot expose an incomplete T.
+struct __futex_claims {
+  atomic_token<u8> used{ 0 };
+
+  enum : u8 { future = 1, producer = 2, consumer = 4 };
+
+  bool
+  take(u8 bit) noexcept
+  {
+    return !(used.fetch_or(bit, memory_order::acq_rel) & bit);
+  }
+
+  void
+  retry() noexcept
+  {
+    used.fetch_and(static_cast<u8>(~producer), memory_order::release);
+  }
+};
+
+// The first coroutine registration stays inline. An outstanding when_any
+// registration can overlap another await on a losing future.
+class __futex_waiters
+{
+  using resume_fn = void (*)(usize);
+  static constexpr usize ready = 1;
+  static constexpr usize busy = static_cast<usize>(-1);
+  atomic_token<usize> token{ 0 };
+  resume_fn resume = nullptr;
+
+  struct extra {
+    usize id;
+    resume_fn fn;
+    usize next;
+    resume_fn next_fn;
+  };
+
+  static void
+  drain(usize id)
+  {
+    release_chain(id, true);
+  }
+
+  static void
+  release_chain(usize id, bool fire)
+  {
+    for ( ;; ) {
+      auto *node = reinterpret_cast<extra *>(id);
+      const auto entry = *node;
+      delete node;
+      if ( fire ) entry.fn(entry.id);
+      if ( entry.next_fn != drain ) {
+        if ( fire && entry.next_fn ) entry.next_fn(entry.next);
+        return;
+      }
+      id = entry.next;
+    }
+  }
+
+  usize
+  lock() noexcept
+  {
+    for ( ;; ) {
+      usize old = token.get(memory_order::acquire);
+      if ( old == ready ) return ready;
+      if ( old != busy && token.compare_exchange_weak(old, busy, memory_order::acquire, memory_order::relaxed) ) return old;
+      __cpu_pause();
+    }
+  }
+
+public:
+  ~__futex_waiters()
+  {
+    const auto id = token.get(memory_order::relaxed);
+    if ( id != ready && resume == drain ) release_chain(id, false);
+  }
+
+  bool
+  arm(usize id, resume_fn fn) noexcept
+  {
+    const usize old = lock();
+    if ( old == ready ) return true;
+    if ( old || id <= ready || id == busy ) {
+      id = reinterpret_cast<usize>(new extra{ id, fn, old, resume });
+      fn = drain;
+    }
+    resume = fn;
+    token.store(id, memory_order::release);
+    return false;
+  }
+
+  void
+  wake() noexcept
+  {
+    const usize old = lock();
+    if ( old == ready ) return;
+    auto fn = resume;
+    token.store(ready, memory_order::release);
+    if ( old ) fn(old);
+  }
+};
+
+inline future_status
+__futex_wait_for(atomic_token<u32> &ready, fduration_t ms)
+{
+  if ( ready.get(memory_order::acquire) ) return future_status::ready;
+  if ( !(ms > 0) ) return future_status::timeout;
+  // Bound the conversion to Linux's signed nanosecond range.
+  if ( ms > 9.0e12 ) ms = 9.0e12;
+  const auto sec = static_cast<time64_t>(ms / 1000.0);
+  const auto nsec = static_cast<i64>((ms - static_cast<f64>(sec) * 1000.0) * 1.0e6);
+  timespec_t deadline{};
+  if ( !micron::__futex_deadline(deadline, { sec, nsec }) ) return future_status::timeout;
+  while ( !ready.get(memory_order::acquire) ) {
+    auto r = micron::__futex(ready.ptr(), futex_wait_bitset | futex_private_flag, 0u, &deadline, nullptr, 0xffffffffu);
+    if ( r < 0 && r != -error::try_again && r != -error::interrupted ) break;
+  }
+  return ready.get(memory_order::acquire) ? future_status::ready : future_status::timeout;
+}
+
 template<class T> class futex_shared_state
 {
   mutable micron::atomic_token<u32> __rdy{ 0 };      // 0 = pending, 1 = ready (the futex word)
   micron::atomic_token<usize> refs;
   bool has_exception;
-  bool retrieved;
-  const char *exc_msg;
+  __futex_claims claims;
+  __future_message exc_msg;
 
   union storage_t {
     char dummy;
@@ -46,31 +166,10 @@ template<class T> class futex_shared_state
     ~storage_t() { }
   } storage;
 
-  micron::atomic_token<usize> __wstate{ 0 };
-  void (*__wresume)(usize) = nullptr;      // set before arming, read after the exchange sees the token
-
-  void
-  __wake_waiter() noexcept
-  {
-    usize __old = __wstate.swap(1, memory_order_acq_rel);
-    if ( __old > 1 ) __wresume(__old);
-  }
-
-  [[gnu::always_inline]] future_status
-  __wait_impl(const timespec_t *__abs) const
-  {
-    while ( __rdy.get(memory_order_acquire) == 0 ) {
-      auto __r = micron::__futex(__rdy.ptr(), futex_wait_bitset | futex_private_flag, 0u, const_cast<timespec_t *>(__abs), nullptr,
-                                 0xffffffffu);                      // FUTEX_BITSET_MATCH_ANY
-      if ( __r == -110 ) break;                                     // ETIMEDOUT (deadline reached)
-      if ( __r < 0 && __r != -11 && __r != -4 && __r != -110 )      // not EAGAIN/EINTR/ETIMEDOUT -> bail
-        break;
-    }
-    return __rdy.get(memory_order_acquire) ? future_status::ready : future_status::timeout;
-  }
+  __futex_waiters waiters;
 
 public:
-  futex_shared_state() : refs(1), has_exception(false), retrieved(false), exc_msg(nullptr) { }
+  futex_shared_state() : refs(1), has_exception(false) { }
 
   ~futex_shared_state()
   {
@@ -79,6 +178,13 @@ public:
 
   futex_shared_state(const futex_shared_state &) = delete;
   futex_shared_state &operator=(const futex_shared_state &) = delete;
+
+  void
+  __take_future()
+  {
+    if ( !claims.take(__futex_claims::future) ) exc<except::future_error>("future already retrieved");
+    __acquire();
+  }
 
   void
   __acquire() noexcept
@@ -101,63 +207,58 @@ public:
   future_status
   wait_for(fduration_t __ms) const
   {
-    if ( __rdy.get(memory_order_acquire) ) return future_status::ready;
-    if ( __ms <= 0.0 ) return future_status::timeout;
-    timespec_t __ts{};
-    micron::clock_gettime(static_cast<clockid_t>(clock_monotonic), __ts);
-    const time64_t __sec = static_cast<time64_t>(__ms / 1000.0);
-    const slong_t __nsec = static_cast<slong_t>((__ms - static_cast<f64>(__sec) * 1000.0) * 1.0e6);
-    __ts.tv_sec += __sec;
-    __ts.tv_nsec += __nsec;
-    if ( __ts.tv_nsec >= 1'000'000'000L ) {
-      __ts.tv_sec += 1;
-      __ts.tv_nsec -= 1'000'000'000L;
-    }
-    return __wait_impl(&__ts);
+    return __futex_wait_for(__rdy, __ms);
   }
 
   template<class... Args>
   void
   set_value(Args &&...args)
   {
+    if ( !claims.take(__futex_claims::producer) ) exc<except::future_error>("promise already satisfied");
+#if defined(__cpp_exceptions)
+    try {
+      ::new (static_cast<void *>(__builtin_addressof(storage.value))) T(micron::forward<Args>(args)...);
+    } catch ( ... ) {
+      claims.retry();
+      throw;
+    }
+#else
     ::new (static_cast<void *>(__builtin_addressof(storage.value))) T(micron::forward<Args>(args)...);
+#endif
     has_exception = false;
     micron::release_futex(__rdy.ptr(), 1u, 0x7fffffffu);      // release-store ready + wake all thread waiters
-    __wake_waiter();                                          // resume a coroutine waiter, if any
+    waiters.wake();                                           // resume a coroutine waiter, if any
+  }
+
+  bool
+  __try_set_exception(const char *msg) noexcept
+  {
+    if ( !claims.take(__futex_claims::producer) ) return false;
+    exc_msg.assign(msg);
+    has_exception = true;
+    micron::release_futex(__rdy.ptr(), 1u, 0x7fffffffu);
+    waiters.wake();
+    return true;
   }
 
   void
   set_exception(const char *msg) noexcept
   {
-    if ( __rdy.get(memory_order_acquire) == 1 ) return;
-    exc_msg = msg ? msg : "broken promise";
-    has_exception = true;
-    micron::release_futex(__rdy.ptr(), 1u, 0x7fffffffu);
-    __wake_waiter();
+    (void)__try_set_exception(msg);
   }
 
   bool
   __arm_waiter(usize __tok, void (*__res)(usize)) noexcept
   {
-    __wresume = __res;
-    usize __exp = 0;
-    if ( __wstate.compare_exchange_strong(__exp, __tok, memory_order_acq_rel, memory_order_acquire) ) return false;
-    return true;
+    return waiters.arm(__tok, __res);
   }
 
   T
   get()
   {
     wait();
-    if ( retrieved ) exc<except::future_error>("future already retrieved");
-    retrieved = true;
-    if ( has_exception ) {
-#if !defined(__micron_freestanding) || defined(__micron_eh)
-      throw micron::broken_promise{ exc_msg };
-#else
-      micron::exc<except::future_error>(exc_msg);
-#endif
-    }
+    if ( !claims.take(__futex_claims::consumer) ) exc<except::future_error>("future already retrieved");
+    if ( has_exception ) __throw_broken_promise(exc_msg);
     return micron::move(storage.value);
   }
 
@@ -180,24 +281,23 @@ template<> class futex_shared_state<void>
   mutable micron::atomic_token<u32> __rdy{ 0 };
   micron::atomic_token<usize> refs;
   bool has_exception;
-  bool retrieved;
-  const char *exc_msg;
+  __futex_claims claims;
+  __future_message exc_msg;
 
-  micron::atomic_token<usize> __wstate{ 0 };
-  void (*__wresume)(usize) = nullptr;
-
-  void
-  __wake_waiter() noexcept
-  {
-    usize __old = __wstate.swap(1, memory_order_acq_rel);
-    if ( __old > 1 ) __wresume(__old);
-  }
+  __futex_waiters waiters;
 
 public:
-  futex_shared_state() : refs(1), has_exception(false), retrieved(false), exc_msg(nullptr) { }
+  futex_shared_state() : refs(1), has_exception(false) { }
 
   futex_shared_state(const futex_shared_state &) = delete;
   futex_shared_state &operator=(const futex_shared_state &) = delete;
+
+  void
+  __take_future()
+  {
+    if ( !claims.take(__futex_claims::future) ) exc<except::future_error>("future already retrieved");
+    __acquire();
+  }
 
   void
   __acquire() noexcept
@@ -220,66 +320,47 @@ public:
   future_status
   wait_for(fduration_t __ms) const
   {
-    if ( __rdy.get(memory_order_acquire) ) return future_status::ready;
-    if ( __ms <= 0.0 ) return future_status::timeout;
-    timespec_t __ts{};
-    micron::clock_gettime(static_cast<clockid_t>(clock_monotonic), __ts);
-    const time64_t __sec = static_cast<time64_t>(__ms / 1000.0);
-    const slong_t __nsec = static_cast<slong_t>((__ms - static_cast<f64>(__sec) * 1000.0) * 1.0e6);
-    __ts.tv_sec += __sec;
-    __ts.tv_nsec += __nsec;
-    if ( __ts.tv_nsec >= 1'000'000'000L ) {
-      __ts.tv_sec += 1;
-      __ts.tv_nsec -= 1'000'000'000L;
-    }
-    while ( __rdy.get(memory_order_acquire) == 0 ) {
-      auto __r = micron::__futex(__rdy.ptr(), futex_wait_bitset | futex_private_flag, 0u, &__ts, nullptr, 0xffffffffu);
-      if ( __r == -110 ) break;
-      if ( __r < 0 && __r != -11 && __r != -4 && __r != -110 ) break;
-    }
-    return __rdy.get(memory_order_acquire) ? future_status::ready : future_status::timeout;
+    return __futex_wait_for(__rdy, __ms);
   }
 
   void
   set_value()
   {
+    if ( !claims.take(__futex_claims::producer) ) exc<except::future_error>("promise already satisfied");
     has_exception = false;
     micron::release_futex(__rdy.ptr(), 1u, 0x7fffffffu);
-    __wake_waiter();
+    waiters.wake();
+  }
+
+  bool
+  __try_set_exception(const char *msg) noexcept
+  {
+    if ( !claims.take(__futex_claims::producer) ) return false;
+    exc_msg.assign(msg);
+    has_exception = true;
+    micron::release_futex(__rdy.ptr(), 1u, 0x7fffffffu);
+    waiters.wake();
+    return true;
   }
 
   void
   set_exception(const char *msg) noexcept
   {
-    if ( __rdy.get(memory_order_acquire) == 1 ) return;
-    exc_msg = msg ? msg : "broken promise";
-    has_exception = true;
-    micron::release_futex(__rdy.ptr(), 1u, 0x7fffffffu);
-    __wake_waiter();
+    (void)__try_set_exception(msg);
   }
 
   bool
   __arm_waiter(usize __tok, void (*__res)(usize)) noexcept
   {
-    __wresume = __res;
-    usize __exp = 0;
-    if ( __wstate.compare_exchange_strong(__exp, __tok, memory_order_acq_rel, memory_order_acquire) ) return false;
-    return true;
+    return waiters.arm(__tok, __res);
   }
 
   void
   get()
   {
     wait();
-    if ( retrieved ) exc<except::future_error>("future already retrieved");
-    retrieved = true;
-    if ( has_exception ) {
-#if !defined(__micron_freestanding) || defined(__micron_eh)
-      throw micron::broken_promise{ exc_msg };
-#else
-      micron::exc<except::future_error>(exc_msg);
-#endif
-    }
+    if ( !claims.take(__futex_claims::consumer) ) exc<except::future_error>("future already retrieved");
+    if ( has_exception ) __throw_broken_promise(exc_msg);
   }
 
   bool
@@ -460,34 +541,41 @@ public:
   futex_future<T>
   get_future()
   {
-    state->__acquire();
+    __state().__take_future();
     return futex_future<T>{ state };
   }
 
   void
   set_value(const T &__v)
   {
-    state->set_value(__v);
+    __state().set_value(__v);
   }
 
   void
   set_value(T &&__v)
   {
-    state->set_value(micron::move(__v));
+    __state().set_value(micron::move(__v));
   }
 
   void
   set_exception(const char *__msg = "user exception")
   {
-    state->set_exception(__msg);
+    if ( !__state().__try_set_exception(__msg) ) exc<except::future_error>("promise already satisfied");
   }
 
 private:
+  futex_shared_state<T> &
+  __state() const
+  {
+    if ( !state ) exc<except::future_error>("promise has no state");
+    return *state;
+  }
+
   void
   __abandon() noexcept
   {
     if ( state ) {
-      if ( !state->is_ready() ) state->set_exception("broken promise");
+      if ( !state->is_ready() ) state->set_exception(nullptr);
       if ( state->__release() ) delete state;
       state = nullptr;
     }
@@ -522,28 +610,35 @@ public:
   futex_future<void>
   get_future()
   {
-    state->__acquire();
+    __state().__take_future();
     return futex_future<void>{ state };
   }
 
   void
   set_value()
   {
-    state->set_value();
+    __state().set_value();
   }
 
   void
   set_exception(const char *__msg = "user exception")
   {
-    state->set_exception(__msg);
+    if ( !__state().__try_set_exception(__msg) ) exc<except::future_error>("promise already satisfied");
   }
 
 private:
+  futex_shared_state<void> &
+  __state() const
+  {
+    if ( !state ) exc<except::future_error>("promise has no state");
+    return *state;
+  }
+
   void
   __abandon() noexcept
   {
     if ( state ) {
-      if ( !state->is_ready() ) state->set_exception("broken promise");
+      if ( !state->is_ready() ) state->set_exception(nullptr);
       if ( state->__release() ) delete state;
       state = nullptr;
     }

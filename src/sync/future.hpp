@@ -8,6 +8,7 @@
 #include "../atomic/atomic.hpp"
 #include "../chrono/clock.hpp"
 #include "../memory/actions.hpp"
+#include "../memory/placement_new.hpp"
 #include "../mutex/locks.hpp"
 #include "../mutex/mutex.hpp"
 
@@ -36,14 +37,111 @@ public:
   }
 };
 
+// A producer may supply a stack buffer. Transfer its copy into the exception
+// before unwinding can destroy the last owner of the shared state.
+struct __future_message {
+  char *text = nullptr;
+
+  __future_message() noexcept = default;
+  __future_message(const __future_message &) = delete;
+  __future_message &operator=(const __future_message &) = delete;
+
+  __future_message(__future_message &&other) noexcept : text(other.text) { other.text = nullptr; }
+
+  ~__future_message() { delete[] text; }
+
+  void
+  assign(const char *msg) noexcept
+  {
+    if ( !msg ) return;
+    usize n = 0;
+    while ( msg[n] ) ++n;
+#if defined(__cpp_exceptions)
+    try {
+      text = new char[n + 1];
+    } catch ( ... ) {
+      return;
+    }
+#else
+    text = new char[n + 1];
+#endif
+    for ( usize i = 0; i <= n; ++i ) text[i] = msg[i];
+  }
+};
+
+struct __owned_broken_promise: broken_promise {
+  __future_message message;
+
+  explicit __owned_broken_promise(__future_message &&msg) noexcept : broken_promise(msg.text), message(micron::move(msg)) { }
+};
+
+[[noreturn]] inline void
+__throw_broken_promise(__future_message &msg)
+{
+#if defined(__cpp_exceptions)
+  if ( msg.text ) throw __owned_broken_promise(micron::move(msg));
+  throw broken_promise{};
+#else
+  micron::exc<except::future_error>(msg.text ? msg.text : "broken promise");
+#endif
+}
+
+// Reserve construction before calling user code. Waiting on the same future
+// with a zero timeout from a value constructor must observe a pending result.
+class __future_publication
+{
+  enum : u8 { pending, writing, ready };
+
+  atomic_token<u8> status{ pending };
+
+public:
+  bool
+  reserve() noexcept
+  {
+    u8 expected = pending;
+    return status.compare_exchange_strong(expected, writing, memory_order::acquire);
+  }
+
+  void
+  retry() noexcept
+  {
+    status.store(pending, memory_order::release);
+  }
+
+  void
+  publish() noexcept
+  {
+    status.store(ready, memory_order::release);
+  }
+
+  bool
+  is_ready() const noexcept
+  {
+    return status.get(memory_order::acquire) == ready;
+  }
+
+  future_status
+  wait_for(fduration_t ms) const
+  {
+    if ( is_ready() ) return future_status::ready;
+    if ( !(ms > 0) ) return future_status::timeout;
+    const auto start = micron::steady_clock::now();
+    while ( !is_ready() ) {
+      if ( micron::steady_clock::now() - start >= ms ) return future_status::timeout;
+      __cpu_pause();
+    }
+    return future_status::ready;
+  }
+};
+
 template<typename T> class shared_state
 {
   mutable mutex mtx;
   atomic_token<usize> refs;
-  bool ready;
+  __future_publication publication;
   bool retrieved;
   bool has_exception;
-  const char *exc_msg;
+  __future_message exc_msg;
 
   union storage_t {
     char dummy;
@@ -55,11 +153,11 @@ template<typename T> class shared_state
   } storage;
 
 public:
-  shared_state() : refs(1), ready(false), retrieved(false), has_exception(false), exc_msg(nullptr) { }
+  shared_state() : refs(1), retrieved(false), has_exception(false) { }
 
   ~shared_state()
   {
-    if ( ready && !has_exception ) {
+    if ( publication.is_ready() && !has_exception ) {
       storage.value.~T();
     }
   }
@@ -82,56 +180,54 @@ public:
   void
   wait() const
   {
-    for ( ;; ) {
-      {
-        lock_guard<mutex> lck(mtx);
-        if ( ready ) return;
-      }
-      __cpu_pause();
-    }
+    while ( !publication.is_ready() ) __cpu_pause();
   }
 
   future_status
   wait_for(fduration_t timeout) const
   {
-    auto start = micron::system_clock<>::now();
-    future_status r;
-    for ( ;; ) {
-      {
-        lock_guard<mutex> lck(mtx);
-        if ( ready or (micron::system_clock<>::now() - start >= timeout) ) {
-          r = ready ? future_status::ready : future_status::timeout;
-          break;
-        }
-      }
-      __cpu_pause();
-    }
-    return r;
+    return publication.wait_for(timeout);
   }
 
-  future_status wait_until();
+  future_status
+  wait_until()
+  {
+    wait();
+    return future_status::ready;
+  }
 
   template<typename... Args>
   void
   set_value(Args &&...args)
   {
-    lock_guard<mutex> lck(mtx);
-    if ( ready ) {
-      exc<except::future_error>("");
+    if ( !publication.reserve() ) exc<except::future_error>("promise already satisfied");
+#if defined(__cpp_exceptions)
+    try {
+      ::new (static_cast<void *>(__builtin_addressof(storage.value))) T(micron::forward<Args>(args)...);
+    } catch ( ... ) {
+      publication.retry();
+      throw;
     }
-    new (__builtin_addressof(storage.value)) T(micron::forward<Args>(args)...);
-    ready = true;
-    has_exception = false;
+#else
+    ::new (static_cast<void *>(__builtin_addressof(storage.value))) T(micron::forward<Args>(args)...);
+#endif
+    publication.publish();
+  }
+
+  bool
+  __try_set_exception(const char *msg) noexcept
+  {
+    if ( !publication.reserve() ) return false;
+    exc_msg.assign(msg);
+    has_exception = true;
+    publication.publish();
+    return true;
   }
 
   void
   set_exception(const char *msg) noexcept
   {
-    lock_guard<mutex> lck(mtx);
-    if ( ready ) return;
-    exc_msg = msg ? msg : "broken promise";
-    has_exception = true;
-    ready = true;
+    (void)__try_set_exception(msg);
   }
 
   T
@@ -139,20 +235,13 @@ public:
   {
     wait();
 
-    lock_guard<mutex> lck(mtx);
-    if ( retrieved ) {
-      exc<except::future_error>("");
+    {
+      lock_guard<mutex> lck(mtx);
+      if ( retrieved ) exc<except::future_error>("future already retrieved");
+      retrieved = true;
     }
-    retrieved = true;
 
-    if ( has_exception ) {
-#if !defined(__micron_freestanding) || defined(__micron_eh)
-      throw micron::broken_promise{ exc_msg };
-#else
-      // freestanding without exceptions (-k): cannot unwind; trap on a broken promise instead
-      micron::exc<except::future_error>(exc_msg);
-#endif
-    }
+    if ( has_exception ) __throw_broken_promise(exc_msg);
 
     return micron::move(storage.value);
   }
@@ -160,8 +249,7 @@ public:
   bool
   is_ready() const
   {
-    lock_guard<mutex> lck(mtx);
-    return ready;
+    return publication.is_ready();
   }
 
   bool
@@ -175,13 +263,13 @@ template<> class shared_state<void>
 {
   mutable mutex mtx;
   atomic_token<usize> refs;
-  bool ready;
+  __future_publication publication;
   bool retrieved;
   bool has_exception;
-  const char *exc_msg;
+  __future_message exc_msg;
 
 public:
-  shared_state() : refs(1), ready(false), retrieved(false), has_exception(false), exc_msg(nullptr) { }
+  shared_state() : refs(1), retrieved(false), has_exception(false) { }
 
   shared_state(const shared_state &) = delete;
   shared_state &operator=(const shared_state &) = delete;
@@ -201,53 +289,43 @@ public:
   void
   wait() const
   {
-    while ( true ) {
-      {
-        lock_guard<mutex> lck(mtx);
-        if ( ready ) return;
-      }
-      __cpu_pause();
-    }
+    while ( !publication.is_ready() ) __cpu_pause();
   }
 
   future_status
   wait_for(fduration_t timeout) const
   {
-    auto start = micron::system_clock<>::now();
-    future_status r;
-    for ( ;; ) {
-      {
-        lock_guard<mutex> lck(mtx);
-        if ( ready or (micron::system_clock<>::now() - start >= timeout) ) {
-          r = ready ? future_status::ready : future_status::timeout;
-          break;
-        }
-      }
-      __cpu_pause();
-    }
-    return r;
+    return publication.wait_for(timeout);
   }
 
-  future_status wait_until();
+  future_status
+  wait_until()
+  {
+    wait();
+    return future_status::ready;
+  }
 
   void
   set_value()
   {
-    lock_guard<mutex> lck(mtx);
-    if ( ready ) {
-      exc<except::future_error>("");
-    }
-    ready = true;
+    if ( !publication.reserve() ) exc<except::future_error>("promise already satisfied");
+    publication.publish();
+  }
+
+  bool
+  __try_set_exception(const char *msg) noexcept
+  {
+    if ( !publication.reserve() ) return false;
+    exc_msg.assign(msg);
+    has_exception = true;
+    publication.publish();
+    return true;
   }
 
   void
   set_exception(const char *msg) noexcept
   {
-    lock_guard<mutex> lck(mtx);
-    if ( ready ) return;
-    exc_msg = msg ? msg : "broken promise";
-    has_exception = true;
-    ready = true;
+    (void)__try_set_exception(msg);
   }
 
   void
@@ -255,26 +333,18 @@ public:
   {
     wait();
 
-    lock_guard<mutex> lck(mtx);
-    if ( retrieved ) {
-      exc<except::future_error>("");
+    {
+      lock_guard<mutex> lck(mtx);
+      if ( retrieved ) exc<except::future_error>("future already retrieved");
+      retrieved = true;
     }
-    retrieved = true;
-    if ( has_exception ) {
-#if !defined(__micron_freestanding) || defined(__micron_eh)
-      throw micron::broken_promise{ exc_msg };
-#else
-      // freestanding without exceptions (-k): cannot unwind; trap on a broken promise instead
-      micron::exc<except::future_error>(exc_msg);
-#endif
-    }
+    if ( has_exception ) __throw_broken_promise(exc_msg);
   }
 
   bool
   is_ready() const
   {
-    lock_guard<mutex> lck(mtx);
-    return ready;
+    return publication.is_ready();
   }
 
   bool
@@ -288,14 +358,14 @@ template<typename T> class shared_state<T &>
 {
   mutable mutex mtx;
   atomic_token<usize> refs;
-  bool ready;
+  __future_publication publication;
   bool retrieved;
   bool has_exception;
-  const char *exc_msg;
+  __future_message exc_msg;
   T *ptr;
 
 public:
-  shared_state() : refs(1), ready(false), retrieved(false), has_exception(false), exc_msg(nullptr), ptr(nullptr) { }
+  shared_state() : refs(1), retrieved(false), has_exception(false), ptr(nullptr) { }
 
   shared_state(const shared_state &) = delete;
   shared_state &operator=(const shared_state &) = delete;
@@ -315,54 +385,44 @@ public:
   void
   wait() const
   {
-    while ( true ) {
-      {
-        lock_guard<mutex> lck(mtx);
-        if ( ready ) return;
-      }
-      __cpu_pause();
-    }
+    while ( !publication.is_ready() ) __cpu_pause();
   }
 
   future_status
   wait_for(fduration_t timeout) const
   {
-    auto start = micron::system_clock<>::now();
-    future_status r;
-    for ( ;; ) {
-      {
-        lock_guard<mutex> lck(mtx);
-        if ( ready or (micron::system_clock<>::now() - start >= timeout) ) {
-          r = ready ? future_status::ready : future_status::timeout;
-          break;
-        }
-      }
-      __cpu_pause();
-    }
-    return r;
+    return publication.wait_for(timeout);
   }
 
-  future_status wait_until();
+  future_status
+  wait_until()
+  {
+    wait();
+    return future_status::ready;
+  }
 
   void
   set_value(T &ref)
   {
-    lock_guard<mutex> lck(mtx);
-    if ( ready ) {
-      exc<except::future_error>("");
-    }
-    ptr = &ref;
-    ready = true;
+    if ( !publication.reserve() ) exc<except::future_error>("promise already satisfied");
+    ptr = __builtin_addressof(ref);
+    publication.publish();
+  }
+
+  bool
+  __try_set_exception(const char *msg) noexcept
+  {
+    if ( !publication.reserve() ) return false;
+    exc_msg.assign(msg);
+    has_exception = true;
+    publication.publish();
+    return true;
   }
 
   void
   set_exception(const char *msg) noexcept
   {
-    lock_guard<mutex> lck(mtx);
-    if ( ready ) return;
-    exc_msg = msg ? msg : "broken promise";
-    has_exception = true;
-    ready = true;
+    (void)__try_set_exception(msg);
   }
 
   T &
@@ -370,19 +430,12 @@ public:
   {
     wait();
 
-    lock_guard<mutex> lck(mtx);
-    if ( retrieved ) {
-      exc<except::future_error>("");
+    {
+      lock_guard<mutex> lck(mtx);
+      if ( retrieved ) exc<except::future_error>("future already retrieved");
+      retrieved = true;
     }
-    retrieved = true;
-    if ( has_exception ) {
-#if !defined(__micron_freestanding) || defined(__micron_eh)
-      throw micron::broken_promise{ exc_msg };
-#else
-      // freestanding without exceptions (-k): cannot unwind; trap on a broken promise instead
-      micron::exc<except::future_error>(exc_msg);
-#endif
-    }
+    if ( has_exception ) __throw_broken_promise(exc_msg);
 
     return *ptr;
   }
@@ -390,8 +443,7 @@ public:
   bool
   is_ready() const
   {
-    lock_guard<mutex> lck(mtx);
-    return ready;
+    return publication.is_ready();
   }
 
   bool
@@ -473,7 +525,12 @@ public:
     return state->wait_for(timeout_duration);
   }
 
-  future_status wait_until();
+  future_status
+  wait_until()
+  {
+    wait();
+    return future_status::ready;
+  }
 };
 
 template<> class future<void>
@@ -545,7 +602,12 @@ public:
     return state->wait_for(timeout_duration);
   }
 
-  future_status wait_until();
+  future_status
+  wait_until()
+  {
+    wait();
+    return future_status::ready;
+  }
 };
 
 template<typename T> class future<T &>
@@ -617,7 +679,12 @@ public:
     return state->wait_for(timeout_duration);
   }
 
-  future_status wait_until();
+  future_status
+  wait_until()
+  {
+    wait();
+    return future_status::ready;
+  }
 };
 
 };      // namespace micron

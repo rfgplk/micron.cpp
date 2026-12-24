@@ -16,7 +16,7 @@ namespace micron
 template<typename T> class promise
 {
   shared_state<T> *state;
-  bool future_retrieved;
+  atomic_token<bool> future_retrieved;
 
 public:
   promise() : state(new shared_state<T>()), future_retrieved(false) { }
@@ -24,7 +24,7 @@ public:
   promise(const promise &) = delete;
   promise &operator=(const promise &) = delete;
 
-  promise(promise &&other) noexcept : state(other.state), future_retrieved(other.future_retrieved)
+  promise(promise &&other) noexcept : state(other.state), future_retrieved(other.future_retrieved.get(memory_order::relaxed))
   {
     other.state = nullptr;
     other.future_retrieved = false;
@@ -35,13 +35,13 @@ public:
   {
     if ( this != &other ) {
       if ( state ) {
-        if ( !state->is_ready() && future_retrieved ) {
-          state->set_exception("broken promise");
+        if ( future_retrieved.get(memory_order::relaxed) && !state->is_ready() ) {
+          state->set_exception(nullptr);
         }
         if ( state->__release() ) delete state;
       }
       state = other.state;
-      future_retrieved = other.future_retrieved;
+      future_retrieved = other.future_retrieved.get(memory_order::relaxed);
       other.state = nullptr;
       other.future_retrieved = false;
     }
@@ -51,8 +51,8 @@ public:
   ~promise()
   {
     if ( state ) {
-      if ( !state->is_ready() && future_retrieved ) {
-        state->set_exception("broken promise");
+      if ( future_retrieved.get(memory_order::relaxed) && !state->is_ready() ) {
+        state->set_exception(nullptr);
       }
       if ( state->__release() ) delete state;
     }
@@ -62,12 +62,9 @@ public:
   get_future()
   {
     if ( !state ) {
-      exc<except::future_error>("");
+      exc<except::future_error>("promise has no state");
     }
-    if ( future_retrieved ) {
-      exc<except::future_error>("");
-    }
-    future_retrieved = true;
+    if ( future_retrieved.swap(true, memory_order::relaxed) ) exc<except::future_error>("future already retrieved");
     state->__acquire();      // the future gets its own strong ref to the shared state
     return future<T>(state);
   }
@@ -76,7 +73,7 @@ public:
   set_value(const T &value)
   {
     if ( !state ) {
-      exc<except::future_error>("");
+      exc<except::future_error>("promise has no state");
     }
     state->set_value(value);
   }
@@ -85,7 +82,7 @@ public:
   set_value(T &&value)
   {
     if ( !state ) {
-      exc<except::future_error>("");
+      exc<except::future_error>("promise has no state");
     }
     state->set_value(micron::move(value));
   }
@@ -94,9 +91,9 @@ public:
   set_exception(const char *msg = "user exception")
   {
     if ( !state ) {
-      exc<except::future_error>("");
+      exc<except::future_error>("promise has no state");
     }
-    state->set_exception(msg);
+    if ( !state->__try_set_exception(msg) ) exc<except::future_error>("promise already satisfied");
   }
 
   void
@@ -115,7 +112,7 @@ public:
 template<> class promise<void>
 {
   shared_state<void> *state;
-  bool future_retrieved;
+  atomic_token<bool> future_retrieved;
 
 public:
   promise() : state(new shared_state<void>()), future_retrieved(false) { }
@@ -123,7 +120,7 @@ public:
   promise(const promise &) = delete;
   promise &operator=(const promise &) = delete;
 
-  promise(promise &&other) noexcept : state(other.state), future_retrieved(other.future_retrieved)
+  promise(promise &&other) noexcept : state(other.state), future_retrieved(other.future_retrieved.get(memory_order::relaxed))
   {
     other.state = nullptr;
     other.future_retrieved = false;
@@ -134,13 +131,13 @@ public:
   {
     if ( this != &other ) {
       if ( state ) {
-        if ( !state->is_ready() && future_retrieved ) {
-          state->set_exception("broken promise");
+        if ( future_retrieved.get(memory_order::relaxed) && !state->is_ready() ) {
+          state->set_exception(nullptr);
         }
         if ( state->__release() ) delete state;
       }
       state = other.state;
-      future_retrieved = other.future_retrieved;
+      future_retrieved = other.future_retrieved.get(memory_order::relaxed);
       other.state = nullptr;
       other.future_retrieved = false;
     }
@@ -150,8 +147,8 @@ public:
   ~promise()
   {
     if ( state ) {
-      if ( !state->is_ready() && future_retrieved ) {
-        state->set_exception("broken promise");
+      if ( future_retrieved.get(memory_order::relaxed) && !state->is_ready() ) {
+        state->set_exception(nullptr);
       }
       if ( state->__release() ) delete state;
     }
@@ -161,12 +158,9 @@ public:
   get_future()
   {
     if ( !state ) {
-      exc<except::future_error>("");
+      exc<except::future_error>("promise has no state");
     }
-    if ( future_retrieved ) {
-      exc<except::future_error>("");
-    }
-    future_retrieved = true;
+    if ( future_retrieved.swap(true, memory_order::relaxed) ) exc<except::future_error>("future already retrieved");
     state->__acquire();
     return future<void>(state);
   }
@@ -175,7 +169,7 @@ public:
   set_value()
   {
     if ( !state ) {
-      exc<except::future_error>("");
+      exc<except::future_error>("promise has no state");
     }
     state->set_value();
   }
@@ -184,9 +178,9 @@ public:
   set_exception(const char *msg = "user exception")
   {
     if ( !state ) {
-      exc<except::future_error>("");
+      exc<except::future_error>("promise has no state");
     }
-    state->set_exception(msg);
+    if ( !state->__try_set_exception(msg) ) exc<except::future_error>("promise already satisfied");
   }
 
   void
@@ -199,7 +193,7 @@ public:
 template<typename T> class promise<T &>
 {
   shared_state<T &> *state;
-  bool future_retrieved;
+  atomic_token<bool> future_retrieved;
 
 public:
   promise() : state(new shared_state<T &>()), future_retrieved(false) { }
@@ -207,7 +201,7 @@ public:
   promise(const promise &) = delete;
   promise &operator=(const promise &) = delete;
 
-  promise(promise &&other) noexcept : state(other.state), future_retrieved(other.future_retrieved)
+  promise(promise &&other) noexcept : state(other.state), future_retrieved(other.future_retrieved.get(memory_order::relaxed))
   {
     other.state = nullptr;
     other.future_retrieved = false;
@@ -218,13 +212,13 @@ public:
   {
     if ( this != &other ) {
       if ( state ) {
-        if ( !state->is_ready() && future_retrieved ) {
-          state->set_exception("broken promise");
+        if ( future_retrieved.get(memory_order::relaxed) && !state->is_ready() ) {
+          state->set_exception(nullptr);
         }
         if ( state->__release() ) delete state;
       }
       state = other.state;
-      future_retrieved = other.future_retrieved;
+      future_retrieved = other.future_retrieved.get(memory_order::relaxed);
       other.state = nullptr;
       other.future_retrieved = false;
     }
@@ -234,8 +228,8 @@ public:
   ~promise()
   {
     if ( state ) {
-      if ( !state->is_ready() && future_retrieved ) {
-        state->set_exception("broken promise");
+      if ( future_retrieved.get(memory_order::relaxed) && !state->is_ready() ) {
+        state->set_exception(nullptr);
       }
       if ( state->__release() ) delete state;
     }
@@ -245,12 +239,9 @@ public:
   get_future()
   {
     if ( !state ) {
-      exc<except::future_error>("");
+      exc<except::future_error>("promise has no state");
     }
-    if ( future_retrieved ) {
-      exc<except::future_error>("");
-    }
-    future_retrieved = true;
+    if ( future_retrieved.swap(true, memory_order::relaxed) ) exc<except::future_error>("future already retrieved");
     state->__acquire();
     return future<T &>(state);
   }
@@ -259,7 +250,7 @@ public:
   set_value(T &value)
   {
     if ( !state ) {
-      exc<except::future_error>("");
+      exc<except::future_error>("promise has no state");
     }
     state->set_value(value);
   }
@@ -268,9 +259,9 @@ public:
   set_exception(const char *msg = "user exception")
   {
     if ( !state ) {
-      exc<except::future_error>("");
+      exc<except::future_error>("promise has no state");
     }
-    state->set_exception(msg);
+    if ( !state->__try_set_exception(msg) ) exc<except::future_error>("promise already satisfied");
   }
 
   void

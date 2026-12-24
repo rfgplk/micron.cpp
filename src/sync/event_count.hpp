@@ -29,8 +29,10 @@ public:
   [[nodiscard]] u32
   prepare_wait() noexcept
   {
-    __waiters.fetch_add(1, memory_order::acq_rel);
-    return __epoch.get(memory_order::acquire);
+    // Order registration and the epoch snapshot against notify's increment and
+    // waiter check. The two sides must not both observe the other's old word.
+    __waiters.fetch_add(1, memory_order::seq_cst);
+    return __epoch.get(memory_order::seq_cst);
   }
 
   // abandon the wait
@@ -43,29 +45,30 @@ public:
   void
   commit_wait(u32 __key, const timespec_t *__timeout = nullptr) noexcept
   {
+    timespec_t deadline{};
+    if ( __timeout && !micron::__futex_deadline(deadline, *__timeout) ) return cancel_wait();
+    const int op = futex_private_flag | (__timeout ? futex_wait_bitset : futex_wait);
     while ( __epoch.get(memory_order::acquire) == __key ) {
-      auto __r = micron::__futex(__epoch.ptr(), futex_wait | futex_private_flag, __key, const_cast<timespec_t *>(__timeout), nullptr, 0);
-      if ( __timeout != nullptr && __r == -110 ) break;             // ETIMEDOUT: honor the finite timeout
-      if ( __r < 0 && __r != -11 && __r != -4 && __r != -110 )      // not EAGAIN/EINTR/ETIMEDOUT -> bail
-        break;
+      auto r = micron::__futex(__epoch.ptr(), op, __key, __timeout ? &deadline : nullptr, nullptr, 0xffffffffu);
+      if ( r < 0 && r != -error::try_again && r != -error::interrupted ) break;
     }
-    __waiters.sub_fetch(1, memory_order::acq_rel);
+    cancel_wait();
   }
 
   // wake one parked waiter (if any)
   void
   notify_one() noexcept
   {
-    __epoch.fetch_add(1, memory_order::acq_rel);
-    if ( __waiters.get(memory_order::acquire) != 0 ) micron::wake_futex(__epoch.ptr(), 1);
+    __epoch.fetch_add(1, memory_order::seq_cst);
+    if ( __waiters.get(memory_order::seq_cst) != 0 ) micron::wake_futex(__epoch.ptr(), 1);
   }
 
   // wake all parked waiters (if any)
   void
   notify_all() noexcept
   {
-    __epoch.fetch_add(1, memory_order::acq_rel);
-    if ( __waiters.get(memory_order::acquire) != 0 ) micron::wake_futex(__epoch.ptr(), 0x7fffffff);
+    __epoch.fetch_add(1, memory_order::seq_cst);
+    if ( __waiters.get(memory_order::seq_cst) != 0 ) micron::wake_futex(__epoch.ptr(), 0x7fffffff);
   }
 };
 
