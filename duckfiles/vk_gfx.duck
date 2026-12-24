@@ -1,7 +1,6 @@
-# micron::gfx::vk -- the host allocation callbacks.
+# micron::gfx::vk -- host allocation callbacks and device feature negotiation.
 #
-# no GPU, no display and no -vk on any row: allocator.hpp reaches vulkan.hpp only for the record
-# declarations, and every vk* entry point there is an inline nullptr global that nothing here calls.
+# All rows run without a GPU, display or Vulkan loader. Device negotiation uses fake entry points.
 #
 # the two axes that matter are the stats macro (the counters are gated) and pointer width (the block
 # header sits at fixed byte offsets below the user pointer, and usize is 4 bytes on i386/armv7).
@@ -27,3 +26,7 @@ test tests/rigor/vk_allocator.cpp --arm64 -i . -i src -i tests -o bin/vk/arm64 -
 test tests/rigor/vk_deleter_link.cpp -i . -i src -i tests -o bin/vk/link --timeout 120 -f
 test tests/rigor/vk_deleter_link.cpp --i386 -i . -i src -i tests -o bin/vk/link_i386 --timeout 300 -f
 test tests/rigor/vk_deleter_link.cpp --arm -i . -i src -i tests -o bin/vk/link_arm32 --timeout 300 -f
+
+# Fake device dispatch. The separate vk_ray_query.duck runs the live shader.
+test tests/rigor/vk_ray_query.cpp -i . -i src -i tests -o bin/vk/default --timeout 120 -f
+test tests/smoke/vk_ray_query.cpp -i . -i src -i tests -o bin/vk/smoke --timeout 120 -f

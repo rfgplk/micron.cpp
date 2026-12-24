@@ -1,0 +1,21 @@
+//  Copyright (c) 2024- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
+#version 460
+#extension GL_EXT_ray_query : require
+
+layout(local_size_x = 2) in;
+layout(set = 0, binding = 0) uniform accelerationStructureEXT scene;
+layout(set = 0, binding = 1, std430) writeonly buffer Results { uint ids[2]; };
+
+void main()
+{
+  uint lane = gl_LocalInvocationIndex;
+  rayQueryEXT query;
+  rayQueryInitializeEXT(query, scene, gl_RayFlagsOpaqueEXT, 0x80u, vec3(3.0 * lane, 0, 1), 0.001, vec3(0, 0, -1), 10.0);
+  while (rayQueryProceedEXT(query)) {}
+  ids[lane] = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT
+                ? rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) : 0xffffffffu;
+}

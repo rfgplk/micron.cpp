@@ -1,0 +1,3 @@
+# Headless driver test. From the repository root, build the test shader first.
+# glslc --target-env=vulkan1.2 -O tests/smoke/vk_ray_query.comp -o bin/vk_ray_query.spv
+test tests/smoke/vk_ray_query.cpp -vk --std c++26 --def MICRON_VK_RAY_QUERY_SMOKE -i . -i src -i tests -o bin -O1 --no-lto --timeout 120 -f

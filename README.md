@@ -247,7 +247,29 @@ All headers live under `src/` and may be included directly. Each top-level modul
 ###### Graphics and GPU
 - **`gfx/`** -- fundamental graphics layer
 - **`gfx/gl`** -- openGL graphics stack
-- **`gfx/vk`** -- Vulkan graphics stack
+- **[`gfx/vk`](src/gfx/vk.hpp)** covers Vulkan graphics, compute and optional ray queries.
+
+For inline ray queries, create a Vulkan 1.2 or 1.3 instance and inspect
+`physical_device::ray_query_support()`. When `ray_query` is true, set `device_hints::ray_query`
+before constructing the logical device. This enables buffer device addresses, deferred host
+operations and acceleration structures. To build structures without querying them from a shader,
+set only `device_hints::acceleration_structure`. Both hints default to false. An unavailable
+request throws during device creation. The capability check reports Vulkan features. A software
+driver can also support them.
+
+Use `acceleration_structure::build_sizes` to size the storage and scratch buffers. The caller
+keeps the bound storage alive through destruction of the acceleration structure and completion
+of GPU work. Addressable buffers need `buffer_usage::shader_device_address` and memory allocated
+with `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT`. Align the scratch **address** to the device's
+`minAccelerationStructureScratchOffsetAlignment`. The [headless example](tests/smoke/vk_ray_query.cpp)
+shows the build barriers, descriptor write and [shader traversal](tests/smoke/vk_ray_query.comp).
+See the [driver test instructions](tests/README.md#vulkan-ray-queries).
+
+The loader uses process-wide slots. Use one live instance and serialize device creation and
+destruction with Vulkan calls. When devices share an instance, a command pointer can be
+available even if a particular device lacks the feature. Check
+`device::acceleration_structure_enabled()` or `device::ray_query_enabled()` on the device
+that will run the command.
 
 ###### Memory
 - **`memory/`** -- allocation, addressing, lifetime, and pointer machinery; the home of micron's memory stack

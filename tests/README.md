@@ -106,6 +106,29 @@ Cross execution needs the matching Linux toolchain and QEMU user-mode emulator. 
 requires multilib. Check individual manifests for ISA and environment requirements. Use
 `bin/duck splat` to inspect the commands without compiling or executing a test.
 
+## Vulkan ray queries
+
+The default smoke suite checks the packed 64-byte instance on the host. The
+[`vk_gfx` manifest](../duckfiles/vk_gfx.duck) also runs a fake loader across all 64
+combinations of extension advertisements and feature bits, including missing dependencies.
+
+For a live check, compile the small compute shader with `glslc` and run the C++26 test.
+It embeds the resulting SPIR-V, so subsequent runs of the binary need only a Vulkan driver.
+
+```sh
+glslc --target-env=vulkan1.2 -O tests/smoke/vk_ray_query.comp -o bin/vk_ray_query.spv
+bin/duck batch duckfiles/vk_ray_query.duck
+```
+
+The test uses no window. On each eligible adapter, it creates a triangle, opens a second
+logical device without ray queries and then builds the acceleration structures on the first
+device. One ray must return the expected instance ID and the other must miss. A run with
+no eligible device prints a skip.
+
+The generated bindings use the local registry restored by `scripts/provision_externals.py`.
+Run `python3 tools/vk_xml_gen/gen_vk.py` and format its eight output files with `clang-format`
+after changing the extension list.
+
 ## Reading the result
 
 Duck returns zero when its batch succeeds. For a test *binary*, 1 means pass, 6 means a

@@ -20,6 +20,29 @@ namespace vk
 
 inline constexpr u32 max_queue_families = 16;
 
+struct ray_query_capabilities {
+  bool acceleration_structure{};
+  bool ray_query{};
+  VkPhysicalDeviceAccelerationStructurePropertiesKHR properties{};
+};
+
+struct __ray_features {
+  VkPhysicalDeviceBufferDeviceAddressFeatures address{};
+  VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{};
+  VkPhysicalDeviceRayQueryFeaturesKHR query{};
+
+  void *
+  chain(bool include_query) noexcept
+  {
+    address.sType = structure_type_of_v<decltype(address)>;
+    address.pNext = &acceleration;
+    acceleration.sType = structure_type_of_v<decltype(acceleration)>;
+    acceleration.pNext = include_query ? &query : nullptr;
+    query.sType = structure_type_of_v<decltype(query)>;
+    return &address;
+  }
+};
+
 class physical_device
 {
   VkPhysicalDevice __h = nullptr;
@@ -28,6 +51,7 @@ class physical_device
   VkPhysicalDeviceMemoryProperties __mem_props{};
   VkQueueFamilyProperties __qf_props[max_queue_families]{};
   u32 __qf_count = 0;
+  u32 __api_version{};
 
   void
   __refresh() noexcept
@@ -46,7 +70,19 @@ class physical_device
 public:
   physical_device() = default;
 
-  explicit physical_device(VkPhysicalDevice h) noexcept : __h(h) { __refresh(); }
+  explicit physical_device(VkPhysicalDevice h) noexcept : physical_device(h, VK_API_VERSION_1_3) { }
+
+  physical_device(VkPhysicalDevice h, u32 instance_version) noexcept : __h(h)
+  {
+    __refresh();
+    __api_version = __props.apiVersion < instance_version ? __props.apiVersion : instance_version;
+  }
+
+  [[nodiscard]] u32
+  api_version() const noexcept
+  {
+    return __api_version;
+  }
 
   VkPhysicalDevice
   handle() const noexcept
@@ -125,6 +161,32 @@ public:
       if ( micron::strcmp(props[i].extensionName, name) == 0 ) return true;
     }
     return false;
+  }
+
+  [[nodiscard]] ray_query_capabilities
+  ray_query_support() const noexcept
+  {
+    ray_query_capabilities out{};
+    if ( !__h || __api_version < VK_API_VERSION_1_2 || !vkGetPhysicalDeviceFeatures2 || !vkGetPhysicalDeviceProperties2
+         || !supports_extension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
+         || !supports_extension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) )
+      return out;
+
+    __ray_features bits{};
+    VkPhysicalDeviceFeatures2 features{};
+    features.sType = structure_type_of_v<decltype(features)>;
+    features.pNext = bits.chain(supports_extension(VK_KHR_RAY_QUERY_EXTENSION_NAME));
+    vkGetPhysicalDeviceFeatures2(__h, &features);
+    if ( !bits.address.bufferDeviceAddress || !bits.acceleration.accelerationStructure ) return out;
+    out.acceleration_structure = true;
+    out.ray_query = bits.query.rayQuery != 0;
+
+    VkPhysicalDeviceProperties2 properties{};
+    properties.sType = structure_type_of_v<decltype(properties)>;
+    out.properties.sType = structure_type_of_v<decltype(out.properties)>;
+    properties.pNext = &out.properties;
+    vkGetPhysicalDeviceProperties2(__h, &properties);
+    return out;
   }
 
   bool

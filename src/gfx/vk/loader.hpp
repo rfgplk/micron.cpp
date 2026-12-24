@@ -51,6 +51,7 @@ vk_lib() noexcept(false)
 }
 
 inline VkInstance __current_instance_for_loader = nullptr;
+inline usize __live_devices = 0;
 
 // 0 global
 inline void
@@ -73,19 +74,21 @@ __load_instance_1_3(VkInstance instance) noexcept
     if ( vk_table[i].dispatch_kind != 1 ) continue;
     *__vk_fnptr_slots[i] = reinterpret_cast<void *>(get(instance, vk_table[i].name));
   }
-  if ( !vkGetDeviceProcAddr ) {
-    vkGetDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(get(instance, "vkGetDeviceProcAddr"));
-  }
 }
 
 // 2 device
 inline void
 __load_device_1_3(VkDevice device) noexcept
 {
-  if ( !vkGetDeviceProcAddr ) return;      // should be populated by __load_instance_1_3
+  if ( !vkGetDeviceProcAddr ) return;
+  // Direct device pointers belong exclusively to that device. Once siblings
+  // share this instance, use its dispatch trampolines until the last closes.
+  const bool shared = __live_devices > 1 && __current_instance_for_loader && vkGetInstanceProcAddr;
   for ( usize i = 0; i < vk_table_size; ++i ) {
     if ( vk_table[i].dispatch_kind != 2 ) continue;
-    *__vk_fnptr_slots[i] = reinterpret_cast<void *>(vkGetDeviceProcAddr(device, vk_table[i].name));
+    const auto name = vk_table[i].name;
+    const auto fn = shared ? vkGetInstanceProcAddr(__current_instance_for_loader, name) : vkGetDeviceProcAddr(device, name);
+    *__vk_fnptr_slots[i] = reinterpret_cast<void *>(fn);
   }
 }
 

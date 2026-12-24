@@ -71,6 +71,26 @@ public:
   }
 
   void
+  write_acceleration_structure(u32 binding, VkAccelerationStructureKHR structure, u32 array_element = 0) const
+  {
+    if ( !__h || !__dev || !vkUpdateDescriptorSets )
+      throw except::library_error("vk::descriptor_set::write_acceleration_structure: vkUpdateDescriptorSets unresolved");
+    VkWriteDescriptorSetAccelerationStructureKHR as{};
+    as.sType = structure_type_of_v<decltype(as)>;
+    as.accelerationStructureCount = 1;
+    as.pAccelerationStructures = &structure;
+    VkWriteDescriptorSet w{};
+    w.sType = structure_type_of_v<decltype(w)>;
+    w.pNext = &as;
+    w.dstSet = __h;
+    w.dstBinding = binding;
+    w.dstArrayElement = array_element;
+    w.descriptorCount = 1;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+    vkUpdateDescriptorSets(__dev, 1, &w, 0, nullptr);
+  }
+
+  void
   write_image(u32 binding, VkDescriptorType type, VkImageView view, VkSampler sampler = VK_NULL_HANDLE,
               VkImageLayout layout = static_cast<VkImageLayout>(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), u32 array_element = 0) const
   {

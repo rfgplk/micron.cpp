@@ -35,6 +35,7 @@ private:
   VkInstance __h = nullptr;
   messenger __dbg;
   bool __debug_enabled = false;
+  u32 __api_version = VK_API_VERSION_1_3;
 
   static u32
   __append(const char **buf, u32 i, u32 cap, const char *name) noexcept
@@ -77,7 +78,7 @@ public:
 
   instance() = default;
 
-  explicit instance(const instance_hints &h)
+  explicit instance(const instance_hints &h) : __api_version(h.api_version ? h.api_version : VK_API_VERSION_1_0)
   {
 
     (void)vk_lib();
@@ -121,7 +122,8 @@ public:
 
   instance(const instance &) = delete;
 
-  instance(instance &&o) noexcept : __h(o.__h), __dbg(static_cast<messenger &&>(o.__dbg)), __debug_enabled(o.__debug_enabled)
+  instance(instance &&o) noexcept
+      : __h(o.__h), __dbg(static_cast<messenger &&>(o.__dbg)), __debug_enabled(o.__debug_enabled), __api_version(o.__api_version)
   {
     o.__h = nullptr;
     o.__debug_enabled = false;
@@ -137,6 +139,7 @@ public:
       __h = o.__h;
       __dbg = static_cast<messenger &&>(o.__dbg);
       __debug_enabled = o.__debug_enabled;
+      __api_version = o.__api_version;
       o.__h = nullptr;
       o.__debug_enabled = false;
     }
@@ -179,6 +182,7 @@ public:
 
     __dbg.reset();
     if ( __h && vkDestroyInstance ) vkDestroyInstance(__h, host_allocation_callbacks());
+    if ( __current_instance_for_loader == __h ) __current_instance_for_loader = nullptr;
     __h = nullptr;
     __debug_enabled = false;
   }
@@ -236,7 +240,7 @@ public:
     check_vk(vkEnumeratePhysicalDevices(__h, &n, raw), "vkEnumeratePhysicalDevices");
     physical_device_list out;
     out.count = n;
-    for ( u32 i = 0; i < n; ++i ) out.devices[i] = physical_device(raw[i]);
+    for ( u32 i = 0; i < n; ++i ) out.devices[i] = physical_device(raw[i], __api_version);
     return out;
   }
 

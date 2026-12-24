@@ -99,6 +99,21 @@ public:
   }
 
   void
+  build_acceleration_structures(u32 count, const VkAccelerationStructureBuildGeometryInfoKHR *infos,
+                                const VkAccelerationStructureBuildRangeInfoKHR *const *ranges) noexcept
+  {
+    if ( __h && count && infos && ranges && vkCmdBuildAccelerationStructuresKHR )
+      vkCmdBuildAccelerationStructuresKHR(__h, count, infos, ranges);
+  }
+
+  void
+  build_acceleration_structure(const VkAccelerationStructureBuildGeometryInfoKHR &info,
+                               const VkAccelerationStructureBuildRangeInfoKHR *ranges) noexcept
+  {
+    build_acceleration_structures(1, &info, &ranges);
+  }
+
+  void
   bind_pipeline(VkPipelineBindPoint point, VkPipeline pipe) noexcept
   {
     if ( __h && vkCmdBindPipeline ) vkCmdBindPipeline(__h, point, pipe);

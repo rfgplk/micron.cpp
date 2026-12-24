@@ -8,6 +8,8 @@
 // full Vulkan 1.3 includes
 // newline delimited so clang-format doesn't reorder
 
+#include "vk/acceleration_structure.hpp"
+
 #include "vk/buffer.hpp"
 
 #include "vk/command_buffer.hpp"

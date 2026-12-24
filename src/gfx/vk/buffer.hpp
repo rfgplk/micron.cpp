@@ -36,6 +36,8 @@ enum class buffer_usage : buffer_usage_mask {
   vertex = static_cast<buffer_usage_mask>(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT),
   indirect = static_cast<buffer_usage_mask>(VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT),
   shader_device_address = static_cast<buffer_usage_mask>(VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT),
+  acceleration_structure_input = static_cast<buffer_usage_mask>(VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR),
+  acceleration_structure_storage = static_cast<buffer_usage_mask>(VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR),
 };
 
 inline constexpr VkBufferUsageFlags
@@ -65,6 +67,8 @@ has(buffer_usage set, buffer_usage bit) noexcept
 
 class buffer
 {
+  friend class acceleration_structure;
+
   VkDevice __dev = nullptr;
   VkBuffer __h = VK_NULL_HANDLE;
   VkDeviceSize __size = 0;

@@ -48,6 +48,8 @@ struct device_hints {
   const char *const *extra_extensions = nullptr;
   usize extra_extensions_count = 0;
   bool debug = false;
+  bool acceleration_structure = false;
+  bool ray_query = false;      // also requests acceleration structures and buffer device addresses
 };
 
 };      // namespace vk

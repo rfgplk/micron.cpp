@@ -45,7 +45,13 @@ public:
 
   memory_allocation() = default;
 
-  memory_allocation(device &dev, const VkMemoryRequirements &req, VkMemoryPropertyFlags required_props) : __dev(dev.handle())
+  memory_allocation(device &dev, const VkMemoryRequirements &req, VkMemoryPropertyFlags required_props)
+      : memory_allocation(dev, req, required_props, {})
+  {
+  }
+
+  memory_allocation(device &dev, const VkMemoryRequirements &req, VkMemoryPropertyFlags required_props, VkMemoryAllocateFlags flags)
+      : __dev(dev.handle())
   {
     if ( !__dev || !vkAllocateMemory ) throw except::library_error("vk::memory_allocation: vkAllocateMemory unresolved");
     const auto &mp = dev.physical().memory_properties();
@@ -53,8 +59,13 @@ public:
     if ( __type_index == ~0u ) throw except::library_error("vk::memory_allocation: no memory type satisfies the requested property mask");
     __coherent = static_cast<bool>(mp.memoryTypes[__type_index].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
+    VkMemoryAllocateFlagsInfo extra{};
+    extra.sType = structure_type_of_v<VkMemoryAllocateFlagsInfo>;
+    extra.flags = flags;
+    if ( flags & VK_MEMORY_ALLOCATE_DEVICE_MASK_BIT ) extra.deviceMask = 1u;
     VkMemoryAllocateInfo info{};
     info.sType = structure_type_of_v<VkMemoryAllocateInfo>;
+    if ( flags ) info.pNext = &extra;
     info.allocationSize = req.size;
     info.memoryTypeIndex = __type_index;
     check_vk(vkAllocateMemory(__dev, &info, host_allocation_callbacks(), &__h), "vkAllocateMemory");
