@@ -22,10 +22,8 @@
 
 ## Known-failing tests
 
-`tests/rigor/FAILING.md` is the current baseline of rigor tests that fail on a stock amd64 hosted
-run
-
-- **`tests/rigor/rigor_algo_core_imperative.cpp` returns 6 FAIL (require) on `--arm`**, in the
+[`tests/rigor/FAILING.md`](tests/rigor/FAILING.md) records historical results. Run an
+individual suite on the current checkout before relying on an old verdict.
 
 ## Building / optimizations
 - micron and libstdc++/glibc **can** coexist in one TU, but it isn't recommended. You may hit conflict issues, although most have been pruned
@@ -46,19 +44,14 @@ run
 - **`micron::buffer` is accepted by `io::coro::read_file` but cannot be grown
 - **`io::printk` cannot print a pointer-to-volatile.**
 - **`micron::hashes::z64` and `zz64` are weak. Neither is a default.**
-- **`duck --clang` is broken on anything that pulls in AVX**
 - **micron is single-TU BY DESIGN.**
 - **`hopscotch_map::begin()`/`end()` iterate the raw slot array**
 - **`micron::list` / `micron::doublelist` `begin()`/`end()` are not an iteration pair.**
-- **`v256<T,F>::shuffle()` (`simd/types/simd256.hpp:1678`) uses an unguarded PSHUFB**
-- **`v128<T,F>::shuffle()` returns an uninitialised `v128` for every `T` other than `i128`.**
 - **`micron::function`'s move ctor / move-assign / `swap` are unconditionally `noexcept`**
 - **`micron::function<void(Args...)>` rejects a target that returns non-`void`.**
 - **`micron::lazy` rejects lvalues, and `__impl::__thunk` is not assignable.**
 - **`src/closures.hpp` closes `namespace micron` at line 22**
 - **`micron::function::target<G>()` tags types by the address of a function-local `static const int`**
-- `src/simd/arch/{load,shift}_amd64.hpp` are not self-contained, including `simd/load.hpp` or
-  `simd/shift.hpp` standalone fails on an include-order cycle.
 - `src/regex/regex.hpp`: large bounded intervals (`a{50,99}`) overflow, falsly triggers no match
 - `src/regex/regex.hpp`: `cmatch<>` local scratch is O(maxi*maxslots) (~27KB stack for nested-group patterns); _very_ heavy comptime for large patterns
 - base move-assign does NOT free the destination's old buffer: `src/memory/allocation/core_resource.hpp` (`operator=(&&)`) delegate without `free()`; `resource_types/mutable_resource.hpp` copy-assign likewise. Microns containers free themselves by design, but be careful
@@ -89,6 +82,37 @@ run
   destructors and automatic-object unwinding. Normal worker return runs native TLS
   destructors before reclaiming dynamic TLS mappings.
 
+## Small worker stacks
+
+The old README reported intermittent failures with `group_thread<512 * 1024>` at
+`-O2`. The original lifecycle test passed ten hosted runs and ten freestanding runs
+at that size before the targeted changes. The precise trigger for that historical
+report remains unknown. These separate failures were reproduced and fixed.
+
+* A 160 KiB launch argument passed by const reference still generated a 163,888-byte
+  GCC worker trampoline and crashed on a 128 KiB stack. Binding the callback to the
+  launch box reduced that frame to 48 bytes in the same amd64 probe. A callback that
+  itself takes a large argument by value can still require another copy.
+* The aligned matrix packing helper placed a 512 KiB double panel in static TLS.
+  A hosted worker with a 512 KiB stack failed at creation with `EINVAL`, even when its
+  callback did no matrix work. Panels now use an aligned workspace allocated on demand.
+* A caller-supplied stack could be smaller or larger than the thread template size.
+  Launch, reporting and unmapping now use the supplied extent. Borrowed workers return
+  their guard page to the caller on join. Checking readiness leaves the join available.
+
+The size in the attributes describes the whole mapping, including the low guard.
+Supply a page-aligned mapping to `group_thread`. The launcher requires room for a guard
+and at least 16 KiB, and the host runtime can require more. The AArch64 GNU toolchain
+requires [128 KiB of usable stack](https://codebrowser.dev/glibc/glibc/sysdeps/unix/sysv/linux/aarch64/bits/pthread_stack_min.h.html).
+The concurrent arena reserves space for the guard in that configuration. For applications
+that define large TLS objects, check the ELF `PT_TLS` size and budget for runtime data,
+local variables, recursion and signal frames. See [pthread_attr_setstack](https://man7.org/linux/man-pages/man3/pthread_attr_setstack.3.html)
+and [caller-managed guards](https://man7.org/linux/man-pages/man3/pthread_attr_setguardsize.3.html).
+
+Run `bin/duck batch duckfiles/thread_stacks.duck` or
+`bin/duck batch duckfiles/thread_stacks_cross.duck`. The tests cover mapping ownership,
+launch failure, repeated joins, stack pressure, TLS isolation, destructors and matrix kernels.
+
 ## Concurrency / locking
 
   - **try_lock() can answer false for the few instructions between the
@@ -105,7 +129,7 @@ run
 - gcc emits a `-Warray-bounds` false positive for `lock_guard<M>::~lock_guard`'s member-function-pointer call when `M` is a one-byte lock with an empty `[[no_unique_address]]` member
 
 ## Platform / Arch gaps
-- `src/simd/fma.hpp` is x86-only (`_mm_fmadd_*` / `_mm256_fmadd_*`)
+- Without hardware FMA, `src/simd/fma.hpp` uses separate multiply and add operations. The two roundings can affect the final bit.
 - `src/math/simd/trig.hpp` + `src/math/quaternions/batched.hpp`: NEON f32 on ARM, but f64 only on amd64/arm64; arm32 double-precision trig/quaternion falls back to scalar
 
 ## Math (vectors / matrices)
@@ -120,20 +144,14 @@ run
   `boykov_kolmogorov` calls Dinic; `king_ordering` and `sloan_ordering` call reverse Cuthill-McKee;
   `minimum_degree_ordering` calls smallest-last. The community-family implementations remain the existing
   simplified variants
-- **Map `any_of` / `find` / `find_if` / `contains_if` never early-exit.**
+- Map searches stop evaluating the predicate after a match. The underlying `visit_kv` traversal still walks the remaining entries.
 - **`fp::nub_by` and `fp::unique(c, eq)` are O(n^2)**
-- **`search` / `find_end` fall back to an O(nm) skip scan for a pattern wider than
-  `__impl::kmp_stack_max` (256)**
-- **The `_n` family in `algorithm/memory.hpp` does not have one count convention, and three of them
-  change convention based on the value of the count.** `simd::memcpy256` / `memcmp256` / `memset256`
-  all compute `bytes = count * sizeof(T)`, so their count is in **elements**; `micron::memset` and
-  `bytecmp` take **bytes**. The dispatch in `memory.hpp` picks between them on `cnt % 32` / `cnt % 16`:
- - **`micron::memcmp` is a value comparison, not a byte comparison, for any element wider than a
-  byte.**
-- **The container overload of `merge()` does not merge; it concatenates instead.**
+- For nonintegral patterns longer than 256 elements, `search` and `find_end` still use a skip scan with O(nm) worst-case time. Long integral patterns use two-way matching.
+- The typed `copy_n`, `move_n`, `set_n`, `zero_n`, `compare_n` and `equal_n` operations count elements.
+  The legacy `swap_n` and `cswap_n` functions count bytes. The fill value is a byte pattern.
+- `micron::memcmp` compares element values. Use `bytecmp` for raw bytes.
+- The container overload of `merge()` concatenates its inputs. This behavior is retained for existing callers.
 - **A NaN differential test is meaningless under `-Ofast`.**
-
-- **`micron::swap` SILENTLY FAILS TO LINK FOR A MOVE-ONLY TYPE.**
 
 ## Compiler hazards
 - **`#pragma GCC optimize("no-fast-math", …)` does not protect an `always_inline` body, and on x86 the flag that actually rewrites your divide is not an optimize option at all.** (actual wtf?)

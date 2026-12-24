@@ -26,12 +26,16 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | --- | --- |
 | `test`, `smoke` | Short C++23 checks in `tests/smoke/`. Both entry points run the same suite. |
 | `core`, `io`, `pointers` | Linux, threading, file I/O, allocation and ownership checks. |
-| `algorithms`, `lz`, `fuzz_algo` | Eager and lazy ranges, sorting, selection and seeded comparisons against oracles. |
+| `linux`, `process`, `process_cross` | Linux files, polling, procfs, process management, signals and timers. The process fixtures use the host shell and core utilities. |
+| `threads`, `thread_stacks`, `thread_stacks_cross` | Worker lifecycle, launch failures, TLS isolation and destruction, stack pressure and reuse on all four targets. |
+| `algorithms`, `algorithm_cross`, `lz`, `fuzz_algo` | Eager and lazy ranges, sorting, selection and seeded comparisons against oracles. |
 | `fuzz` | Fixed-seed cases from `tests/fuzz/`. The aggregate generator needs GCC with C++26 reflection. |
 | `maps`, `vectors`, `strings`, `queues`, `hash` | Container and hashing suites. |
 | `math`, `math_portable`, `graph` | Numerical, portable math and graph tests. |
 | `memory_checks` | Checked operations, ownership, alignment, allocator boundaries and mapping offsets on four targets. |
 | `memory`, `simd` | Native and target-specific memory and vector checks. Some rows use QEMU. |
+| `simd_matrix`, `simd_regressions` | GCC and Clang packet, scan and boundary checks. AVX-512 rows build without running. |
+| `simd_bench` | Build native amd64 and i386 counter runs plus ARM CPU-time runs. |
 | `sanitize` | Hosted Clang and GCC AddressSanitizer and UndefinedBehaviorSanitizer runs. |
 | `tls` | CRT and worker TLS, static PIE, descriptor reuse, attachment lifetime and clone stack checks. |
 | `freestanding`, `cross` | Linux entry shapes and TLS, including GCC and Clang on amd64, i386, ARMv7-A and AArch64. |
@@ -40,6 +44,23 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `wasm`, `verify_compile_wasm` | Node.js runtime and Clang WebAssembly build checks. |
 | `examples`, `benches` | Build example and benchmark binaries. Run benchmarks separately on a suitable CPU. |
 | `rigor`, `stress` | Longer runs. Check [platform and resource notes](rigor/FAILING.md) before a directory sweep. |
+
+For a longer TLS run, append `--def MICRON_STACK_ROUNDS=32` to an individual
+`thread_stack_tls.cpp` command. Each round creates four simultaneous workers per
+supported stack size from 64 KiB to 4 MiB. On hosted AArch64 the suite checks that the
+GNU pthread backend rejects stacks below its minimum and releases the mapping.
+
+For SIMD hardware counters, run the following after building `simd_bench.duck`.
+
+```sh
+perf stat -r 5 -e cycles:u,instructions:u,branches:u,branch-misses:u bin/benches/simd/stat/simd_bench
+bin/benches/simd/gcc/simd_bench
+```
+
+The `MICRON_SIMD_BENCH_STAT` build disables nested counters. The ordinary build prints
+per-workload counts per 1,000 calls. The [SIMD results](../benches/results/simd_baseline.json)
+and [i386 results](../benches/results/simd_i386.json) report per-call values. ARM
+timings measure host CPU time under QEMU. Use real ARM hardware for deployment estimates.
 
 For a native loader comparison, run `bash tests/build/hosted_tls.sh`. This fixture creates two
 shared libraries with distinct ELF load addresses and checks TLS isolation and unmapping. It
@@ -55,7 +76,9 @@ requires multilib. Check individual manifests for ISA and environment requiremen
 Duck returns zero when its batch succeeds. For a test *binary*, 1 means pass, 6 means a
 Snowball requirement failed, 0 means the pass sentinel was missing, and 124 means a timeout.
 A signal is a failure. Snowball prints a separate SKIP line for a missing environment feature,
-so read the test log even on a passing run.
+so read the test log even on a passing run. Rebuild Duck after updating the checkout.
+Its graded sanitizer runs set the diagnostic exit code to 97 to avoid confusing a
+sanitizer failure with the success sentinel.
 
 ## Placing tests
 

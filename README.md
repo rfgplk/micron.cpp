@@ -205,9 +205,11 @@ To build it you need to pass `-freflection` + `-std=c++26`, have at least gcc 16
 > [!IMPORTANT]
 > If a translation unit wants libstdc++'s real containers *and* reflection, include the libstdc++ headers **first**: micron then detects libstdc++ and defers to its `<meta>`.
 
-###### Known limitations (experimental)
+###### Worker stack sizing
 
-- Known TLS flakiness for very small (512KB) `group_thread` stacks under `-O2`; **use ≥4MB stacks** for now.
+`group_thread` uses the caller's mapping size, including a low guard page. The default
+is 512 KiB. See [small worker stacks](ISSUES.md#small-worker-stacks) for TLS and platform
+limits and the [threading suites](tests/README.md#choosing-a-suite) for regression checks.
 
 ##### Code Coverage & Validation
 
@@ -238,9 +240,9 @@ All headers live under `src/` and may be included directly. Each top-level modul
 - **`elf/`** -- ELF loader and related functionality
 - **`hash/`** -- hash function family (`zzz`, `xxhash`, `fnv`, `murmur`, `crc`, `bernstein`, `fib`, `checksum`).
 - **`sort/`** -- sorting algorithms (quick, merge, heap, radix, bitonic, comb, counting, insertion, bubble, stable, selection)
-- **`algorithm/`** -- generic container algorithms (`find`, `filter`, `fold`, `accumulate`, arithmetic, data, unroll) plus a functional-programming variant suite (`fp*`)
-- **`algorithm/lazy/`** (`micron::lz``) -- the lazy counterpart to `fp`
-- **`simd/`** -- SIMD primitives, intrinsics, dispatch and per-architecture backends (`amd64`, `arm32`, `arm64`) for 128/256/512-bit registers and NEON
+- **[`algorithm.hpp`](src/algorithm.hpp)** covers eager range algorithms, ordered search, partitions, scans, set operations and permutations. Functional variants live in `algorithm/fp.hpp`.
+- **`algorithm/lazy/`** (`micron::lz`) -- the lazy counterpart to `fp`
+- **[`simd.hpp`](src/simd.hpp)** exposes packet arithmetic, reductions, sorting networks, memory operations and forward and reverse scans. The backends select x86 or ARM instructions at compile time.
 
 ###### Graphics and GPU
 - **`gfx/`** -- fundamental graphics layer
