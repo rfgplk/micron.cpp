@@ -52,6 +52,7 @@ __close(i32 fd)
 inline usize
 __read_node(const char *path, char *buf, usize cap)
 {
+  if ( !buf || !cap ) return 0;
   buf[0] = '\0';
   i32 fd = __open_rd(path);
   if ( fd < 0 ) return 0;
@@ -61,6 +62,7 @@ __read_node(const char *path, char *buf, usize cap)
     max_t n = posix::read(fd, buf + off, cap - 1 - off);
     if ( n < 0 ) {
       if ( n == -error::interrupted ) continue;
+      off = 0;
       break;
     }
     if ( n == 0 ) break;      // EOF
@@ -96,54 +98,85 @@ __write_node(const char *path, const char *data, usize len)
   return off == len;
 }
 
+inline bool
+__digits(const char *&p, u64 &value)
+{
+  value = 0;
+  if ( *p < '0' || *p > '9' ) return false;
+  do {
+    const auto digit = static_cast<u64>(*p++ - '0');
+    if ( value > (~u64(0) - digit) / 10 ) return false;
+    value = value * 10 + digit;
+  } while ( *p >= '0' && *p <= '9' );
+  return true;
+}
+
+inline void
+__skip_space(const char *&p)
+{
+  while ( *p == ' ' || *p == '\t' || *p == '\n' ) ++p;
+}
+
 inline u64
 __parse_u64(const char *buf)
 {
-  u64 val = 0;
-  const char *p = buf;
-  while ( *p == ' ' || *p == '\t' || *p == '\n' ) ++p;
-  while ( *p >= '0' && *p <= '9' ) val = val * 10 + static_cast<u64>(*p++ - '0');
-  return val;
+  if ( !buf ) return 0;
+  __skip_space(buf);
+  u64 value;
+  return __digits(buf, value) ? value : 0;
+}
+
+inline i64
+__parse_i64(const char *buf)
+{
+  if ( !buf ) return 0;
+  __skip_space(buf);
+  const bool negative = *buf == '-';
+  if ( negative ) ++buf;
+  u64 value;
+  constexpr u64 limit = u64(1) << 63;
+  if ( !__digits(buf, value) || value > (negative ? limit : limit - 1) ) return 0;
+  if ( value == limit ) return -static_cast<i64>(limit - 1) - 1;
+  return negative ? -static_cast<i64>(value) : static_cast<i64>(value);
 }
 
 inline u32
-__parse_range_count(const char *buf)
+__parse_range_count(const char *p)
 {
-  const char *p = buf;
-  u32 total = 0;
-  while ( *p ) {
-    while ( *p == ' ' || *p == '\t' || *p == '\n' ) ++p;
-    if ( *p < '0' || *p > '9' ) break;
-    u32 lo = 0;
-    while ( *p >= '0' && *p <= '9' ) lo = lo * 10 + static_cast<u32>(*p++ - '0');
-    u32 hi = lo;
+  if ( !p ) return 0;
+  u64 total = 0;
+  for ( ;; ) {
+    __skip_space(p);
+    u64 lo;
+    if ( !__digits(p, lo) || lo > ~u32(0) ) return 0;
+    u64 hi = lo;
     if ( *p == '-' ) {
       ++p;
-      hi = 0;
-      while ( *p >= '0' && *p <= '9' ) hi = hi * 10 + static_cast<u32>(*p++ - '0');
+      if ( !__digits(p, hi) || hi < lo || hi > ~u32(0) ) return 0;
     }
-    if ( hi >= lo ) total += hi - lo + 1;
-    if ( *p == ',' )
-      ++p;
-    else
-      break;
+    total += hi - lo + 1;
+    if ( total > ~u32(0) ) return 0;
+    __skip_space(p);
+    if ( !*p ) return static_cast<u32>(total);
+    if ( *p++ != ',' ) return 0;
   }
-  return total;
 }
 
 inline u64
-__parse_size(const char *buf)
+__parse_size(const char *p)
 {
-  u64 val = 0;
-  const char *p = buf;
-  while ( *p >= '0' && *p <= '9' ) val = val * 10 + static_cast<u64>(*p++ - '0');
+  if ( !p ) return 0;
+  __skip_space(p);
+  u64 val;
+  if ( !__digits(p, val) ) return 0;
+  unsigned shift = 0;
   if ( *p == 'K' || *p == 'k' )
-    val *= 1024ULL;
+    shift = 10;
   else if ( *p == 'M' || *p == 'm' )
-    val *= 1024ULL * 1024ULL;
+    shift = 20;
   else if ( *p == 'G' || *p == 'g' )
-    val *= 1024ULL * 1024ULL * 1024ULL;
-  return val;
+    shift = 30;
+  return val > (~u64(0) >> shift) ? 0 : val << shift;
 }
 
 inline path_t
@@ -176,6 +209,7 @@ inline micron::sstring<N, char>
 read_str(const char *path)
 {
   micron::sstring<N, char> result;
+  static_assert(N > 0);
   char buf[N];
   usize n = __impl::__read_node(path, buf, N);
   char *out = &result[0];
@@ -197,16 +231,8 @@ inline i64
 read_i64(const char *path)
 {
   char buf[64];
-  usize n = __impl::__read_node(path, buf, 64);
-  if ( n == 0 ) return 0;
-  const char *p = buf;
-  bool neg = false;
-  if ( *p == '-' ) {
-    neg = true;
-    ++p;
-  }
-  u64 val = __impl::__parse_u64(p);
-  return neg ? -static_cast<i64>(val) : static_cast<i64>(val);
+  __impl::__read_node(path, buf, 64);
+  return __impl::__parse_i64(buf);
 }
 
 inline bool
@@ -228,6 +254,7 @@ read_size(const char *path)
 inline bool
 write_str(const char *path, const char *val)
 {
+  if ( !val ) return false;
   usize len = 0;
   while ( val[len] ) ++len;
   return __impl::__write_node(path, val, len);
@@ -580,8 +607,9 @@ read_info(u32 cpu_id, u32 index)
 constexpr static const u32 max_indices = 8;
 
 inline u32
-read_all(u32 cpu_id, info_t *out, u32 max_n = max_indices)
+read_all(u32 cpu_id, info_t *out, u32 max_n)
 {
+  if ( !out ) return 0;
   u32 count = 0;
   for ( u32 i = 0; i < max_n; i++ ) {
     auto p = __impl::__cache_path(cpu_id, i, "type");
@@ -589,6 +617,21 @@ read_all(u32 cpu_id, info_t *out, u32 max_n = max_indices)
     out[count++] = read_info(cpu_id, i);
   }
   return count;
+}
+
+template<typename P>
+  requires(!micron::is_array_v<micron::remove_reference_t<P>> && micron::is_convertible_v<P, info_t *>)
+inline u32
+read_all(u32 cpu_id, P &&out)
+{
+  return read_all(cpu_id, out, max_indices);
+}
+
+template<usize N>
+inline u32
+read_all(u32 cpu_id, info_t (&out)[N])
+{
+  return read_all(cpu_id, out, N < max_indices ? static_cast<u32>(N) : max_indices);
 }
 
 inline u32
