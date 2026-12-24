@@ -75,23 +75,31 @@ struct epoll_event {
 };
 
 inline int
-poll(pollfd &pfd, nfds_t nfds, int timeout)
+__poll_array(pollfd *pfd, nfds_t nfds, int timeout)
 {
+  if ( nfds > static_cast<u32>(-1) ) return -EINVAL;
 #if defined(__micron_syscall_generic)
   // arm64 has no poll
-  if ( timeout < 0 ) return static_cast<int>(micron::syscall(SYS_ppoll, &pfd, nfds, nullptr, nullptr, __sig_syscall_size));
+  if ( timeout < 0 ) return static_cast<int>(micron::syscall(SYS_ppoll, pfd, nfds, nullptr, nullptr, __sig_syscall_size));
   timespec_t __ts{};
   __ts.tv_sec = timeout / 1000;
   __ts.tv_nsec = static_cast<decltype(__ts.tv_nsec)>(timeout % 1000) * 1000000;
-  return static_cast<int>(micron::syscall(SYS_ppoll, &pfd, nfds, &__ts, nullptr, __sig_syscall_size));
+  return static_cast<int>(micron::syscall(SYS_ppoll, pfd, nfds, &__ts, nullptr, __sig_syscall_size));
 #else
-  return static_cast<int>(micron::syscall(SYS_poll, &pfd, nfds, timeout));
+  return static_cast<int>(micron::syscall(SYS_poll, pfd, nfds, timeout));
 #endif
+}
+
+inline int
+poll(pollfd &pfd, nfds_t nfds, int timeout)
+{
+  return __poll_array(&pfd, nfds, timeout);
 }
 
 inline int
 ppoll(pollfd &pfd, nfds_t nfds, int timeout, sigset_t &ss)
 {
+  if ( nfds > static_cast<u32>(-1) ) return -EINVAL;
 #if defined(__micron_arch_width_32)
   constexpr auto __nr_ppoll = SYS_ppoll_time64;
 #else
@@ -111,7 +119,7 @@ epoll_create(int size = 1)
 {
 #if defined(__micron_syscall_generic)
   // arm64 has no epoll_create
-  (void)size;
+  if ( size <= 0 ) return -EINVAL;
   return static_cast<int>(micron::syscall(SYS_epoll_create1, 0));
 #else
   return static_cast<int>(micron::syscall(SYS_epoll_create, size));

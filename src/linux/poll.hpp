@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../io/bits.hpp"
 #include "../type_traits.hpp"
 #include "../types.hpp"
 
@@ -24,7 +25,6 @@ template<i32 Events = posix::poll_in>
 inline pollfd
 make_poll(const io::fd_t &hnd)
 {
-  if ( hnd.has_error() ) return {};
   pollfd pfd{};
   pfd.fd = hnd.fd;
   pfd.events = static_cast<i16>(Events);
@@ -44,7 +44,6 @@ make_poll(i32 raw_fd)
 inline pollfd
 make_poll(const io::fd_t &hnd, i32 events)
 {
-  if ( hnd.has_error() ) return {};
   pollfd pfd{};
   pfd.fd = hnd.fd;
   pfd.events = static_cast<i16>(events);
@@ -128,13 +127,13 @@ poll_nowait(pollfd (&pfds)[N])
 inline i32
 poll_for(pollfd *pfds, nfds_t count, i32 timeout_ms)
 {
-  return posix::poll(*pfds, count, timeout_ms);
+  return posix::__poll_array(pfds, count, timeout_ms);
 }
 
 inline i32
 poll_for(pollfd *pfds, nfds_t count)
 {
-  return posix::poll(*pfds, count, -1);
+  return posix::__poll_array(pfds, count, -1);
 }
 
 inline i32
@@ -424,9 +423,19 @@ public:
   }
 
   i32
-  wait(epoll_event *events, i32 maxevents, i32 timeout_ms = -1) const
+  wait(epoll_event *events, i32 maxevents, i32 timeout_ms) const
   {
     return posix::epoll_wait(epfd_, events, maxevents, timeout_ms);
+  }
+
+  // Keep the two-argument pointer form out of array overload resolution.
+  // For an array the second argument is a timeout, never a buffer capacity.
+  template<typename P>
+    requires(!micron::is_array_v<micron::remove_reference_t<P>> && micron::is_convertible_v<P, epoll_event *>)
+  i32
+  wait(P &&events, i32 maxevents) const
+  {
+    return wait(events, maxevents, -1);
   }
 
   i32
@@ -540,9 +549,17 @@ epoll_wait_for(i32 epfd, epoll_event &event, i32 timeout_ms = -1)
 }
 
 inline i32
-epoll_wait_for(i32 epfd, epoll_event *events, i32 maxevents, i32 timeout_ms = -1)
+epoll_wait_for(i32 epfd, epoll_event *events, i32 maxevents, i32 timeout_ms)
 {
   return posix::epoll_wait(epfd, events, maxevents, timeout_ms);
+}
+
+template<typename P>
+  requires(!micron::is_array_v<micron::remove_reference_t<P>> && micron::is_convertible_v<P, epoll_event *>)
+inline i32
+epoll_wait_for(i32 epfd, P &&events, i32 maxevents)
+{
+  return epoll_wait_for(epfd, events, maxevents, -1);
 }
 
 template<usize N>
