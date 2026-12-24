@@ -250,24 +250,65 @@ first_quake_violation(const u32 *nc, usize H, u32 an, u32 ad) noexcept
   const usize lim = H - 1;      // i ranges over [0, lim)
   usize i = 0;
 
+#if defined(__micron_x86_avx2) || defined(__micron_arm_neon)
+  if ( static_cast<u64>(ad) * nc[1] > static_cast<u64>(an) * nc[0] ) return 0;
+  // For an/ad >= 1, every non-increasing pair is safe. For ratios >= 1/2
+  // the same holds when the next count is at most half the current count.
+  // Recheck the first uncertain block with exact products.
+  auto skip = [&]<unsigned Shift>() {
 #if defined(__micron_x86_avx2)
-  // VPMULUDQ widens even lanes. The shifted loads interleave the four
-  // even pairs and the four odd pairs without losing the high product.
+    constexpr usize width = 8;
+    auto valid = [&](usize j) {
+      auto a = _mm256_loadu_si256(reinterpret_cast<const i256 *>(nc + j));
+      const auto b = _mm256_loadu_si256(reinterpret_cast<const i256 *>(nc + j + 1));
+      if constexpr ( Shift ) a = _mm256_srli_epi32(a, Shift);
+      return _mm256_cmpeq_epi32(_mm256_max_epu32(a, b), a);
+    };
+    auto all = [](i256 m) { return _mm256_movemask_epi8(m) == -1; };
+#else
+    constexpr usize width = 4;
+    auto valid = [&](usize j) {
+      auto a = vld1q_u32(nc + j);
+      if constexpr ( Shift ) a = vshrq_n_u32(a, 1);
+      return vcgeq_u32(a, vld1q_u32(nc + j + 1));
+    };
+    auto all = [](uint32x4_t m) { return __builtin_bit_cast(u64, vget_low_u32(m) & vget_high_u32(m)) == ~u64(0); };
+#endif
+    for ( ; lim - i >= 2 * width; i += 2 * width ) {
+      if ( !all(valid(i) & valid(i + width)) ) return;
+    }
+    if ( lim - i >= width ) {
+      if ( !all(valid(i)) ) return;
+      i += width;
+    }
+    if ( i && i < lim && all(valid(lim - width)) ) i = lim;
+  };
+  if ( an >= ad )
+    skip.template operator()<0>();
+  else if ( an >= ad - an )
+    skip.template operator()<1>();
+  if ( i == lim ) return H;
+#endif
+
+#if defined(__micron_x86_avx2)
   const __m256i van = _mm256_set1_epi32(static_cast<int>(an));
   const __m256i vad = _mm256_set1_epi32(static_cast<int>(ad));
-  // Common heap counts fit signed dwords. Leave the loop at the first
-  // uncertain block and recheck from there with full unsigned products.
-  const u32 factor = an > ad ? an : ad;
-  const auto limit = _mm256_set1_epi32(static_cast<int>(0x7fffffffu / factor));
-  for ( ; lim - i >= 8; i += 8 ) {
-    const auto a = _mm256_loadu_si256(reinterpret_cast<const i256 *>(nc + i));
-    const auto b = _mm256_loadu_si256(reinterpret_cast<const i256 *>(nc + i + 1));
-    const auto max_count = _mm256_max_epu32(a, b);
-    const auto wide = max_count | _mm256_cmpgt_epi32(max_count, limit);
-    const auto gt = _mm256_cmpgt_epi32(_mm256_mullo_epi32(b, vad), _mm256_mullo_epi32(a, van));
-    if ( _mm256_movemask_ps(_mm256_castsi256_ps(wide | gt)) ) break;
+  if ( lim - i >= 32 ) {
+    // Common heap counts fit signed dwords. Leave the loop at the first
+    // uncertain block and recheck from there with full unsigned products.
+    const u32 factor = an > ad ? an : ad;
+    const auto limit = _mm256_set1_epi32(static_cast<int>(0x7fffffffu / factor));
+    for ( ; lim - i >= 8; i += 8 ) {
+      const auto a = _mm256_loadu_si256(reinterpret_cast<const i256 *>(nc + i));
+      const auto b = _mm256_loadu_si256(reinterpret_cast<const i256 *>(nc + i + 1));
+      const auto max_count = _mm256_max_epu32(a, b);
+      const auto wide = max_count | _mm256_cmpgt_epi32(max_count, limit);
+      const auto gt = _mm256_cmpgt_epi32(_mm256_mullo_epi32(b, vad), _mm256_mullo_epi32(a, van));
+      if ( _mm256_movemask_ps(_mm256_castsi256_ps(wide | gt)) ) break;
+    }
   }
-  const __m256i sign = _mm256_set1_epi64x(-0x7fffffffffffffffLL - 1);
+  // A 31-bit multiplier guarantees that the full product fits a signed 64-bit lane.
+  const __m256i sign = (an | ad) >> 31 ? _mm256_set1_epi64x(-0x7fffffffffffffffLL - 1) : _mm256_setzero_si256();
   auto violations = [&](i256 a, i256 b) {
     const auto lhs = _mm256_xor_si256(_mm256_mul_epu32(b, vad), sign);
     const auto rhs = _mm256_xor_si256(_mm256_mul_epu32(a, van), sign);

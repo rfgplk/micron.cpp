@@ -689,78 +689,76 @@ lexcmp_elem(const T *a, usize alen, const T *b, usize blen) noexcept
   return 0;
 }
 
-template<typename T>
-[[gnu::always_inline]] static inline void
-to_lower_elem(T *p, usize len) noexcept
+#if defined(__micron_scan_lanes)
+template<unsigned First, usize Bytes, typename T>
+[[gnu::always_inline]] static inline auto
+__ascii_chunk(const T *p) noexcept
 {
+  using U = micron::conditional_t<sizeof(T) == 1, u8, micron::conditional_t<sizeof(T) == 2, u16, u32>>;
+  using S = micron::conditional_t<sizeof(T) == 1, i8, micron::conditional_t<sizeof(T) == 2, i16, i32>>;
+  typedef U V __attribute__((vector_size(Bytes)));
+  typedef S Signed __attribute__((vector_size(Bytes)));
+  // Rotate the alphabet to the bottom of the signed lane range. One comparison selects exactly 26 values.
+  constexpr U bias = U(1) << (sizeof(U) * 8 - 1);
+  V v;
+  __builtin_memcpy(&v, p, Bytes);
+  const Signed shifted = __builtin_bit_cast(Signed, v + static_cast<U>(bias - First));
+  const auto mask = shifted < static_cast<S>(bias + 26);
+  return v ^ (__builtin_bit_cast(V, mask) & static_cast<U>(0x20));
+}
+#endif
+
+template<bool Lower, typename T>
+[[gnu::always_inline]] static inline void
+__ascii_case(T *p, usize len) noexcept
+{
+  constexpr unsigned first = Lower ? 'A' : 'a';
   usize i = 0;
-#if defined(__micron_x86_avx2)
-  if constexpr ( sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 ) {
-    constexpr usize EPV = 32 / sizeof(T);
-    for ( ; len - i >= EPV; i += EPV ) {
-      __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(p + i));
-      __m256i ge, le, delta, mask;
-      if constexpr ( sizeof(T) == 1 ) {
-        ge = _mm256_cmpgt_epi8(v, _mm256_set1_epi8('A' - 1));
-        le = _mm256_cmpgt_epi8(_mm256_set1_epi8('Z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi8(0x20));
-      } else if constexpr ( sizeof(T) == 2 ) {
-        ge = _mm256_cmpgt_epi16(v, _mm256_set1_epi16('A' - 1));
-        le = _mm256_cmpgt_epi16(_mm256_set1_epi16('Z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi16(0x20));
-      } else {
-        ge = _mm256_cmpgt_epi32(v, _mm256_set1_epi32('A' - 1));
-        le = _mm256_cmpgt_epi32(_mm256_set1_epi32('Z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi32(0x20));
+#if defined(__micron_scan_lanes)
+  if constexpr ( (micron::is_integral_v<T> || micron::is_enum_v<T>) && sizeof(T) <= 4 ) {
+    constexpr usize width = __lane_elems<T>;
+    constexpr usize bytes = width * sizeof(T);
+    if ( len >= width ) {
+      for ( ; len - i >= width; i += width ) {
+        const auto v = __ascii_chunk<first, bytes>(p + i);
+        __builtin_memcpy(p + i, &v, bytes);
       }
-      _mm256_storeu_si256(reinterpret_cast<__m256i *>(p + i), _mm256_add_epi8(v, delta));
+      // The transform is idempotent, so an overlapping last vector is safe.
+      if ( i < len ) {
+        const auto v = __ascii_chunk<first, bytes>(p + len - width);
+        __builtin_memcpy(p + len - width, &v, bytes);
+      }
+      return;
     }
+#if defined(__micron_x86_avx2)
+    if ( len >= width / 2 ) {
+      const auto a = __ascii_chunk<first, 16>(p);
+      const auto b = __ascii_chunk<first, 16>(p + len - width / 2);
+      __builtin_memcpy(p, &a, 16);
+      __builtin_memcpy(p + len - width / 2, &b, 16);
+      return;
+    }
+#endif
   }
 #endif
   for ( ; i < len; ++i ) {
     const auto c = static_cast<u64>(p[i]);
-    if ( c >= 'A' && c <= 'Z' ) p[i] = static_cast<T>(c + 0x20);
+    if ( c - first < 26 ) p[i] = static_cast<T>(c ^ 0x20);
   }
+}
+
+template<typename T>
+[[gnu::always_inline]] static inline void
+to_lower_elem(T *p, usize len) noexcept
+{
+  __ascii_case<true>(p, len);
 }
 
 template<typename T>
 [[gnu::always_inline]] static inline void
 to_upper_elem(T *p, usize len) noexcept
 {
-  usize i = 0;
-#if defined(__micron_x86_avx2)
-  if constexpr ( sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 ) {
-    constexpr usize EPV = 32 / sizeof(T);
-    for ( ; len - i >= EPV; i += EPV ) {
-      __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(p + i));
-      __m256i ge, le, delta, mask;
-      if constexpr ( sizeof(T) == 1 ) {
-        ge = _mm256_cmpgt_epi8(v, _mm256_set1_epi8('a' - 1));
-        le = _mm256_cmpgt_epi8(_mm256_set1_epi8('z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi8(0x20));
-      } else if constexpr ( sizeof(T) == 2 ) {
-        ge = _mm256_cmpgt_epi16(v, _mm256_set1_epi16('a' - 1));
-        le = _mm256_cmpgt_epi16(_mm256_set1_epi16('z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi16(0x20));
-      } else {
-        ge = _mm256_cmpgt_epi32(v, _mm256_set1_epi32('a' - 1));
-        le = _mm256_cmpgt_epi32(_mm256_set1_epi32('z' + 1), v);
-        mask = _mm256_and_si256(ge, le);
-        delta = _mm256_and_si256(mask, _mm256_set1_epi32(0x20));
-      }
-      _mm256_storeu_si256(reinterpret_cast<__m256i *>(p + i), _mm256_sub_epi8(v, delta));
-    }
-  }
-#endif
-  for ( ; i < len; ++i ) {
-    const auto c = static_cast<u64>(p[i]);
-    if ( c >= 'a' && c <= 'z' ) p[i] = static_cast<T>(c - 0x20);
-  }
+  __ascii_case<false>(p, len);
 }
 
 #if defined(__micron_scan_lanes)
