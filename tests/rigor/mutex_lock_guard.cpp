@@ -4,9 +4,6 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-// guard_lock.hpp uses adopt_lock_t (from mutex/locks.hpp) and atomic_flag
-// (from atomic/flag.hpp) without including them directly — pull them in
-// explicitly so the SUT compiles.
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
 #include "../../src/atomic/atomic.hpp"
@@ -32,6 +29,68 @@ using sb::test_case;
 
 namespace
 {
+
+micron::spin_lock registry_lock{};
+
+struct guard_layout {
+  micron::spin_lock *mtx;
+  void (micron::spin_lock::*release)();
+};
+
+static_assert(sizeof(micron::lock_guard<micron::spin_lock>) == sizeof(guard_layout));
+static_assert(alignof(micron::lock_guard<micron::spin_lock>) == alignof(guard_layout));
+
+struct plain_mutex {
+  micron::mutex m;
+
+  void
+  lock()
+  {
+    m.lock();
+  }
+
+  bool
+  try_lock() noexcept
+  {
+    return m.try_lock();
+  }
+
+  bool
+  is_locked() const noexcept
+  {
+    return m.is_locked();
+  }
+
+  void
+  unlock() noexcept
+  {
+    m.unlock();
+  }
+};
+
+struct callback_mutex: plain_mutex {
+  unsigned released = 0;
+
+  void
+  release()
+  {
+    ++released;
+    unlock();
+  }
+
+  auto
+  retrieve()
+  {
+    return &callback_mutex::release;
+  }
+
+  auto
+  operator()()
+  {
+    lock();
+    return retrieve();
+  }
+};
 
 struct LGArgs {
   micron::mutex *m;
@@ -69,8 +128,54 @@ main(void)
   }
   end_test_case();
 
-  // SKIPPED: lock_guard<M>(M*) at guard_lock.hpp:27 does `m()` on the
-  // pointer instead of `(*m)()`. Compile-time broken; documented bug.
+  test_case("lock_guard pointer construction, adoption and empty handles");
+  {
+    lock_guard<spin_lock> empty(nullptr);
+    lock_guard<spin_lock> adopted_empty(nullptr, adopt_lock);
+    {
+      lock_guard<spin_lock> g(&registry_lock);
+      require_true(registry_lock.is_locked());
+    }
+    require_true(registry_lock.try_lock());
+    {
+      lock_guard<spin_lock> g(&registry_lock, adopt_lock);
+      require_true(registry_lock.is_locked());
+    }
+    require_false(registry_lock.is_locked());
+  }
+  end_test_case();
+
+  test_case("the mutex concept and legacy release callbacks both work");
+  {
+    plain_mutex plain;
+    {
+      lock_guard<plain_mutex> g(plain);
+      require_true(plain.is_locked());
+    }
+    require_false(plain.is_locked());
+    callback_mutex custom;
+    {
+      lock_guard<callback_mutex> g(custom);
+      require_true(custom.is_locked());
+    }
+    require_true(custom.released == 1 && custom.try_lock());
+    {
+      lock_guard<callback_mutex> g(&custom, adopt_lock);
+    }
+    require_true(custom.released == 2 && !custom.is_locked());
+  }
+  end_test_case();
+
+#if defined(__cpp_exceptions)
+  test_case("global spin lock is released on exception unwind");
+  try {
+    lock_guard<spin_lock> g(registry_lock);
+    throw 7;
+  } catch ( int n ) {
+    require_true(n == 7 && !registry_lock.is_locked());
+  }
+  end_test_case();
+#endif
 
   test_case("lock_guard<mutex>(m, adopt_lock) does not re-lock");
   {

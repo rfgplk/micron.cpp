@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../mutex.hpp"
+#include "__guard.hpp"
 
 #include "../../atomic/atomic.hpp"
 #include "../../sync/yield.hpp"
@@ -26,7 +26,7 @@ public:
 
   ~auto_guard() noexcept
   {
-    if ( rptr ) (mtx.*rptr)();
+    if ( rptr ) __impl::__guard_release(mtx, rptr);
   }
 
   auto_guard(const auto_guard &) = delete;
