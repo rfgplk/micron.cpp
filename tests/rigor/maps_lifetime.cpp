@@ -94,6 +94,75 @@ hop_mix(u64 h)
   return h;
 }
 
+struct counting_allocator {
+  static usize
+  allocation_extent(usize bytes, usize alignment)
+  {
+    return micron::allocator_traits<micron::allocator_serial<>>::allocation_extent(bytes, alignment);
+  }
+
+  static inline usize outstanding = 0;
+
+  static micron::chunk<byte>
+  allocate(usize bytes, usize alignment)
+  {
+    auto block = micron::__allocator_create<micron::allocator_serial<>>(bytes, alignment);
+    ++outstanding;
+    return block;
+  }
+
+  static void
+  deallocate(micron::chunk<byte> block, usize alignment) noexcept
+  {
+    --outstanding;
+    micron::__allocator_destroy<micron::allocator_serial<>>(block, alignment);
+  }
+};
+
+struct watched_value {
+  static inline const watched_value *source = nullptr;
+  static inline bool destroyed = false;
+  static inline bool stale = false;
+
+  u64 value;
+
+  explicit watched_value(u64 n = 0) : value(n) { }
+
+  watched_value(const watched_value &other)
+  {
+    if ( destroyed && source == &other ) {
+      stale = true;
+      value = 0;
+    } else {
+      value = other.value;
+    }
+  }
+
+  watched_value &operator=(const watched_value &) = default;
+
+  ~watched_value()
+  {
+    if ( this == source ) destroyed = true;
+  }
+};
+
+template<class Map>
+void
+insert_borrowed(Map &map, usize count)
+{
+  for ( u64 i = 0; i < count; ++i ) map.insert(i, watched_value(i + 100));
+  watched_value::destroyed = false;
+  watched_value::stale = false;
+  watched_value::source = map.find(1);
+  sb::require(watched_value::source != nullptr);
+  map.insert(u64(count), *watched_value::source);
+  watched_value::source = nullptr;
+  sb::require(watched_value::destroyed);
+  sb::require(!watched_value::stale);
+  sb::require(map.at(1).value == 101);
+  sb::require(map.at(count).value == 101);
+}
+
 };      // namespace
 
 int
@@ -391,6 +460,121 @@ main()
       sb::require(value != nullptr);
       sb::require(value->v == static_cast<int>(i));
     }
+  }
+  sb::end_test_case();
+
+  sb::test_case("conmap swaps the allocation descriptor with the stripe buffer");
+  {
+    using table = micron::conmap<u64, u64, 2, counting_allocator>;
+    {
+      table a(64);
+      a.insert(1, 23);
+      table b(micron::move(a));
+      a.swap(b);
+      sb::require(a.at(1) == 23);
+      sb::require(b.empty());
+    }
+    sb::require(counting_allocator::outstanding == 0);
+  }
+  sb::end_test_case();
+
+  sb::test_case("insertion consumes a borrowed value before growth releases its storage");
+  {
+    micron::heap_swiss_map<u64, watched_value> swiss;
+    insert_borrowed(swiss, 14);
+    micron::hopscotch_map<u64, watched_value> hop;
+    insert_borrowed(hop, hop.__slot_count() * 3 / 4);
+    micron::rb_map<u64, watched_value> dense(64);
+    insert_borrowed(dense, 16);
+    micron::rb_map<u64, watched_value> rehash;
+    insert_borrowed(rehash, 12);
+  }
+  sb::end_test_case();
+
+  sb::test_case("a tree bin can supply the borrowed value for an rb_map rehash");
+  {
+    micron::rb_map<u64, watched_value> map(64);
+    for ( u64 i = 0; i < 48; ++i ) map.insert_hash(i * 64, i, watched_value(i + 100));
+    sb::require(map.treeified(0));
+    watched_value::destroyed = false;
+    watched_value::stale = false;
+    watched_value::source = map.find_hash(0, 0);
+    sb::require(watched_value::source != nullptr);
+    map.insert_hash(1, u64(99), *watched_value::source);
+    watched_value::source = nullptr;
+    sb::require(watched_value::destroyed);
+    sb::require(!watched_value::stale);
+    sb::require(map.find_hash(1, 99)->value == 100);
+  }
+  sb::end_test_case();
+
+  sb::test_case("a btree leaf shift preserves a key borrowed from the same leaf");
+  {
+    micron::btree_map<u64, u64> map(16);
+    map.insert_hash(16, 1, 123);
+    map.insert_hash(32, 2, 456);
+    map.insert_hash(0, *map.find_hash(32, 2), 789);
+    const u64 *p = map.find_hash(0, 456);
+    sb::require(p && *p == 789);
+  }
+  sb::end_test_case();
+
+  sb::test_case("btree destroys a constructed key when the value constructor throws");
+  {
+    using key_type = mtest::Tracked<80>;
+    using value_type = mtest::Throwing<mtest::throw_on::move_ctor, 81>;
+    key_type::reset();
+    value_type::reset();
+    {
+      micron::btree_map<key_type, value_type> map;
+      key_type key(7);
+      bool threw = false;
+      value_type::arm(0);
+      try {
+        map.insert_hash(2, key, value_type(8));
+      } catch ( const micron::runtime & ) {
+        threw = true;
+      }
+      value_type::disarm();
+      sb::require(threw && map.empty());
+      sb::require(key_type::live() == 1);
+    }
+    sb::require(key_type::live() == 0);
+    sb::require(value_type::ctor == value_type::dtor);
+  }
+  sb::end_test_case();
+
+  sb::test_case("a btree root split returns the value in the current slab");
+  {
+    micron::btree_map<u64, u64, micron::allocator_serial<>, 4> map(64);
+    for ( u64 i = 0; i < 31; ++i ) map.insert_hash(i, i, u64(i));
+    for ( u64 i = 31; i < 34; ++i ) map.insert_hash(0, i, u64(i));
+    u64 *inserted = map.insert_hash(64, 34, 123);
+    sb::require(inserted == map.find_hash(64, 34));
+    sb::require(*inserted == 123);
+  }
+  sb::end_test_case();
+
+  sb::test_case("immutable tree releases partial paths after a throwing value copy");
+  {
+    using value = mtest::Throwing<mtest::throw_on::copy_ctor, 79>;
+    value::reset();
+    {
+      micron::immutable_map<int, value> source;
+      for ( int i = 0; i < 31; ++i ) source = source.insert(i, value(i));
+      for ( int trip = 0; trip < 12; ++trip ) {
+        value::arm(trip);
+        try {
+          auto next = source.erase(3);
+          sb::require(!next.contains(3));
+        } catch ( const micron::runtime & ) {
+        }
+        value::disarm();
+        sb::require(source.size() == 31);
+        for ( int i = 0; i < 31; ++i ) sb::require(source.at(i).v == i);
+      }
+    }
+    sb::require(value::ctor == value::dtor);
   }
   sb::end_test_case();
 
