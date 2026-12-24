@@ -494,7 +494,11 @@ class __concurrent_arena
   static usize
   __mapping_size()
   {
-#if defined(__micron_arch_arm64) && !defined(__micron_freestanding)
+#if defined(__micron_sanitize_tsan) && !defined(__micron_freestanding)
+    // TSan's pthread interceptor needs more than 128 KiB above the guard.
+    const usize minimum = auto_thread_stack_size + micthread::__guard_size();
+    return Sz < minimum ? minimum : Sz;
+#elif defined(__micron_arch_arm64) && !defined(__micron_freestanding)
     const usize minimum = 131072 + micthread::__guard_size();
     return Sz < minimum ? minimum : Sz;
 #else

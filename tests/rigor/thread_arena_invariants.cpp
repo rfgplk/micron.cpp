@@ -198,16 +198,6 @@ standard()
   auto &top = arena.create_realtime_at(0, 3u, [] { });
   sb::require(top.attrs().sched_priority == 3 && top.attrs().sched_policy == mc::posix::sched_fifo);
   arena.clean();
-  flag started{ false };
-  arena.create([&] {
-    started.store(true);
-    mc::until_timeout(5000.0, [] {
-      mc::micthread::cancel();
-      return false;
-    });
-  });
-  sb::require(mc::until_timeout(2000.0, [&] { return started.get(); }));
-  arena.force_clean();
   sb::require(arena.count() == 0);
 }
 

@@ -88,6 +88,23 @@ main(int, char **)
   }
   end_test_case();
 
+  test_case("force_clean joins the worker at a cooperative cancellation checkpoint");
+  {
+    standard_arena arena;
+    atomic_token<bool> started{ false };
+    arena.create([&] {
+      started.store(true);
+      micron::until_timeout(5000.0, [] {
+        micron::micthread::cancel();
+        return false;
+      });
+    });
+    require(micron::until_timeout(2000.0, [&] { return started.get(); }));
+    arena.force_clean();
+    require(arena.count() == 0);
+  }
+  end_test_case();
+
   sb::print("=== ALL THREAD POOL TESTS PASSED ===");
   return 1;
 }
