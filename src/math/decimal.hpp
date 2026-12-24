@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../string/conversions/bits.hpp"
 #include "../string/conversions/decimal.hpp"
 #include "../string/conversions/decimal_simd.hpp"
 #include "../types.hpp"
@@ -25,6 +26,18 @@ struct decimal_result {
   {
     return error == decimal_error::none;
   }
+};
+
+struct fixed_decimal_options {
+  u32 places = 0;
+  i32 decimal_shift = 0;
+  bool grouped = false;
+  bool ties_away = false;
+};
+
+struct scientific_decimal_options {
+  u32 places = 2;
+  bool ties_away = false;
 };
 
 // Binary64 needs at most 767 exact significant digits
@@ -103,43 +116,70 @@ __binary64_digits(micron::__impl::__dec::__decimal &decimal, u64 mantissa, i32 e
   micron::__impl::__dec::__dec_trim(decimal);
 }
 
-[[nodiscard]] inline constexpr decimal_result
-format(char *destination, usize capacity, f64 value, u32 significant_digits) noexcept
+[[nodiscard]] inline constexpr decimal_error
+unpack_binary64(f64 value, micron::__impl::__dec::__decimal &decimal, bool &negative) noexcept
 {
   const u64 bits = ieee::to_bits(value);
   const u64 exponent = (bits >> 52) & 0x7ff;
-  if ( exponent == 0x7ff ) return { 0, decimal_error::nonfinite };
+  if ( exponent == 0x7ff ) return decimal_error::nonfinite;
+  negative = (bits >> 63) != 0;
   u64 mantissa = bits & 0xfffffffffffffull;
   i32 binary_exponent = -1074;
   if ( exponent ) {
     mantissa |= u64{ 1 } << 52;
     binary_exponent = static_cast<i32>(exponent) - 1075;
   }
-  micron::__impl::__dec::__decimal decimal{};
   __binary64_digits(decimal, mantissa, binary_exponent);
-  if ( decimal.truncated ) return { 0, decimal_error::internal_capacity };
+  return decimal.truncated ? decimal_error::internal_capacity : decimal_error::none;
+}
 
-  if ( significant_digits && significant_digits < decimal.ndigits ) {
-    const bool up = micron::__impl::__dec::__dec_round_up(decimal, significant_digits);
-    decimal.ndigits = significant_digits;
-    if ( up ) {
-      u32 position = significant_digits;
-      while ( position && decimal.d[position - 1] == 9 ) decimal.d[--position] = 0;
-      if ( position )
-        ++decimal.d[position - 1];
-      else {
-        decimal.d[0] = 1;
-        decimal.ndigits = 1;
-        ++decimal.point;
-      }
+inline constexpr void
+round_digits(micron::__impl::__dec::__decimal &decimal, u32 keep, bool upward) noexcept
+{
+  decimal.ndigits = keep;
+  if ( upward ) {
+    u32 position = keep;
+    while ( position && decimal.d[position - 1] == 9 ) decimal.d[--position] = 0;
+    if ( position )
+      ++decimal.d[position - 1];
+    else {
+      decimal.d[0] = 1;
+      decimal.ndigits = 1;
+      ++decimal.point;
     }
-    micron::__impl::__dec::__dec_trim(decimal);
+  }
+  micron::__impl::__dec::__dec_trim(decimal);
+}
+
+template<bool Shortest = false>
+[[nodiscard]] inline constexpr decimal_result
+format(char *destination, usize capacity, f64 value, u32 significant_digits) noexcept
+{
+  micron::__impl::__dec::__decimal_t<Shortest ? 20 : binary64_decimal_capacity> decimal{};
+  bool negative = false;
+  if constexpr ( Shortest ) {
+    // Ryu returns the nearest round-tripping significand directly. Keep
+    // the same layout and atomic write as the exact decimal formatter.
+    const u64 bits = ieee::to_bits(value);
+    const u32 exponent = (bits >> 52) & 0x7ff;
+    if ( exponent == 0x7ff ) return { 0, decimal_error::nonfinite };
+    negative = bits >> 63;
+    if ( bits << 1 ) {
+      const auto digits = micron::__impl::__ryu::d2d(bits & 0xfffffffffffffull, exponent);
+      micron::__impl::__dec::__dec_load_u64(decimal, digits.mantissa);
+      decimal.point += digits.exponent;
+    }
+  } else {
+    const auto unpacked = unpack_binary64(value, decimal, negative);
+    if ( unpacked != decimal_error::none ) return { 0, unpacked };
+    if ( significant_digits && significant_digits < decimal.ndigits )
+      round_digits(decimal, significant_digits, micron::__impl::__dec::__dec_round_up(decimal, significant_digits));
   }
 
-  char output[binary64_decimal_capacity];
+  char output[Shortest ? binary64_significant_decimal_capacity : binary64_decimal_capacity];
   usize size = 0;
-  if ( bits >> 63 ) output[size++] = '-';
-  if ( !mantissa ) {
+  if ( negative ) output[size++] = '-';
+  if ( !decimal.ndigits ) {
     output[size++] = '0';
   } else if ( decimal.point > 0 && decimal.point <= 16 && decimal.ndigits <= 32 ) {
     for ( i32 i = 0; i < decimal.point || i < static_cast<i32>(decimal.ndigits); ++i ) {
@@ -182,6 +222,68 @@ format(char *destination, usize capacity, f64 value, u32 significant_digits) noe
   return { size };
 }
 
+[[nodiscard]] inline constexpr decimal_result
+fixed(char *destination, usize capacity, micron::__impl::__dec::__decimal &decimal, bool negative, fixed_decimal_options options) noexcept
+{
+  if ( options.places > 18 || options.decimal_shift < -18 || options.decimal_shift > 18 ) return { 0, decimal_error::invalid_precision };
+  if ( decimal.ndigits ) {
+    decimal.point += options.decimal_shift;
+    const i32 keep = decimal.point + static_cast<i32>(options.places);
+    if ( keep < 0 )
+      decimal.ndigits = 0;
+    else if ( static_cast<u32>(keep) < decimal.ndigits ) {
+      const bool up = options.ties_away ? decimal.d[keep] >= 5 : micron::__impl::__dec::__dec_round_up(decimal, static_cast<u32>(keep));
+      round_digits(decimal, static_cast<u32>(keep), up);
+    }
+    if ( !decimal.ndigits ) decimal.point = 0;
+  }
+  const u32 whole = decimal.point > 0 ? static_cast<u32>(decimal.point) : 1;
+  const usize groups = options.grouped ? (whole - 1) / 3 : 0;
+  const usize length = usize(negative) + whole + groups + (options.places ? options.places + 1 : 0);
+  if ( !destination || length > capacity ) return { 0, decimal_error::short_output };
+  const auto digit
+      = [&](i32 at) constexpr { return at >= 0 && static_cast<u32>(at) < decimal.ndigits ? static_cast<char>('0' + decimal.d[at]) : '0'; };
+  usize out = 0;
+  if ( negative ) destination[out++] = '-';
+  for ( u32 i = 0; i < whole; ++i ) {
+    if ( options.grouped && i && (whole - i) % 3 == 0 ) destination[out++] = ',';
+    destination[out++] = digit(decimal.point - static_cast<i32>(whole - i));
+  }
+  if ( options.places ) destination[out++] = '.';
+  for ( u32 i = 0; i < options.places; ++i ) destination[out++] = digit(decimal.point + static_cast<i32>(i));
+  return { length };
+}
+
+// One digit before the point and a signed exponent with at least two
+// digits. Round first, since a carry can change the exponent and its width.
+[[nodiscard]] inline constexpr decimal_result
+scientific(char *destination, usize capacity, micron::__impl::__dec::__decimal &decimal, bool negative,
+           scientific_decimal_options options) noexcept
+{
+  if ( options.places > 18 ) return { 0, decimal_error::invalid_precision };
+  const u32 keep = options.places + 1;
+  if ( keep < decimal.ndigits ) {
+    const bool up = options.ties_away ? decimal.d[keep] >= 5 : micron::__impl::__dec::__dec_round_up(decimal, keep);
+    round_digits(decimal, keep, up);
+  }
+  const i32 power = decimal.ndigits ? decimal.point - 1 : 0;
+  const auto magnitude = u32(power < 0 ? -power : power);
+  const usize length = usize(negative) + keep + usize(options.places != 0) + 4 + usize(magnitude >= 100);
+  if ( !destination || capacity < length ) return { 0, decimal_error::short_output };
+  usize out = 0;
+  if ( negative ) destination[out++] = '-';
+  for ( u32 i = 0; i < keep; ++i ) {
+    if ( i == 1 ) destination[out++] = '.';
+    destination[out++] = i < decimal.ndigits ? char('0' + decimal.d[i]) : '0';
+  }
+  destination[out++] = 'E';
+  destination[out++] = power < 0 ? '-' : '+';
+  if ( magnitude >= 100 ) destination[out++] = char('0' + magnitude / 100);
+  destination[out++] = char('0' + magnitude / 10 % 10);
+  destination[out++] = char('0' + magnitude % 10);
+  return { length };
+}
+
 };      // namespace __impl
 
 // Exact finite value, preserving the existing spelling and atomic-output contract
@@ -191,12 +293,132 @@ binary64_to_decimal(char *destination, usize capacity, f64 value) noexcept
   return __impl::format(destination, capacity, value, 0);
 }
 
+// Fewest significant digits preserving all finite binary64 bits, including
+// negative zero. Preserve the fixed/scientific layout of binary64_to_decimal.
+[[nodiscard]] inline constexpr decimal_result
+binary64_to_shortest(char *destination, usize capacity, f64 value) noexcept
+{
+  return __impl::format<true>(destination, capacity, value, 0);
+}
+
 // Round to nearest significant decimal digits, with ties to even
 [[nodiscard]] inline constexpr decimal_result
 binary64_to_decimal(char *destination, usize capacity, f64 value, u32 significant_digits) noexcept
 {
   if ( significant_digits < 1 || significant_digits > 17 ) return { 0, decimal_error::invalid_precision };
   return __impl::format(destination, capacity, value, significant_digits);
+}
+
+// Fixed decimal display with an optional decimal power shift, applied before
+// rounding without first multiplying the binary64 input.
+[[nodiscard]] inline constexpr decimal_result
+binary64_to_fixed(char *destination, usize capacity, f64 value, fixed_decimal_options options) noexcept
+{
+  micron::__impl::__dec::__decimal decimal{};
+  bool negative = false;
+  const auto unpacked = __impl::unpack_binary64(value, decimal, negative);
+  if ( unpacked != decimal_error::none ) return { 0, unpacked };
+  return __impl::fixed(destination, capacity, decimal, negative, options);
+}
+
+[[nodiscard]] inline constexpr decimal_result
+integer_to_fixed(char *destination, usize capacity, i64 value, fixed_decimal_options options) noexcept
+{
+  micron::__impl::__dec::__decimal decimal{};
+  const bool negative = value < 0;
+  micron::__impl::__dec::__dec_load_u64(decimal, negative ? u64{ 0 } - static_cast<u64>(value) : static_cast<u64>(value));
+  return __impl::fixed(destination, capacity, decimal, negative, options);
+}
+
+template<class T>
+  requires(micron::is_integral_v<T> && micron::is_unsigned_v<T> && sizeof(T) <= sizeof(u64))
+[[nodiscard]] inline constexpr decimal_result
+integer_to_fixed(char *destination, usize capacity, T value, fixed_decimal_options options) noexcept
+{
+  micron::__impl::__dec::__decimal decimal{};
+  micron::__impl::__dec::__dec_load_u64(decimal, value);
+  return __impl::fixed(destination, capacity, decimal, false, options);
+}
+
+[[nodiscard]] inline constexpr decimal_result
+binary64_to_scientific(char *destination, usize capacity, f64 value, scientific_decimal_options options = {}) noexcept
+{
+  micron::__impl::__dec::__decimal decimal{};
+  bool negative = false;
+  const auto unpacked = __impl::unpack_binary64(value, decimal, negative);
+  if ( unpacked != decimal_error::none ) return { 0, unpacked };
+  return __impl::scientific(destination, capacity, decimal, negative, options);
+}
+
+template<class T>
+  requires(micron::is_integral_v<T> && sizeof(T) <= sizeof(u64))
+[[nodiscard]] inline constexpr decimal_result
+integer_to_scientific(char *destination, usize capacity, T value, scientific_decimal_options options = {}) noexcept
+{
+  micron::__impl::__dec::__decimal decimal{};
+  const bool negative = value < 0;
+  micron::__impl::__dec::__dec_load_u64(decimal, negative ? u64{ 0 } - static_cast<u64>(value) : static_cast<u64>(value));
+  return __impl::scientific(destination, capacity, decimal, negative, options);
+}
+
+namespace __impl
+{
+template<class C>
+concept decimal_buffer = requires(C &out) {
+  { out.begin() } -> micron::same_as<char *>;
+  out.size();
+};
+}      // namespace __impl
+
+template<__impl::decimal_buffer C>
+[[nodiscard]] inline constexpr decimal_result
+binary64_to_decimal(C &out, f64 value) noexcept
+{
+  return binary64_to_decimal(out.begin(), out.size(), value);
+}
+
+template<__impl::decimal_buffer C>
+[[nodiscard]] inline constexpr decimal_result
+binary64_to_decimal(C &out, f64 value, u32 significant_digits) noexcept
+{
+  return binary64_to_decimal(out.begin(), out.size(), value, significant_digits);
+}
+
+template<__impl::decimal_buffer C>
+[[nodiscard]] inline constexpr decimal_result
+binary64_to_shortest(C &out, f64 value) noexcept
+{
+  return binary64_to_shortest(out.begin(), out.size(), value);
+}
+
+template<__impl::decimal_buffer C>
+[[nodiscard]] inline constexpr decimal_result
+binary64_to_scientific(C &out, f64 value, scientific_decimal_options options = {}) noexcept
+{
+  return binary64_to_scientific(out.begin(), out.size(), value, options);
+}
+
+template<__impl::decimal_buffer C, class T>
+  requires(micron::is_integral_v<T> && sizeof(T) <= sizeof(u64))
+[[nodiscard]] inline constexpr decimal_result
+integer_to_scientific(C &out, T value, scientific_decimal_options options = {}) noexcept
+{
+  return integer_to_scientific(out.begin(), out.size(), value, options);
+}
+
+template<__impl::decimal_buffer C>
+[[nodiscard]] inline constexpr decimal_result
+binary64_to_fixed(C &out, f64 value, fixed_decimal_options options) noexcept
+{
+  return binary64_to_fixed(out.begin(), out.size(), value, options);
+}
+
+template<__impl::decimal_buffer C, class T>
+  requires(micron::is_integral_v<T> && sizeof(T) <= sizeof(u64))
+[[nodiscard]] inline constexpr decimal_result
+integer_to_fixed(C &out, T value, fixed_decimal_options options) noexcept
+{
+  return integer_to_fixed(out.begin(), out.size(), value, options);
 }
 
 };      // namespace micron::math

@@ -171,6 +171,13 @@ main(int argc, char **argv)
         const auto r = micron::math::binary64_to_decimal(decimal_output, sizeof(decimal_output), numbers[i], 17);
         return r.size + static_cast<u8>(decimal_output[r.size ? r.size - 1 : 0]);
       });
+    const char *fixed = wide ? "decimal_fixed_wide" : "decimal_fixed_common";
+    if ( selected_case(fixed) )
+      measure(fixed, repeats, 0, [&](usize i) {
+        const auto r = micron::math::binary64_to_fixed(decimal_output, sizeof(decimal_output), numbers[i],
+                                                       { .places = 2, .decimal_shift = 2, .grouped = true });
+        return r.size + static_cast<u8>(decimal_output[r.size ? r.size - 1 : 0]);
+      });
     usize bytes = 0;
     for ( usize i = 0; i < count; ++i ) {
       lengths[i] = micron::math::binary64_to_decimal(texts[i], sizeof(texts[i]), numbers[i], 17).size;
