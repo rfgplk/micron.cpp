@@ -1,0 +1,2 @@
+name,time_us,cycles,instructions,branches,branch_misses,total_cycles,cpu_time,context_switches,migrations,cache_misses,l1_cache,l1t_cache,ll_cache,cache_node,bpu
+./algorithm_ranges_bench,869862.605,1002269378,972840546,234791663,22046659,755600611,267729299,0,0,81138,112322121,0,238544,29557,235742399
