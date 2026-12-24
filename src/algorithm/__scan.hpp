@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../memory/cmemory/memcmp.hpp"
 #include "../simd/strings.hpp"
 #include "../type_traits.hpp"
 #include "../types.hpp"
@@ -89,20 +90,11 @@ template<typename T>
 [[gnu::always_inline]] constexpr bool
 scan_equal(const T *a, const T *b, usize n) noexcept
 {
-  usize i = 0;
-  if constexpr ( lane_scannable<T> ) {
-    if ( !__builtin_is_constant_evaluated() ) {
-      const usize bulk_end = n - n % 8;
-      for ( ; i < bulk_end; i += 8 ) {
-        bool same = true;
-        for ( usize k = 0; k < 8; ++k ) same &= (a[i + k] == b[i + k]);
-        if ( !same ) return false;
-      }
-    }
+  if constexpr ( lane_scannable<T> && !micron::is_volatile_v<T> ) {
+    if ( !__builtin_is_constant_evaluated() && n != 0 )
+      return micron::bytecmp(reinterpret_cast<const byte *>(a), reinterpret_cast<const byte *>(b), n * sizeof(T)) == 0;
   }
-  for ( ; i < n; ++i )
-    if ( !(a[i] == b[i]) ) return false;
-  return true;
+  return scan_mismatch(a, b, n) == n;
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%
@@ -242,6 +234,106 @@ kmp_rscan(const T *hay, usize n, const P *pat, usize m, const kmp_slot *tbl) noe
   return n;
 }
 
+// Two-way matching uses a critical factorization instead of a failure table.
+// Keep suffix positions one-based so the initial empty suffix needs no signed sentinel.
+template<bool Reverse, typename T, typename P>
+constexpr usize
+__two_way(const T *hay, usize n, const P *pat, usize m) noexcept
+{
+  auto needle = [&](usize i) { return static_cast<T>(pat[Reverse ? m - 1 - i : i]); };
+  auto text = [&](usize i) { return hay[Reverse ? n - 1 - i : i]; };
+
+  usize split = 0, period = 1;
+  for ( unsigned order = 0; order != 2; ++order ) {
+    usize suffix = 0, j = 0, k = 1, p = 1;
+    while ( k < m - j ) {
+      const T a = needle(j + k);
+      const T b = needle(suffix + (k - 1));
+      if ( a == b ) {
+        if ( k == p ) {
+          j += p;
+          k = 1;
+        } else {
+          ++k;
+        }
+      } else if ( order ? a > b : a < b ) {
+        j += k;
+        k = 1;
+        p = j + 1 - suffix;
+      } else {
+        suffix = ++j;
+        k = p = 1;
+      }
+    }
+    if ( !order || suffix > split ) {
+      split = suffix;
+      period = p;
+    }
+  }
+
+  usize known = 0;
+  while ( known < split && needle(known) == needle(period + known) ) ++known;
+  if ( known == split ) {
+    known = m - period;
+  } else {
+    known = 0;
+    period = split > m - split + 1 ? split : m - split + 1;
+  }
+
+  usize overlap = 0;
+  for ( usize i = 0; i <= n - m; ) {
+    usize k = split > overlap ? split : overlap;
+    while ( k < m && needle(k) == text(i + k) ) ++k;
+    if ( k < m ) {
+      i += k - split + 1;
+      overlap = 0;
+      continue;
+    }
+    k = split;
+    while ( k > overlap && needle(k - 1) == text(i + k - 1) ) --k;
+    if ( k <= overlap ) return Reverse ? n - m - i : i;
+    i += period;
+    overlap = known;
+  }
+  return n;
+}
+
+// A rare leading element can eliminate an entire range with one vector scan.
+// Bound the speculative work before switching to linear two-way matching.
+template<bool Reverse, typename T, typename P>
+constexpr usize
+__long_search(const T *hay, usize n, const P *pat, usize m) noexcept
+{
+  const auto lead = static_cast<T>(pat[0]);
+  const auto tail = static_cast<T>(pat[m - 1]);
+  usize first = 0, end = n - m + 1;
+  unsigned checks = 0;
+  for ( unsigned probes = 0; probes < 32 && checks < 2; ++probes ) {
+    const usize count = end - first;
+    const usize hit = Reverse ? scan_rfind(hay + first, count, lead) : scan_find(hay + first, count, lead);
+    if ( hit == count ) return n;
+    const usize i = first + hit;
+    if ( hay[i + m - 1] == tail ) {
+      if constexpr ( micron::is_same_v<T, P> ) {
+        if ( scan_equal(hay + i + 1, pat + 1, m - 2) ) return i;
+      } else {
+        usize j = 1;
+        while ( j < m - 1 && hay[i + j] == static_cast<T>(pat[j]) ) ++j;
+        if ( j == m - 1 ) return i;
+      }
+      ++checks;
+    }
+    if constexpr ( Reverse )
+      end = i;
+    else
+      first = i + 1;
+    if ( first == end ) return n;
+  }
+  const usize remaining = end - first + (m - 1);
+  const usize hit = __two_way<Reverse>(hay + first, remaining, pat, m);
+  return hit == remaining ? n : first + hit;
+}
+
 template<typename T, typename P>
 constexpr usize
 skip_scan(const T *hay, usize n, const P *pat, usize m) noexcept
@@ -269,11 +361,15 @@ constexpr usize
 skip_rscan(const T *hay, usize n, const P *pat, usize m) noexcept
 {
   if ( m == 0 or m > n ) return n;
-  for ( usize i = n - m + 1; i-- > 0; ) {
-    usize j = 0;
-    for ( ; j < m; ++j )
-      if ( !(hay[i + j] == static_cast<T>(pat[j])) ) break;
+  const T lead = static_cast<T>(pat[0]);
+  usize count = n - m + 1;
+  while ( count ) {
+    const usize i = scan_rfind(hay, count, lead);
+    if ( i == count ) return n;
+    usize j = 1;
+    while ( j < m && hay[i + j] == static_cast<T>(pat[j]) ) ++j;
     if ( j == m ) return i;
+    count = i;
   }
   return n;
 }

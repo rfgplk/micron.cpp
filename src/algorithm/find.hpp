@@ -6,8 +6,6 @@
 #pragma once
 
 #include "../concepts.hpp"
-
-#include "../concepts.hpp"
 #include "../math/generic.hpp"
 #include "../memory/actions.hpp"
 #include "../memory/addr.hpp"
@@ -19,6 +17,7 @@
 #include "../tuple.hpp"
 
 #include "__scan.hpp"
+#include "ordered.hpp"
 
 namespace micron
 {
@@ -62,7 +61,7 @@ all_of(const T *first, const T *end, Fn fn) noexcept
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr bool
 all_of(const T *first, const T *end, Fn fn) noexcept
 {
@@ -107,7 +106,7 @@ any_of(const T *first, const T *end, Fn fn) noexcept
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr bool
 any_of(const T *first, const T *end, Fn fn) noexcept
 {
@@ -152,7 +151,7 @@ none_of(const T *first, const T *end, Fn fn) noexcept
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr bool
 none_of(const T *first, const T *end, Fn fn) noexcept
 {
@@ -170,7 +169,7 @@ all_of(const C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(!micron::is_invocable_v<Fn, const typename C::value_type>) && micron::is_invocable_v<Fn, const typename C::value_type *>
 constexpr bool
 all_of(const C &c, Fn fn) noexcept
 {
@@ -186,7 +185,7 @@ any_of(const C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(!micron::is_invocable_v<Fn, const typename C::value_type>) && micron::is_invocable_v<Fn, const typename C::value_type *>
 constexpr bool
 any_of(const C &c, Fn fn) noexcept
 {
@@ -202,7 +201,7 @@ none_of(const C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(!micron::is_invocable_v<Fn, const typename C::value_type>) && micron::is_invocable_v<Fn, const typename C::value_type *>
 constexpr bool
 none_of(const C &c, Fn fn) noexcept
 {
@@ -233,12 +232,25 @@ none_of(const C &c, const Cmp &cmp) noexcept
   return none_of(c.begin(), c.end(), cmp);
 }
 
+namespace __impl
+{
+template<auto Fn, typename T>
+constexpr bool
+__test_at(T *it)
+{
+  if constexpr ( micron::is_invocable_v<decltype(Fn), const T> )
+    return Fn(*it);
+  else
+    return Fn(it);
+}
+}      // namespace __impl
+
 template<auto Fn, typename T>
 constexpr bool
 all_of(const T *first, const T *end) noexcept
 {
   for ( ; first != end; ++first )
-    if ( !Fn(first) ) return false;
+    if ( !__impl::__test_at<Fn>(first) ) return false;
   return true;
 }
 
@@ -247,7 +259,7 @@ constexpr bool
 any_of(const T *first, const T *end) noexcept
 {
   for ( ; first != end; ++first )
-    if ( Fn(first) ) return true;
+    if ( __impl::__test_at<Fn>(first) ) return true;
   return false;
 }
 
@@ -256,7 +268,7 @@ constexpr bool
 none_of(const T *first, const T *end) noexcept
 {
   for ( ; first != end; ++first )
-    if ( Fn(first) ) return false;
+    if ( __impl::__test_at<Fn>(first) ) return false;
   return true;
 }
 
@@ -323,7 +335,7 @@ find_if(T *first, T *end, Fn fn) noexcept
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr const T *
 find_if(const T *first, const T *end, Fn fn) noexcept
 {
@@ -333,7 +345,7 @@ find_if(const T *first, const T *end, Fn fn) noexcept
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr T *
 find_if(T *first, T *end, Fn fn) noexcept
 {
@@ -363,7 +375,7 @@ find_if_not(T *first, T *end, Fn fn) noexcept
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr const T *
 find_if_not(const T *first, const T *end, Fn fn) noexcept
 {
@@ -373,7 +385,7 @@ find_if_not(const T *first, const T *end, Fn fn) noexcept
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr T *
 find_if_not(T *first, T *end, Fn fn) noexcept
 {
@@ -415,7 +427,7 @@ find_if(const C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(!micron::is_invocable_v<Fn, const typename C::value_type>) && micron::is_invocable_v<Fn, const typename C::value_type *>
 typename C::iterator
 find_if(C &c, Fn fn) noexcept
 {
@@ -423,7 +435,7 @@ find_if(C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(!micron::is_invocable_v<Fn, const typename C::value_type>) && micron::is_invocable_v<Fn, const typename C::value_type *>
 typename C::const_iterator
 find_if(const C &c, Fn fn) noexcept
 {
@@ -447,7 +459,7 @@ find_if_not(const C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(!micron::is_invocable_v<Fn, const typename C::value_type>) && micron::is_invocable_v<Fn, const typename C::value_type *>
 typename C::iterator
 find_if_not(C &c, Fn fn) noexcept
 {
@@ -455,7 +467,7 @@ find_if_not(C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(!micron::is_invocable_v<Fn, const typename C::value_type>) && micron::is_invocable_v<Fn, const typename C::value_type *>
 typename C::const_iterator
 find_if_not(const C &c, Fn fn) noexcept
 {
@@ -487,10 +499,11 @@ template<typename T, typename Fn>
 constexpr const T *
 find_last_if(const T *first, const T *end, Fn fn) noexcept
 {
-  const T *found = nullptr;
-  for ( ; first != end; ++first )
-    if ( fn(*first) ) found = first;
-  return found;
+  while ( end != first ) {
+    --end;
+    if ( fn(*end) ) return end;
+  }
+  return nullptr;
 }
 
 template<typename T, typename Fn>
@@ -498,54 +511,71 @@ template<typename T, typename Fn>
 constexpr T *
 find_last_if(T *first, T *end, Fn fn) noexcept
 {
-  T *found = nullptr;
-  for ( ; first != end; ++first )
-    if ( fn(*first) ) found = first;
-  return found;
+  while ( end != first ) {
+    --end;
+    if ( fn(*end) ) return end;
+  }
+  return nullptr;
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr const T *
 find_last_if(const T *first, const T *end, Fn fn) noexcept
 {
-  const T *found = nullptr;
-  for ( ; first != end; ++first )
-    if ( fn(first) ) found = first;
-  return found;
+  while ( end != first ) {
+    --end;
+    if ( fn(end) ) return end;
+  }
+  return nullptr;
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr T *
 find_last_if(T *first, T *end, Fn fn) noexcept
 {
-  T *found = nullptr;
-  for ( ; first != end; ++first )
-    if ( fn(first) ) found = first;
-  return found;
+  while ( end != first ) {
+    --end;
+    if ( fn(end) ) return end;
+  }
+  return nullptr;
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr const T *
 find_last_if_not(const T *first, const T *end, Fn fn) noexcept
 {
-  const T *found = nullptr;
-  for ( ; first != end; ++first )
-    if ( !fn(first) ) found = first;
-  return found;
+  while ( end != first ) {
+    --end;
+    if ( !fn(end) ) return end;
+  }
+  return nullptr;
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr T *
 find_last_if_not(T *first, T *end, Fn fn) noexcept
 {
-  T *found = nullptr;
-  for ( ; first != end; ++first )
-    if ( !fn(first) ) found = first;
-  return found;
+  while ( end != first ) {
+    --end;
+    if ( !fn(end) ) return end;
+  }
+  return nullptr;
+}
+
+template<typename T, typename Fn>
+  requires micron::is_invocable_v<Fn, const T>
+constexpr T *
+find_last_if_not(T *first, T *end, Fn fn) noexcept
+{
+  while ( end != first ) {
+    --end;
+    if ( !fn(*end) ) return end;
+  }
+  return nullptr;
 }
 
 template<is_iterable_container C, class P>
@@ -565,7 +595,7 @@ find_last(const C &c, const P &v) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(micron::is_invocable_v<Fn, const typename C::value_type> || micron::is_invocable_v<Fn, const typename C::value_type *>)
 typename C::iterator
 find_last_if(C &c, Fn fn) noexcept
 {
@@ -573,7 +603,7 @@ find_last_if(C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(micron::is_invocable_v<Fn, const typename C::value_type> || micron::is_invocable_v<Fn, const typename C::value_type *>)
 typename C::const_iterator
 find_last_if(const C &c, Fn fn) noexcept
 {
@@ -581,7 +611,7 @@ find_last_if(const C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(micron::is_invocable_v<Fn, const typename C::value_type> || micron::is_invocable_v<Fn, const typename C::value_type *>)
 typename C::iterator
 find_last_if_not(C &c, Fn fn) noexcept
 {
@@ -589,7 +619,7 @@ find_last_if_not(C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(micron::is_invocable_v<Fn, const typename C::value_type> || micron::is_invocable_v<Fn, const typename C::value_type *>)
 typename C::const_iterator
 find_last_if_not(const C &c, Fn fn) noexcept
 {
@@ -598,7 +628,7 @@ find_last_if_not(const C &c, Fn fn) noexcept
 
 // last occurrence of [pfirst,pend) in [first,end)
 template<typename T, class P>
-const T *
+constexpr const T *
 find_end(const T *first, const T *end, const P *pfirst, const P *pend) noexcept
 {
   if ( pfirst == pend ) return end;
@@ -611,6 +641,8 @@ find_end(const T *first, const T *end, const P *pfirst, const P *pend) noexcept
     __impl::kmp_slot tbl[__impl::kmp_stack_max];
     __impl::kmp_table_rev<T>(pfirst, m, tbl);
     hit = __impl::kmp_rscan(first, n, pfirst, m, tbl);
+  } else if constexpr ( micron::is_integral_v<T> && micron::is_integral_v<P> ) {
+    hit = m > __impl::kmp_stack_max ? __impl::__long_search<true>(first, n, pfirst, m) : __impl::skip_rscan(first, n, pfirst, m);
   } else {
     hit = __impl::skip_rscan(first, n, pfirst, m);
   }
@@ -619,21 +651,18 @@ find_end(const T *first, const T *end, const P *pfirst, const P *pend) noexcept
 
 template<typename T, class P, typename Fn>
   requires micron::is_invocable_v<Fn, const T *, const P *>
-const T *
+constexpr const T *
 find_end(const T *first, const T *end, const P *pfirst, const P *pend, Fn fn) noexcept
 {
   if ( pfirst == pend ) return end;
-  const T *result = nullptr;
-  for ( ; first != end; ++first ) {
-    const T *it1 = first;
-    const P *it2 = pfirst;
-    while ( it1 != end && it2 != pend && fn(it1, it2) ) {
-      ++it1;
-      ++it2;
-    }
-    if ( it2 == pend ) result = first;
+  const auto m = pend - pfirst;
+  if ( m > end - first ) return nullptr;
+  for ( auto pos = end - m;; --pos ) {
+    auto j = m;
+    while ( j && fn(pos + (j - 1), pfirst + (j - 1)) ) --j;
+    if ( !j ) return pos;
+    if ( pos == first ) return nullptr;
   }
-  return result;
 }
 
 template<is_iterable_container C, is_iterable_container P>
@@ -694,7 +723,7 @@ constexpr const T *
 find_if(const T *first, const T *end) noexcept
 {
   for ( ; first != end; ++first )
-    if ( Fn(first) ) return first;
+    if ( __impl::__test_at<Fn>(first) ) return first;
   return nullptr;
 }
 
@@ -703,7 +732,7 @@ constexpr T *
 find_if(T *first, T *end) noexcept
 {
   for ( ; first != end; ++first )
-    if ( Fn(first) ) return first;
+    if ( __impl::__test_at<Fn>(first) ) return first;
   return nullptr;
 }
 
@@ -712,7 +741,7 @@ constexpr const T *
 find_if_not(const T *first, const T *end) noexcept
 {
   for ( ; first != end; ++first )
-    if ( !Fn(first) ) return first;
+    if ( !__impl::__test_at<Fn>(first) ) return first;
   return nullptr;
 }
 
@@ -721,7 +750,7 @@ constexpr T *
 find_if_not(T *first, T *end) noexcept
 {
   for ( ; first != end; ++first )
-    if ( !Fn(first) ) return first;
+    if ( !__impl::__test_at<Fn>(first) ) return first;
   return nullptr;
 }
 
@@ -729,40 +758,44 @@ template<auto Fn, typename T>
 constexpr const T *
 find_last_if(const T *first, const T *end) noexcept
 {
-  const T *found = nullptr;
-  for ( ; first != end; ++first )
-    if ( Fn(first) ) found = first;
-  return found;
+  while ( end != first ) {
+    --end;
+    if ( __impl::__test_at<Fn>(end) ) return end;
+  }
+  return nullptr;
 }
 
 template<auto Fn, typename T>
 constexpr T *
 find_last_if(T *first, T *end) noexcept
 {
-  T *found = nullptr;
-  for ( ; first != end; ++first )
-    if ( Fn(first) ) found = first;
-  return found;
+  while ( end != first ) {
+    --end;
+    if ( __impl::__test_at<Fn>(end) ) return end;
+  }
+  return nullptr;
 }
 
 template<auto Fn, typename T>
 constexpr const T *
 find_last_if_not(const T *first, const T *end) noexcept
 {
-  const T *found = nullptr;
-  for ( ; first != end; ++first )
-    if ( !Fn(first) ) found = first;
-  return found;
+  while ( end != first ) {
+    --end;
+    if ( !__impl::__test_at<Fn>(end) ) return end;
+  }
+  return nullptr;
 }
 
 template<auto Fn, typename T>
 constexpr T *
 find_last_if_not(T *first, T *end) noexcept
 {
-  T *found = nullptr;
-  for ( ; first != end; ++first )
-    if ( !Fn(first) ) found = first;
-  return found;
+  while ( end != first ) {
+    --end;
+    if ( !__impl::__test_at<Fn>(end) ) return end;
+  }
+  return nullptr;
 }
 
 template<auto Fn, is_iterable_container C>
@@ -913,7 +946,7 @@ count_if(const T *first, const T *end, Fn fn) noexcept
 }
 
 template<typename T, typename Fn>
-  requires micron::is_invocable_v<Fn, const T *>
+  requires(!micron::is_invocable_v<Fn, const T>) && micron::is_invocable_v<Fn, const T *>
 constexpr umax_t
 count_if(const T *first, const T *end, Fn fn) noexcept
 {
@@ -940,7 +973,7 @@ count_if(const C &c, Fn fn) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(!micron::is_invocable_v<Fn, const typename C::value_type>) && micron::is_invocable_v<Fn, const typename C::value_type *>
 umax_t
 count_if(const C &c, Fn fn) noexcept
 {
@@ -953,7 +986,7 @@ count_if(const T *first, const T *end) noexcept
 {
   umax_t n = 0;
   for ( ; first != end; ++first )
-    if ( Fn(first) ) ++n;
+    if ( __impl::__test_at<Fn>(first) ) ++n;
   return n;
 }
 
@@ -1058,9 +1091,9 @@ equal(const C1 &a, const C2 &b, Fn fn) noexcept
   return equal(a.begin(), a.end(), b.begin(), fn);
 }
 
-// first occurrence of [pfirst,pend) in [first,end), O(n+m) via KMP
+// first occurrence of [pfirst,pend) in [first,end)
 template<typename T, class P>
-const T *
+constexpr const T *
 search(const T *first, const T *end, const P *pfirst, const P *pend) noexcept
 {
   const usize n = static_cast<usize>(end - first);
@@ -1073,6 +1106,8 @@ search(const T *first, const T *end, const P *pfirst, const P *pend) noexcept
     __impl::kmp_slot tbl[__impl::kmp_stack_max];
     __impl::kmp_table<T>(pfirst, m, tbl);
     hit = __impl::kmp_scan(first, n, pfirst, m, tbl);
+  } else if constexpr ( micron::is_integral_v<T> && micron::is_integral_v<P> ) {
+    hit = m > __impl::kmp_stack_max ? __impl::__long_search<false>(first, n, pfirst, m) : __impl::skip_scan(first, n, pfirst, m);
   } else {
     hit = __impl::skip_scan(first, n, pfirst, m);
   }
@@ -1081,7 +1116,7 @@ search(const T *first, const T *end, const P *pfirst, const P *pend) noexcept
 
 template<typename T, class P, typename Fn>
   requires micron::is_invocable_v<Fn, const T *, const P *>
-const T *
+constexpr const T *
 search(const T *first, const T *end, const P *pfirst, const P *pend, Fn fn) noexcept
 {
   for ( ; first != end; ++first ) {
@@ -1098,7 +1133,7 @@ search(const T *first, const T *end, const P *pfirst, const P *pend, Fn fn) noex
 
 // first run of n consecutive elements equal to value, O(len)
 template<typename T, class P>
-const T *
+constexpr const T *
 search_n(const T *first, const T *end, usize n, const P &value) noexcept
 {
   const usize len = static_cast<usize>(end - first);
@@ -1106,30 +1141,32 @@ search_n(const T *first, const T *end, usize n, const P &value) noexcept
   if ( n > len ) return nullptr;
   const T needle = static_cast<T>(value);
 
-  usize run = 0;
-  for ( usize i = 0; i < len; ++i ) {
-    if ( first[i] == needle ) {
-      if ( ++run == n ) return first + (i + 1 - n);
-    } else {
-      run = 0;
-      // no run can start before the next element
-      const usize hop = __impl::scan_find(first + i + 1, len - i - 1, needle);
-      if ( hop == len - i - 1 ) return nullptr;
-      i += hop;
-    }
+  if ( n == 1 ) {
+    const usize i = __impl::scan_find(first, len, needle);
+    return i == len ? nullptr : first + i;
+  }
+  // Skip candidates whose final element differs. The backward probe never reads beyond the range.
+  usize i = 0;
+  while ( i <= len - n ) {
+    usize j = n;
+    while ( j && first[i + j - 1] == needle ) --j;
+    if ( j == 0 ) return first + i;
+    i += j;
   }
   return nullptr;
 }
 
 template<typename T, class P, typename Fn>
   requires micron::is_invocable_v<Fn, const T *, const P *>
-const T *
+constexpr const T *
 search_n(const T *first, const T *end, usize n, const P &value, Fn fn) noexcept
 {
+  if ( !n ) return first != end ? first : nullptr;
+  if ( n > static_cast<usize>(end - first) ) return nullptr;
+  usize run = 0;
   for ( ; first != end; ++first ) {
-    usize i = 0;
-    while ( first + i != end && i < n && fn(first + i, &value) ) ++i;
-    if ( i == n ) return first;
+    run = fn(first, micron::addressof(value)) ? run + 1 : 0;
+    if ( run == n ) return first - (n - 1);
   }
   return nullptr;
 }
@@ -1188,7 +1225,7 @@ contains(const C &c, const P &v) noexcept
 }
 
 template<is_iterable_container C, typename Fn>
-  requires micron::is_invocable_v<Fn, const typename C::value_type *>
+  requires(micron::is_invocable_v<Fn, const typename C::value_type> || micron::is_invocable_v<Fn, const typename C::value_type *>)
 bool
 contains_if(const C &c, Fn fn) noexcept
 {
@@ -1207,10 +1244,8 @@ template<typename T>
 constexpr bool
 starts_with(const T *first, const T *end, const T *pfirst, const T *pend) noexcept
 {
-  for ( ; pfirst != pend; ++first, ++pfirst ) {
-    if ( first == end || !(*first == *pfirst) ) return false;
-  }
-  return true;
+  const auto n = pend - pfirst;
+  return n <= end - first && __impl::scan_equal(first, pfirst, static_cast<usize>(n));
 }
 
 template<typename T, typename Fn>
@@ -1289,7 +1324,7 @@ all_of(const M &m, Fn fn) noexcept
 {
   bool r = true;
   __impl::visit_kv(m, [&](const auto &k, const auto &v) {
-    if ( !fn(k, v) ) r = false;
+    if ( r && !fn(k, v) ) r = false;
   });
   return r;
 }
@@ -1301,7 +1336,7 @@ any_of(const M &m, Fn fn) noexcept
 {
   bool r = false;
   __impl::visit_kv(m, [&](const auto &k, const auto &v) {
-    if ( fn(k, v) ) r = true;
+    if ( !r && fn(k, v) ) r = true;
   });
   return r;
 }

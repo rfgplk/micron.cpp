@@ -15,7 +15,7 @@
 //     NOT take the lane path, since a bitwise scan reports +0.0 == -0.0 and NaN == NaN
 //     backwards. The signed_zero and with_nan shapes exist to prove it does not.
 //   * the PATTERN WIDTH selects the strategy too. search and find_end skip-scan below 8, run
-//     KMP off a stack failure table up to 256, and skip-scan again above that, so needle
+//     KMP off a stack failure table up to 256, and use two-way search for wider integer needles, so
 //     widths straddle both boundaries.
 //
 // Predicates are deliberately total (x > 0) rather than arithmetic on the value: casting a
@@ -42,13 +42,8 @@ namespace
 
 constexpr usize MAXN = 1024;
 
-// The value-taking predicates MUST be unusable with a pointer argument. micron's overload
-// sets choose between Fn(const T) and Fn(const T*) with is_invocable_v, and a bare
-// `[](auto x)` satisfies both -- the pointer arm then wins and the body hard-errors outside
-// the immediate context, which no amount of SFINAE can recover from.
-constexpr auto v_pos = []<typename U>(U x)
-  requires(!micron::is_pointer_v<U>)
-{ return x > U(0); };
+// A generic value predicate must not instantiate its body on a pointer.
+constexpr auto v_pos = [](auto x) { return x > 0; };
 constexpr auto p_pos = []<typename U>(const U *x) { return *x > U(0); };
 constexpr auto p_eq = []<typename U>(const U *a, const U *b) { return *a == *b; };
 
