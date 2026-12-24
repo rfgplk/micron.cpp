@@ -19,14 +19,22 @@ find_first_set_128(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i128 char_reg = _mm_set1_epi8(b);
   usize i = 0;
-  for ( ; i + 15 < len; i += 16 ) {
+  auto compare = [&](usize offset) {
+    return _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + offset)), char_reg);
+  };
+  for ( ; len - i >= 64; i += 64 ) {
+    const auto lo = compare(i) | compare(i + 16);
+    const auto hi = compare(i + 32) | compare(i + 48);
+    if ( _mm_movemask_epi8(lo | hi) != 0 ) break;
+  }
+  for ( ; len - i >= 16; i += 16 ) {
     i128 chunk = _mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + i));
     i128 cmp = _mm_cmpeq_epi8(chunk, char_reg);
     int mask = _mm_movemask_epi8(cmp);
     if ( mask ) return i + static_cast<usize>(__builtin_ctz(static_cast<unsigned int>(mask)));
   }
   for ( ; i < len; ++i )
-    if ( ptr[i] == b ) return i;
+    if ( ptr[i] == static_cast<unsigned char>(b) ) return i;
   return len;
 }
 
@@ -37,14 +45,22 @@ find_first_set_256(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i256 char_reg = _mm256_set1_epi8(b);
   usize i = 0;
-  for ( ; i + 31 < len; i += 32 ) {
+  auto compare = [&](usize offset) {
+    return _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + offset)), char_reg);
+  };
+  for ( ; len - i >= 128; i += 128 ) {
+    const auto lo = compare(i) | compare(i + 32);
+    const auto hi = compare(i + 64) | compare(i + 96);
+    if ( _mm256_movemask_epi8(lo | hi) != 0 ) break;
+  }
+  for ( ; len - i >= 32; i += 32 ) {
     i256 chunk = _mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + i));
     i256 cmp = _mm256_cmpeq_epi8(chunk, char_reg);
     int mask = _mm256_movemask_epi8(cmp);
     if ( mask ) return i + static_cast<usize>(__builtin_ctz(static_cast<unsigned int>(mask)));
   }
   for ( ; i < len; ++i )
-    if ( ptr[i] == b ) return i;
+    if ( ptr[i] == static_cast<unsigned char>(b) ) return i;
   return len;
 #else
   return find_first_set_128(_ptr, len, b);
@@ -58,13 +74,13 @@ count_set_128(const void *_ptr, usize len, const char b)
   i128 char_reg = _mm_set1_epi8(b);
   usize i = 0;
   usize cnt = 0;
-  for ( ; i + 15 < len; i += 16 ) {
+  for ( ; len - i >= 16; i += 16 ) {
     i128 chunk = _mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + i));
     i128 cmp = _mm_cmpeq_epi8(chunk, char_reg);
     cnt += static_cast<usize>(_mm_popcnt_u32(static_cast<unsigned int>(_mm_movemask_epi8(cmp))));
   }
   for ( ; i < len; ++i )
-    if ( ptr[i] == b ) ++cnt;
+    if ( ptr[i] == static_cast<unsigned char>(b) ) ++cnt;
   return cnt;
 }
 
@@ -76,13 +92,13 @@ count_set_256(const void *_ptr, usize len, const char b)
   i256 char_reg = _mm256_set1_epi8(b);
   usize i = 0;
   usize cnt = 0;
-  for ( ; i + 31 < len; i += 32 ) {
+  for ( ; len - i >= 32; i += 32 ) {
     i256 chunk = _mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + i));
     i256 cmp = _mm256_cmpeq_epi8(chunk, char_reg);
     cnt += static_cast<usize>(_mm_popcnt_u32(static_cast<unsigned int>(_mm256_movemask_epi8(cmp))));
   }
   for ( ; i < len; ++i )
-    if ( ptr[i] == b ) ++cnt;
+    if ( ptr[i] == static_cast<unsigned char>(b) ) ++cnt;
   return cnt;
 #else
   return count_set_128(_ptr, len, b);
@@ -95,7 +111,15 @@ any_set_128(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i128 char_reg = _mm_set1_epi8(b);
   usize i = 0;
-  for ( ; i + 15 < len; i += 16 ) {
+  auto compare = [&](usize offset) {
+    return _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + offset)), char_reg);
+  };
+  for ( ; len - i >= 64; i += 64 ) {
+    const auto lo = compare(i) | compare(i + 16);
+    const auto hi = compare(i + 32) | compare(i + 48);
+    if ( _mm_movemask_epi8(lo | hi) != 0 ) return true;
+  }
+  for ( ; len - i >= 16; i += 16 ) {
     i128 chunk = _mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + i));
     i128 cmp = _mm_cmpeq_epi8(chunk, char_reg);
 
@@ -103,7 +127,7 @@ any_set_128(const void *_ptr, usize len, const char b)
   }
   // scalar tail
   for ( ; i < len; ++i )
-    if ( ptr[i] == b ) return true;
+    if ( ptr[i] == static_cast<unsigned char>(b) ) return true;
   return false;
 }
 
@@ -114,7 +138,15 @@ any_set_256(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i256 char_reg = _mm256_set1_epi8(b);
   usize i = 0;
-  for ( ; i + 31 < len; i += 32 ) {
+  auto compare = [&](usize offset) {
+    return _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + offset)), char_reg);
+  };
+  for ( ; len - i >= 128; i += 128 ) {
+    const auto lo = compare(i) | compare(i + 32);
+    const auto hi = compare(i + 64) | compare(i + 96);
+    if ( _mm256_movemask_epi8(lo | hi) != 0 ) return true;
+  }
+  for ( ; len - i >= 32; i += 32 ) {
     i256 chunk = _mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + i));
     i256 cmp = _mm256_cmpeq_epi8(chunk, char_reg);
 
@@ -122,7 +154,7 @@ any_set_256(const void *_ptr, usize len, const char b)
   }
   // scalar tail
   for ( ; i < len; ++i )
-    if ( ptr[i] == b ) return true;
+    if ( ptr[i] == static_cast<unsigned char>(b) ) return true;
   return false;
 #else
   return any_set_128(_ptr, len, b);
@@ -135,7 +167,15 @@ all_set_128(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i128 char_reg = _mm_set1_epi8(b);
   usize i = 0;
-  for ( ; i + 15 < len; i += 16 ) {
+  auto compare = [&](usize offset) {
+    return _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + offset)), char_reg);
+  };
+  for ( ; len - i >= 64; i += 64 ) {
+    const auto lo = compare(i) & compare(i + 16);
+    const auto hi = compare(i + 32) & compare(i + 48);
+    if ( _mm_movemask_epi8(lo & hi) != 0xFFFF ) return false;
+  }
+  for ( ; len - i >= 16; i += 16 ) {
     i128 chunk = _mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + i));
     i128 cmp = _mm_cmpeq_epi8(chunk, char_reg);
 
@@ -143,7 +183,7 @@ all_set_128(const void *_ptr, usize len, const char b)
   }
   // scalar tail
   for ( ; i < len; ++i )
-    if ( ptr[i] != b ) return false;
+    if ( ptr[i] != static_cast<unsigned char>(b) ) return false;
   return true;
 }
 
@@ -154,7 +194,15 @@ all_set_256(const void *_ptr, usize len, const char b)
   const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
   i256 char_reg = _mm256_set1_epi8(b);
   usize i = 0;
-  for ( ; i + 31 < len; i += 32 ) {
+  auto compare = [&](usize offset) {
+    return _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + offset)), char_reg);
+  };
+  for ( ; len - i >= 128; i += 128 ) {
+    const auto lo = compare(i) & compare(i + 32);
+    const auto hi = compare(i + 64) & compare(i + 96);
+    if ( _mm256_movemask_epi8(lo & hi) != -1 ) return false;
+  }
+  for ( ; len - i >= 32; i += 32 ) {
     i256 chunk = _mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + i));
     i256 cmp = _mm256_cmpeq_epi8(chunk, char_reg);
 
@@ -162,7 +210,7 @@ all_set_256(const void *_ptr, usize len, const char b)
   }
   // scalar tail
   for ( ; i < len; ++i )
-    if ( ptr[i] != b ) return false;
+    if ( ptr[i] != static_cast<unsigned char>(b) ) return false;
   return true;
 #else
   return all_set_128(_ptr, len, b);
@@ -172,41 +220,13 @@ all_set_256(const void *_ptr, usize len, const char b)
 inline bool
 none_set_128(const void *_ptr, usize len, const char b)
 {
-  const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
-  i128 char_reg = _mm_set1_epi8(b);
-  usize i = 0;
-  for ( ; i + 15 < len; i += 16 ) {
-    i128 chunk = _mm_loadu_si128(reinterpret_cast<const i128 *>(ptr + i));
-    i128 cmp = _mm_cmpeq_epi8(chunk, char_reg);
-
-    if ( _mm_movemask_epi8(cmp) ) return false;
-  }
-  // scalar tail
-  for ( ; i < len; ++i )
-    if ( ptr[i] == b ) return false;
-  return true;
+  return !any_set_128(_ptr, len, b);
 }
 
 inline bool
 none_set_256(const void *_ptr, usize len, const char b)
 {
-#if defined(__micron_x86_avx2)
-  const unsigned char *ptr = static_cast<const unsigned char *>(_ptr);
-  i256 char_reg = _mm256_set1_epi8(b);
-  usize i = 0;
-  for ( ; i + 31 < len; i += 32 ) {
-    i256 chunk = _mm256_loadu_si256(reinterpret_cast<const i256 *>(ptr + i));
-    i256 cmp = _mm256_cmpeq_epi8(chunk, char_reg);
-
-    if ( _mm256_movemask_epi8(cmp) ) return false;
-  }
-  // scalar tail
-  for ( ; i < len; ++i )
-    if ( ptr[i] == b ) return false;
-  return true;
-#else
-  return none_set_128(_ptr, len, b);
-#endif
+  return !any_set_256(_ptr, len, b);
 }
 
 };      // namespace simd

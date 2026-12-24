@@ -220,6 +220,23 @@ main()
   }
   sb::end_test_case();
 
+  sb::test_case("high-bit bytes agree across scalar tails and complete registers");
+  {
+    for ( unsigned v = 128; v < 256; ++v ) {
+      const auto c = static_cast<char>(v);
+      for ( usize n = 0; n <= 97; ++n ) {
+        auto *p = g_buf + (n & 31);
+        for ( usize j = 0; j < n; ++j ) p[j] = static_cast<unsigned char>(v);
+        sb::require(chk::all(p, n, c, true));
+        sb::require(chk::count(p, n, c, n));
+        for ( usize j = 1; j < n; ++j ) p[j - 1] = 0;
+        sb::require(chk::first(p, n, c, n ? n - 1 : n));
+        sb::require(chk::presence(p, n, c, n != 0));
+      }
+    }
+  }
+  sb::end_test_case();
+
   sb::print("=== ALL TESTS PASSED ===");
   return 1;
 }

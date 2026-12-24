@@ -9,6 +9,7 @@
 // vectorised horizontal reductions over contiguous arrays
 
 #include "simd.hpp"
+#include "strings.hpp"
 #include "types.hpp"
 
 #include "../concepts.hpp"
@@ -168,53 +169,59 @@ __chunk_lanes() noexcept
 #endif
 }
 
+// Keep independent lane minima/maxima in registers. A single horizontal
+// reduction followed by the first matching lane preserves ties across blocks.
 template<bool Less, typename K>
 inline usize
 arg_extreme(const K *p, usize n) noexcept
 {
   if ( n <= 1 ) return 0;
-
-  if constexpr ( reducible_key<K> && __arg_extreme_has_simd<K>() ) {
-    {
-      constexpr usize L = __chunk_lanes<K>();
-      usize bi = 0;
-      K best = p[0];
-      usize i = 0;
-      for ( ; i + L <= n; i += L ) {
-        K cv = __chunk_extreme<Less, K>(p + i);
-        const bool better = Less ? (cv < best) : (cv > best);
-        if ( better ) {
-          for ( usize j = i; j < i + L; ++j ) {
-            if constexpr ( Less ) {
-              if ( p[j] < best ) {
-                best = p[j];
-                bi = j;
-              }
-            } else {
-              if ( p[j] > best ) {
-                best = p[j];
-                bi = j;
-              }
-            }
-          }
-        }
+#if defined(__micron_scan_lanes)
+  if constexpr ( __lane_ok<K> && !micron::is_same_v<K, bool> && !micron::is_enum_v<K> ) {
+    constexpr usize width = __lane_elems<K>;
+    if ( n >= 4 * width ) {
+      typedef K V __attribute__((vector_size(sizeof(K) * width)));
+      auto combine = [](V a, V b) {
+        if constexpr ( Less )
+          return (b < a) ? b : a;
+        else
+          return (b > a) ? b : a;
+      };
+      auto load = [&](usize i) {
+        V v;
+        __builtin_memcpy(&v, p + i, sizeof(V));
+        return v;
+      };
+      V a{}, b{}, c{}, d{};
+      if constexpr ( micron::is_floating_point_v<K> ) {
+        // The scalar scan retains an initial NaN and ignores all later NaNs.
+        if ( __builtin_isnan(p[0]) ) return 0;
+        for ( usize j = 0; j < width; ++j ) a[j] = p[0];
+        b = c = d = a;
+      } else {
+        a = load(0);
+        b = load(width);
+        c = load(2 * width);
+        d = load(3 * width);
       }
-      for ( ; i < n; ++i ) {
-        if constexpr ( Less ) {
-          if ( p[i] < best ) {
-            best = p[i];
-            bi = i;
-          }
-        } else {
-          if ( p[i] > best ) {
-            best = p[i];
-            bi = i;
-          }
-        }
+      usize i = micron::is_floating_point_v<K> ? 0 : 4 * width;
+      for ( ; n - i >= 4 * width; i += 4 * width ) {
+        a = combine(a, load(i));
+        b = combine(b, load(i + width));
+        c = combine(c, load(i + 2 * width));
+        d = combine(d, load(i + 3 * width));
       }
-      return bi;
+      a = combine(combine(a, b), combine(c, d));
+      for ( ; n - i >= width; i += width ) a = combine(a, load(i));
+      K best = a[0];
+      for ( usize j = 1; j < width; ++j )
+        if ( Less ? a[j] < best : a[j] > best ) best = a[j];
+      for ( ; i < n; ++i )
+        if ( Less ? p[i] < best : p[i] > best ) best = p[i];
+      return find_first_elem(p, n, best);
     }
   }
+#endif
   return __arg_extreme_scalar<Less, K>(p, n);
 }
 
@@ -239,37 +246,55 @@ argmax(const K *p, usize n) noexcept
 inline usize
 first_quake_violation(const u32 *nc, usize H, u32 an, u32 ad) noexcept
 {
-  if ( H < 2 ) return H;
+  if ( H < 2 || !ad ) return H;
   const usize lim = H - 1;      // i ranges over [0, lim)
   usize i = 0;
 
 #if defined(__micron_x86_avx2)
-  {
-    const __m256i van = _mm256_set1_epi32(static_cast<int>(an));
-    const __m256i vad = _mm256_set1_epi32(static_cast<int>(ad));
-    for ( ; i + 8 <= lim; i += 8 ) {
-      __m256i a = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(nc + i));
-      __m256i b = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(nc + i + 1));
-      __m256i lhs = _mm256_mullo_epi32(b, vad);
-      __m256i rhs = _mm256_mullo_epi32(a, van);
-      __m256i gt = _mm256_cmpgt_epi32(lhs, rhs);
-      unsigned m = static_cast<unsigned>(_mm256_movemask_epi8(gt));
-      if ( m ) return i + (static_cast<usize>(__builtin_ctz(m)) / 4);
+  // VPMULUDQ widens even lanes. The shifted loads interleave the four
+  // even pairs and the four odd pairs without losing the high product.
+  const __m256i van = _mm256_set1_epi32(static_cast<int>(an));
+  const __m256i vad = _mm256_set1_epi32(static_cast<int>(ad));
+  // Common heap counts fit signed dwords. Leave the loop at the first
+  // uncertain block and recheck from there with full unsigned products.
+  const u32 factor = an > ad ? an : ad;
+  const auto limit = _mm256_set1_epi32(static_cast<int>(0x7fffffffu / factor));
+  for ( ; lim - i >= 8; i += 8 ) {
+    const auto a = _mm256_loadu_si256(reinterpret_cast<const i256 *>(nc + i));
+    const auto b = _mm256_loadu_si256(reinterpret_cast<const i256 *>(nc + i + 1));
+    const auto max_count = _mm256_max_epu32(a, b);
+    const auto wide = max_count | _mm256_cmpgt_epi32(max_count, limit);
+    const auto gt = _mm256_cmpgt_epi32(_mm256_mullo_epi32(b, vad), _mm256_mullo_epi32(a, van));
+    if ( _mm256_movemask_ps(_mm256_castsi256_ps(wide | gt)) ) break;
+  }
+  const __m256i sign = _mm256_set1_epi64x(-0x7fffffffffffffffLL - 1);
+  auto violations = [&](i256 a, i256 b) {
+    const auto lhs = _mm256_xor_si256(_mm256_mul_epu32(b, vad), sign);
+    const auto rhs = _mm256_xor_si256(_mm256_mul_epu32(a, van), sign);
+    return static_cast<unsigned>(_mm256_movemask_pd(_mm256_castsi256_pd(_mm256_cmpgt_epi64(lhs, rhs))));
+  };
+  for ( ; lim - i >= 8; i += 8 ) {
+    const auto a = _mm256_loadu_si256(reinterpret_cast<const i256 *>(nc + i));
+    const auto b = _mm256_loadu_si256(reinterpret_cast<const i256 *>(nc + i + 1));
+    // The final odd pair needs nc[i+8]. Reuse b's high dwords to avoid an overread.
+    const unsigned even = violations(a, b);
+    const unsigned odd = violations(b, _mm256_srli_epi64(b, 32));
+    if ( even | odd ) {
+      const auto e = 2 * __builtin_ctz(even | 16u);
+      const auto o = 2 * __builtin_ctz(odd | 16u) + 1;
+      return i + static_cast<usize>(e < o ? e : o);
     }
   }
-#elif (defined(__micron_arch_arm64) || defined(__micron_arch_arm32)) && defined(__micron_arm_neon)
-  {
-    const uint32x4_t van = vdupq_n_u32(an);
-    const uint32x4_t vad = vdupq_n_u32(ad);
-    for ( ; i + 4 <= lim; i += 4 ) {
-      uint32x4_t a = vld1q_u32(nc + i);
-      uint32x4_t b = vld1q_u32(nc + i + 1);
-      uint32x4_t gt = vcgtq_u32(vmulq_u32(b, vad), vmulq_u32(a, van));
-      u32 buf[4];
-      vst1q_u32(buf, gt);
-      for ( int k = 0; k < 4; ++k )
-        if ( buf[k] ) return i + static_cast<usize>(k);
-    }
+#elif defined(__micron_arm_neon)
+  const auto van = vdup_n_u32(an), vad = vdup_n_u32(ad);
+  for ( ; lim - i >= 4; i += 4 ) {
+    const auto a = vld1q_u32(nc + i), b = vld1q_u32(nc + i + 1);
+    const auto lo = vmull_u32(vget_low_u32(b), vad) > vmull_u32(vget_low_u32(a), van);
+    const auto hi = vmull_u32(vget_high_u32(b), vad) > vmull_u32(vget_high_u32(a), van);
+    if ( lo[0] ) return i;
+    if ( lo[1] ) return i + 1;
+    if ( hi[0] ) return i + 2;
+    if ( hi[1] ) return i + 3;
   }
 #endif
 
