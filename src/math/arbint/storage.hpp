@@ -6,6 +6,7 @@
 #pragma once
 
 #include "../../allocator.hpp"
+#include "../../type_traits.hpp"
 #include "../../types.hpp"
 #include "../../vector/vector.hpp"
 #include "limb.hpp"
@@ -21,6 +22,11 @@ namespace micron
 {
 namespace math
 {
+// A page per small magnitude can cost 64 KiB on AArch64. Dynamic limbs and
+// their scratch buffers start small and grow geometrically as precision rises.
+template<usize Bits>
+using limb_allocator = micron::conditional_t<Bits == 0, micron::allocator_serial<micron::small_allocation_policy>, micron::allocator_serial<>>;
+
 namespace __arb
 {
 

@@ -88,6 +88,30 @@ main()
 {
   print("=== ARBINT RIGOR ===");
 
+  test_case("dynamic limb buffers grow across multiple small allocations and respect explicit allocators");
+  {
+    using paged = arbuint<0, micron::math::solver::automatic, micron::allocator_serial<>>;
+    constexpr usize bytes = sizeof(U::value_type);
+    U value(1);
+    const Z negative(-3);
+    require_true(value.capacity() * bytes <= micron::small_allocation_policy::minimum_bytes);
+    require_true(negative.magnitude().capacity() * bytes <= micron::small_allocation_policy::minimum_bytes);
+    require_true(paged(1).capacity() * bytes >= micron::page_size);
+    constexpr usize boundaries[] = { 4095, 4096, 4097, 8193, 16391 };
+    for ( usize bit : boundaries ) {
+      value <<= bit;
+      value += 1;
+      const U copy(value);
+      U moved(micron::move(value));
+      require_true(copy == moved && moved.bit_length() == bit + 1 && moved.popcount() == 2);
+      require_true(moved.odd() && moved.testbit(bit) && moved.capacity() >= moved.size());
+      require_true(reinterpret_cast<usize>(moved.limbs()) % alignof(U::value_type) == 0);
+      value = moved >> bit;
+      require_true(value == 1 && copy == moved);
+    }
+  }
+  end_test_case();
+
   test_case("construction round-trips through the oracle");
   {
     prng rng(0x9E3779B97F4A7C15ull);

@@ -22,7 +22,7 @@ namespace micron
 namespace math
 {
 
-template<usize Bits = 0, arb_solver Solver = solver::automatic, class Alloc = micron::allocator_serial<>> class arbint
+template<usize Bits = 0, arb_solver Solver = solver::automatic, class Alloc = limb_allocator<Bits>> class arbint
 {
 public:
   using mag_type = arbuint<Bits, Solver, Alloc>;

@@ -26,7 +26,7 @@ namespace micron
 namespace math
 {
 
-template<usize Bits = 0, arb_solver Solver = solver::automatic, class Alloc = micron::allocator_serial<>> class arbuint
+template<usize Bits = 0, arb_solver Solver = solver::automatic, class Alloc = limb_allocator<Bits>> class arbuint
 {
 public:
   using store_type = __arb::store<Bits, Alloc>;

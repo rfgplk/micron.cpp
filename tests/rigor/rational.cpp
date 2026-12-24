@@ -43,6 +43,24 @@ require_value(const math::rational_result &actual, i64 numerator, i64 denominato
 int
 main()
 {
+  sb::test_case("retained small rational coefficients stay compact through repeated reduction");
+  math::rational terms[128];
+  for ( i64 pass = 1; pass <= 4; ++pass ) {
+    for ( i64 i = 0; i < 128; ++i ) {
+      auto reduced = math::make_rational((2 * i + 1) * pass, 256 * pass);
+      sb::require_true(static_cast<bool>(reduced));
+      terms[i] = micron::move(reduced.value);
+    }
+    for ( i64 i = 0; i < 128; ++i ) {
+      const auto &term = terms[i];
+      sb::require_true(term.numerator() == 2 * i + 1 && term.denominator() == 256);
+      constexpr auto limit = micron::small_allocation_policy::minimum_bytes / sizeof(math::mpn::limb_t);
+      sb::require_true(term.numerator().magnitude().capacity() <= limit && term.denominator().capacity() <= limit);
+      require_value(math::rational_add(term, terms[127 - i]), 1, 1);
+    }
+  }
+  sb::end_test_case();
+
   sb::test_case("canonical arbitrary precision rationals and invalid denominators");
   require_value(math::make_rational(6, -8), -3, 4);
   require_value(math::make_rational(0, -72), 0, 1);
