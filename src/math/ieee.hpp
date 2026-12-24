@@ -128,13 +128,26 @@ pack(int sign, int unbiased_exp, typename traits<F>::uint_type mantissa) noexcep
 template<typename F> inline constexpr bool __has_bits = (sizeof(F) == 4 || sizeof(F) == 8);
 
 template<ieee754_floating F>
+[[nodiscard, gnu::always_inline]] inline constexpr auto
+__classification_bits(F x) noexcept
+{
+  auto bits = to_bits(x);
+#if defined(__micron_compiler_clang) && defined(__FAST_MATH__)
+  // LLVM recognizes the exponent test and can fold it back to a finite-only FP comparison.
+  if !consteval {
+    asm("" : "+r"(bits));
+  }
+#endif
+  return bits;
+}
+
+template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline constexpr bool
 is_nan(F x) noexcept
 {
   if constexpr ( __has_bits<F> ) {
     using T = traits<F>;
-    const auto u = to_bits(x);
-    return (u & T::exp_mask) == T::exp_mask && (u & T::mant_mask) != 0;
+    return (__classification_bits(x) & ~T::sign_mask) > T::exp_mask;
   } else
     return __builtin_isnan(x);
 }
@@ -145,7 +158,7 @@ is_inf(F x) noexcept
 {
   if constexpr ( __has_bits<F> ) {
     using T = traits<F>;
-    return (to_bits(x) & ~T::sign_mask) == T::exp_mask;
+    return (__classification_bits(x) & ~T::sign_mask) == T::exp_mask;
   } else
     return __builtin_isinf_sign(x) != 0;
 }
@@ -157,7 +170,7 @@ inf_sign(F x) noexcept
 {
   if constexpr ( __has_bits<F> ) {
     using T = traits<F>;
-    const auto u = to_bits(x);
+    const auto u = __classification_bits(x);
     if ( (u & ~T::sign_mask) != T::exp_mask ) return 0;
     return (u & T::sign_mask) != 0 ? -1 : 1;
   } else
@@ -170,7 +183,7 @@ is_finite(F x) noexcept
 {
   if constexpr ( __has_bits<F> ) {
     using T = traits<F>;
-    return (to_bits(x) & T::exp_mask) != T::exp_mask;
+    return (__classification_bits(x) & T::exp_mask) != T::exp_mask;
   } else
     return __builtin_isfinite(x);
 }
@@ -181,7 +194,7 @@ is_normal(F x) noexcept
 {
   if constexpr ( __has_bits<F> ) {
     using T = traits<F>;
-    const auto e = to_bits(x) & T::exp_mask;
+    const auto e = __classification_bits(x) & T::exp_mask;
     return e != 0 && e != T::exp_mask;
   } else
     return __builtin_isnormal(x);
@@ -192,7 +205,7 @@ template<ieee754_floating F>
 is_subnormal(F x) noexcept
 {
   using T = traits<F>;
-  auto u = to_bits(x) & ~T::sign_mask;
+  auto u = __classification_bits(x) & ~T::sign_mask;
   return u != 0 && (u & T::exp_mask) == 0;
 }
 
@@ -201,7 +214,7 @@ template<ieee754_floating F>
 is_zero(F x) noexcept
 {
   using T = traits<F>;
-  return (to_bits(x) & ~T::sign_mask) == 0;
+  return (__classification_bits(x) & ~T::sign_mask) == 0;
 }
 
 template<ieee754_floating F>
@@ -209,8 +222,22 @@ template<ieee754_floating F>
 is_special(F x) noexcept
 {
   using T = traits<F>;
-  auto u = to_bits(x) & ~T::sign_mask;
+  auto u = __classification_bits(x) & ~T::sign_mask;
   return u == 0 || (u & T::exp_mask) == T::exp_mask || (u & T::exp_mask) == 0;
+}
+
+// A known nonfinite return value lets Clang discard the entire error
+// branch under -ffast-math, including bounds checks preceding a load.
+template<ieee754_floating F>
+[[nodiscard, gnu::always_inline]] inline constexpr F
+__special_value(typename traits<F>::uint_type bits) noexcept
+{
+#if defined(__micron_compiler_clang) && defined(__FAST_MATH__)
+  if !consteval {
+    if constexpr ( __has_bits<F> ) asm("" : "+r"(bits));
+  }
+#endif
+  return from_bits<F>(bits);
 }
 
 template<ieee754_floating F>
@@ -220,7 +247,7 @@ inf_v(int sign = 0) noexcept
   using T = traits<F>;
   using U = typename T::uint_type;
   U s = U(sign & 1) << (T::bits - 1);
-  return from_bits<F>(s | T::exp_mask);
+  return __special_value<F>(s | T::exp_mask);
 }
 
 template<ieee754_floating F>
@@ -228,7 +255,7 @@ template<ieee754_floating F>
 qnan_v(typename traits<F>::uint_type payload = 1) noexcept
 {
   using T = traits<F>;
-  return from_bits<F>(T::exp_mask | T::quiet_nan_bit | (payload & (T::mant_mask >> 1)));
+  return __special_value<F>(T::exp_mask | T::quiet_nan_bit | (payload & (T::mant_mask >> 1)));
 }
 
 // mainly helpers

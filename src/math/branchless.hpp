@@ -31,15 +31,15 @@ abs16(i16 x) noexcept
 [[nodiscard, gnu::always_inline]] inline constexpr i32
 abs32(i32 x) noexcept
 {
-  const i32 m = x >> 31;
-  return (x ^ m) - m;
+  const u32 mask = u32(x >> 31);
+  return i32((u32(x) ^ mask) - mask);
 }
 
 [[nodiscard, gnu::always_inline]] inline constexpr i64
 abs64(i64 x) noexcept
 {
-  const i64 m = x >> 63;
-  return (x ^ m) - m;
+  const u64 mask = u64(x >> 63);
+  return i64((u64(x) ^ mask) - mask);
 }
 
 [[nodiscard, gnu::always_inline]] inline constexpr i8

@@ -129,8 +129,9 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
       return x;
     if ( manip::fabs(x) < 0x1.0p-54 ) [[unlikely]]
       return x;
-    f64 u = 1.0 + x;
-    f64 c = (u - 1.0) - x;
+    // Retain the rounding error of 1+x even when reassociation is enabled.
+    const f64 u = hw::fp_barrier(1.0 + x);
+    const f64 c = hw::fp_barrier(u - 1.0) - x;
     return log_f64(u) - c / u;
   }
 
@@ -147,8 +148,8 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
       return x;
     if ( manip::fabs(x) < 0x1.0p-25f ) [[unlikely]]
       return x;
-    f32 u = 1.0f + x;
-    f32 c = (u - 1.0f) - x;
+    const f32 u = hw::fp_barrier(1.0f + x);
+    const f32 c = hw::fp_barrier(u - 1.0f) - x;
     return log_f32(u) - c / u;
   }
 
@@ -163,6 +164,12 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
       return ieee::inf_v<f64>(1);
     if ( ieee::is_inf(x) ) [[unlikely]]
       return x;
+
+    // A positive binary power has an exact integer logarithm, including
+    // subnormals with a single significand bit. Avoid rounding via ln(x).
+    const auto fraction = ieee::mantissa_of(x);
+    if ( !fraction ) return f64(ieee::exponent_of(x));
+    if ( !ieee::exponent_raw(x) && !(fraction & (fraction - 1)) ) return f64(manip::ilogb(x));
 
     constexpr f64 inv_ln2_hi = 0x1.71547652b82fep+0;
     constexpr f64 inv_ln2_lo = 0x1.777d0ffda0d24p-56;
@@ -181,6 +188,12 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
       return ieee::inf_v<f32>(1);
     if ( ieee::is_inf(x) ) [[unlikely]]
       return x;
+
+    // A positive binary power has an exact integer logarithm, including
+    // subnormals with a single significand bit. Avoid rounding via ln(x).
+    const auto fraction = ieee::mantissa_of(x);
+    if ( !fraction ) return f32(ieee::exponent_of(x));
+    if ( !ieee::exponent_raw(x) && !(fraction & (fraction - 1)) ) return f32(manip::ilogb(x));
 
     constexpr f32 inv_ln2_hi = 0x1.715476p+0f;
     constexpr f32 inv_ln2_lo = 0x1.4ae0bep-26f;

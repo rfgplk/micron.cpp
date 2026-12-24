@@ -978,7 +978,7 @@ template<typename T>
 constexpr T
 ffract(T x)
 {
-  return x - static_cast<T>(static_cast<long long>(x));
+  return x - ftrunc(x);
 }
 
 template<typename T>

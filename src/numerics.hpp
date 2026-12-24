@@ -1564,24 +1564,26 @@ __micron_diagnostic_push __micron_diagnostic_nan
     static constexpr bool tinyness_before = false;
   };
 
-  template<> class numeric_limits<float>
+  template<class T>
+    requires (__is_same(T, float) || __is_same(T, f32))
+  class numeric_limits<T>
   {
   public:
     static constexpr bool is_specialized = true;
 
-    static constexpr float
+    static constexpr T
     min() noexcept
     {
       return 1.17549435e-38f;
     }
 
-    static constexpr float
+    static constexpr T
     max() noexcept
     {
       return 3.40282347e+38f;
     }
 
-    static constexpr float
+    static constexpr T
     lowest() noexcept
     {
       return -3.40282347e+38f;
@@ -1596,13 +1598,13 @@ __micron_diagnostic_push __micron_diagnostic_nan
     static constexpr bool is_exact = false;
     static constexpr int radix = 2;
 
-    static constexpr float
+    static constexpr T
     epsilon() noexcept
     {
       return 1.19209290e-7f;
     }
 
-    static constexpr float
+    static constexpr T
     round_error() noexcept
     {
       return 0.5f;
@@ -1618,25 +1620,25 @@ __micron_diagnostic_push __micron_diagnostic_nan
     static constexpr bool has_signaling_NaN = true;
     static constexpr bool has_denorm_loss = false;
 
-    static constexpr float
+    static constexpr T
     infinity() noexcept
     {
       return __builtin_huge_valf();
     }
 
-    static constexpr float
+    static constexpr T
     quiet_NaN() noexcept
     {
       return __builtin_nanf("");
     }
 
-    static constexpr float
+    static constexpr T
     signaling_NaN() noexcept
     {
       return __builtin_nansf("");
     }
 
-    static constexpr float
+    static constexpr T
     denorm_min() noexcept
     {
       return 1.40129846e-45f;
@@ -1650,24 +1652,26 @@ __micron_diagnostic_push __micron_diagnostic_nan
     static constexpr bool tinyness_before = false;
   };
 
-  template<> class numeric_limits<double>
+  template<class T>
+    requires (__is_same(T, double) || __is_same(T, f64))
+  class numeric_limits<T>
   {
   public:
     static constexpr bool is_specialized = true;
 
-    static constexpr double
+    static constexpr T
     min() noexcept
     {
       return 2.2250738585072014e-308;
     }
 
-    static constexpr double
+    static constexpr T
     max() noexcept
     {
       return 1.7976931348623157e+308;
     }
 
-    static constexpr double
+    static constexpr T
     lowest() noexcept
     {
       return -1.7976931348623157e+308;
@@ -1682,13 +1686,13 @@ __micron_diagnostic_push __micron_diagnostic_nan
     static constexpr bool is_exact = false;
     static constexpr int radix = 2;
 
-    static constexpr double
+    static constexpr T
     epsilon() noexcept
     {
       return 2.2204460492503131e-16;
     }
 
-    static constexpr double
+    static constexpr T
     round_error() noexcept
     {
       return 0.5;
@@ -1704,25 +1708,25 @@ __micron_diagnostic_push __micron_diagnostic_nan
     static constexpr bool has_signaling_NaN = true;
     static constexpr bool has_denorm_loss = false;
 
-    static constexpr double
+    static constexpr T
     infinity() noexcept
     {
       return __builtin_huge_val();
     }
 
-    static constexpr double
+    static constexpr T
     quiet_NaN() noexcept
     {
       return __builtin_nan("");
     }
 
-    static constexpr double
+    static constexpr T
     signaling_NaN() noexcept
     {
       return __builtin_nans("");
     }
 
-    static constexpr double
+    static constexpr T
     denorm_min() noexcept
     {
       return 4.9406564584124654e-324;

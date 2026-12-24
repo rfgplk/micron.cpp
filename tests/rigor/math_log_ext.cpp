@@ -29,6 +29,28 @@ main()
 {
   print("=== MATH::LOG_EXT TESTS ===");
 
+  test_case("log2 recovers every binary32 and binary64 power including subnormals");
+  {
+    const auto check = []<typename F>() {
+      using layout = ieee::traits<F>;
+      using uint = typename layout::uint_type;
+      for ( int i = 0; i < layout::mant_bits; ++i ) {
+        const auto value = ieee::from_bits<F>(uint(1) << i);
+        require(mkbits::log_ns::log2(value), F(1 - layout::exp_bias - layout::mant_bits + i));
+      }
+      for ( int exponent = 1 - layout::exp_bias; exponent <= layout::exp_bias; ++exponent )
+        require(mkbits::log_ns::log2(ieee::pack<F>(0, exponent, 0)), F(exponent));
+      require_true(mkbits::log_ns::log2(ieee::next_down(F(1))) < F(0));
+      require_true(mkbits::log_ns::log2(ieee::next_up(F(1))) > F(0));
+      require_true(ieee::is_nan(mkbits::log_ns::log2(F(-8))));
+      require_true(mkbits::log_ns::log2(F(0)) == ieee::inf_v<F>(1));
+      require_true(mkbits::log_ns::log2(ieee::inf_v<F>(0)) == ieee::inf_v<F>(0));
+    };
+    check.template operator()<f32>();
+    check.template operator()<f64>();
+  }
+  end_test_case();
+
   test_case("log_base — log_2(8) = 3");
   {
     require_true(near(log_base<f64>(8.0, 2.0), 3.0));

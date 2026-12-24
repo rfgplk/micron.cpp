@@ -103,7 +103,12 @@ sqrt_ss(f32 x) noexcept
   }
 #if defined(__micron_arch_x86_any) && defined(__micron_x86_sse)
   f32 r;
+  // Keep scalar square roots in AVX code from forcing a transition to legacy SSE.
+#if defined(__micron_x86_avx)
+  __asm__("vsqrtss %1, %1, %0" : "=x"(r) : "x"(x));
+#else
   __asm__("sqrtss %1, %0" : "=x"(r) : "x"(x));
+#endif
   return r;
 #elif defined(__micron_arch_x86_any) && defined(__FLT_EVAL_METHOD__) && __FLT_EVAL_METHOD__ == 2
   f32 r;
@@ -135,7 +140,11 @@ sqrt_sd(f64 x) noexcept
   }
 #if defined(__micron_arch_x86_any) && defined(__micron_x86_sse2)
   f64 r;
+#if defined(__micron_x86_avx)
+  __asm__("vsqrtsd %1, %1, %0" : "=x"(r) : "x"(x));
+#else
   __asm__("sqrtsd %1, %0" : "=x"(r) : "x"(x));
+#endif
   return r;
 #elif defined(__micron_arch_x86_any) && defined(__FLT_EVAL_METHOD__) && __FLT_EVAL_METHOD__ == 2
   // same as sqrt_ss

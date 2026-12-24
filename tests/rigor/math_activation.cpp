@@ -53,6 +53,16 @@ main()
     require_true(near(activation::gelu<f64>(1.0), 0.8413447460685429, 1e-6));
     // approximation should be close but not bit-equal
     require_true(near(activation::gelu_approx<f64>(1.0), 0.8413447460685429, 1e-3));
+    const f64 tail = activation::gelu<f64>(-10.0);
+    require_true(tail < -7.61985e-23 && tail > -7.61986e-23);
+    const f64 approximate_tail = activation::gelu_approx<f64>(-10.0);
+    require_true(approximate_tail < -1e-38 && approximate_tail > -2e-37);
+    constexpr f64 largest = 0x1.fffffffffffffp1023;
+    constexpr f64 points[]{ 0.25, 1.0, 4.0, 8.0, 20.0, 65.0, largest };
+    for ( const f64 x : points ) {
+      require_true(near(activation::gelu<f64>(x) - activation::gelu<f64>(-x), x, 2e-14));
+      require_true(near(activation::gelu_approx<f64>(x) - activation::gelu_approx<f64>(-x), x, 2e-14));
+    }
   }
   end_test_case();
 

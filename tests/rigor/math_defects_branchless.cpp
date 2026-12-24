@@ -72,6 +72,10 @@ static_assert(bl::min64(5000000000000000000ll, -5000000000000000000ll) == -50000
 static_assert(bl::max64(5000000000000000000ll, -5000000000000000000ll) == 5000000000000000000ll);
 static_assert(bl::clamp8(50, -100, 100) == 50);
 static_assert(bl::clamp16(20000, -20000, 30000) == 20000);
+// A signed result of the same width retains the minimum bit pattern.
+static_assert(bl::abs8(-128) == -128 && bl::abs16(-32768) == -32768);
+static_assert(bl::abs32(-2147483647 - 1) == -2147483647 - 1);
+static_assert(bl::abs64(-9223372036854775807ll - 1) == -9223372036854775807ll - 1);
 static_assert(bl::lt8(-128, 1) == 1);
 static_assert(bl::gt8(1, -128) == 1);
 static_assert(bl::le8(1, -128) == 0);
@@ -98,6 +102,24 @@ main(void)
   // the i8 domain is 65536 pairs, so the oracle sweep is exhaustive and free.
   // it runs first on purpose: mul_const's own case cannot be reached on a tree
   // that still spins on a negative multiplier
+  test_case("signed magnitude at both ends of each width retains the low bits");
+  {
+    for ( const auto n : kI64Edge ) {
+      const auto x = i64(n);
+      const auto magnitude = x < 0 ? u64(0) - u64(x) : u64(x);
+      require_true(u64(bl::abs64(x)) == magnitude);
+    }
+    for ( const auto n : kI32Edge ) {
+      const auto x = i64(i32(n));
+      require_true(u32(bl::abs32(i32(x))) == u32(x < 0 ? -x : x));
+    }
+    for ( i32 n = -32768; n <= 32767; ++n ) {
+      require_true(u16(bl::abs16(i16(n))) == u16(n < 0 ? -n : n));
+      if ( n >= -128 && n <= 127 ) require_true(u8(bl::abs8(i8(n))) == u8(n < 0 ? -n : n));
+    }
+  }
+  end_test_case();
+
   test_case("min8/max8 over the whole i8 x i8 domain");
   {
     bool ok = true;
