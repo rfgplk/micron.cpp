@@ -64,6 +64,26 @@ __lane_product(T a, B b)
 namespace micron::simd
 {
 
+// Each PSHUFB control byte addresses its own 16-byte lane.
+inline i128
+__shuffle_bytes_128(i128 value, i128 mask) noexcept
+{
+#if defined(__micron_x86_ssse3)
+  return _mm_shuffle_epi8(value, mask);
+#else
+  struct block {
+    u8 data[16];
+  };
+  const block source = __builtin_bit_cast(block, value), control = __builtin_bit_cast(block, mask);
+  block out;
+  for ( usize i = 0; i < 16; ++i ) {
+    const auto m = control.data[i];
+    out.data[i] = (m & 0x80) ? 0 : source.data[m & 0x0f];
+  }
+  return __builtin_bit_cast(i128, out);
+#endif
+}
+
 // i128's signed 64-bit lanes let the compiler lower these comparisons
 // to SSE2 sequences on CPUs without PCMPEQQ or PCMPGTQ.
 inline i128

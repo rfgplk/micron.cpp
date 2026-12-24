@@ -1616,9 +1616,16 @@ public:
   inline v256
   shuffle(const v256 &control) const
   {
-    v256 _r;
-    if constexpr ( micron::is_same_v<T, i256> ) _r.value = _mm256_shuffle_epi8(value, control.value);
-    return _r;
+#if defined(__micron_x86_avx2)
+    return __builtin_bit_cast(T, _mm256_shuffle_epi8(__builtin_bit_cast(i256, value), __builtin_bit_cast(i256, control.value)));
+#else
+    struct halves {
+      i128 lo, hi;
+    };
+    const auto src = __builtin_bit_cast(halves, value), mask = __builtin_bit_cast(halves, control.value);
+    const halves out = { __shuffle_bytes_128(src.lo, mask.lo), __shuffle_bytes_128(src.hi, mask.hi) };
+    return __builtin_bit_cast(T, out);
+#endif
   }
 
   inline v256

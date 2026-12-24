@@ -1219,13 +1219,9 @@ public:
   inline v128
   shuffle(const v128 &control) const
   {
-    v128 _r;
-    if constexpr ( micron::is_same_v<T, i128> ) {
-      uint8x16_t v = vreinterpretq_u8_s32(value);
-      uint8x16_t c = vandq_u8(vreinterpretq_u8_s32(control.value), vdupq_n_u8(0x8f));
-      _r.value = vreinterpretq_s32_u8(vqtbl1q_u8(v, c));
-    }
-    return _r;
+    const auto v = __builtin_bit_cast(uint8x16_t, value);
+    const auto c = vandq_u8(__builtin_bit_cast(uint8x16_t, control.value), vdupq_n_u8(0x8f));
+    return __builtin_bit_cast(T, vqtbl1q_u8(v, c));
   }
 
   inline v128
