@@ -9,6 +9,7 @@
 #include "../src/math/integrate/newton_cotes.hpp"
 #include "../src/math/integrate/richardson.hpp"
 #include "../src/math/integrate/romberg.hpp"
+#include "../src/math/linalg/generic.hpp"
 #include "../src/math/linalg/poly.hpp"
 #include "../src/math/numeric.hpp"
 #include "../src/math/quaternions/batched.hpp"
@@ -130,6 +131,20 @@ algebra_bench()
       if ( r.status != dec::solve_status::ok || r.rank != 12 ) __builtin_trap();
       return r.x[i % r.x.size()];
     });
+  {
+    auto tile = dynmat<f64>::filled(3, 5, 1.);
+    dynmat<f64> blocks(36, 60);
+    measure("kron[12x12,3x5]", 256, [&](usize i) {
+      tile.at(2, 4) = y[i % n];
+      if ( !linalg::kron(a, tile, blocks) || blocks.at(35, 59) != a.at(11, 11) * y[i % n] ) __builtin_trap();
+      return blocks.at(i % 36, i % 60);
+    });
+    measure("matrix_norms[12x12]", 256, [&](usize i) {
+      b.at(0, 0) = y[i % n];
+      return linalg::trace(b) + linalg::frobenius_norm(b) + linalg::norm_l1_mat(b) + linalg::norm_inf_mat(b)
+             + linalg::norm_p_mat(b, 3.);
+    });
+  }
   measure("det[12]", 256, [&](usize) { return dec::det(a); });
   measure("rcond[12]", 128, [&](usize) { return dec::rcond(a); });
   dynvec<f64> nodes(64), values(64), coeffs(3);
