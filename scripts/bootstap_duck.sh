@@ -2,6 +2,10 @@
 
 set -eu
 
+if [ ! -f external/x86/x86.h ] || [ ! -f external/arm/arm.h ] || [ ! -f external/bbench/bench.hpp ]; then
+  python3 scripts/provision_externals.py
+fi
+
 duck_cxx=${CXX:-/usr/bin/g++}
 mkdir -p bin
 duck_build_output=$(mktemp bin/.duck.XXXXXXXX)

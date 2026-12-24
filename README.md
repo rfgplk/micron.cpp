@@ -43,21 +43,21 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 
 ##### Using the Library
 
-All necessary code is self-contained within the `src/` directory. Since *micron* is freestanding, it relies on no external sources; no other files or libraries are necessary. Simply include any header file you want into your project and compile. On Linux, multithreaded code can use the **hosted** default that links the system `pthread` or micron's freestanding backend. See *Threading & Concurrency* below. For examples, check out the `examples/` directory.
+Include the headers you need from `src/`. Keep `external/` alongside it for the CPU and SIMD dispatch headers. On Linux, multithreaded code can use the **hosted** default that links the system `pthread` or micron's freestanding backend. See *Threading & Concurrency* below. For examples, check out the `examples/` directory.
 
 
 ##### Installation
 
 First, clone the repository via ssh:
 
-`git clone --depth=1 git@github.com:rfgplk/micron.cpp.git`
+`git clone git@github.com:rfgplk/micron.cpp.git`
 
 or https:
 
-`git clone --depth=1 https://github.com/rfgplk/micron.cpp.git`
+`git clone https://github.com/rfgplk/micron.cpp.git`
 
 
-Below are the specific steps you need to take to properly set up micron for your desired target.
+Run `python3 scripts/provision_externals.py` from the repository root before using the headers. It restores the matching architecture headers, bbench and the Vulkan registry from local Git history. Existing files are preserved. For a shallow clone, fetch the revision printed by the script and rerun it. [INSTALL](INSTALL) lists the build and test commands.
 
 ###### the Duck build tool
 

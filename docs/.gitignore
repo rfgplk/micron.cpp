@@ -1,4 +1,6 @@
-# Keep local documentation ignored, except the versioned reference.
+# Keep the offline reference and loader guide under version control.
 *
+!/.gitignore
+!/DYNAMIC_HOST.md
 !/reference/
 !/reference/**

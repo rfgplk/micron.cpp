@@ -1,0 +1,5 @@
+# built by build.sh, per arch -- artifacts, not sources
+x64/
+i386/
+arm/
+arm64/
