@@ -13,6 +13,7 @@
 
 #include "../sys/limits.hpp"
 #include "../sys/resource.hpp"
+#include "../sys/sched.hpp"
 
 namespace micron
 {
@@ -231,6 +232,117 @@ parse_status_line(proc_status_t &s, const char *ls, const char *le)
 }
 
 };      // namespace __impl
+
+struct process_capacity_t {
+  u64 total_bytes{};
+  u64 available_bytes{};
+  u32 cpus{};
+};
+
+namespace __impl
+{
+inline constexpr process_capacity_t
+constrain_capacity(process_capacity_t cap, u64 maximum, u64 current, u64 quota, u64 period) noexcept
+{
+  const auto left = current < maximum ? maximum - current : 0;
+  if ( maximum < cap.total_bytes ) cap.total_bytes = maximum;
+  if ( left < cap.available_bytes ) cap.available_bytes = left;
+  if ( quota && period ) {
+    const auto cores = 1 + (quota - 1) / period;
+    if ( cores < cap.cpus ) cap.cpus = static_cast<u32>(cores);
+  }
+  return cap;
+}
+
+inline process_capacity_t
+meminfo_capacity(const char *p, const char *end)
+{
+  process_capacity_t capacity{};
+  while ( p < end ) {
+    const char *next = find_ch(p, end, '\n');
+    if ( !next ) next = end;
+    const auto length = static_cast<usize>(next - p);
+    auto field = [&]<usize N>(const char (&key)[N], u64 &out) {
+      if ( length < N || micron::memcmp<byte>(p, key, N - 1) != 0 ) return;
+      const auto *v = p + N - 1;
+      const u64 kb = parse_u64(v, next);
+      if ( kb <= (~u64{ 0 } >> 10) ) out = kb << 10;
+    };
+    field("MemTotal:", capacity.total_bytes);
+    field("MemAvailable:", capacity.available_bytes);
+    if ( capacity.total_bytes && capacity.available_bytes ) break;
+    p = next == end ? end : next + 1;
+  }
+  return capacity;
+}
+
+// NOTE: each ancestor can impose a tighter limit than the current group
+inline process_capacity_t
+cgroup_capacity(process_capacity_t cap, const char *group, usize length)
+{
+  constexpr u64 unlimited = ~u64{ 0 };
+  while ( length ) {
+    auto number = [&](const char *name, u64 fallback, u64 *period = nullptr) {
+      micron::sstring<4096> path{ "/sys/fs/cgroup" };
+      if ( (length > 1 && !path.try_append(group, length)) || !path.try_append(name) ) return u64{ 0 };
+      char buf[96];
+      const auto n = io::open_file(path.c_str()).read(buf, sizeof(buf));
+      if ( n <= 0 || buf[0] == 'm' ) return fallback;
+      const char *value = buf;
+      const auto result = parse_u64(value, buf + n);
+      if ( period ) *period = parse_u64(value, buf + n);
+      return result;
+    };
+    const auto maximum = number("/memory.max", unlimited);
+    const auto current = maximum == unlimited ? 0 : number("/memory.current", maximum);
+    u64 period = 0;
+    const auto quota = number("/cpu.max", 0, &period);
+    cap = constrain_capacity(cap, maximum, current, quota, period);
+    if ( length == 1 ) break;
+    while ( length > 1 && group[length - 1] != '/' ) --length;
+    if ( length > 1 ) --length;
+  }
+  return cap;
+}
+}
+
+inline process_capacity_t
+read_process_capacity()
+{
+  char data[16384];
+  const auto n = io::open_file("/proc/meminfo").read(data, sizeof(data));
+  if ( n <= 0 ) return {};
+  auto cap = __impl::meminfo_capacity(data, data + n);
+  posix::cpu_set_t cpus;
+  cap.cpus = posix::sched_getaffinity(0, sizeof(cpus), cpus) > 0 ? static_cast<u32>(cpus.cpu_count()) : 1;
+  const auto size = io::open_file("/proc/self/cgroup").read(data, sizeof(data));
+  for ( const char *p = data; size > 0 && p < data + size; ) {
+    auto *end = __impl::find_ch(p, data + size, '\n');
+    if ( !end ) end = data + size;
+    if ( end - p >= 4 && micron::memcmp<byte>(p, "0::/", 4) == 0 )
+      return __impl::cgroup_capacity(cap, p + 3, static_cast<usize>(end - p - 3));
+    if ( end == data + size ) break;
+    p = end + 1;
+  }
+  return cap;
+}
+
+template<typename Fn>
+inline void
+for_each_child(pid_t pid, Fn &&visit)
+{
+  if ( pid <= 0 ) pid = posix::getpid();
+  auto path = __impl::proc_path(pid, "task/");
+  path.try_append_int(pid);
+  path += "/children";
+  auto children = io::open_file(path.c_str()).read<micron::string>();
+  const char *p = children.cbegin();
+  while ( p < children.cend() ) {
+    const auto child = __impl::parse_u64(p, children.cend());
+    if ( !child || child > 0x7fffffffu ) break;
+    visit(static_cast<pid_t>(child));
+  }
+}
 
 inline proc_stat_t
 read_proc_stat(pid_t pid = 0)
