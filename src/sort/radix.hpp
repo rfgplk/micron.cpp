@@ -15,12 +15,15 @@
 
 #include "../algorithm/algorithm.hpp"
 #include "../math/generic.hpp"
+#include "../memory/addr.hpp"
 #include "../memory/memory.hpp"
+#include "../memory/placement_new.hpp"
 #include "../memory/new.hpp"
 #include "../type_traits.hpp"
 #include "../types.hpp"
 
 #include "../concepts.hpp"
+#include "merge.hpp"
 
 namespace micron
 {
@@ -44,47 +47,74 @@ template<typename U> struct __sort_scratch {
   }
 };
 
-template<is_iterable_container T, typename KeyFn>
+// Copying a view can alias its input. Scatter into independent slots, without
+// requiring a default constructor or an initial copy of every record.
+template<typename V> union __sort_slot {
+  V value;
+
+  __sort_slot() noexcept { }
+
+  void
+  put(const V &v)
+  {
+    ::new (micron::addressof(value)) V(v);
+  }
+};
+
+template<typename K>
+using __radix_uint = micron::make_unsigned_t<micron::conditional_t<(sizeof(K) > sizeof(umax_t)), K, umax_t>>;
+
+template<typename V, typename Range, typename KeyFn>
 void
-__radix_pass(T &arr, T &carr, usize n, i64 shift, umax_t bias_min, KeyFn key)
+__radix_bytes(Range &arr, usize n, usize passes, KeyFn key)
 {
-  usize bckt[256] = {};
-
-  for ( usize i = 0; i < n; ++i ) {
-    umax_t k = static_cast<umax_t>(static_cast<umax_t>(key(arr[i])) - bias_min);
-    bckt[(k >> shift) & 0xFFu]++;
+  if ( !passes ) return;
+  __sort_scratch<__sort_slot<V>> scratch(n);
+  auto *tmp = scratch.get();
+  for ( usize pass = 0; pass < passes; ++pass ) {
+    auto scatter = [&](auto read, auto write) {
+      auto digit = [&](const V &v) { return static_cast<u8>(key(v) >> (pass * 8)); };
+      usize count[256]{};
+      for ( usize i = 0; i < n; ++i ) ++count[digit(read(i))];
+      for ( usize i = 1; i < 256; ++i ) count[i] += count[i - 1];
+      for ( usize i = n; i-- > 0; ) {
+        const V &v = read(i);
+        write(--count[digit(v)], v);
+      }
+    };
+    if ( pass & 1 )
+      scatter([&](usize i) -> const V & { return tmp[i].value; }, [&](usize i, const V &v) { arr[i] = v; });
+    else
+      scatter([&](usize i) -> const V & { return arr[i]; }, [&](usize i, const V &v) { tmp[i].put(v); });
   }
-  for ( i32 i = 1; i < 256; ++i ) bckt[i] += bckt[i - 1];
+  if ( passes & 1 )
+    for ( usize i = 0; i < n; ++i ) arr[i] = tmp[i].value;
+}
 
-  for ( usize k = n; k-- > 0; ) {
-    umax_t kk = static_cast<umax_t>(static_cast<umax_t>(key(arr[k])) - bias_min);
-    carr[--bckt[(kk >> shift) & 0xFFu]] = arr[k];
+template<typename V, typename Range, typename KeyFn>
+void
+__radix_range(Range &arr, usize n, KeyFn key)
+{
+  if ( n < 2 ) return;
+  using key_t = micron::remove_cvref_t<decltype(key(arr[0]))>;
+  using U = __radix_uint<key_t>;
+  key_t kmin = key(arr[0]), kmax = kmin;
+  for ( usize i = 1; i < n; ++i ) {
+    key_t k = key(arr[i]);
+    if ( k < kmin ) kmin = k;
+    if ( kmax < k ) kmax = k;
   }
-  micron::memcpy(&arr[0], &carr[0], n);      // element-count copy-back
+  const U bias = static_cast<U>(kmin);
+  usize passes = 0;
+  for ( U span = static_cast<U>(kmax) - bias; span; span >>= 8 ) ++passes;
+  __radix_bytes<V>(arr, n, passes, [&](const V &v) { return static_cast<U>(key(v)) - bias; });
 }
 
 template<is_iterable_container T, typename KeyFn>
 void
 __radix_int(T &arr, KeyFn key)
 {
-  using key_t = micron::remove_cvref_t<decltype(key(arr[0]))>;
-  const usize n = arr.size();
-  if ( n < 2 ) return;      // empty / single: sorted
-
-  key_t kmin = key(arr[0]), kmax = key(arr[0]);
-  for ( usize i = 1; i < n; ++i ) {
-    key_t k = key(arr[i]);
-    if ( k < kmin ) kmin = k;
-    if ( kmax < k ) kmax = k;
-  }
-  const umax_t bias_min = static_cast<umax_t>(kmin);
-  const umax_t span = static_cast<umax_t>(static_cast<umax_t>(kmax) - static_cast<umax_t>(kmin));      // biased max
-
-  T carr = arr;      // scratch (overwritten each pass)
-  for ( i64 shift = 0; shift < static_cast<i64>(sizeof(umax_t)) * 8; shift += 8 ) {
-    if ( (span >> shift) == 0 ) break;      // no more significant bytes
-    __radix_pass(arr, carr, n, shift, bias_min, key);
-  }
+  __radix_range<typename T::value_type>(arr, arr.size(), key);
 }
 
 template<is_iterable_container T>
@@ -108,28 +138,7 @@ template<is_iterable_container T>
 void
 radix(typename T::iterator start, typename T::iterator end)
 {
-  const max_t cnt = static_cast<max_t>(end - start);
-  if ( cnt < 2 ) return;
-
-  using value_t = typename T::value_type;
-  value_t vmin = start[0], vmax = start[0];
-  for ( max_t i = 1; i < cnt; ++i ) {
-    if ( start[i] < vmin ) vmin = start[i];
-    if ( vmax < start[i] ) vmax = start[i];
-  }
-  const umax_t bias_min = static_cast<umax_t>(vmin);
-  const umax_t span = static_cast<umax_t>(static_cast<umax_t>(vmax) - static_cast<umax_t>(vmin));
-
-  T carr(static_cast<typename T::size_type>(cnt));
-  for ( i64 shift = 0; shift < static_cast<i64>(sizeof(umax_t)) * 8; shift += 8 ) {
-    if ( (span >> shift) == 0 ) break;
-    usize bckt[256] = {};
-    for ( max_t i = 0; i < cnt; ++i ) bckt[(static_cast<umax_t>(static_cast<umax_t>(start[i]) - bias_min) >> shift) & 0xFFu]++;
-    for ( i32 i = 1; i < 256; ++i ) bckt[i] += bckt[i - 1];
-    for ( max_t k = cnt; k-- > 0; )
-      carr[--bckt[(static_cast<umax_t>(static_cast<umax_t>(start[k]) - bias_min) >> shift) & 0xFFu]] = start[k];
-    micron::memcpy(start, &carr[0], static_cast<u64>(cnt));
-  }
+  if ( end > start ) __radix_range<typename T::value_type>(start, static_cast<usize>(end - start), [](const auto &v) { return v; });
 }
 
 template<is_iterable_container T>
@@ -158,7 +167,7 @@ fradix(T &arr)
   }
 
   for ( i64 b = 0; b < W; ++b ) {
-    i32 cnt[256] = {};
+    usize cnt[256] = {};
     for ( usize i = 0; i < n; ++i ) cnt[static_cast<byte>(keys[i] >> (b * 8))]++;
     for ( i32 i = 1; i < 256; ++i ) cnt[i] += cnt[i - 1];
     for ( usize i = n; i-- > 0; ) tmp[--cnt[static_cast<byte>(keys[i] >> (b * 8))]] = keys[i];
@@ -179,28 +188,25 @@ void
 fradix(T &arr, KeyFn key)
 {
   using V = micron::remove_cvref_t<decltype(key(arr[0]))>;
-  using U = micron::__conditional_t<sizeof(V) == 4, u32, u64>;
-  constexpr i64 W = static_cast<i64>(sizeof(V));
-  constexpr i64 TOP = W * 8 - 1;
-  const U signbit = static_cast<U>(1) << TOP;
-
+  using E = typename T::value_type;
   const usize n = arr.size();
   if ( n < 2 ) return;
-
-  auto tkey = [&](const typename T::value_type &e) -> U {
-    V v = key(e);
-    U u = 0;
-    micron::bytecpy(&u, &v, W);
-    return u ^ ((static_cast<U>(0) - (u >> TOP)) | signbit);
-  };
-
-  T carr = arr;
-  for ( i64 b = 0; b < W; ++b ) {
-    usize cnt[256] = {};
-    for ( usize i = 0; i < n; ++i ) cnt[static_cast<byte>(tkey(arr[i]) >> (b * 8))]++;
-    for ( i32 i = 1; i < 256; ++i ) cnt[i] += cnt[i - 1];
-    for ( usize k = n; k-- > 0; ) carr[--cnt[static_cast<byte>(tkey(arr[k]) >> (b * 8))]] = arr[k];
-    micron::memcpy(&arr[0], &carr[0], n);
+  if constexpr ( sizeof(V) == 4 || sizeof(V) == 8 ) {
+    using U = micron::conditional_t<sizeof(V) == 4, u32, u64>;
+    constexpr usize top = sizeof(U) * 8 - 1;
+    __radix_bytes<E>(arr, n, sizeof(V), [&](const E &v) {
+      const U bits = __builtin_bit_cast(U, key(v));
+      return bits ^ ((U{ 0 } - (bits >> top)) | (U{ 1 } << top));
+    });
+  } else {
+    // Extended floating formats may have padding and explicit integer bits.
+    // Order indices by value and apply the stable permutation to the records.
+    __sort_scratch<usize> order(n);
+    for ( usize i = 0; i < n; ++i ) order.p[i] = i;
+    __merge_sort(order.get(), 0, static_cast<max_t>(n) - 1, [&](usize a, usize b) { return key(arr[a]) < key(arr[b]); });
+    __sort_scratch<__sort_slot<E>> tmp(n);
+    for ( usize i = 0; i < n; ++i ) tmp.p[i].put(arr[order.p[i]]);
+    for ( usize i = 0; i < n; ++i ) arr[i] = tmp.p[i].value;
   }
 }
 
