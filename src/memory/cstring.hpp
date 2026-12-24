@@ -12,6 +12,7 @@
 #include "../concepts.hpp"
 
 #include "../simd/intrin.hpp"
+#include "ranges.hpp"
 
 namespace micron
 {
@@ -86,7 +87,11 @@ strlen256(const char *str) noexcept
   const __m256i zero = _mm256_setzero_si256();
   const char *ptr = str;
 
-  while ( true ) {
+  // A raw C string does not promise padding, even within a mapped page.
+  const usize extent = __builtin_dynamic_object_size(str, 0);
+  if ( extent == static_cast<usize>(-1) ) return micron::strlen(str);
+  usize remaining = extent;
+  while ( remaining >= 32 ) {
     __m256i chunk = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(ptr));
     int mask = _mm256_movemask_epi8(_mm256_cmpeq_epi8(chunk, zero));
 
@@ -94,7 +99,13 @@ strlen256(const char *str) noexcept
       return static_cast<usize>((ptr - str) + __builtin_ctz(static_cast<unsigned int>(mask)));
     }
     ptr += 32;
+    remaining -= 32;
   }
+  while ( remaining && *ptr ) {
+    ++ptr;
+    --remaining;
+  }
+  return static_cast<usize>(ptr - str);
 }
 #endif
 
@@ -107,7 +118,11 @@ strlen128(const char *str) noexcept
   const uint8x16_t zero = vdupq_n_u8(0);
   const char *ptr = str;
 
-  while ( true ) {
+  // A raw C string does not promise padding, even within a mapped page.
+  const usize extent = __builtin_dynamic_object_size(str, 0);
+  if ( extent == static_cast<usize>(-1) ) return micron::strlen(str);
+  usize remaining = extent;
+  while ( remaining >= 16 ) {
     uint8x16_t chunk = vld1q_u8(reinterpret_cast<const uint8_t *>(ptr));
     uint8x16_t cmp = vceqq_u8(chunk, zero);
 
@@ -122,7 +137,13 @@ strlen128(const char *str) noexcept
         return (ptr - str) + 8 + (__builtin_ctzll(hi) >> 3);
     }
     ptr += 16;
+    remaining -= 16;
   }
+  while ( remaining && *ptr ) {
+    ++ptr;
+    --remaining;
+  }
+  return static_cast<usize>(ptr - str);
 }
 #endif
 template<integral T>
@@ -138,6 +159,28 @@ strnlen(const T *str, usize maxlen) noexcept
   return i;
 }
 
+template<integral T>
+inline constexpr auto
+__str_code(T value) noexcept
+{
+  if constexpr ( micron::is_same_v<T, bool> )
+    return static_cast<unsigned>(value);
+  else
+    return static_cast<micron::make_unsigned_t<T>>(value);
+}
+
+template<integral F, integral D>
+inline constexpr int
+__str_difference(F a, D b) noexcept
+{
+  const auto left = __str_code(a);
+  const auto right = __str_code(b);
+  if constexpr ( sizeof(F) < sizeof(int) && sizeof(D) < sizeof(int) )
+    return static_cast<int>(left) - static_cast<int>(right);
+  else
+    return (left > right) - (left < right);
+}
+
 template<integral F, integral D>
 inline constexpr int
 strcmp(const F *src, const D *dest) noexcept
@@ -148,15 +191,13 @@ strcmp(const F *src, const D *dest) noexcept
 
   usize i = 0;
   while ( src[i] != static_cast<F>('\0') && dest[i] != static_cast<D>('\0') ) {
-    if ( src[i] != static_cast<F>(dest[i]) ) {
-      return static_cast<int>(static_cast<micron::make_unsigned_t<F>>(src[i]))
-             - static_cast<int>(static_cast<micron::make_unsigned_t<D>>(dest[i]));
+    if ( __str_code(src[i]) != __str_code(dest[i]) ) {
+      return __str_difference(src[i], dest[i]);
     }
     ++i;
   }
 
-  return static_cast<int>(static_cast<micron::make_unsigned_t<F>>(src[i]))
-         - static_cast<int>(static_cast<micron::make_unsigned_t<D>>(dest[i]));
+  return __str_difference(src[i], dest[i]);
 }
 
 template<integral F, integral D>
@@ -170,16 +211,14 @@ strncmp(const F *src, const D *dest, usize n) noexcept
 
   usize i = 0;
   while ( i < n && src[i] != static_cast<F>('\0') && dest[i] != static_cast<D>('\0') ) {
-    if ( src[i] != static_cast<F>(dest[i]) ) {
-      return static_cast<int>(static_cast<micron::make_unsigned_t<F>>(src[i]))
-             - static_cast<int>(static_cast<micron::make_unsigned_t<D>>(dest[i]));
+    if ( __str_code(src[i]) != __str_code(dest[i]) ) {
+      return __str_difference(src[i], dest[i]);
     }
     ++i;
   }
 
   if ( i == n ) return 0;
-  return static_cast<int>(static_cast<micron::make_unsigned_t<F>>(src[i]))
-         - static_cast<int>(static_cast<micron::make_unsigned_t<D>>(dest[i]));
+  return __str_difference(src[i], dest[i]);
 }
 
 template<integral F, integral D>
@@ -333,7 +372,7 @@ strstr(const T *haystack, const F *needle) noexcept
   usize i = 0;
   while ( haystack[i] != static_cast<T>('\0') ) {
     usize j = 0;
-    while ( j < needle_len && haystack[i + j] != static_cast<T>('\0') && haystack[i + j] == static_cast<T>(needle[j]) ) {
+    while ( j < needle_len && haystack[i + j] != static_cast<T>('\0') && __str_code(haystack[i + j]) == __str_code(needle[j]) ) {
       ++j;
     }
 
@@ -359,7 +398,7 @@ strnstr(const T *haystack, const F *needle, usize len) noexcept
 
   for ( usize i = 0; i <= len - needle_len && haystack[i] != static_cast<T>('\0'); ++i ) {
     usize j = 0;
-    while ( j < needle_len && haystack[i + j] == static_cast<T>(needle[j]) ) {
+    while ( j < needle_len && haystack[i + j] != static_cast<T>('\0') && __str_code(haystack[i + j]) == __str_code(needle[j]) ) {
       ++j;
     }
 
@@ -506,9 +545,8 @@ sstrcmp(const F *src, usize src_max, const D *dest, usize dest_max, int *result)
 
   usize i = 0;
   while ( i < src_max && i < dest_max && src[i] != static_cast<F>('\0') && dest[i] != static_cast<D>('\0') ) {
-    if ( src[i] != static_cast<F>(dest[i]) ) {
-      *result = static_cast<int>(static_cast<micron::make_unsigned_t<F>>(src[i]))
-                - static_cast<int>(static_cast<micron::make_unsigned_t<D>>(dest[i]));
+    if ( __str_code(src[i]) != __str_code(dest[i]) ) {
+      *result = __str_difference(src[i], dest[i]);
       return str_error::ok;
     }
     ++i;
@@ -518,8 +556,7 @@ sstrcmp(const F *src, usize src_max, const D *dest, usize dest_max, int *result)
     return str_error::buffer_overflow;
   }
 
-  *result = static_cast<int>(static_cast<micron::make_unsigned_t<F>>(src[i]))
-            - static_cast<int>(static_cast<micron::make_unsigned_t<D>>(dest[i]));
+  *result = __str_difference(src[i], dest[i]);
   return str_error::ok;
 }
 
@@ -540,9 +577,8 @@ sstrncmp(const F *src, usize src_max, const D *dest, usize dest_max, usize n, in
 
   usize i = 0;
   while ( i < max_cmp && src[i] != static_cast<F>('\0') && dest[i] != static_cast<D>('\0') ) {
-    if ( src[i] != static_cast<F>(dest[i]) ) {
-      *result = static_cast<int>(static_cast<micron::make_unsigned_t<F>>(src[i]))
-                - static_cast<int>(static_cast<micron::make_unsigned_t<D>>(dest[i]));
+    if ( __str_code(src[i]) != __str_code(dest[i]) ) {
+      *result = __str_difference(src[i], dest[i]);
       return str_error::ok;
     }
     ++i;
@@ -557,9 +593,23 @@ sstrncmp(const F *src, usize src_max, const D *dest, usize dest_max, usize n, in
     return str_error::buffer_overflow;
   }
 
-  *result = static_cast<int>(static_cast<micron::make_unsigned_t<F>>(src[i]))
-            - static_cast<int>(static_cast<micron::make_unsigned_t<D>>(dest[i]));
+  *result = __str_difference(src[i], dest[i]);
   return str_error::ok;
+}
+
+template<integral F, integral D>
+inline constexpr bool
+__str_overlap(const F *dest, usize dest_size, const D *src, usize src_max) noexcept
+{
+  if consteval {
+    for ( usize i = 0; i < dest_size; ++i )
+      if ( static_cast<const void *>(dest + i) == static_cast<const void *>(src) ) return true;
+    for ( usize i = 0; i < src_max; ++i )
+      if ( static_cast<const void *>(src + i) == static_cast<const void *>(dest) ) return true;
+    return false;
+  } else {
+    return micron::byte_ranges_overlap(dest, dest_size * sizeof(F), src, src_max * sizeof(D));
+  }
 }
 
 template<integral F, integral D>
@@ -569,14 +619,8 @@ sstrcpy(F *__restrict dest, usize dest_size, const D *__restrict src, usize src_
   if ( !dest || !src ) return str_error::nullptr_arg;
   if ( dest_size == 0 || src_max == 0 ) return str_error::invalid_length;
 
-  const void *d_start = static_cast<const void *>(dest);
-  const void *d_end = static_cast<const void *>(dest + dest_size);
-  const void *s_start = static_cast<const void *>(src);
-  const void *s_end = static_cast<const void *>(src + src_max);
-
-  if ( (s_start >= d_start && s_start < d_end) || (d_start >= s_start && d_start < s_end) ) {
-    return str_error::overlap_detected;
-  }
+  if ( dest_size > static_cast<usize>(-1) / sizeof(F) || src_max > static_cast<usize>(-1) / sizeof(D) ) return str_error::invalid_length;
+  if ( __str_overlap(dest, dest_size, src, src_max) ) return str_error::overlap_detected;
 
   usize i = 0;
   while ( i < dest_size - 1 && i < src_max && src[i] != static_cast<D>('\0') ) {
@@ -584,12 +628,8 @@ sstrcpy(F *__restrict dest, usize dest_size, const D *__restrict src, usize src_
     ++i;
   }
 
-  if ( i < src_max && src[i] != static_cast<D>('\0') ) {
-    dest[dest_size - 1] = static_cast<F>('\0');
-    return str_error::buffer_overflow;
-  }
-
   dest[i] = static_cast<F>('\0');
+  if ( i == src_max || src[i] != static_cast<D>('\0') ) return str_error::buffer_overflow;
   return str_error::ok;
 }
 
@@ -601,14 +641,8 @@ sstrncpy(F *__restrict dest, usize dest_size, const D *__restrict src, usize src
   if ( dest_size == 0 || src_max == 0 ) return str_error::invalid_length;
   if ( n > dest_size ) return str_error::buffer_overflow;
 
-  const void *d_start = static_cast<const void *>(dest);
-  const void *d_end = static_cast<const void *>(dest + dest_size);
-  const void *s_start = static_cast<const void *>(src);
-  const void *s_end = static_cast<const void *>(src + src_max);
-
-  if ( (s_start >= d_start && s_start < d_end) || (d_start >= s_start && d_start < s_end) ) {
-    return str_error::overlap_detected;
-  }
+  if ( dest_size > static_cast<usize>(-1) / sizeof(F) || src_max > static_cast<usize>(-1) / sizeof(D) ) return str_error::invalid_length;
+  if ( __str_overlap(dest, dest_size, src, src_max) ) return str_error::overlap_detected;
 
   usize i = 0;
   usize max_copy = (n < dest_size) ? n : dest_size;
@@ -619,12 +653,13 @@ sstrncpy(F *__restrict dest, usize dest_size, const D *__restrict src, usize src
     ++i;
   }
 
+  const bool truncated = i == src_max && i < n;
   while ( i < n && i < dest_size ) {
     dest[i] = static_cast<F>('\0');
     ++i;
   }
 
-  return str_error::ok;
+  return truncated ? str_error::buffer_overflow : str_error::ok;
 }
 
 template<integral F, integral D>
@@ -634,14 +669,8 @@ sstrcat(F *__restrict dest, usize dest_size, const D *__restrict src, usize src_
   if ( !dest || !src ) return str_error::nullptr_arg;
   if ( dest_size == 0 || src_max == 0 ) return str_error::invalid_length;
 
-  const void *d_start = static_cast<const void *>(dest);
-  const void *d_end = static_cast<const void *>(dest + dest_size);
-  const void *s_start = static_cast<const void *>(src);
-  const void *s_end = static_cast<const void *>(src + src_max);
-
-  if ( (s_start >= d_start && s_start < d_end) || (d_start >= s_start && d_start < s_end) ) {
-    return str_error::overlap_detected;
-  }
+  if ( dest_size > static_cast<usize>(-1) / sizeof(F) || src_max > static_cast<usize>(-1) / sizeof(D) ) return str_error::invalid_length;
+  if ( __str_overlap(dest, dest_size, src, src_max) ) return str_error::overlap_detected;
 
   usize dest_len = 0;
   while ( dest_len < dest_size && dest[dest_len] != static_cast<F>('\0') ) {
@@ -658,12 +687,8 @@ sstrcat(F *__restrict dest, usize dest_size, const D *__restrict src, usize src_
     ++i;
   }
 
-  if ( i < src_max && src[i] != static_cast<D>('\0') ) {
-    dest[dest_size - 1] = static_cast<F>('\0');
-    return str_error::buffer_overflow;
-  }
-
   dest[dest_len + i] = static_cast<F>('\0');
+  if ( i == src_max || src[i] != static_cast<D>('\0') ) return str_error::buffer_overflow;
   return str_error::ok;
 }
 
@@ -674,14 +699,8 @@ sstrncat(F *__restrict dest, usize dest_size, const D *__restrict src, usize src
   if ( !dest || !src ) return str_error::nullptr_arg;
   if ( dest_size == 0 || src_max == 0 ) return str_error::invalid_length;
 
-  const void *d_start = static_cast<const void *>(dest);
-  const void *d_end = static_cast<const void *>(dest + dest_size);
-  const void *s_start = static_cast<const void *>(src);
-  const void *s_end = static_cast<const void *>(src + src_max);
-
-  if ( (s_start >= d_start && s_start < d_end) || (d_start >= s_start && d_start < s_end) ) {
-    return str_error::overlap_detected;
-  }
+  if ( dest_size > static_cast<usize>(-1) / sizeof(F) || src_max > static_cast<usize>(-1) / sizeof(D) ) return str_error::invalid_length;
+  if ( __str_overlap(dest, dest_size, src, src_max) ) return str_error::overlap_detected;
 
   usize dest_len = 0;
   while ( dest_len < dest_size && dest[dest_len] != static_cast<F>('\0') ) {
@@ -703,7 +722,7 @@ sstrncat(F *__restrict dest, usize dest_size, const D *__restrict src, usize src
 
   dest[dest_len + i] = static_cast<F>('\0');
 
-  if ( i < n && i < src_max && src[i] != static_cast<D>('\0') ) {
+  if ( i < n && (i == src_max || src[i] != static_cast<D>('\0')) ) {
     return str_error::buffer_overflow;
   }
 
@@ -796,10 +815,13 @@ sstrstr(const T *haystack, usize hay_max, const F *needle, usize needle_max, con
 
   usize i = 0;
   while ( i < hay_max && haystack[i] != static_cast<T>('\0') ) {
-    if ( i + needle_len > hay_max ) break;
+    if ( needle_len > hay_max - i ) {
+      while ( i < hay_max && haystack[i] != static_cast<T>('\0') ) ++i;
+      break;
+    }
 
     usize j = 0;
-    while ( j < needle_len && haystack[i + j] == static_cast<T>(needle[j]) ) {
+    while ( j < needle_len && haystack[i + j] != static_cast<T>('\0') && __str_code(haystack[i + j]) == __str_code(needle[j]) ) {
       ++j;
     }
 
