@@ -127,6 +127,10 @@ __finish_thread() noexcept
 #endif
     if ( micron::__dynamic_tls_exit_hook ) micron::__dynamic_tls_exit_hook();
   if ( auto hook = __atomic_load_n(&micron::__thread_exit_hook, __ATOMIC_ACQUIRE) ) hook();
+#if defined(MICRON_ENABLE_ATTACH) && !defined(__micron_freestanding)
+  // The forced exit path bypasses pthread's native cleanup.
+  if ( __attach_host_tls_ready() ) __attach_frame_unregister(__attach_pthread_base());
+#endif
   if ( micron::__micron_thread_alive_word )
     static_cast<atomic_token<bool> *>(micron::__micron_thread_alive_word)->store(false, memory_order_seq_cst);
 }
@@ -265,6 +269,13 @@ template<auto KFn, typename... Args> struct __launch_box {
   static void *
   trampoline(void *p)
   {
+#if defined(MICRON_ENABLE_ATTACH) && !defined(__micron_freestanding)
+    if ( __attach_host_tls_init() ) {
+      byte *base = __attach_pthread_base();
+      __attach_frame_register(base);
+      __attach_copy_registered_tdata(base);
+    }
+#endif
     entry(p);
     return nullptr;
   }
@@ -333,16 +344,24 @@ __link_launch([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[maybe_u
     frame = micron::__tls_make_child_frame();
     if ( frame.base == nullptr ) micron::exc<except::thread_error>("micron thread::__link_launch(): failed to build thread TLS");
   }
-  auto reg = micthread::guard_stack(fstack, static_cast<usize>(Stack_Size));
+  struct __frame_rollback {
+    micron::__tls_frame &frame;
+    ~__frame_rollback()
+    {
+      if ( frame.base ) micron::__tls_release_frame(frame);
+    }
+  } rollback{ frame };
   auto *box = new box_t(payload, static_cast<KArgs &&>(kargs)...);
+  auto reg = micthread::guard_stack(fstack, static_cast<usize>(Stack_Size));
   pid_t t = posix::clone3_spawn(&box_t::entry, box, reg.low, reg.usable, reinterpret_cast<unsigned long>(frame.tp), nullptr, &ctid);
   if ( micron::syscall_failed(t) ) {
     box_t::destroy(box);
     errno = static_cast<int>(micron::syscall_errno(t));
-    micron::__tls_release_frame(frame);
+    if ( reg.low != fstack ) micron::mprotect(fstack, __micron_page_size_default, micron::prot_read | micron::prot_write);
     micron::exc<except::thread_error>("micron thread::__link_launch(): thread failed to spawn");
   }
   tls = frame;
+  frame = {};
   tid = t;
 #else
   auto *box = new box_t(payload, static_cast<KArgs &&>(kargs)...);
