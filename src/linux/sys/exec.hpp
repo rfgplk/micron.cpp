@@ -13,23 +13,23 @@ namespace micron
 {
 namespace posix
 {
-int
+inline int
 execve(const char *path, char *const *argv, char *const *envp)
 {
   return static_cast<int>(micron::syscall(SYS_execve, path, argv, envp));
 }
 
-int
+inline int
 execveat(int dirfd, const char *path, char *const argv[], char *const envp[], int flags)
 {
-  return (int)micron::syscall(SYS_execveat, dirfd, path, &argv[0], &envp[0], flags);
+  return (int)micron::syscall(SYS_execveat, dirfd, path, argv, envp, flags);
 }
 
-int
+inline int
 fexecve(int fd, char *const argv[], char *const envp[])
 {
   if ( fd < 0 || argv == nullptr || envp == nullptr ) return -error::invalid_arg;
-  return static_cast<int>(micron::syscall(SYS_execveat, fd, "", &argv[0], &envp[0], 0x1000));      // AT_EMPTY_PATH
+  return static_cast<int>(micron::syscall(SYS_execveat, fd, "", argv, envp, 0x1000));      // AT_EMPTY_PATH
 }
 
 };      // namespace posix

@@ -76,59 +76,36 @@ struct runtime_t {
 };
 
 inline runtime_t
-load_stack_heap(void)
+load_stack_heap_pid(pid_t pid)
 {
-  micron::string dt;
-  io::open_file("/proc/self/maps") >> dt;
-  micron::string::iterator stck = micron::format::find(dt, "[stack]");
-  micron::string::iterator heap = micron::format::find(dt, "[heap]");
-  // NOTE: the reason this is here is because we might not always have a heap, in which case heap will be nullptr
-  if ( !stck and !heap ) {
-    runtime_t rt = { .stack = nullptr, .heap = nullptr };
-    return rt;
-  } else if ( heap ) {
-    micron::string::iterator stck_nl = micron::format::find_reverse(dt, stck, "\n") + 1;
-    micron::string::iterator heap_nl = micron::format::find_reverse(dt, heap, "\n") + 1;
-    micron::string::iterator stck_ptr = micron::format::find(dt, stck_nl, "-");
-    micron::string::iterator heap_ptr = micron::format::find(dt, heap_nl, "-");
-    byte *sptr = micron::format::to_pointer_addr<byte, micron::string>(stck_nl, stck_ptr);
-    byte *hptr = micron::format::to_pointer_addr<byte, micron::string>(heap_nl, heap_ptr);
-    runtime_t rt = { .stack = sptr, .heap = hptr };
-    return rt;
-  } else {
-    micron::string::iterator stck_nl = micron::format::find_reverse(dt, stck, "\n") + 1;
-    micron::string::iterator stck_ptr = micron::format::find(dt, stck_nl, "-");
-    byte *sptr = micron::format::to_pointer_addr<byte, micron::string>(stck_nl, stck_ptr);
-    runtime_t rt = { .stack = sptr, .heap = nullptr };
-    return rt;
+  runtime_t rt{};
+  const auto maps = io::open_file(__impl::proc_path(pid, "maps").c_str()).read<micron::string>();
+  const char *p = maps.cbegin(), *end = maps.cend();
+  while ( p < end ) {
+    const char *e = __impl::find_ch(p, end, '\n');
+    if ( !e ) e = end;
+    const char *fields = p;
+    const u64 start = __impl::parse_hex(fields, e);
+    if ( fields != p && fields != e && *fields == '-' ) {
+      // Skip range, permissions, offset, device and inode before matching a pseudo-path.
+      for ( int i = 0; i < 5; ++i ) {
+        while ( fields < e && *fields != ' ' ) ++fields;
+        while ( fields < e && *fields == ' ' ) ++fields;
+      }
+      if ( e - fields == 7 && micron::memcmp<byte>(fields, "[stack]", 7) == 0 )
+        rt.stack = reinterpret_cast<byte *>(static_cast<uintptr_t>(start));
+      if ( e - fields == 6 && micron::memcmp<byte>(fields, "[heap]", 6) == 0 )
+        rt.heap = reinterpret_cast<byte *>(static_cast<uintptr_t>(start));
+    }
+    p = e == end ? end : e + 1;
   }
-  runtime_t rt = { .stack = nullptr, .heap = nullptr };
   return rt;
 }
 
 inline runtime_t
-load_stack_heap_pid(pid_t pid)
+load_stack_heap(void)
 {
-  micron::string dt;
-  io::open_file(__impl::proc_path(pid, "maps").c_str()) >> dt;
-
-  runtime_t rt{ nullptr, nullptr };
-  if ( dt.empty() ) return rt;
-
-  micron::string::iterator stck = micron::format::find(dt, "[stack]");
-  micron::string::iterator heap = micron::format::find(dt, "[heap]");
-
-  if ( stck ) {
-    micron::string::iterator nl = micron::format::find_reverse(dt, stck, "\n") + 1;
-    micron::string::iterator dash = micron::format::find(dt, nl, "-");
-    rt.stack = micron::format::to_pointer_addr<byte, micron::string>(nl, dash);
-  }
-  if ( heap ) {
-    micron::string::iterator nl = micron::format::find_reverse(dt, heap, "\n") + 1;
-    micron::string::iterator dash = micron::format::find(dt, nl, "-");
-    rt.heap = micron::format::to_pointer_addr<byte, micron::string>(nl, dash);
-  }
-  return rt;
+  return load_stack_heap_pid(0);
 }
 
 inline micron::ptr_arr<char *>
@@ -157,34 +134,21 @@ struct uprocess_t {
       : pids{ posix::getuid(), posix::geteuid(), posix::getgid(), posix::getpid(), posix::getppid() }, path(), argv{}, envp{}, lims(0),
         affinity(), status(0)
   {
-    // programatically get argv and environ
-    micron::string str;
-    io::open_file("/proc/self/cmdline") >> str;
-    umax_t k = 0;
-    umax_t t = 0;
-    // stored as null term strings, so we're iterating according to what we read
-    for ( usize i = 0; i < str.size(); ++i ) {
-      if ( str[i] == 0x0 ) {
-        t = i;
-        argv.emplace_back(str.begin() + k, str.begin() + t);
-        k = t + 1;
+    auto load = [](const char *name, micron::svector<micron::string> &entries) {
+      auto data = io::open_file(name).read<micron::string>();
+      usize start = 0;
+      for ( usize i = 0; i < data.size() && !entries.full(); ++i ) {
+        if ( data[i] != 0 ) continue;
+        if ( i == start )
+          entries.emplace_back("");
+        else
+          entries.emplace_back(data.begin() + start, data.begin() + i);
+        start = i + 1;
       }
-    }
-    // argv[0] is always path, not absolute but works without reparsing
+    };
+    load("/proc/self/cmdline", argv);
     if ( !argv.empty() ) path = argv[0];
-    str.clear();
-    k = 0;
-    t = 0;
-    io::open_file("/proc/self/environ") >> str;
-    for ( usize i = 0; i < str.size(); ++i ) {
-      if ( str[i] == 0x0 ) {
-        t = i;
-        envp.emplace_back(str.begin() + k, str.begin() + t);
-        // our vector can only hold 64 elements, and as it turns out environ could easily exceed that
-        if ( envp.full_or_overflowed() ) break;
-        k = t + 1;
-      }
-    }
+    load("/proc/self/environ", envp);
     posix::get_affinity(pids.pid, affinity);
   }
 
@@ -210,6 +174,7 @@ struct uprocess_t {
       : pids(micron::move(o.pids)), path(micron::move(o.path)), argv(micron::move(o.argv)), envp(micron::move(o.envp)),
         lims(micron::move(o.lims)), affinity(micron::move(o.affinity)), status(o.status)
   {
+    o.pids = {};
     o.status = 0;
   }
 
@@ -217,7 +182,7 @@ struct uprocess_t {
   uprocess_t &
   operator=(uprocess_t &&o)
   {
-
+    if ( this == &o ) return *this;
     pids = micron::move(o.pids);
     path = micron::move(o.path);
     argv = micron::move(o.argv);
@@ -225,6 +190,7 @@ struct uprocess_t {
     lims = micron::move(o.lims);
     affinity = micron::move(o.affinity);
     status = o.status;
+    o.pids = {};
     o.status = 0;
     return *this;
   }
@@ -232,6 +198,7 @@ struct uprocess_t {
   uprocess_t &
   operator=(const uprocess_t &o)
   {
+    if ( this == &o ) return *this;
     pids = o.pids;
     path = o.path;
     argv = o.argv;
@@ -250,7 +217,7 @@ process_list_t
 create_processes(S... names)
 {
   process_list_t p;
-  (p.emplace_back(names), ...);      // ctor injects argv[0] from the path; don't pass the name twice
+  (p.emplace_back(names.c_str()), ...);      // ctor injects argv[0] from the path; don't pass the name twice
   return p;
 }
 
@@ -263,20 +230,55 @@ create_processes(S... names)
   return p;
 }
 
+namespace __impl
+{
+// Both public vectors may be completely full. Keep a separate slot for the terminator.
+struct __process_vectors {
+  char *argv[decltype(uprocess_t::argv)::static_size + 1]{};
+  char *env[decltype(uprocess_t::envp)::static_size + 1]{};
+  char *const *envp;
+
+  explicit __process_vectors(uprocess_t &t) : envp(t.envp.empty() ? environ : env)
+  {
+    if ( t.argv.empty() ) argv[0] = const_cast<char *>(t.path.c_str());
+    for ( usize i = 0; i < t.argv.size(); ++i ) argv[i] = const_cast<char *>(t.argv[i].c_str());
+    for ( usize i = 0; i < t.envp.size(); ++i ) env[i] = const_cast<char *>(t.envp[i].c_str());
+  }
+};
+
+template<typename... Settings>
+inline int
+__spawn_process(uprocess_t &t, const Settings &...settings)
+{
+  __process_vectors v(t);
+  t.pids = { posix::getuid(), posix::geteuid(), posix::getgid(), 0, posix::getpid() };
+  t.status = micron::spawn(t.pids.pid, t.path.c_str(), v.argv, v.envp, settings...);
+  return t.status;
+}
+
+[[noreturn]] inline void
+__replace_process(uprocess_t &t)
+{
+  __process_vectors v(t);
+  micron::inplace_spawn(t.pids.pid, t.path.c_str(), v.argv, v.envp);
+}
+
+template<bool W>
+inline status_t
+__finish_execute(status_t status)
+{
+  if constexpr ( W ) {
+    if ( status.pid > 0 && micron::waitpid(status) < 0 ) exc<except::system_error>("micron process wait failed");
+  }
+  return status;
+}
+};      // namespace __impl
+
 inline void
 run_processes(process_list_t &n)
 {
-  for ( auto &t : n ) {
-    micron::svector<char *> argv;
-    if ( t.argv.empty() ) argv.push_back(&t.path[0]);      // t.argv carries argv[0]; only seed when empty
-    for ( usize i = 0; i < t.argv.size(); i++ ) argv.push_back(&t.argv[i][0]);
-    argv.push_back(nullptr);
-    t.pids.uid = posix::getuid();
-    t.pids.gid = posix::getgid();
-    if ( micron::spawn(t.pids.pid, t.path.c_str(), &argv[0], environ) ) {
-      exc<except::system_error>("micron process failed to start spawn");
-    }
-  }
+  for ( auto &t : n )
+    if ( __impl::__spawn_process(t) ) exc<except::system_error>("micron process failed to start spawn");
 }
 
 // implementation of daemon
@@ -352,6 +354,7 @@ inline proc_info_t
 get_proc_info(pid_t pid)
 {
   proc_info_t info{};
+  if ( pid <= 0 ) pid = posix::getpid();
   info.pid = pid;
   info.stat = read_proc_stat(pid);
   info.status = read_proc_status(pid);
@@ -359,9 +362,9 @@ get_proc_info(pid_t pid)
   info.resources.stat = info.stat;
   info.resources.status = info.status;
   info.resources.limits = posix::limits_t(pid);
-  info.resources.usage = get_rusage_proc(pid);
+  info.resources.usage = __impl::__proc_usage(info.stat, info.status);
 
-  info.caps = ucap_set_t(info.status.cap_eff, info.status.cap_prm, info.status.cap_inh, info.status.cap_bnd, info.status.cap_amb);
+  info.caps = ucap_set_t::from_masks(info.status.cap_eff, info.status.cap_prm, info.status.cap_inh, info.status.cap_bnd, info.status.cap_amb);
 
   info.runtime = load_stack_heap_pid(pid);
   __impl::read_exe(pid, info.exe, sizeof(info.exe));
@@ -410,12 +413,24 @@ wait_and_collect(pid_t pid)
 {
   child_result_t r{};
   r.pid = pid;
+  for ( auto &limit : r.resources.limits.lim ) limit = {};
 
-  // read /proc/PID resources while the child is still a (possibly zombie) process, THEN reap
-  r.resources = get_process_resources(pid);
+  // Observe the final snapshot while the kernel still holds the child's wait status.
+  if ( pid <= 0 ) {
+    r.exit_code = -error::invalid_arg;
+    return r;
+  }
+  posix::siginfo_t info{};
+  long observed = micron::waitid(P_PID, static_cast<posix::id_t>(pid), info, wexited | wnowait);
+  if ( observed == 0 ) r.resources = get_process_resources(pid);
 
   int wstatus = 0;
-  micron::wait4(pid, &wstatus, 0, &r.usage);      // blocking reap (EINTR-retried inside wait4)
+  auto reaped = micron::wait4(pid, &wstatus, 0, &r.usage);
+  if ( reaped < 0 ) {
+    r.exit_code = reaped;
+    return r;
+  }
+  r.resources.usage = r.usage;
 
   if ( wifexited(wstatus) ) {
     r.exited_normally = true;
@@ -432,31 +447,16 @@ template<is_cap_set Caps>
 void
 run_processes(process_list_t &n, const Caps &caps)
 {
-  for ( auto &t : n ) {
-    micron::svector<char *> argv;
-    if ( t.argv.empty() ) argv.push_back(&t.path[0]);      // t.argv carries argv[0]; only seed when empty
-    for ( usize i = 0; i < t.argv.size(); i++ ) argv.push_back(&t.argv[i][0]);
-    argv.push_back(nullptr);
-    t.pids.uid = posix::getuid();
-    t.pids.gid = posix::getgid();
-    if ( spawn(t.pids.pid, t.path.c_str(), &argv[0], environ, caps) ) exc<except::system_error>("micron process failed to start spawn");
-  }
+  for ( auto &t : n )
+    if ( __impl::__spawn_process(t, caps) ) exc<except::system_error>("micron process failed to start spawn");
 }
 
 template<is_limits_set Lims>
 void
 run_processes_limited(process_list_t &n, const Lims &lims)
 {
-  for ( auto &t : n ) {
-    micron::svector<char *> argv;
-    if ( t.argv.empty() ) argv.push_back(&t.path[0]);      // t.argv carries argv[0]; only seed when empty
-    for ( usize i = 0; i < t.argv.size(); i++ ) argv.push_back(&t.argv[i][0]);
-    argv.push_back(nullptr);
-    t.pids.uid = posix::getuid();
-    t.pids.gid = posix::getgid();
-    // Each child gets a fresh copy of the same limits
-    if ( spawn(t.pids.pid, t.path.c_str(), &argv[0], environ, lims) ) exc<except::system_error>("micron process failed to start spawn");
-  }
+  for ( auto &t : n )
+    if ( __impl::__spawn_process(t, lims) ) exc<except::system_error>("micron process failed to start spawn");
 }
 
 inline micron::fvector<child_result_t>
@@ -473,60 +473,28 @@ wait_and_collect(micron::fvector<uprocess_t> &procs)
 inline int
 spawn(uprocess_t &t)
 {
-  micron::svector<char *> argv;
-  if ( t.argv.empty() ) argv.push_back(&t.path[0]);      // t.argv already carries argv[0]; only seed if empty (was duplicated)
-  for ( usize i = 0; i < t.argv.size(); ++i ) argv.push_back(&t.argv[i][0]);
-  argv.push_back(nullptr);
-  t.pids.uid = posix::getuid();
-  t.pids.gid = posix::getgid();
-  int err = spawn(t.pids.pid, t.path.c_str(), &argv[0], environ);
-  t.status = err;
-  return err;
+  return __impl::__spawn_process(t);
 }
 
 template<is_cap_set Caps>
 inline int
 spawn(uprocess_t &t, const Caps &caps)
 {
-  micron::svector<char *> argv;
-  if ( t.argv.empty() ) argv.push_back(&t.path[0]);      // t.argv already carries argv[0]; only seed if empty (was duplicated)
-  for ( usize i = 0; i < t.argv.size(); ++i ) argv.push_back(&t.argv[i][0]);
-  argv.push_back(nullptr);
-  t.pids.uid = posix::getuid();
-  t.pids.gid = posix::getgid();
-  int err = spawn(t.pids.pid, t.path.c_str(), &argv[0], environ, caps);
-  t.status = err;
-  return err;
+  return __impl::__spawn_process(t, caps);
 }
 
 template<is_limits_set Lims>
 inline int
 spawn(uprocess_t &t, const Lims &lims)
 {
-  micron::svector<char *> argv;
-  if ( t.argv.empty() ) argv.push_back(&t.path[0]);      // t.argv already carries argv[0]; only seed if empty (was duplicated)
-  for ( usize i = 0; i < t.argv.size(); ++i ) argv.push_back(&t.argv[i][0]);
-  argv.push_back(nullptr);
-  t.pids.uid = posix::getuid();
-  t.pids.gid = posix::getgid();
-  int err = spawn(t.pids.pid, t.path.c_str(), &argv[0], environ, lims);
-  t.status = err;
-  return err;
+  return __impl::__spawn_process(t, lims);
 }
 
 template<is_cap_set Caps, is_limits_set Lims>
 inline int
 spawn(uprocess_t &t, const Caps &caps, const Lims &lims)
 {
-  micron::svector<char *> argv;
-  if ( t.argv.empty() ) argv.push_back(&t.path[0]);      // t.argv already carries argv[0]; only seed if empty (was duplicated)
-  for ( usize i = 0; i < t.argv.size(); ++i ) argv.push_back(&t.argv[i][0]);
-  argv.push_back(nullptr);
-  t.pids.uid = posix::getuid();
-  t.pids.gid = posix::getgid();
-  int err = spawn(t.pids.pid, t.path.c_str(), &argv[0], environ, caps, lims);
-  t.status = err;
-  return err;
+  return __impl::__spawn_process(t, caps, lims);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -540,8 +508,7 @@ execute(uprocess_t &t, const Caps &caps)
   if ( spawn(t, caps) ) exc<except::system_error>("micron process failed to start");
   status_t status;
   status.pid = t.pids.pid;
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  return __impl::__finish_execute<W>(status);
 }
 
 template<bool W = exec_continue, is_limits_set Lims>
@@ -551,8 +518,7 @@ execute(uprocess_t &t, const Lims &lims)
   if ( spawn(t, lims) ) exc<except::system_error>("micron process failed to start");
   status_t status;
   status.pid = t.pids.pid;
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  return __impl::__finish_execute<W>(status);
 }
 
 template<bool W = exec_continue, is_cap_set Caps, is_limits_set Lims>
@@ -562,8 +528,7 @@ execute(uprocess_t &t, const Caps &caps, const Lims &lims)
   if ( spawn(t, caps, lims) ) exc<except::system_error>("micron process failed to start");
   status_t status;
   status.pid = t.pids.pid;
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  return __impl::__finish_execute<W>(status);
 }
 
 template<bool W = exec_continue, is_string T, is_cap_set Caps>
@@ -571,10 +536,9 @@ status_t
 execute(const T &t, const Caps &caps)
 {
   status_t status;
-  micron::vector<char *> argv = { const_cast<char *>(t.c_str()), nullptr };
+  char *argv[] = { const_cast<char *>(t.c_str()), nullptr };
   if ( spawn(status.pid, t.c_str(), &argv[0], environ, caps) ) exc<except::system_error>("micron process failed to start");
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  return __impl::__finish_execute<W>(status);
 }
 
 template<bool W = exec_continue, is_string T, is_limits_set Lims>
@@ -582,10 +546,9 @@ status_t
 execute(const T &t, const Lims &lims)
 {
   status_t status;
-  micron::vector<char *> argv = { const_cast<char *>(t.c_str()), nullptr };
+  char *argv[] = { const_cast<char *>(t.c_str()), nullptr };
   if ( spawn(status.pid, t.c_str(), &argv[0], environ, lims) ) exc<except::system_error>("micron process failed to start");
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  return __impl::__finish_execute<W>(status);
 }
 
 template<bool W = exec_continue, is_string T, is_cap_set Caps, is_limits_set Lims>
@@ -593,10 +556,9 @@ status_t
 execute(const T &t, const Caps &caps, const Lims &lims)
 {
   status_t status;
-  micron::vector<char *> argv = { const_cast<char *>(t.c_str()), nullptr };
+  char *argv[] = { const_cast<char *>(t.c_str()), nullptr };
   if ( spawn(status.pid, t.c_str(), &argv[0], environ, caps, lims) ) exc<except::system_error>("micron process failed to start");
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  return __impl::__finish_execute<W>(status);
 }
 
 template<bool W = exec_continue, is_string T, is_string... R, is_cap_set Caps>
@@ -604,12 +566,9 @@ status_t
 execute_with_caps(const T &t, const Caps &caps, const R &...args)
 {
   status_t status;
-  micron::vector<char *> argv = { const_cast<char *>(t.c_str()), nullptr };
-  (argv.push_back(const_cast<char *>(args.c_str())), ...);
-  argv.push_back(nullptr);
-  if ( spawn(status.pid, t.c_str(), &argv[0], environ, caps) ) exc<except::system_error>("micron process failed to start");
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  char *argv[] = { const_cast<char *>(t.c_str()), const_cast<char *>(args.c_str())..., nullptr };
+  if ( spawn(status.pid, t.c_str(), argv, environ, caps) ) exc<except::system_error>("micron process failed to start");
+  return __impl::__finish_execute<W>(status);
 }
 
 template<bool W = exec_continue, is_string T, is_string... R, is_limits_set Lims>
@@ -617,12 +576,9 @@ status_t
 execute_with_limits(const T &t, const Lims &lims, const R &...args)
 {
   status_t status;
-  micron::vector<char *> argv = { const_cast<char *>(t.c_str()), nullptr };
-  (argv.push_back(const_cast<char *>(args.c_str())), ...);
-  argv.push_back(nullptr);
-  if ( spawn(status.pid, t.c_str(), &argv[0], environ, lims) ) exc<except::system_error>("micron process failed to start");
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  char *argv[] = { const_cast<char *>(t.c_str()), const_cast<char *>(args.c_str())..., nullptr };
+  if ( spawn(status.pid, t.c_str(), argv, environ, lims) ) exc<except::system_error>("micron process failed to start");
+  return __impl::__finish_execute<W>(status);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -634,50 +590,34 @@ __attribute__((noreturn)) void
 rexecute(const T &path, const Caps &caps)
 {
   pid_t pid;
-  apply_caps_child(caps);
-  micron::vector<char *> argv = { const_cast<char *>(path.c_str()), nullptr };
-  micron::inplace_spawn(pid, path.c_str(), &argv[0], environ);
-  __builtin_unreachable();
+  if ( int r = apply_caps_child(caps); r < 0 ) posix::__spawn_failed(-1, r);
+  char *argv[] = { const_cast<char *>(path.c_str()), nullptr };
+  micron::inplace_spawn(pid, path.c_str(), argv, environ);
 }
 
 template<is_cap_set Caps>
 __attribute__((noreturn)) void
 rexecute(uprocess_t &t, const Caps &caps)
 {
-  apply_caps_child(caps);
-  micron::svector<char *> argv;
-  if ( t.argv.empty() ) argv.push_back(&t.path[0]);      // t.argv already carries argv[0]; only seed if empty (was duplicated)
-  for ( usize i = 0; i < t.argv.size(); ++i ) argv.push_back(&t.argv[i][0]);
-  argv.push_back(nullptr);
-  posix::execve(t.path.c_str(), &argv[0], environ);
-  __builtin_unreachable();
+  if ( int r = apply_caps_child(caps); r < 0 ) posix::__spawn_failed(-1, r);
+  __impl::__replace_process(t);
 }
 
 template<is_limits_set Lims>
 __attribute__((noreturn)) void
 rexecute(uprocess_t &t, const Lims &lims)
 {
-  child_apply_limits(lims);
-  micron::svector<char *> argv;
-  if ( t.argv.empty() ) argv.push_back(&t.path[0]);      // t.argv already carries argv[0]; only seed if empty (was duplicated)
-  for ( usize i = 0; i < t.argv.size(); ++i ) argv.push_back(&t.argv[i][0]);
-  argv.push_back(nullptr);
-  posix::execve(t.path.c_str(), &argv[0], environ);
-  __builtin_unreachable();
+  if ( int r = __child_apply_limits(lims); r < 0 ) posix::__spawn_failed(-1, r);
+  __impl::__replace_process(t);
 }
 
 template<is_cap_set Caps, is_limits_set Lims>
 __attribute__((noreturn)) void
 rexecute(uprocess_t &t, const Caps &caps, const Lims &lims)
 {
-  child_apply_limits(lims);      // limits first
-  apply_caps_child(caps);
-  micron::svector<char *> argv;
-  if ( t.argv.empty() ) argv.push_back(&t.path[0]);      // t.argv already carries argv[0]; only seed if empty (was duplicated)
-  for ( usize i = 0; i < t.argv.size(); ++i ) argv.push_back(&t.argv[i][0]);
-  argv.push_back(nullptr);
-  posix::execve(t.path.c_str(), &argv[0], environ);
-  __builtin_unreachable();
+  if ( int r = __child_apply_limits(lims); r < 0 ) posix::__spawn_failed(-1, r);
+  if ( int r = apply_caps_child(caps); r < 0 ) posix::__spawn_failed(-1, r);
+  __impl::__replace_process(t);
 }
 
 };      // namespace micron

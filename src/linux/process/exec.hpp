@@ -1,3 +1,8 @@
+//  Copyright (c) 2024- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
 #include "process.hpp"
@@ -8,125 +13,107 @@
 namespace micron
 {
 
-/*void
-memexecute(uelf_t &elf)
+namespace __impl
 {
-}*/
+// Duck supplies the complete command string including argv[0]. Split a private copy.
+template<is_string A>
+inline micron::vector<char *>
+__command_argv(const char *path, A &buf)
+{
+  micron::vector<char *> argv;
+  bool start = true;
+  for ( usize i = 0; i < buf.size(); ++i ) {
+    if ( buf[i] == ' ' || buf[i] == 0 ) {
+      buf[i] = 0;
+      start = true;
+    } else if ( start ) {
+      argv.push_back(&buf[i]);
+      start = false;
+    }
+  }
+  if ( argv.empty() ) argv.push_back(const_cast<char *>(path));
+  argv.push_back(nullptr);
+  return argv;
+}
+
+template<bool W>
+inline status_t
+__execute(const char *path, char *const *argv)
+{
+  status_t status;
+  if ( micron::spawn(status.pid, path, argv, environ) ) exc<except::system_error>("micron process failed to start posix_spawn");
+  return __finish_execute<W>(status);
+}
+};      // namespace __impl
 
 // replace and execute
 
-__attribute__((noreturn)) void
+[[noreturn]] inline void
 rexecute(uprocess_t &t)
 {
-  micron::svector<char *> argv;
-  if ( t.argv.empty() ) argv.push_back(&t.path[0]);
-  for ( usize i = 0; i < t.argv.size(); i++ ) argv.push_back(&t.argv[i][0]);
-  argv.push_back(nullptr);
-  t.pids.uid = posix::getuid();
-  t.pids.gid = posix::getgid();
-  micron::inplace_spawn(t.pids.pid, t.path.c_str(), &argv[0], environ);
-  __builtin_unreachable();
+  __impl::__replace_process(t);
 }
 
 // run process at path location specified by T
 template<is_string T>
-__attribute__((noreturn)) void
+[[noreturn]] inline void
 rexecute(const T &t)
 {
   pid_t pid;
-  micron::vector<char *> argv = { const_cast<char *>(t.c_str()), static_cast<char *>(nullptr) };
-  micron::inplace_spawn(pid, t.c_str(), &argv[0], environ);
-  __builtin_unreachable();
+  char *argv[] = { const_cast<char *>(t.c_str()), nullptr };
+  micron::inplace_spawn(pid, t.c_str(), argv, environ);
 }
 
-// fork and run process at path location specified by T
 template<is_string T, is_string... R>
-__attribute__((noreturn)) void
+[[noreturn]] inline void
 rexecute(const T &t, const R &...args)
 {
   pid_t pid;
-  micron::vector<char *> argv = { const_cast<char *>(t.c_str()) };
-
-  (argv.push_back(const_cast<char *>(args.c_str())), ...);
-  argv.push_back(nullptr);
-
-  micron::inplace_spawn(pid, t.c_str(), &argv[0], environ);
-  __builtin_unreachable();
+  char *argv[] = { const_cast<char *>(t.c_str()), const_cast<char *>(args.c_str())..., nullptr };
+  micron::inplace_spawn(pid, t.c_str(), argv, environ);
 }
 
 // for passing a preprocessed string to be split up
 template<is_string T, is_string A>
-__attribute__((noreturn)) void
+[[noreturn]] inline void
 rexecute(const T &t, A &__argv)
 {
   pid_t pid;
-  micron::vector<char *> argv;
-  A buf = __argv;      // don't mutate owner string
-  format::replace_all<0x0>(buf, " ");
-  auto itr = buf.cbegin();
-  auto itr_f = buf.cbegin();
-  while ( itr < buf.end() ) {
-    itr_f = micron::format::find(buf, itr, char(0x0));
-    if ( itr_f == nullptr ) {
-      if ( *itr != char(0x0) ) argv.emplace_back(const_cast<char *>(itr));
-      break;
-    }
-    // NOTE: collapse runs of spaces, don't pass it to execve
-    // if this breaks something, revert it later
-    if ( itr_f != itr ) argv.emplace_back(const_cast<char *>(itr));
-    itr = ++itr_f;
-  }
-  argv.push_back(nullptr);
+  auto buf = __argv;
+  auto argv = __impl::__command_argv(t.c_str(), buf);
   micron::inplace_spawn(pid, t.c_str(), &argv[0], environ);
-  __builtin_unreachable();
 }
 
-__attribute__((noreturn)) void
+[[noreturn]] inline void
 rexecute(const char *t)
 {
   pid_t pid;
-  micron::vector<char *> argv = { const_cast<char *>(t), nullptr };
-  micron::inplace_spawn(pid, t, &argv[0], environ);
-  __builtin_unreachable();
+  char *argv[] = { const_cast<char *>(t), nullptr };
+  micron::inplace_spawn(pid, t, argv, environ);
 }
 
 template<typename... R>
-__attribute__((noreturn)) void
+[[noreturn]] inline void
 rexecute(const char *t, R *...args)
 {
   pid_t pid;
-  micron::vector<char *> argv = { const_cast<char *>(t) };
-
-  (argv.push_back(const_cast<char *>(const_cast<char *>(args))), ...);
-  argv.push_back(nullptr);
-
-  micron::inplace_spawn(pid, t, &argv[0], environ);
-  __builtin_unreachable();
+  char *argv[] = { const_cast<char *>(t), const_cast<char *>(args)..., nullptr };
+  micron::inplace_spawn(pid, t, argv, environ);
 }
 
-__attribute__((noreturn)) void
+[[noreturn]] inline void
 rexecute(const char *t, char **args)
 {
   pid_t pid;
-
   micron::inplace_spawn(pid, t, args, environ);
-  __builtin_unreachable();
 }
 
 // fork and execute
 
-void
+inline void
 execute(uprocess_t &t)
 {
-  micron::svector<char *> argv;
-  if ( t.argv.empty() ) argv.push_back(&t.path[0]);
-  for ( usize i = 0; i < t.argv.size(); i++ ) argv.push_back(&t.argv[i][0]);
-  argv.push_back(nullptr);
-  t.pids.uid = posix::getuid();
-  t.pids.gid = posix::getgid();
-  if ( micron::spawn(t.pids.pid, t.path.c_str(), &argv[0], environ) ) {
-    exc<except::system_error>("micron process failed to start posix_spawn");
-  }
+  if ( micron::spawn(t) ) exc<except::system_error>("micron process failed to start posix_spawn");
 }
 
 // fork and run process at path location specified by T
@@ -134,14 +121,8 @@ template<bool W = exec_continue, is_string T>
 status_t
 execute(const T &t)
 {
-
-  status_t status;
-  micron::vector<char *> argv = { const_cast<char *>(t.c_str()), static_cast<char *>(nullptr) };
-  if ( micron::spawn(status.pid, t.c_str(), &argv[0], environ) ) {
-    exc<except::system_error>("micron process failed to start posix_spawn");
-  }
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  char *argv[] = { const_cast<char *>(t.c_str()), nullptr };
+  return __impl::__execute<W>(t.c_str(), argv);
 }
 
 // fork and run process at path location specified by T
@@ -149,17 +130,8 @@ template<bool W = exec_continue, is_string T, is_string... R>
 status_t
 execute(const T &t, const R &...args)
 {
-
-  status_t status;
-  micron::vector<char *> argv = { const_cast<char *>(t.c_str()), static_cast<char *>(nullptr) };
-
-  (argv.insert(argv.end() - 1, &args[0]), ...);
-
-  if ( micron::spawn(status.pid, t.c_str(), &argv[0], environ) ) {
-    exc<except::system_error>("micron process failed to start posix_spawn");
-  }
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  char *argv[] = { const_cast<char *>(t.c_str()), const_cast<char *>(args.c_str())..., nullptr };
+  return __impl::__execute<W>(t.c_str(), argv);
 }
 
 // for passing a preprocessed string to be split up
@@ -167,73 +139,32 @@ template<bool W = exec_continue, is_string T, is_string A>
 status_t
 execute(const T &t, A &__argv)
 {
-  status_t status;
-  micron::vector<char *> argv;
-  A buf = __argv;      // operate on a copy
-  format::replace_all<0x0>(buf, " ");
-  auto itr = buf.cbegin();
-  auto itr_f = buf.cbegin();
-  while ( itr < buf.end() ) {
-    itr_f = micron::format::find(buf, itr, char(0x0));
-    if ( itr_f == nullptr ) {
-      if ( *itr != char(0x0) ) argv.emplace_back(const_cast<char *>(itr));
-      break;
-    }
-    // NOTE: collapse runs of spaces, don't pass it to execve
-    // if this breaks something, revert it later
-    if ( itr_f != itr ) argv.emplace_back(const_cast<char *>(itr));
-    itr = ++itr_f;
-  }
-  argv.push_back(nullptr);
-  if ( micron::spawn(status.pid, t.c_str(), &argv[0], environ) ) {
-    exc<except::system_error>("micron process failed to start posix_spawn");
-  }
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  auto buf = __argv;
+  auto argv = __impl::__command_argv(t.c_str(), buf);
+  return __impl::__execute<W>(t.c_str(), &argv[0]);
 }
 
 template<bool W = exec_continue>
 status_t
 execute(const char *t)
 {
-
-  status_t status;
-  micron::vector<char *> argv = { const_cast<char *>(t), nullptr };
-  if ( micron::spawn(status.pid, t, &argv[0], environ) ) {
-    exc<except::system_error>("micron process failed to start posix_spawn");
-  }
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  char *argv[] = { const_cast<char *>(t), nullptr };
+  return __impl::__execute<W>(t, argv);
 }
 
 template<bool W = exec_continue, typename... R>
 status_t
 execute(const char *t, R *...args)
 {
-
-  status_t status;
-  micron::vector<char *> argv = { const_cast<char *>(t), nullptr };
-
-  (argv.insert(argv.begin() + 1, const_cast<char *>(args)), ...);
-
-  if ( micron::spawn(status.pid, t, &argv[0], environ) ) {
-    exc<except::system_error>("micron process failed to start posix_spawn");
-  }
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  char *argv[] = { const_cast<char *>(t), const_cast<char *>(args)..., nullptr };
+  return __impl::__execute<W>(t, argv);
 }
 
 template<bool W = exec_continue>
 status_t
 execute(const char *t, char **args)
 {
-  status_t status;
-
-  if ( micron::spawn(status.pid, t, args, environ) ) {
-    exc<except::system_error>("micron process failed to start posix_spawn");
-  }
-  if constexpr ( W ) micron::waitpid(status);
-  return status;
+  return __impl::__execute<W>(t, args);
 }
 
 };      // namespace micron

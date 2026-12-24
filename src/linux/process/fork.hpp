@@ -1,3 +1,8 @@
+//  Copyright (c) 2024- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
 #include "../../memory/actions.hpp"
@@ -24,7 +29,7 @@ try_fork() noexcept
 }
 
 // standard fork function, emulating ::fork() behavior, calls specializied fork_clone
-int
+inline int
 __base_fork()
 {
   int pid = micron::posix::__fork_clone(posix::sig_chld);
@@ -35,7 +40,7 @@ __base_fork()
 // fork and run a function in the child
 // NOTE: flags=0 fork is copy-on-write: the kernel does NOT switch the stack pointer,
 // so the child resumes in *this* frame on a COW copy of the parent stack
-template<auto Fn = __default_callback, int Stack = default_stack_size, typename... Args>
+template<auto Fn = static_cast<int (*)(void *)>(__default_callback), int Stack = default_stack_size, typename... Args>
 int
 __base_fork(Args &&...args)
 {
@@ -56,7 +61,7 @@ __base_fork(Args &&...args)
   return pid;      // parent
 }
 
-int
+inline int
 fork()
 {
   // invoked base fork
@@ -74,7 +79,7 @@ wfork()
     return pid;
   }
   int status = 0;
-  micron::waitpid(pid, &status, 0);
+  if ( int r = micron::waitpid(pid, &status, 0); r < 0 ) return r;
   if ( micron::wifexited(status) ) return micron::wexitstatus(status);
   return status;
 }
@@ -96,7 +101,7 @@ wfork(Args &&...args)
     return pid;
   }
   int status = 0;
-  micron::waitpid(pid, &status, 0);
+  if ( int r = micron::waitpid(pid, &status, 0); r < 0 ) return r;
   if ( micron::wifexited(status) ) return micron::wexitstatus(status);
   return status;
 }

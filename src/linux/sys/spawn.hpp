@@ -68,7 +68,7 @@ struct spawn_ctx {
   int errfd;
 };
 
-int
+inline int
 spawnattr_init(spawnattr_t &attr)
 {
   attr.__flags = 0;
@@ -87,38 +87,55 @@ spawnattr_init(spawnattr_t &attr)
   return 0;
 }
 
-int
+inline bool
+__valid_actions(const spawn_file_actions_t &fa)
+{
+  return fa.used >= 0 && fa.used <= fa.allocated && (!fa.used || fa.__actions);
+}
+
+inline int
 __apply_file_actions(const spawn_file_actions_t &fa)
 {
+  if ( !__valid_actions(fa) ) return -error::invalid_arg;
   for ( int i = 0; i < fa.used; ++i ) {
     const spawn_action &a = fa.__actions[i];
-
+    if ( a.fd < 0 ) return -error::bad_file_number;
     switch ( a.type ) {
     case SPAWN_ACTION_OPEN: {
-      auto fd = micron::openat(at_fdcwd, a.path, a.oflag, a.mode);
-      if ( fd < 0 ) return static_cast<int>(fd);
+      // Free the target first so an open can succeed at the descriptor limit.
+      micron::close(a.fd);
+      int fd = micron::openat(at_fdcwd, a.path, a.oflag, a.mode);
+      if ( fd < 0 ) return fd;
       if ( fd != a.fd ) {
-        micron::dup3(fd, a.fd, 0);
+        int r = micron::dup3(fd, a.fd, 0);
         micron::close(fd);
+        if ( r < 0 ) return r;
       }
       break;
     }
-    case SPAWN_ACTION_CLOSE:
-      micron::close(a.fd);
+    case SPAWN_ACTION_CLOSE: {
+      int r = micron::close(a.fd);
+      if ( r < 0 && r != -error::bad_file_number ) return r;
       break;
-
-    case SPAWN_ACTION_DUP2:
-      micron::dup2(a.fd, a.newfd);
+    }
+    case SPAWN_ACTION_DUP2: {
+      // A spawn dup to itself explicitly clears FD_CLOEXEC.
+      int r = a.fd == a.newfd ? fcntl(a.fd, f_setfd, 0) : micron::dup2(a.fd, a.newfd);
+      if ( r < 0 ) return r;
       break;
+    }
+    default:
+      return -error::invalid_arg;
     }
   }
   return 0;
 }
 
-int
+inline int
 __apply_spawnattr(const spawnattr_t &attr)
 {
-  // TODO: push as separate file
+  if ( attr.__flags & posix_spawn_setcgroup ) return -error::op_not_supported;
+  if ( attr.__flags & ~0xff ) return -error::invalid_arg;
   if ( attr.__flags & posix_spawn_setsid ) {
     long r = micron::syscall(SYS_setsid);      // new session + process group leader; do this before setpgid
     if ( micron::syscall_failed(r) ) return static_cast<int>(r);
@@ -133,7 +150,7 @@ __apply_spawnattr(const spawnattr_t &attr)
   }
   if ( attr.__flags & posix_spawn_setsigdef ) {
     for ( int s = 1; s <= 64; ++s ) {
-      if ( !sigismember(attr.sd, s) ) continue;
+      if ( s == sig_kill || s == sig_stop || !sigismember(attr.sd, s) ) continue;
       __syscall_sigaction_t act{};
       act.k_sa_handler = reinterpret_cast<sighandler_t>(0);      // SIG_DFL
       long r = micron::syscall(SYS_rt_sigaction, s, &act, nullptr, __sig_syscall_size);
@@ -143,60 +160,54 @@ __apply_spawnattr(const spawnattr_t &attr)
   if ( attr.__flags & posix_spawn_setscheduler ) {
     long r = micron::syscall(SYS_sched_setscheduler, 0, attr.policy, &attr.__sp);
     if ( micron::syscall_failed(r) ) return static_cast<int>(r);
-  }
-  if ( attr.__flags & posix_spawn_setschedparam ) {
+  } else if ( attr.__flags & posix_spawn_setschedparam ) {
     long r = micron::syscall(SYS_sched_setparam, 0, &attr.__sp);
     if ( micron::syscall_failed(r) ) return static_cast<int>(r);
   }
 
-  // if ( attr.cgroup >= 0 ) {
-  //   long r = micron::syscall(SYS_setns, attr.cgroup, CLONE_NEWCGROUP);
-  //   if ( micron::syscall_failed(r) ) return static_cast<int>(r);
-  // }
-
+  if ( attr.__flags & posix_spawn_resetids ) {
+#if defined(__micron_arch_width_32)
+    constexpr auto setgid_nr = SYS_setresgid32;
+    constexpr auto setuid_nr = SYS_setresuid32;
+#else
+    constexpr auto setgid_nr = SYS_setresgid;
+    constexpr auto setuid_nr = SYS_setresuid;
+#endif
+    long r = micron::syscall(setgid_nr, -1, getgid(), -1);
+    if ( r < 0 ) return static_cast<int>(r);
+    r = micron::syscall(setuid_nr, -1, getuid(), -1);
+    if ( r < 0 ) return static_cast<int>(r);
+  }
   return 0;
 }
 
-__attribute__((noreturn)) int
-spawn_process(spawn_ctx *ctx)
+[[noreturn]] inline void
+__spawn_failed(int fd, long err)
 {
-  long err = 0;
-  if ( ctx->fa ) {
-    err = __apply_file_actions(*ctx->fa);
-    if ( err < 0 ) goto fail;
+  if ( fd >= 0 ) {
+    int e = micron::syscall_errno(err);
+    while ( micron::write(fd, &e, sizeof(e)) == -error::interrupted ) { }
   }
-  if ( ctx->attr ) {
-    err = __apply_spawnattr(*ctx->attr);
-    if ( err < 0 ) goto fail;
-  }
-  err = posix::execve(ctx->path, ctx->argv, ctx->envp);      // only returns on failure (raw -errno)
-
-fail:
-  int e = micron::syscall_errno(err);      // positive errno for the parent
-  if ( ctx->errfd > 0 ) micron::write(ctx->errfd, &e, sizeof(e));
   micron::posix::exit(127);
   __builtin_unreachable();
 }
 
-__attribute__((noreturn)) int
+[[noreturn]] inline int
 spawn_process(spawn_ctx &ctx)
 {
-  long err = 0;
-  if ( ctx.fa ) {
-    err = __apply_file_actions(*ctx.fa);
-    if ( err < 0 ) goto fail;
-  }
   if ( ctx.attr ) {
-    err = __apply_spawnattr(*ctx.attr);
-    if ( err < 0 ) goto fail;
+    if ( int r = __apply_spawnattr(*ctx.attr); r < 0 ) __spawn_failed(ctx.errfd, r);
   }
-  err = posix::execve(ctx.path, ctx.argv, ctx.envp);      // only returns on failure (raw -errno)
+  if ( ctx.fa ) {
+    if ( int r = __apply_file_actions(*ctx.fa); r < 0 ) __spawn_failed(ctx.errfd, r);
+  }
+  __spawn_failed(ctx.errfd, posix::execve(ctx.path, ctx.argv, ctx.envp));
+}
 
-fail:
-  int e = micron::syscall_errno(err);      // positive errno for the parent
-  if ( ctx.errfd > 0 ) micron::write(ctx.errfd, &e, sizeof(e));
-  micron::posix::exit(127);
-  __builtin_unreachable();
+[[noreturn]] inline int
+spawn_process(spawn_ctx *ctx)
+{
+  spawn_process(*ctx);
 }
 };      // namespace posix
 };      // namespace micron

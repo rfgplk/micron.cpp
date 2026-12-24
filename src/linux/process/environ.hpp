@@ -23,7 +23,9 @@ namespace micron
 [[nodiscard]] inline const char *
 env_get(const char *key) noexcept
 {
-  if ( environ == nullptr || key == nullptr ) return nullptr;
+  if ( environ == nullptr || key == nullptr || key[0] == 0 ) return nullptr;
+  for ( const char *p = key; *p; ++p )
+    if ( *p == '=' ) return nullptr;
   for ( char **e = environ; *e != nullptr; ++e ) {
     const char *p = *e;
     usize i = 0;
