@@ -82,6 +82,7 @@ class child
   int __err_fd = -1;      // parent reads child's stderr
 
   friend struct spawn_fn;
+  friend auto wait_for();
 
   child(pid_t p, int in_fd, int out_fd, int err_fd) noexcept : __pid(p), __in_fd(in_fd), __out_fd(out_fd), __err_fd(err_fd) { }
 
@@ -100,12 +101,32 @@ class child
     return e;
   }
 
+  // A pipe reader can disappear after poll. Block SIGPIPE only in this thread for
+  // the write and consume a newly generated signal without stealing a pending one.
+  static max_t
+  __write_pipe(int fd, const byte *src, usize len) noexcept
+  {
+    posix::sigset_t mask{}, saved{}, pending{};
+    posix::sigaddset(mask, posix::sig_pipe);
+    int rc = posix::sigprocmask(posix::sig_block, mask, &saved);
+    if ( rc < 0 ) return rc;
+    rc = posix::sigpending(pending);
+    const max_t n = rc < 0 ? rc : micron::write(fd, src, len);
+    if ( rc == 0 && !posix::sigismember(pending, posix::sig_pipe)
+         && (n == -error::broken_pipe || (n > 0 && static_cast<usize>(n) < len)) ) {
+      long zero[2]{};      // rt_sigtimedwait uses native longs for a zero timeout
+      while ( micron::syscall(SYS_rt_sigtimedwait, &mask, nullptr, zero, posix::__sig_syscall_size) == -error::interrupted ) { }
+    }
+    posix::sigprocmask(posix::sig_setmask, saved, nullptr);
+    return n;
+  }
+
   static void
   __write_all(int fd, const byte *src, usize len) noexcept
   {
     usize done = 0;
     while ( done < len ) {
-      max_t n = micron::write(fd, src + done, len - done);
+      max_t n = __write_pipe(fd, src + done, len - done);
       if ( n < 0 ) {
         if ( n == -error::interrupted ) continue;      // retry EINTR rather than truncating
         break;
@@ -145,13 +166,18 @@ class child
     }
   }
 
-public:
-  ~child()
+  void
+  __release() noexcept
   {
     __close_fd(__in_fd);
     __close_fd(__out_fd);
     __close_fd(__err_fd);
+    // Keep destruction nonblocking. Only collect an already terminated child.
+    if ( __pid > 0 && !__reaped ) micron::wait4(__pid, nullptr, wnohang, nullptr);
   }
+
+public:
+  ~child() { __release(); }
 
   child(const child &) = delete;
   child &operator=(const child &) = delete;
@@ -161,6 +187,7 @@ public:
   {
     o.__pid = -1;
     o.__reaped = true;
+    o.__status = { -error::no_child_process };
     o.__in_fd = -1;
     o.__out_fd = -1;
     o.__err_fd = -1;
@@ -170,9 +197,7 @@ public:
   operator=(child &&o) noexcept
   {
     if ( this == &o ) return *this;
-    __close_fd(__in_fd);
-    __close_fd(__out_fd);
-    __close_fd(__err_fd);
+    __release();
     __pid = o.__pid;
     __reaped = o.__reaped;
     __status = o.__status;
@@ -181,6 +206,7 @@ public:
     __err_fd = o.__err_fd;
     o.__pid = -1;
     o.__reaped = true;
+    o.__status = { -error::no_child_process };
     o.__in_fd = -1;
     o.__out_fd = -1;
     o.__err_fd = -1;
@@ -203,10 +229,11 @@ public:
   wait()
   {
     if ( __reaped ) return __status;
+    close_stdin();
     int wstatus = 0;
-    micron::wait4(__pid, &wstatus, 0, nullptr);
-    __status = __decode(wstatus);
-    __reaped = true;
+    const auto r = micron::wait4(__pid, &wstatus, 0, nullptr);
+    __status = r < 0 ? exit_status{ r } : __decode(wstatus);
+    __reaped = r == -error::no_child_process || __status.exited || __status.signaled;
     return __status;
   }
 
@@ -215,15 +242,20 @@ public:
   {
     if ( __reaped ) {
       out = __status;
-      return true;
+      return out.exited || out.signaled;
     }
     int wstatus = 0;
     pid_t r = micron::wait4(__pid, &wstatus, wnohang, nullptr);
     if ( r == __pid ) {
       __status = __decode(wstatus);
-      __reaped = true;
+      __reaped = __status.exited || __status.signaled;
       out = __status;
-      return true;
+      return __reaped;
+    }
+    if ( r == -error::no_child_process ) {
+      __reaped = true;
+      __status = { r };
+      out = __status;
     }
     return false;
   }
@@ -231,17 +263,21 @@ public:
   child_result_t
   wait_and_collect()
   {
-    child_result_t r = micron::wait_and_collect(__pid);
-    __reaped = true;
-    __status = exit_status{};
-    if ( r.exited_normally ) {
-      __status.exited = true;
-      __status.code = r.exit_code;
-    } else if ( r.signaled ) {
-      __status.signaled = true;
-      __status.term_signal = r.term_signal;
-      __status.code = -r.term_signal;
+    if ( __reaped ) {
+      child_result_t cached{};
+      // Only status survives reaping. Do not report the caller's limits as the child's.
+      for ( auto &limit : cached.resources.limits.lim ) limit = {};
+      cached.pid = __pid;
+      cached.exited_normally = __status.exited;
+      cached.signaled = __status.signaled;
+      cached.term_signal = __status.term_signal;
+      cached.exit_code = __status.code;
+      return cached;
     }
+    close_stdin();
+    child_result_t r = micron::wait_and_collect(__pid);
+    __status = { r.exit_code, r.exited_normally, r.signaled, r.term_signal };
+    __reaped = r.exited_normally || r.signaled || r.exit_code == -error::no_child_process;
     return r;
   }
 
@@ -250,6 +286,7 @@ public:
   int
   signal(micron::signal sig) noexcept
   {
+    if ( __reaped || __pid <= 0 ) return -error::no_process;
     return posix::kill(__pid, static_cast<int>(sig));
   }
 
@@ -324,6 +361,13 @@ public:
   comm_result
   communicate(const micron::string &input = {})
   {
+    return __communicate(input, true);
+  }
+
+private:
+  comm_result
+  __communicate(const micron::string &input, bool capture)
+  {
     comm_result r;
 
     // WARNING: writing all of input up front (and only then reading) deadlocks when both the input and the child's output exceed the pipe
@@ -337,7 +381,10 @@ public:
       in_open = false;
     } else if ( in_open ) {
       int fl = static_cast<int>(posix::fcntl(__in_fd, posix::f_getfl, 0));
-      if ( fl >= 0 ) posix::fcntl(__in_fd, posix::f_setfl, fl | posix::o_nonblock);
+      if ( fl < 0 || posix::fcntl(__in_fd, posix::f_setfl, fl | posix::o_nonblock) < 0 ) {
+        __close_fd(__in_fd);
+        in_open = false;
+      }
     }
 
     bool out_open = __out_fd >= 0;
@@ -363,37 +410,42 @@ public:
 
       int pr = micron::poll_for(pfds, static_cast<micron::nfds_t>(n), -1);
       if ( pr < 0 ) {
-        if ( pr == -error::interrupted ) continue;      // interrupted -> re-poll
+        if ( pr == -error::interrupted ) continue;
+        __close_fd(__in_fd);
+        __close_fd(__out_fd);
+        __close_fd(__err_fd);
         break;
       }
 
       if ( oidx >= 0 && pfds[oidx].revents != 0 ) {
         max_t k = micron::read(__out_fd, tmp, sizeof(tmp));
-        if ( k > 0 )
-          r.out.append(reinterpret_cast<const typename micron::string::value_type *>(tmp), static_cast<usize>(k));
-        else if ( k != -error::interrupted && k != -error::try_again ) {
+        if ( k > 0 ) {
+          if ( capture ) r.out.append(reinterpret_cast<const typename micron::string::value_type *>(tmp), static_cast<usize>(k));
+        } else if ( k != -error::interrupted && k != -error::try_again ) {
           __close_fd(__out_fd);
           out_open = false;
         }
       }
       if ( eidx >= 0 && pfds[eidx].revents != 0 ) {
         max_t k = micron::read(__err_fd, tmp, sizeof(tmp));
-        if ( k > 0 )
-          r.err.append(reinterpret_cast<const typename micron::string::value_type *>(tmp), static_cast<usize>(k));
-        else if ( k != -error::interrupted && k != -error::try_again ) {
+        if ( k > 0 ) {
+          if ( capture ) r.err.append(reinterpret_cast<const typename micron::string::value_type *>(tmp), static_cast<usize>(k));
+        } else if ( k != -error::interrupted && k != -error::try_again ) {
           __close_fd(__err_fd);
           err_open = false;
         }
       }
       if ( iidx >= 0 && pfds[iidx].revents != 0 ) {
-        max_t k = micron::write(__in_fd, in_data + in_off, in_len - in_off);
+        const max_t k = (pfds[iidx].revents & (posix::poll_error | posix::poll_hangup | posix::poll_invalid))
+                            ? -error::broken_pipe
+                            : __write_pipe(__in_fd, in_data + in_off, in_len - in_off);
         if ( k > 0 ) {
           in_off += static_cast<usize>(k);
           if ( in_off >= in_len ) {
             __close_fd(__in_fd);      // all input sent -> EOF for the child's stdin
             in_open = false;
           }
-        } else if ( k != -EINTR && k != -EAGAIN ) {
+        } else if ( k != -error::interrupted && k != -error::try_again ) {
           __close_fd(__in_fd);      // EPIPE etc: child closed its stdin
           in_open = false;
         }
@@ -426,8 +478,8 @@ proc(const T &path)
 inline auto
 arg(micron::string a)
 {
-  return [a = micron::move(a)](child_spec s) mutable -> child_spec {
-    s.argv.push_back(micron::move(a));
+  return [a = micron::move(a)](child_spec s) -> child_spec {
+    s.argv.push_back(a);
     return s;
   };
 }
@@ -436,8 +488,8 @@ template<typename... A>
 inline auto
 args(A... a)
 {
-  return [=](child_spec s) -> child_spec {
-    (s.argv.push_back(micron::string(a)), ...);
+  return [...values = micron::string(a)](child_spec s) -> child_spec {
+    (s.argv.push_back(values), ...);
     return s;
   };
 }
@@ -618,6 +670,26 @@ struct spawn_fn {
     return a;
   }
 
+  static int
+  __pipe(int (&fds)[2]) noexcept
+  {
+    int r = micron::pipe2(fds, posix::o_cloexec);
+    if ( r < 0 ) return r;
+    for ( auto &fd : fds ) {
+      if ( fd >= 3 ) continue;
+      const int high = __impl::__dup_cloexec(fd, 3);
+      if ( high < 0 ) {
+        micron::close(fds[0]);
+        micron::close(fds[1]);
+        fds[0] = fds[1] = -1;
+        return high;
+      }
+      micron::close(fd);
+      fd = high;
+    }
+    return 0;
+  }
+
   option<child, spawn_error>
   operator()(child_spec spec) const
   {
@@ -629,11 +701,34 @@ struct spawn_fn {
     char *const *envp = environ;
     micron::vector<char *> envv;      // kept alive across the spawn() call
     if ( !(spec.env_inherit && spec.env.empty()) ) {
-      if ( spec.env_inherit )
+      if ( spec.env_inherit && environ )
         for ( char **e = environ; *e; ++e ) envv.push_back(*e);
-      for ( usize i = 0; i < spec.env.size(); ++i ) envv.push_back(const_cast<char *>(spec.env[i].c_str()));
+      for ( const auto &entry : spec.env ) {
+        char *value = const_cast<char *>(entry.c_str());
+        usize key = 0;
+        while ( value[key] && value[key] != '=' ) ++key;
+        if ( !key || value[key] != '=' ) return option<child, spawn_error>{ spawn_error{ error::invalid_arg, spawn_error::spawn } };
+        bool replaced = false;
+        for ( auto &old : envv ) {
+          usize j = 0;
+          while ( j < key && old[j] == value[j] ) ++j;
+          if ( j == key && old[j] == '=' ) {
+            old = value;
+            replaced = true;
+          }
+        }
+        if ( !replaced ) envv.push_back(value);
+      }
       envv.push_back(nullptr);
       envp = &envv[0];
+    }
+
+    stdio_spec *streams[] = { &spec.in, &spec.out, &spec.err };
+    const int count = spec.merge_stderr ? 2 : 3;
+    for ( int i = 0; i < count; ++i ) {
+      if ( streams[i]->kind != redirect::to_fd ) continue;
+      int r = posix::fcntl(streams[i]->fd, posix::f_getfd, 0);
+      if ( r < 0 ) return option<child, spawn_error>{ spawn_error{ micron::syscall_errno(r), spawn_error::spawn } };
     }
 
     posix::spawn_action acts[8];
@@ -643,7 +738,14 @@ struct spawn_fn {
     int out_pipe[2] = { -1, -1 };
     int err_pipe[2] = { -1, -1 };
 
+    int saved[3] = { -1, -1, -1 };
+    auto close_saved = [&]() noexcept {
+      for ( int fd : saved )
+        if ( fd >= 0 ) micron::close(fd);
+    };
+
     auto close_all = [&]() noexcept {
+      close_saved();
       if ( in_pipe[0] >= 0 ) micron::close(in_pipe[0]);
       if ( in_pipe[1] >= 0 ) micron::close(in_pipe[1]);
       if ( out_pipe[0] >= 0 ) micron::close(out_pipe[0]);
@@ -652,9 +754,22 @@ struct spawn_fn {
       if ( err_pipe[1] >= 0 ) micron::close(err_pipe[1]);
     };
 
+    // Cross-redirections (e.g. swapping stdout and stderr) use the original descriptors.
+    for ( int i = 0; i < count; ++i ) {
+      auto &stream = *streams[i];
+      if ( stream.kind != redirect::to_fd || stream.fd >= i || streams[stream.fd]->kind == redirect::inherit ) continue;
+      saved[i] = __impl::__dup_cloexec(stream.fd, 3);
+      if ( saved[i] < 0 ) {
+        close_all();
+        return option<child, spawn_error>{ spawn_error{ micron::syscall_errno(saved[i]), spawn_error::pipe } };
+      }
+      stream.fd = saved[i];
+    }
+
     if ( spec.in.kind == redirect::pipe ) {
-      int pr = micron::pipe2(in_pipe, posix::o_cloexec);
+      int pr = __pipe(in_pipe);
       if ( pr < 0 ) {
+        close_all();
         return option<child, spawn_error>{ spawn_error{ micron::syscall_errno(pr), spawn_error::pipe } };
       }
       acts[nact++] = __dup2(in_pipe[0], 0);
@@ -664,26 +779,23 @@ struct spawn_fn {
       acts[nact++] = __dup2(spec.in.fd, 0);
     }
 
-    int out_dest = 1;
     if ( spec.out.kind == redirect::pipe ) {
-      int pr = micron::pipe2(out_pipe, posix::o_cloexec);
+      int pr = __pipe(out_pipe);
       if ( pr < 0 ) {
         close_all();
         return option<child, spawn_error>{ spawn_error{ micron::syscall_errno(pr), spawn_error::pipe } };
       }
       acts[nact++] = __dup2(out_pipe[1], 1);
-      out_dest = out_pipe[1];
     } else if ( spec.out.kind == redirect::null ) {
       acts[nact++] = __open("/dev/null", posix::o_wronly, 1);
     } else if ( spec.out.kind == redirect::to_fd ) {
       acts[nact++] = __dup2(spec.out.fd, 1);
-      out_dest = spec.out.fd;
     }
 
     if ( spec.merge_stderr ) {
-      acts[nact++] = __dup2(out_dest, 2);
+      acts[nact++] = __dup2(1, 2);
     } else if ( spec.err.kind == redirect::pipe ) {
-      int pr = micron::pipe2(err_pipe, posix::o_cloexec);
+      int pr = __pipe(err_pipe);
       if ( pr < 0 ) {
         close_all();
         return option<child, spawn_error>{ spawn_error{ micron::syscall_errno(pr), spawn_error::pipe } };
@@ -720,6 +832,7 @@ struct spawn_fn {
       return option<child, spawn_error>{ spawn_error{ rc, spawn_error::spawn } };
     }
 
+    close_saved();
     if ( in_pipe[0] >= 0 ) micron::close(in_pipe[0]);
     if ( out_pipe[1] >= 0 ) micron::close(out_pipe[1]);
     if ( err_pipe[1] >= 0 ) micron::close(err_pipe[1]);
@@ -735,8 +848,14 @@ inline auto
 wait_for()
 {
   return [](option<child, spawn_error> o) -> option<exit_status, spawn_error> {
-    if ( o.is_first() ) return option<exit_status, spawn_error>{ o.template cast<child>().wait() };
-    return option<exit_status, spawn_error>{ o.template cast<spawn_error>() };
+    if ( o.is_first() ) {
+      auto &c = o.template cast<child>();
+      // The pipeline consumes the handle. Drain any output pipes concurrently, discarding the bytes.
+      if ( c.stdout_fd() >= 0 || c.stderr_fd() >= 0 ) return option<exit_status, spawn_error>{ c.__communicate({}, false).status };
+      return option<exit_status, spawn_error>{ c.wait() };
+    }
+    if ( o.is_second() ) return option<exit_status, spawn_error>{ o.template cast<spawn_error>() };
+    return {};
   };
 }
 
@@ -746,7 +865,8 @@ communicate_with(micron::string input = {})
 {
   return [input = micron::move(input)](option<child, spawn_error> o) mutable -> option<comm_result, spawn_error> {
     if ( o.is_first() ) return option<comm_result, spawn_error>{ o.template cast<child>().communicate(input) };
-    return option<comm_result, spawn_error>{ o.template cast<spawn_error>() };
+    if ( o.is_second() ) return option<comm_result, spawn_error>{ o.template cast<spawn_error>() };
+    return {};
   };
 }
 
