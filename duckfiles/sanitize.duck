@@ -8,8 +8,10 @@ test tests/rigor/uniquepointer.cpp --clang -O1 --asan --ubsan --no-lto -i . -i s
 test tests/memory/mem_exhaustive_small.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
 test tests/rigor/sort_boundaries.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
 test tests/memory/mem_checked.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
+test tests/memory/mem_helpers.cpp --def MICRON_ALLOCATOR_STATS --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
 test tests/rigor/memory_boundaries.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
 test tests/rigor/pointer_ownership.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
 test tests/memory/mem_checked.cpp --gcc -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/gcc
+test tests/memory/mem_helpers.cpp --def MICRON_ALLOCATOR_STATS --gcc -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/gcc
 test tests/rigor/memory_boundaries.cpp --gcc -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/gcc
 test tests/rigor/pointer_ownership.cpp --gcc -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/gcc
