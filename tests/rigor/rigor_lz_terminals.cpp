@@ -660,6 +660,101 @@ main()
   }
   end_test_case();
 
+  test_case("empty exact zips, unknown length and owned right sides");
+  {
+    auto add = [](int x, int y) { return x + y; };
+    auto v = iota_vec(1, 5);
+    vec_i e;
+    require((e | lz::zip_with(v, add) | lz::count()), usize(0));
+    require((v | lz::zip_with(e, add) | lz::collect<vec_i>()).size(), usize(0));
+    require((v | lz::add_zip(e) | lz::count()), usize(0));
+    require((e | lz::add_zip(v) | lz::collect<vec_i>()).size(), usize(0));
+    auto temporary = v | lz::add_zip(iota_vec(2, 3));
+    require((temporary | lz::sum()), umax_t(15));
+    auto finite = [](int n) { return lz::counting(1) | lz::take_while([n](int x) { return x <= n; }); };
+    auto pairwise = finite(3) | lz::zip_with(finite(5), add) | lz::collect<vec_i>();
+    require(pairwise.size(), usize(3));
+    require(pairwise[2], 6);
+    require((finite(4) | lz::add_zip(finite(2)) | lz::count()), usize(2));
+    require((v | lz::step_by(~usize(0)) | lz::count()), usize(1));
+  }
+  end_test_case();
+
+  test_case("separators and projections materialize values returned by transforms");
+  {
+    auto v = iota_vec(1, 3);
+    auto got = v | lz::fmap([](int x) { return -x; }) | lz::intersperse(0) | lz::collect<vec_i>();
+    require(got.size(), usize(5));
+    require(got[0], -1);
+    require(got[1], 0);
+    require(got[4], -3);
+    require_true((v | lz::enumerate() | lz::keys() | lz::sum()) == umax_t(3));
+    require_true((v | lz::enumerate() | lz::values() | lz::sum()) == umax_t(6));
+    micron::vector<u8> bytes{ 1, 2 };
+    require_false(bytes | lz::elem(257));
+    require((bytes | lz::count_of(257)), usize(0));
+  }
+  end_test_case();
+
+  test_case("safe terminals make one pass and take(0) makes none");
+  {
+    int calls = 0;
+    vec_i v{ -5, -3, -1 };
+    auto flow = v | lz::filter([&](int) { ++calls; return true; });
+    require((flow | lz::take(0) | lz::collect<vec_i>()).size(), usize(0));
+    require(calls, 0);
+    require((flow | lz::safe_min()).cast<int>(), -5);
+    require(calls, 3);
+    require_true((flow | lz::safe_sum()).cast<umax_t>() == static_cast<umax_t>(-9));
+    require(calls, 6);
+    require_true((flow | lz::safe_mean()).cast<f64>() == -3.);
+    require(calls, 9);
+    require_true((v | lz::mean()) == -3.);
+    require_true((flow | lz::mean()) == -3.);
+    require(calls, 12);
+  }
+  end_test_case();
+
+  test_case("floating overflow handling does not replay a pull source");
+  {
+    vec_d values{ 1e308, 0., 0., 0., 1e308, 0., 0., 0. };
+    int calls = 0;
+    auto flow = values | lz::filter([&](f64) { ++calls; return true; });
+    const auto total = flow | lz::sum();
+    require(calls, 8);
+    if constexpr ( sizeof(f128) > sizeof(f64) ) require_true(total == f128(1e308) * 2);
+    calls = 0;
+    auto exact = values | lz::fmap([&](f64 x) { ++calls; return x; });
+    const auto mean = exact | lz::safe_mean();
+    require(calls, 8);
+    require(__builtin_bit_cast(u64, mean.cast<f64>()), __builtin_bit_cast(u64, 2.5e307));
+  }
+  end_test_case();
+
+  test_case("minimum signed negation follows the same modular rule as micron math");
+  {
+    constexpr int low = -2147483647 - 1;
+    vec_i a{ low, -1, 0, 2 };
+    auto negated = a | lz::negate() | lz::collect<vec_i>();
+    auto magnitudes = a | lz::abs() | lz::collect<vec_i>();
+    require(negated[0], low);
+    require(magnitudes[0], low);
+    require(micron::fp::negate(a)[0], low);
+    require(micron::fp::abs(a)[0], low);
+  }
+  end_test_case();
+
+  test_case("eager products widen before multiplication and iterate ends with its last output");
+  {
+    vec_i a{ 100000, 2, 3 }, b{ 100000, 5 };
+    require_true(micron::fp::inner_product(a, b, i64(0)) == 10000000010LL);
+    int calls = 0;
+    auto seq = micron::fp::iterate<vec_i>(4, [&](int x) { ++calls; return x + 1; }, 10);
+    require(seq[3], 13);
+    require(calls, 3);
+  }
+  end_test_case();
+
   sb::print("=== LZ TERMINALS RIGOR SUITE PASSED ===");
   return 1;
 }

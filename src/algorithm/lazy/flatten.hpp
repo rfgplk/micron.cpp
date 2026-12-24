@@ -376,10 +376,18 @@ template<typename W> struct __concat_fn {
 
   template<typename R>
   constexpr auto
-  operator()(R &&__r) const
+  operator()(R &&__r) const &
   {
     auto __v = __as_view(micron::forward<R>(__r));
     return concat_view<micron::remove_cvref_t<decltype(__v)>, W>{ micron::move(__v), __w };
+  }
+
+  template<typename R>
+  constexpr auto
+  operator()(R &&__r) &&
+  {
+    auto __v = __as_view(micron::forward<R>(__r));
+    return concat_view<micron::remove_cvref_t<decltype(__v)>, W>{ micron::move(__v), micron::move(__w) };
   }
 };
 

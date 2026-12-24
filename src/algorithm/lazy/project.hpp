@@ -27,7 +27,10 @@ struct __key_of {
   constexpr decltype(auto)
   operator()(P &&__p) const
   {
-    return __first_of(micron::forward<P>(__p));
+    if constexpr ( micron::is_lvalue_reference_v<P> )
+      return __first_of(__p);
+    else
+      return auto(__first_of(micron::forward<P>(__p)));
   }
 };
 
@@ -36,7 +39,10 @@ struct __value_of {
   constexpr decltype(auto)
   operator()(P &&__p) const
   {
-    return __second_of(micron::forward<P>(__p));
+    if constexpr ( micron::is_lvalue_reference_v<P> )
+      return __second_of(__p);
+    else
+      return auto(__second_of(micron::forward<P>(__p)));
   }
 };
 

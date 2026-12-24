@@ -107,7 +107,7 @@ public:
   __size_exact() const
   {
     const usize __s = static_cast<usize>(micron::ranges::size(__base));
-    return (__s + __n - 1u) / __n;
+    return __s ? 1 + (__s - 1) / __n : 0;
   }
 
   constexpr usize
@@ -166,6 +166,7 @@ template<typename Out> struct __chunk_into_fn {
     if ( __n == 0 ) return __out;
 
     auto __v = __as_view(micron::forward<R>(__r));
+    static_assert(kind_of<decltype(__v)> != size_kind::endless, "micron::lz::chunk_into: this pipeline never terminates");
     Inner __cur;
     usize __k = 0;
     __impl::__each(__v, [&](auto &&__x) {

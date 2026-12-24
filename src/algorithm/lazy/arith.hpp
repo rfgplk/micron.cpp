@@ -83,7 +83,7 @@ struct __negate_one {
   constexpr T
   operator()(const T &__x) const
   {
-    return -__x;
+    return micron::__impl::__algo_negate(__x);
   }
 };
 
@@ -92,7 +92,7 @@ struct __abs_one {
   constexpr T
   operator()(const T &__x) const
   {
-    return __x < T{} ? static_cast<T>(-__x) : __x;
+    return __x < T{} ? micron::__impl::__algo_negate(__x) : __x;
   }
 };
 
@@ -249,6 +249,7 @@ template<typename C, typename Y> struct __safe_divide_fn {
     if ( __y == Y{} ) return O{ fp::division_by_zero_error{} };
 
     auto __v = __as_view(micron::forward<R>(__r));
+    static_assert(kind_of<decltype(__v)> != size_kind::endless, "micron::lz::safe_divide: this pipeline never terminates");
     C __out;
     if constexpr ( requires(C &__c, usize __n) { __c.reserve(__n); } ) {
       const usize __hint = static_cast<usize>(micron::ranges::reserve_hint(__v));
@@ -283,8 +284,7 @@ public:
   using value_type = micron::remove_cvref_t<
       micron::invoke_result_t<const F &, micron::ranges::range_reference_t<V>, micron::ranges::range_reference_t<W>>>;
 
-  static constexpr size_kind __kind
-      = (kind_of<V> == size_kind::exact && kind_of<W> == size_kind::exact) ? size_kind::exact : size_kind::bounded;
+  static constexpr size_kind __kind = __impl::__zip_kind<V, W>;
   static constexpr usize __static_size = no_static_size;
   static constexpr bool __is_materializing = false;
 
@@ -373,11 +373,7 @@ public:
   constexpr usize
   reserve_hint() const
   {
-    const usize __na = static_cast<usize>(micron::ranges::reserve_hint(__a));
-    const usize __nb = static_cast<usize>(micron::ranges::reserve_hint(__b));
-    if ( __na == 0 ) return __nb;
-    if ( __nb == 0 ) return __na;
-    return __na < __nb ? __na : __nb;
+    return __impl::__zip_bound(__a, __b);
   }
 };
 
@@ -428,10 +424,18 @@ template<typename W, typename F> struct __zip_arith_fn {
 
   template<typename R>
   constexpr auto
-  operator()(R &&__r) const
+  operator()(R &&__r) const &
   {
     auto __v = __as_view(micron::forward<R>(__r));
     return zip_arith_view<micron::remove_cvref_t<decltype(__v)>, W, F>{ micron::move(__v), __w, __f };
+  }
+
+  template<typename R>
+  constexpr auto
+  operator()(R &&__r) &&
+  {
+    auto __v = __as_view(micron::forward<R>(__r));
+    return zip_arith_view<micron::remove_cvref_t<decltype(__v)>, W, F>{ micron::move(__v), micron::move(__w), micron::move(__f) };
   }
 };
 
@@ -478,6 +482,7 @@ template<typename C, typename W> struct __safe_divide_zip_fn {
     using E = typename C::value_type;
 
     auto __v = __as_view(micron::forward<R>(__r));
+    static_assert(__impl::__zip_kind<decltype(__v), W> != size_kind::endless, "micron::lz: both zip operands are endless");
     C __out;
     if constexpr ( requires(C &__c, usize __n) { __c.reserve(__n); } ) {
       const usize __hint = static_cast<usize>(micron::ranges::reserve_hint(__v));
@@ -489,8 +494,9 @@ template<typename C, typename W> struct __safe_divide_zip_fn {
     auto __ib = micron::ranges::begin(__w);
     const auto __eb = micron::ranges::end(__w);
     for ( ; !(__ia == __ea) && !(__ib == __eb); ++__ia, ++__ib ) {
-      if ( *__ib == micron::ranges::range_value_t<W>{} ) return O{ fp::division_by_zero_error{} };
-      __out.push_back(static_cast<E>(*__ia / *__ib));
+      auto &&denominator = *__ib;
+      if ( denominator == micron::ranges::range_value_t<W>{} ) return O{ fp::division_by_zero_error{} };
+      __out.push_back(static_cast<E>(*__ia / denominator));
     }
     return O{ micron::move(__out) };
   }

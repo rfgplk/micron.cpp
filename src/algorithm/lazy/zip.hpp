@@ -35,10 +35,7 @@ public:
   using __fnref = micron::invoke_result_t<const F &, micron::ranges::range_reference_t<V>, micron::ranges::range_reference_t<W>>;
   using value_type = micron::remove_cvref_t<__fnref>;
 
-  static constexpr size_kind __kind
-      = (kind_of<V> == size_kind::exact && kind_of<W> == size_kind::exact)
-            ? size_kind::exact
-            : ((kind_of<V> == size_kind::endless && kind_of<W> == size_kind::endless) ? size_kind::endless : size_kind::bounded);
+  static constexpr size_kind __kind = __impl::__zip_kind<V, W>;
   static constexpr usize __static_size = no_static_size;
   static constexpr bool __is_materializing = false;
 
@@ -126,11 +123,7 @@ public:
   constexpr usize
   reserve_hint() const
   {
-    const usize __na = static_cast<usize>(micron::ranges::reserve_hint(__a));
-    const usize __nb = static_cast<usize>(micron::ranges::reserve_hint(__b));
-    if ( __na == 0 ) return __nb;
-    if ( __nb == 0 ) return __na;
-    return __na < __nb ? __na : __nb;
+    return __impl::__zip_bound(__a, __b);
   }
 };
 
@@ -140,10 +133,18 @@ template<typename W, typename F> struct __zip_with_fn {
 
   template<typename R>
   constexpr auto
-  operator()(R &&__r) const
+  operator()(R &&__r) const &
   {
     auto __v = __as_view(micron::forward<R>(__r));
     return zip_with_view<micron::remove_cvref_t<decltype(__v)>, W, F>{ micron::move(__v), __w, __f };
+  }
+
+  template<typename R>
+  constexpr auto
+  operator()(R &&__r) &&
+  {
+    auto __v = __as_view(micron::forward<R>(__r));
+    return zip_with_view<micron::remove_cvref_t<decltype(__v)>, W, F>{ micron::move(__v), micron::move(__w), micron::move(__f) };
   }
 };
 
@@ -194,6 +195,7 @@ template<typename C, typename W, typename F> struct __zip_strict_fn {
     using O = micron::option<C, fp::bad_zip_error>;
     auto __v = __as_view(micron::forward<R>(__r));
 
+    static_assert(__impl::__zip_kind<decltype(__v), W> != size_kind::endless, "micron::lz: both zip operands are endless");
     C __out;
     if constexpr ( requires(C &__c, usize __n) { __c.reserve(__n); } ) {
       const usize __hint = static_cast<usize>(micron::ranges::reserve_hint(__v));

@@ -46,17 +46,16 @@ public:
 
   public:
     using value_type = __T;
-    using reference = const __T &;
+    using reference = micron::conditional_t<micron::is_lvalue_reference_v<micron::ranges::range_reference_t<V>>, const __T &, __T>;
     using difference_type = micron::iter_diff_t<__ui>;
 
     constexpr iterator() = default;
 
     constexpr iterator(__ui __ii, __us __ee, const __T *__s) : __i(__ii), __e(__ee), __sp(__s) { __live = !(__i == __e); }
 
-    constexpr const __T &
+    constexpr reference
     operator*() const
     {
-
       return __on_sep ? *__sp : *__i;
     }
 
@@ -257,7 +256,7 @@ public:
   reserve_hint() const
   {
     const usize __u = static_cast<usize>(micron::ranges::reserve_hint(__base));
-    return (__u + __n - 1u) / __n;
+    return __u ? 1 + (__u - 1) / __n : 0;
   }
 };
 
