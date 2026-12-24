@@ -1361,13 +1361,21 @@ template<typename T> struct __is_tuple_like: public __is_tuple_like_impl<__remov
 };
 
 template<typename T>
-
 inline _Require<__not_<__is_tuple_like<T>>, is_move_constructible<T>, is_move_assignable<T>>
-swap(T &, T &) noexcept(__and_<is_nothrow_move_constructible<T>, is_nothrow_move_assignable<T>>::value);
+swap(T &a, T &b) noexcept(__and_<is_nothrow_move_constructible<T>, is_nothrow_move_assignable<T>>::value)
+{
+  if ( __builtin_addressof(a) == __builtin_addressof(b) ) return;
+  T tmp(static_cast<T &&>(a));
+  a = static_cast<T &&>(b);
+  b = static_cast<T &&>(tmp);
+}
 
 template<typename T, __tt_size_t _Nm>
-
-inline __enable_if_t<__is_swappable<T>::value> swap(T (&__a)[_Nm], T (&__b)[_Nm]) noexcept(__is_nothrow_swappable<T>::value);
+inline __enable_if_t<__is_swappable<T>::value>
+swap(T (&a)[_Nm], T (&b)[_Nm]) noexcept(__is_nothrow_swappable<T>::value)
+{
+  for ( __tt_size_t i = 0; i < _Nm; ++i ) swap(a[i], b[i]);
+}
 
 namespace __impl
 {
