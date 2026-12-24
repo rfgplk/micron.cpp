@@ -27,11 +27,12 @@ namespace __impl
 inline bool
 __which_join(char *out, usize cap, const char *dir, usize dlen, const char *cmd, usize clen, usize &joined) noexcept
 {
-  // dir + '/' + cmd + '\0'
-  if ( dlen + 1 + clen + 1 > cap ) return false;
+  if ( dlen >= cap ) return false;
+  const bool separator = dlen == 0 || dir[dlen - 1] != '/';
+  if ( clen >= cap - dlen - separator ) return false;
   for ( usize i = 0; i < dlen; ++i ) out[i] = dir[i];
   usize n = dlen;
-  if ( n == 0 || out[n - 1] != '/' ) out[n++] = '/';
+  if ( separator ) out[n++] = '/';
   for ( usize i = 0; i < clen; ++i ) out[n + i] = cmd[i];
   out[n + clen] = 0;
   joined = n + clen;
@@ -52,7 +53,7 @@ which_into(const char *cmd, char *out, usize cap) noexcept
 
   if ( slash ) {
     if ( clen + 1 > cap ) return -error::name_too_long;
-    if ( !micron::posix::is_executable(cmd) ) return -error::no_entry;
+    if ( !micron::posix::is_executable(cmd) || !micron::posix::is_regular_node(cmd) ) return -error::no_entry;
     for ( usize i = 0; i <= clen; ++i ) out[i] = cmd[i];
     return static_cast<max_t>(clen);
   }
@@ -69,7 +70,7 @@ which_into(const char *cmd, char *out, usize cap) noexcept
     if ( dlen != 0 && p[0] == '/' ) {
       usize joined = 0;
       if ( __impl::__which_join(out, cap, p, dlen, cmd, clen, joined) ) {
-        if ( micron::posix::is_executable(out) ) return static_cast<max_t>(joined);
+        if ( micron::posix::is_executable(out) && micron::posix::is_regular_node(out) ) return static_cast<max_t>(joined);
       } else {
         too_long = true;
       }

@@ -64,7 +64,8 @@ constexpr u64 cap_all_mask = (u64(1) << static_cast<u32>(cap::__count)) - 1u;
 constexpr u64
 cap_bit(cap c) noexcept
 {
-  return u64(1) << static_cast<u32>(c);
+  const auto i = static_cast<u32>(c);
+  return i < static_cast<u32>(cap::__count) ? u64(1) << i : 0;
 }
 
 template<typename T>
@@ -290,10 +291,8 @@ has_cap(cap c)
   posix::capget_pid(0, data);
   u64 eff, prm, inh;
   posix::data_to_caps(data, eff, prm, inh);
-  if constexpr ( Effective ) return (eff & cap_bit(c)) != 0;
-  if constexpr ( Permitted ) return (prm & cap_bit(c)) != 0;
-  if constexpr ( Inheritable ) return (inh & cap_bit(c)) != 0;
-  return false;
+  const u64 mask = (Effective ? eff : 0) | (Permitted ? prm : 0) | (Inheritable ? inh : 0);
+  return (mask & cap_bit(c)) != 0;
 }
 
 inline int

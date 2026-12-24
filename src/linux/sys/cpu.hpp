@@ -8,6 +8,7 @@
 
 // NOTE: __syscall_ulong_type comes from bits-types.hpp through types.hpp
 #include "../../types.hpp"
+#include "../../syscall.hpp"
 
 // WARNING: nasty workaround, but we need this here since the attr setting functions in pthread need cpu_set_t in global
 // ns and we'll run into conflicting declarations with bits/cpu-set otherwise
@@ -38,8 +39,8 @@ inline int
 getcpu(void)
 {
   int cpu = 0;
-  micron::syscall(SYS_getcpu, &cpu, nullptr, nullptr);
-  return cpu;
+  const long r = micron::syscall(SYS_getcpu, &cpu, nullptr, nullptr);
+  return r < 0 ? static_cast<int>(r) : cpu;
 }
 
 constexpr static const int cpu_setsize = 1024;
@@ -48,7 +49,7 @@ constexpr static const int __ncpubits = sizeof(__syscall_ulong_type) * 8;
 constexpr usize
 cpu_bits_size(usize count)
 {
-  return ((count + __ncpubits - 1) / __ncpubits) * sizeof(__syscall_ulong_type);
+  return (count / __ncpubits + (count % __ncpubits != 0)) * sizeof(__syscall_ulong_type);
 }
 
 template<usize N> struct __cpu_set_t {
@@ -61,21 +62,21 @@ template<usize N> struct __cpu_set_t {
   constexpr void
   cpu_set(usize cpu)
   {
-    if ( cpu / __ncpubits >= __bits.size() ) return;      // bound: __bits[] is unchecked
+    if ( cpu >= N ) return;      // bound: __bits[] is unchecked
     __bits[cpu / __ncpubits] |= 1UL << (cpu % __ncpubits);
   }
 
   constexpr void
   cpu_clr(usize cpu)
   {
-    if ( cpu / __ncpubits >= __bits.size() ) return;
+    if ( cpu >= N ) return;
     __bits[cpu / __ncpubits] &= ~(1UL << (cpu % __ncpubits));
   }
 
   constexpr bool
   cpu_isset(usize cpu) const
   {
-    if ( cpu / __ncpubits >= __bits.size() ) return false;
+    if ( cpu >= N ) return false;
     return (__bits[cpu / __ncpubits] & (1UL << (cpu % __ncpubits))) != 0;
   }
 

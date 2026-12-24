@@ -102,9 +102,9 @@ parse_i64(const char *&itr, const char *end)
   while ( itr < end && (*itr == ' ' || *itr == '\t' || *itr == '\n') ) ++itr;
   bool neg = (itr < end && *itr == '-');
   if ( neg ) ++itr;
-  i64 v = 0;
+  u64 v = 0;
   while ( itr < end && *itr >= '0' && *itr <= '9' ) v = v * 10 + (*itr++ - '0');
-  return neg ? -v : v;
+  return static_cast<i64>(neg ? u64{ 0 } - v : v);
 }
 
 inline u64
@@ -153,6 +153,7 @@ parse_status_line(proc_status_t &s, const char *ls, const char *le)
   if ( !colon ) return;
   usize klen = static_cast<usize>(colon - ls);
   const char *val = colon + 1;
+  if ( val < le && *val == '\t' ) ++val;
 
 #define KIS(k) (klen == sizeof(k) - 1 && micron::memcmp<byte>(ls, k, klen) == 0)
 
@@ -359,12 +360,13 @@ read_proc_stat(pid_t pid = 0)
 
   // comm is inside parentheses; find them from both ends to handle embedded ')'
   while ( p < end && *p != '(' ) ++p;
+  if ( p == end ) return s;
   const char *cn_s = ++p;
-  while ( p < end && *p != ')' ) ++p;      // last ')' found via reverse search is safer
-  // find the last ')' from end
+  if ( p == end ) return s;
   {
     const char *rp = end - 1;
     while ( rp > cn_s && *rp != ')' ) --rp;
+    if ( *rp != ')' ) return s;
     usize cn = static_cast<usize>(rp - cn_s);
     if ( cn >= 255 ) cn = 255;
     micron::memcpy(s.comm, cn_s, cn);
@@ -418,7 +420,7 @@ read_proc_status(pid_t pid = 0)
     const char *le = __impl::find_ch(p, end, '\n');
     if ( !le ) le = end;
     __impl::parse_status_line(s, p, le);
-    p = le + 1;
+    p = le == end ? end : le + 1;
   }
   return s;
 }
@@ -444,7 +446,7 @@ inline int
 set_soft_limit(pid_t pid, rlim_t soft)
 {
   posix::rlimit64_t rl{};
-  posix::get_process_limits(pid, static_cast<rlim_t>(L), rl);
+  if ( auto r = posix::get_process_limits(pid, static_cast<rlim_t>(L), rl); r < 0 ) return static_cast<int>(r);
   rl.rlim_cur = soft;
   return static_cast<int>(posix::set_process_limits(pid, static_cast<rlim_t>(L), rl));
 }
@@ -454,7 +456,7 @@ inline int
 set_hard_limit(pid_t pid, rlim_t hard)
 {
   posix::rlimit64_t rl{};
-  posix::get_process_limits(pid, static_cast<rlim_t>(L), rl);
+  if ( auto r = posix::get_process_limits(pid, static_cast<rlim_t>(L), rl); r < 0 ) return static_cast<int>(r);
   rl.rlim_max = hard;
   return static_cast<int>(posix::set_process_limits(pid, static_cast<rlim_t>(L), rl));
 }
@@ -473,12 +475,12 @@ apply_limits(pid_t pid, const posix::limits_t &lims)
 
 constexpr long user_hz = 100;
 
+namespace __impl
+{
 inline posix::rusage_t
-get_rusage_proc(pid_t pid)
+__proc_usage(const proc_stat_t &st, const proc_status_t &sts)
 {
   posix::rusage_t r{};
-  proc_stat_t st = read_proc_stat(pid);
-  proc_status_t sts = read_proc_status(pid);
 
   r.ru_utime.tv_sec = static_cast<long>(st.utime / user_hz);
   r.ru_utime.tv_usec = static_cast<long>((st.utime % user_hz) * (1000000 / user_hz));
@@ -492,17 +494,25 @@ get_rusage_proc(pid_t pid)
   return r;
 }
 
+};      // namespace __impl
+
+inline posix::rusage_t
+get_rusage_proc(pid_t pid)
+{
+  return __impl::__proc_usage(read_proc_stat(pid), read_proc_status(pid));
+}
+
 inline proc_resource_t
 get_process_resources(pid_t pid)
 {
-  proc_resource_t res;
+  if ( pid < 0 ) pid = 0;
+  proc_resource_t res{ {}, {}, {}, posix::limits_t(pid) };
   res.stat = read_proc_stat(pid);
   res.status = read_proc_status(pid);
-  res.limits = posix::limits_t(pid);
   if ( pid == 0 || pid == posix::getpid() )
     posix::getrusage(posix::rusage_self, res.usage);
   else
-    res.usage = get_rusage_proc(pid);
+    res.usage = __impl::__proc_usage(res.stat, res.status);
   return res;
 }
 

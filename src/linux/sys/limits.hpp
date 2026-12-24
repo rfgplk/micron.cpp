@@ -95,38 +95,31 @@ struct rlimit64_t {
   u64 rlim_max;
 };
 
+// Micron's rlim_t is 64-bit even where the legacy syscalls take two 32-bit longs.
+static_assert(sizeof(rlimit_t) == sizeof(rlimit64_t));
+
 inline auto
 getrlimit(limits lm, rlimit_t &rl)
 {
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
-  return micron::syscall(SYS_getrlimit, static_cast<i32>(lm), &rl);
-#elif defined(__micron_arch_arm32) || defined(__micron_arch_x86)
-  // NOTE: 32-bit (arm32 / i386): getrlimit is the legacy variant, use ugetrlimit
-  return micron::syscall(SYS_ugetrlimit, static_cast<i32>(lm), &rl);
-#endif
+  return micron::syscall(SYS_prlimit64, 0, static_cast<i32>(lm), nullptr, &rl);
 }
 
 inline auto
 setrlimit(limits lm, rlimit_t &rl)
 {
-  return micron::syscall(SYS_setrlimit, static_cast<i32>(lm), &rl);
+  return micron::syscall(SYS_prlimit64, 0, static_cast<i32>(lm), &rl, nullptr);
 }
 
 inline auto
 get_limits(limits lm, rlimit_t &rl)
 {
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
-  return micron::syscall(SYS_getrlimit, static_cast<i32>(lm), &rl);
-#elif defined(__micron_arch_arm32) || defined(__micron_arch_x86)
-  // NOTE: 32-bit (arm32 / i386): getrlimit is the legacy variant, use ugetrlimit
-  return micron::syscall(SYS_ugetrlimit, static_cast<i32>(lm), &rl);
-#endif
+  return getrlimit(lm, rl);
 }
 
 inline auto
 set_limits(limits lm, rlimit_t &rl)
 {
-  return micron::syscall(SYS_setrlimit, static_cast<i32>(lm), &rl);
+  return setrlimit(lm, rl);
 }
 
 inline auto
@@ -188,6 +181,7 @@ struct limits_t {
   limits_t &
   operator=(const limits_t &o)
   {
+    if ( this == &o ) return *this;
     micron::voidcpy(lim, o.lim, sizeof(rlimit64_t) * rlimit_nlimits);
     return *this;
   }
@@ -195,6 +189,7 @@ struct limits_t {
   limits_t &
   operator=(limits_t &&o)
   {
+    if ( this == &o ) return *this;
     micron::voidcpy(lim, o.lim, sizeof(rlimit64_t) * rlimit_nlimits);
     micron::memset(o.lim, 0x0, sizeof(rlimit64_t) * rlimit_nlimits);
     return *this;
