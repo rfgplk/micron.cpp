@@ -28,6 +28,8 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `core`, `io`, `pointers` | Linux, threading, file I/O, allocation and ownership checks. |
 | `linux`, `process`, `process_cross` | Linux files, polling, procfs, process management, signals and timers. The process fixtures use the host shell and core utilities. |
 | `threads`, `thread_stacks`, `thread_stacks_cross` | Worker lifecycle, launch failures, TLS isolation and destruction, stack pressure and reuse on all four targets. |
+| `sync` | All 18 original synchronization suites in hosted and freestanding builds. Tests that assert exceptions use `-ke`. |
+| `thread_sync`, `thread_sync_cross` | Worker cancellation, arena shutdown, publication, waits and lifetime regressions. Native runs include ASan/UBSan and TSan. The cross suite runs i386 and both ARM targets with both thread backends. |
 | `algorithms`, `algorithm_cross`, `lz`, `fuzz_algo` | Eager and lazy ranges, sorting, selection and seeded comparisons against oracles. |
 | `fuzz` | Fixed-seed cases from `tests/fuzz/`. The aggregate generator needs GCC with C++26 reflection. |
 | `maps`, `vectors`, `strings`, `queues`, `hash` | Container and hashing suites. |
@@ -37,6 +39,7 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `simd_intrinsics` | Compile the SIMD umbrella and packet operations with GCC and Clang on all four targets. Use `scripts/check_simd_intrinsics.sh --arch i386` for one target. |
 | `simd_matrix`, `simd_regressions` | GCC and Clang packet, scan and boundary checks. AVX-512 rows build without running. |
 | `simd_bench` | Build native amd64 and i386 counter runs plus ARM CPU-time runs. |
+| `simd_focus` | Run protected-page, ASCII and quake tests across four targets. Build focused comparisons for long, short, unaligned and early-exit inputs. |
 | `sanitize` | Hosted Clang and GCC AddressSanitizer and UndefinedBehaviorSanitizer runs. |
 | `tls` | CRT and worker TLS, static PIE, descriptor reuse, attachment lifetime and clone stack checks. |
 | `freestanding`, `cross` | Linux entry shapes and TLS, including GCC and Clang on amd64, i386, ARMv7-A and AArch64. |
@@ -51,6 +54,12 @@ For a longer TLS run, append `--def MICRON_STACK_ROUNDS=32` to an individual
 supported stack size from 64 KiB to 4 MiB. On hosted AArch64 the suite checks that the
 GNU pthread backend rejects stacks below its minimum and releases the mapping.
 
+The concurrency matrix uses the local CRT for both freestanding modes. A failed
+`status_thread::start` with `-error::op_not_supported` is the hosted contract. Hosted
+worker tests use the pthread-backed owners. The queued inlet stress suite retains its
+progress watchdog and allows 1,200 seconds overall on oversubscribed hosts. Cancellation
+tests use a raw per-thread exit. See [the TSan limitation](../ISSUES.md#worker-lifecycle).
+
 For SIMD hardware counters, run the following after building `simd_bench.duck`.
 
 ```sh
@@ -62,6 +71,18 @@ The `MICRON_SIMD_BENCH_STAT` build disables nested counters. The ordinary build 
 per-workload counts per 1,000 calls. The [SIMD results](../benches/results/simd_baseline.json)
 and [i386 results](../benches/results/simd_i386.json) report per-call values. ARM
 timings measure host CPU time under QEMU. Use real ARM hardware for deployment estimates.
+
+For [focused before and after results](../benches/results/simd_focus.json), build
+`duckfiles/simd_focus.duck` and run each binary pinned to the same CPU. The normal
+build measures cycles per 1,000 calls internally. The stat build runs the same cases
+without opening nested events. The ASCII round trip counts two passes as one call.
+
+```sh
+taskset -c 11 bin/benches/simd_focus/gcc/simd_bench
+taskset -c 11 perf stat -r 5 -e cycles:u,instructions:u,branches:u,branch-misses:u bin/benches/simd_focus/stat/simd_bench
+taskset -c 11 qemu-arm-static bin/benches/simd_focus/arm32/simd_bench
+taskset -c 11 qemu-aarch64-static bin/benches/simd_focus/arm64/simd_bench
+```
 
 For a native loader comparison, run `bash tests/build/hosted_tls.sh`. This fixture creates two
 shared libraries with distinct ELF load addresses and checks TLS isolation and unmapping. It

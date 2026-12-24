@@ -31,7 +31,10 @@ namespace s = micron::simd;
 
 constexpr usize N = 4096;
 alignas(64) u8 src[N + 128], dst[N + 128], match[N + 128], key[128];
-alignas(64) u32 values[N], staging[N], levels[N];
+alignas(64) u32 values[N], levels[N];
+#if !defined(MICRON_SIMD_BENCH_FOCUS)
+alignas(64) u32 staging[N];
+#endif
 alignas(64) float floats[N];
 volatile usize length = N;
 
@@ -126,6 +129,44 @@ sample(const char *name, usize n, usize reps, void (*run)(usize))
 #define SCAN(NAME, ...) MEASURE(#NAME, N, 1024, consume(s::NAME(__VA_ARGS__)))
 #define UPDATE(NAME, ...) MEASURE(#NAME, N, 1024, s::NAME(__VA_ARGS__))
 
+#if defined(MICRON_SIMD_BENCH_FOCUS)
+void
+focus()
+{
+  // Exercise the long scan, the default heap ratio, and a scan needing every product bit.
+  alignas(64) static u32 heap[32], wide[N];
+  for ( usize i = 0; i < 32; ++i ) heap[i] = (1u << 24) >> i;
+  for ( usize i = 0; i < N; ++i ) wide[i] = 0xffffffffu - i;
+  SCAN(first_quake_violation, levels, n, 3, 2);
+  MEASURE("quake.wide", N, 1024, consume(s::first_quake_violation(wide, n, 0xfffffff1u, 0xfffffff0u)));
+  for ( usize i = 0; i < N; ++i ) wide[i] = 1000 + (i * 37) % 410;
+  MEASURE("quake.irregular", N, 1024, consume(s::first_quake_violation(wide, n, 3, 2)));
+  MEASURE("quake.heap", 32, 32768, consume(s::first_quake_violation(heap, 32, 3, 4)));
+  MEASURE("quake.first", 32, 32768, consume(s::first_quake_violation(levels, 32, 3, 4)));
+
+  UPDATE(to_lower_elem, dst, n);
+  UPDATE(to_upper_elem, dst, n);
+  for ( usize i = 0; i < N; ++i ) dst[i] = static_cast<u8>(i);
+  // One repetition includes both passes. Each changes the ASCII letters.
+  MEASURE("ascii.roundtrip", N, 1024, s::to_lower_elem(dst, n); s::to_upper_elem(dst, n));
+  MEASURE("ascii.short", 31, 32768, s::to_lower_elem(dst + 65, 31); s::to_upper_elem(dst + 65, 31));
+
+#if defined(__micron_x86_sse2)
+  SCAN(memcmp256, src, match, n);
+  SCAN(amemcmp256, src, match, n);
+  match[N - 1] = 'A';
+  MEASURE("memcmp256.equal", N, 1024, consume(s::memcmp256(src, match, n)));
+  match[N - 1] = 'B';
+  MEASURE("memcmp256.early", N, 32768, consume(s::memcmp256(src, dst, n)));
+  MEASURE("memcmp256.unaligned", N - 3, 1024, consume(s::memcmp256(src + 1, match + 3, n - 3)));
+  MEASURE("memcmp256.short", 63, 32768, consume(s::memcmp256(src + 1, match + 2, 63)));
+  UPDATE(memset256, dst + 3, 29, n);
+  UPDATE(amemset256, dst, 29, n);
+  MEASURE("memset256.short", 63, 32768, s::memset256(dst + 3, 29, 63));
+  MEASURE("memset256.tail", 257, 8192, s::memset256(dst + 3, 29, 257));
+#endif
+}
+#else
 void
 sequences()
 {
@@ -531,6 +572,7 @@ packets()
   FUSED(fmas);
 }
 #endif
+#endif      // MICRON_SIMD_BENCH_FOCUS
 }      // namespace
 
 int
@@ -549,11 +591,15 @@ main()
 #elif !defined(MICRON_SIMD_BENCH_STAT)
   micron::io::println("routine,units,cycles_per_1000_calls,instructions_per_1000_calls,branches_per_1000_calls,misses_per_1000_calls");
 #endif
+#if defined(MICRON_SIMD_BENCH_FOCUS)
+  focus();
+#else
   sequences();
   memory();
 #if !defined(MICRON_SIMD_BENCH_COMMON)
   for ( usize i = 0; i < 8; ++i ) floats[i] = static_cast<float>(i + 1) * 0.125f;
   packets();
+#endif
 #endif
   return 0;
 }
