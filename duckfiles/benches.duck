@@ -1,5 +1,6 @@
 # Build only. Pin each executable to one CPU when collecting counters.
 build benches/algorithm_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
+build benches/algorithm_ranges_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
 build benches/lazy_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
 build benches/sort_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
 build benches/sort_keys.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -o bin/benches

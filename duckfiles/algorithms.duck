@@ -9,6 +9,7 @@ test tests/rigor/rigor_algo_fp_data.cpp -O2 --no-lto -i . -i src -i tests --time
 test tests/rigor/rigor_algo_fp_filter.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
 test tests/rigor/rigor_algo_math.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
 test tests/rigor/rigor_algo_memory.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_ordered.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
 test tests/rigor/rigor_algo_search.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
 test tests/rigor/rigor_lz_buffered.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
 test tests/rigor/rigor_lz_laziness.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms

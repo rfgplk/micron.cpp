@@ -4,6 +4,11 @@ test tests/build/sanitizer_env.cpp --gcc -O1 --asan --ubsan --no-lto -i . -i src
 test tests/rigor/simd_bitwise.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
 test tests/rigor/simd_find_lanes.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
 test tests/rigor/rigor_algo_search.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
+test tests/rigor/rigor_algo_ordered.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
+test tests/rigor/rigor_lz_terminals.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
+test tests/rigor/process_runtime.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
+test tests/rigor/process_syscalls.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
+test tests/rigor/simd_algorithms.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
 test tests/rigor/rigor_algo_memory.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
 test tests/rigor/allocator_edge_cases.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
 test tests/rigor/uniquepointer.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 600 -o bin/sanitize
