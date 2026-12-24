@@ -33,7 +33,12 @@ public:
   free_pointer(void *raw_ptr) : internal_pointer(reinterpret_cast<Type *>(raw_ptr)) { };
   template<class... Args>
   free_pointer(Args &&...args)
-      : internal_pointer(__alloc::__impl_alloc(forward<Args>(args)...)) { };      // internal_pointer(new Type(args...)){};
+  {
+    if constexpr ( sizeof...(Args) == 1 && (micron::is_same_v<micron::remove_cvref_t<Args>, free_pointer> && ...) )
+      internal_pointer = (args.internal_pointer, ...);
+    else
+      internal_pointer = __alloc::__impl_alloc(micron::forward<Args>(args)...);
+  }
 
   free_pointer(free_pointer &&p) : internal_pointer(p.internal_pointer) { p.internal_pointer = nullptr; };
 
@@ -176,8 +181,12 @@ public:
   free_pointer(void *raw_ptr) : internal_pointer(reinterpret_cast<Type *>(raw_ptr)) { };
   template<class... Args>
   free_pointer(Args &&...args)
-      : internal_pointer(__alloc::__impl_alloc(forward<Args>(args)...)) {
-        };      // internal_pointer(new Type[sizeof...(args)]{ args... }){};
+  {
+    if constexpr ( sizeof...(Args) == 1 && (micron::is_same_v<micron::remove_cvref_t<Args>, free_pointer> && ...) )
+      internal_pointer = (args.internal_pointer, ...);
+    else
+      internal_pointer = __alloc::__impl_alloc(micron::forward<Args>(args)...);
+  }
 
   free_pointer(free_pointer &&p) : internal_pointer(p.internal_pointer) { p.internal_pointer = nullptr; };
 

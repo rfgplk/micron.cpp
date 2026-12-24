@@ -17,6 +17,36 @@
 namespace micron
 {
 
+namespace __impl_compare
+{
+template<typename T>
+constexpr long
+bytes(const T *a, const T *b, usize count) noexcept
+{
+  if ( !count ) return 0;
+  if consteval {
+    if constexpr ( micron::is_trivially_copyable_v<T> ) {
+      for ( usize i = 0; i < count; ++i ) {
+        const auto lhs = __builtin_bit_cast(__ct_memory::representation<T>, a[i]);
+        const auto rhs = __builtin_bit_cast(__ct_memory::representation<T>, b[i]);
+        for ( usize j = 0; j < sizeof(T); ++j )
+          if ( lhs.data[j] != rhs.data[j] ) return static_cast<long>(lhs.data[j]) - rhs.data[j];
+      }
+      return 0;
+    }
+  }
+  return bytecmp(reinterpret_cast<const byte *>(a), reinterpret_cast<const byte *>(b), count * sizeof(T));
+}
+
+constexpr long
+length_difference(usize a, usize b) noexcept
+{
+  const usize delta = a < b ? b - a : a - b;
+  const long difference = delta > static_cast<usize>(__LONG_MAX__) ? __LONG_MAX__ : static_cast<long>(delta);
+  return a < b ? -difference : difference;
+}
+}      // namespace __impl_compare
+
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // compare_range ptr
 
@@ -25,7 +55,7 @@ template<typename T>
 __attribute__((nonnull)) constexpr long int
 compare_range(const T *__restrict a, const T *__restrict b, const usize n) noexcept
 {
-  return bytecmp(reinterpret_cast<const byte *>(a), reinterpret_cast<const byte *>(b), n * sizeof(T));
+  return __impl_compare::bytes(a, b, n);
 }
 
 template<typename T, typename Fn>
@@ -44,7 +74,7 @@ __attribute__((nonnull)) constexpr bool
 compare_range(const T *__restrict a, const T *__restrict b, const usize n, Fn fn) noexcept
 {
   for ( usize i = 0; i < n; ++i )
-    if ( !fn(&a[i], &b[i]) ) return false;
+    if ( !fn(a + i, b + i) ) return false;
   return true;
 }
 
@@ -55,7 +85,7 @@ compare_range(const T *__restrict a, const T *__restrict b, const usize n) noexc
 {
   for ( usize i = 0; i < n; ++i ) {
     if constexpr ( micron::is_invocable_v<decltype(Fn), const T *, const T *> ) {
-      if ( !Fn(&a[i], &b[i]) ) return false;
+      if ( !Fn(a + i, b + i) ) return false;
     } else {
       if ( !Fn(a[i], b[i]) ) return false;
     }
@@ -71,8 +101,7 @@ template<typename T>
 __attribute__((nonnull)) constexpr long int
 compare_range(const T *__restrict first1, const T *__restrict end1, const T *__restrict first2) noexcept
 {
-  return bytecmp(reinterpret_cast<const byte *>(first1), reinterpret_cast<const byte *>(first2),
-                 static_cast<usize>(end1 - first1) * sizeof(T));
+  return __impl_compare::bytes(first1, first2, static_cast<usize>(end1 - first1));
 }
 
 template<typename T, typename Fn>
@@ -118,10 +147,11 @@ constexpr long int
 compare_range(const C &a, const C &b) noexcept
 {
   const usize n = a.size() < b.size() ? a.size() : b.size();
-  const long int r
-      = bytecmp(reinterpret_cast<const byte *>(a.begin()), reinterpret_cast<const byte *>(b.begin()), n * sizeof(typename C::value_type));
-  if ( r != 0 ) return r;
-  return static_cast<long int>(a.size()) - static_cast<long int>(b.size());
+  if ( n ) {
+    const long r = __impl_compare::bytes(__builtin_addressof(*a.begin()), __builtin_addressof(*b.begin()), n);
+    if ( r != 0 ) return r;
+  }
+  return __impl_compare::length_difference(a.size(), b.size());
 }
 
 template<is_iterable_container C, typename Fn>
@@ -148,7 +178,7 @@ compare_range(const C &a, const C &b, Fn fn) noexcept
   auto ib = b.begin();
   const auto ea = a.end();
   for ( ; ia != ea; ++ia, ++ib )
-    if ( !fn(ia, ib) ) return false;
+    if ( !fn(__builtin_addressof(*ia), __builtin_addressof(*ib)) ) return false;
   return true;
 }
 
@@ -162,7 +192,7 @@ compare_range(const C &a, const C &b) noexcept
   const auto ea = a.end();
   for ( ; ia != ea; ++ia, ++ib ) {
     if constexpr ( micron::is_invocable_v<decltype(Fn), const typename C::value_type *, const typename C::value_type *> ) {
-      if ( !Fn(ia, ib) ) return false;
+      if ( !Fn(__builtin_addressof(*ia), __builtin_addressof(*ib)) ) return false;
     } else {
       if ( !Fn(*ia, *ib) ) return false;
     }
@@ -176,10 +206,11 @@ constexpr long int
 compare_range(const C &a, const D &b) noexcept
 {
   const usize n = a.size() < b.size() ? a.size() : b.size();
-  const long int r
-      = bytecmp(reinterpret_cast<const byte *>(a.begin()), reinterpret_cast<const byte *>(b.begin()), n * sizeof(typename C::value_type));
-  if ( r != 0 ) return r;
-  return static_cast<long int>(a.size()) - static_cast<long int>(b.size());
+  if ( n ) {
+    const long r = __impl_compare::bytes(__builtin_addressof(*a.begin()), __builtin_addressof(*b.begin()), n);
+    if ( r != 0 ) return r;
+  }
+  return __impl_compare::length_difference(a.size(), b.size());
 }
 
 template<is_iterable_container C, is_iterable_container D, typename Fn>
@@ -208,7 +239,7 @@ compare_range(const C &a, const D &b) noexcept
   const auto ea = a.end();
   for ( ; ia != ea; ++ia, ++ib ) {
     if constexpr ( micron::is_invocable_v<decltype(Fn), const typename C::value_type *, const typename D::value_type *> ) {
-      if ( !Fn(ia, ib) ) return false;
+      if ( !Fn(__builtin_addressof(*ia), __builtin_addressof(*ib)) ) return false;
     } else {
       if ( !Fn(*ia, *ib) ) return false;
     }
@@ -224,7 +255,7 @@ template<typename T>
 __attribute__((nonnull)) constexpr long int
 compare_n(const T *__restrict a, const T *__restrict b, const usize n) noexcept
 {
-  return bytecmp(reinterpret_cast<const byte *>(a), reinterpret_cast<const byte *>(b), n * sizeof(T));
+  return __impl_compare::bytes(a, b, n);
 }
 
 template<typename T, typename Fn>
@@ -243,7 +274,7 @@ __attribute__((nonnull)) constexpr bool
 compare_n(const T *__restrict a, const T *__restrict b, usize n, Fn fn) noexcept
 {
   for ( usize i = 0; i < n; ++i )
-    if ( !fn(&a[i], &b[i]) ) return false;
+    if ( !fn(a + i, b + i) ) return false;
   return true;
 }
 
@@ -254,7 +285,7 @@ compare_n(const T *__restrict a, const T *__restrict b, const usize n) noexcept
 {
   for ( usize i = 0; i < n; ++i ) {
     if constexpr ( micron::is_invocable_v<decltype(Fn), const T *, const T *> ) {
-      if ( !Fn(&a[i], &b[i]) ) return false;
+      if ( !Fn(a + i, b + i) ) return false;
     } else {
       if ( !Fn(a[i], b[i]) ) return false;
     }
@@ -267,8 +298,8 @@ constexpr long int
 compare_n(const C &a, const C &b, const usize n) noexcept
 {
   const usize clamped = n < a.size() && n < b.size() ? n : a.size() < b.size() ? a.size() : b.size();
-  return bytecmp(reinterpret_cast<const byte *>(a.begin()), reinterpret_cast<const byte *>(b.begin()),
-                 clamped * sizeof(typename C::value_type));
+  if ( !clamped ) return 0;
+  return __impl_compare::bytes(__builtin_addressof(*a.begin()), __builtin_addressof(*b.begin()), clamped);
 }
 
 template<is_iterable_container C, typename Fn>
@@ -295,7 +326,7 @@ compare_n(const C &a, const C &b, usize n, Fn fn) noexcept
   const auto ea = a.end();
   const auto eb = b.end();
   for ( usize i = 0; i < n && ia != ea && ib != eb; ++i, ++ia, ++ib )
-    if ( !fn(ia, ib) ) return false;
+    if ( !fn(__builtin_addressof(*ia), __builtin_addressof(*ib)) ) return false;
   return true;
 }
 
@@ -309,7 +340,7 @@ compare_n(const C &a, const C &b, const usize n) noexcept
   const auto eb = b.end();
   for ( usize i = 0; i < n && ia != ea && ib != eb; ++i, ++ia, ++ib ) {
     if constexpr ( micron::is_invocable_v<decltype(Fn), const typename C::value_type *, const typename C::value_type *> ) {
-      if ( !Fn(ia, ib) ) return false;
+      if ( !Fn(__builtin_addressof(*ia), __builtin_addressof(*ib)) ) return false;
     } else {
       if ( !Fn(*ia, *ib) ) return false;
     }
