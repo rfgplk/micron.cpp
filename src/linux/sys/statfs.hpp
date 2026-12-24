@@ -30,13 +30,13 @@ struct statfs_t {
   i64 f_spare[4];
 };
 
-auto
+inline auto
 statfs(const char *path, statfs_t &buf) -> i32
 {
   return static_cast<i32>(micron::syscall(SYS_statfs, path, &buf));
 }
 
-auto
+inline auto
 fstatfs(i32 fd, statfs_t &buf) -> i32
 {
   return static_cast<i32>(micron::syscall(SYS_fstatfs, fd, &buf));
@@ -61,13 +61,13 @@ struct statfs_t {      // kernel struct statfs64 (i386)
   u32 f_spare[4];
 };
 
-auto
+inline auto
 statfs(const char *path, statfs_t &buf) -> i32
 {
   return static_cast<i32>(micron::syscall(SYS_statfs64, path, sizeof(buf), &buf));
 }
 
-auto
+inline auto
 fstatfs(i32 fd, statfs_t &buf) -> i32
 {
   return static_cast<i32>(micron::syscall(SYS_fstatfs64, fd, sizeof(buf), &buf));

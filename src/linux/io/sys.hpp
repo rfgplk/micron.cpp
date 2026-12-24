@@ -558,13 +558,14 @@ fchmod(fd_t fd, u32 mode)
 inline i32
 fchmodat(i32 dirfd, const char *name, u32 mode, i32 flags)
 {
-  return static_cast<i32>(micron::syscall(SYS_fchmodat, dirfd, name, mode, flags));
+  if ( flags ) return static_cast<i32>(micron::syscall(SYS_fchmodat2, dirfd, name, mode, flags));
+  return static_cast<i32>(micron::syscall(SYS_fchmodat, dirfd, name, mode));
 }
 
 inline i32
 fchmodat(fd_t dirfd, const char *name, u32 mode, i32 flags)
 {
-  return static_cast<i32>(micron::syscall(SYS_fchmodat, dirfd.fd, name, mode, flags));
+  return fchmodat(dirfd.fd, name, mode, flags);
 }
 
 inline auto
@@ -745,30 +746,31 @@ utime(const char *path, const utimbuf_t *times)
 }
 
 inline i32
-utimes(const char *path, const timeval_t times[2])
+__utimes_at(i32 dirfd, const char *path, const timeval_t *times, i32 flags)
 {
-  if ( !times ) return utimensat(at_fdcwd, path, nullptr, 0);
+  if ( !times ) return utimensat(dirfd, path, nullptr, flags);
+  if ( static_cast<u64>(times[0].tv_usec) >= 1'000'000 || static_cast<u64>(times[1].tv_usec) >= 1'000'000 ) return -error::invalid_arg;
   const timespec_t ts[2] = { { times[0].tv_sec, static_cast<decltype(timespec_t{}.tv_nsec)>(times[0].tv_usec) * 1'000 },
                              { times[1].tv_sec, static_cast<decltype(timespec_t{}.tv_nsec)>(times[1].tv_usec) * 1'000 } };
-  return utimensat(at_fdcwd, path, ts, 0);
+  return utimensat(dirfd, path, ts, flags);
+}
+
+inline i32
+utimes(const char *path, const timeval_t times[2])
+{
+  return __utimes_at(at_fdcwd, path, times, 0);
 }
 
 inline i32
 futimesat(i32 dirfd, const char *path, const timeval_t times[2])
 {
-  if ( !times ) return utimensat(dirfd, path, nullptr, 0);
-  const timespec_t ts[2] = { { times[0].tv_sec, static_cast<decltype(timespec_t{}.tv_nsec)>(times[0].tv_usec) * 1'000 },
-                             { times[1].tv_sec, static_cast<decltype(timespec_t{}.tv_nsec)>(times[1].tv_usec) * 1'000 } };
-  return utimensat(dirfd, path, ts, 0);
+  return __utimes_at(dirfd, path, times, 0);
 }
 
 inline i32
 lutimes(const char *path, const timeval_t times[2])
 {
-  if ( !times ) return utimensat(at_fdcwd, path, nullptr, at_symlink_nofollow);
-  const timespec_t ts[2] = { { times[0].tv_sec, static_cast<decltype(timespec_t{}.tv_nsec)>(times[0].tv_usec) * 1'000 },
-                             { times[1].tv_sec, static_cast<decltype(timespec_t{}.tv_nsec)>(times[1].tv_usec) * 1'000 } };
-  return utimensat(at_fdcwd, path, ts, at_symlink_nofollow);
+  return __utimes_at(at_fdcwd, path, times, at_symlink_nofollow);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -991,23 +993,25 @@ mkfifo(const char *path, posix::mode_t mode)
 inline i32
 mknod(const char *path, posix::mode_t mode, posix::dev_t dev)
 {
+  if ( dev > 0xffffffffu ) return -error::invalid_arg;
 #if defined(__micron_syscall_generic)
-  return static_cast<i32>(micron::syscall(SYS_mknodat, at_fdcwd, path, mode, dev));
+  return static_cast<i32>(micron::syscall(SYS_mknodat, at_fdcwd, path, mode, static_cast<u32>(dev)));
 #else
-  return static_cast<i32>(micron::syscall(SYS_mknod, path, mode, dev));
+  return static_cast<i32>(micron::syscall(SYS_mknod, path, mode, static_cast<u32>(dev)));
 #endif
 }
 
 inline i32
 mknodat(i32 dirfd, const char *path, posix::mode_t mode, posix::dev_t dev)
 {
-  return static_cast<i32>(micron::syscall(SYS_mknodat, dirfd, path, mode, dev));
+  if ( dev > 0xffffffffu ) return -error::invalid_arg;
+  return static_cast<i32>(micron::syscall(SYS_mknodat, dirfd, path, mode, static_cast<u32>(dev)));
 }
 
 inline i32
 mknodat(fd_t dirfd, const char *path, posix::mode_t mode, posix::dev_t dev)
 {
-  return static_cast<i32>(micron::syscall(SYS_mknodat, dirfd.fd, path, mode, dev));
+  return mknodat(dirfd.fd, path, mode, dev);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
