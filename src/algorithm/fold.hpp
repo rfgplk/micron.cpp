@@ -11,6 +11,7 @@
 
 #include "../bits/__visit_kv.hpp"
 #include "../memory/actions.hpp"
+#include "../memory/addr.hpp"
 #include "../tuple.hpp"
 
 namespace micron
@@ -43,7 +44,7 @@ fold_left(const T *first, const T *end, A init, Fn fn)
 {
   for ( ; first != end; ++first ) {
     U transformed = transform_to<U>(*first);
-    init = fn(init, &transformed);
+    init = fn(init, micron::addressof(transformed));
   }
   return init;
 }
@@ -64,7 +65,7 @@ fold_left(const T *first, const T *end, A init, Fn fn, usize limit)
 {
   for ( u64 i = 0; first != end and i < limit; ++first, ++i ) {
     U transformed = transform_to<U>(*first);
-    init = fn(init, &transformed);
+    init = fn(init, micron::addressof(transformed));
   }
   return init;
 }
@@ -111,7 +112,7 @@ fold_right(const T *first, const T *end, Fn fn, A init)
   while ( it != first ) {
     --it;
     U transformed = transform_to<U>(*it);
-    init = fn(&transformed, init);
+    init = fn(micron::addressof(transformed), init);
   }
   return init;
 }
@@ -129,7 +130,7 @@ template<class T, class A, class U, typename Fn>
 A
 fold(const T *first, const T *end, A init, Fn fn, usize limit)
 {
-  return fold_left(first, end, init, fn, limit);
+  return fold_left<T, A, U, Fn>(first, end, init, fn, limit);
 }
 
 template<is_iterable_container C, class A, typename Fn>

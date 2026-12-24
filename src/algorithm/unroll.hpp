@@ -1,3 +1,8 @@
+//  Copyright (c) 2024- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
 #include "../concepts.hpp"
@@ -36,7 +41,7 @@ template<typename T, typename Fn, usize... Is>
 __attribute__((always_inline)) constexpr void
 __unroll_transform_ptr(T *data, Fn &fn, index_sequence<Is...>) noexcept
 {
-  ((data[Is] = fn(&data[Is])), ...);
+  ((data[Is] = fn(data + Is)), ...);
 }
 
 template<typename T, typename Fn, usize... Is>
@@ -123,18 +128,28 @@ __unroll_divide(T *data, const Y y, index_sequence<Is...>) noexcept
   ((data[Is] /= y), ...);
 }
 
+template<typename T>
+constexpr T
+__algo_negate(const T &x)
+{
+  if constexpr ( micron::is_integral_v<T> && micron::is_signed_v<T> )
+    return static_cast<T>(-static_cast<micron::make_unsigned_t<T>>(x));
+  else
+    return -x;
+}
+
 template<typename T, usize... Is>
 __attribute__((always_inline)) constexpr void
 __unroll_negate(T *data, index_sequence<Is...>) noexcept
 {
-  ((data[Is] = -data[Is]), ...);
+  ((data[Is] = __algo_negate(data[Is])), ...);
 }
 
 template<typename R, typename T, usize... Is>
 __attribute__((always_inline)) constexpr R
 __unroll_inner_product(const T *a, const T *b, R init, index_sequence<Is...>) noexcept
 {
-  return (init + ... + static_cast<R>(a[Is] * b[Is]));
+  return (init + ... + (static_cast<R>(a[Is]) * static_cast<R>(b[Is])));
 }
 
 template<typename T, usize... Is>

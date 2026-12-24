@@ -242,7 +242,7 @@ scanr(const C &c, R init, Fn fn)
   dst[n] = static_cast<typename C::value_type>(init);
   const auto *first = c.begin();
   for ( usize i = n; i-- > 0; ) {
-    init = fn(&first[i], micron::move(init));
+    init = fn(first + i, micron::move(init));
     dst[i] = static_cast<typename C::value_type>(init);
   }
   return out;

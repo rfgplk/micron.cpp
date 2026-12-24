@@ -14,9 +14,8 @@
 #include "../type_traits.hpp"
 #include "../types.hpp"
 
-#include "../concepts.hpp"
-
 #include "../sort/heap.hpp"
+#include "ordered.hpp"
 
 namespace micron
 {
@@ -28,12 +27,20 @@ melt(const T &obj)
 {
   T out;
   using Row = typename T::value_type;
-  for ( umax_t i = 0; i < obj[0].size(); i++ ) {
-    for ( umax_t j = 0; j < obj.size(); j++ ) {
+  usize columns = 0;
+  usize total = 0;
+  for ( const auto &row : obj ) {
+    if ( row.size() > columns ) columns = row.size();
+    total += row.size();
+  }
+  if constexpr ( requires { out.reserve(total); } ) out.reserve(total);
+  for ( usize i = 0; i < columns; ++i ) {
+    for ( usize j = 0; j < obj.size(); ++j ) {
+      if ( i >= obj[j].size() ) continue;
       Row r(2);
       r[0] = obj[j][i];
       r[1] = static_cast<typename Row::value_type>(j);
-      out.push_back(r);
+      out.push_back(__impl::__algo_transfer(r));
     }
   }
   return out;
@@ -46,11 +53,10 @@ cut(const T &obj, const T &bins)
 {
   T out;
   out.resize(obj.size());
-  for ( umax_t i = 0; i < obj.size(); i++ ) {
-    umax_t bin_index = 0;
-    while ( bin_index < bins.size() - 1 && obj[i] > bins[bin_index + 1] ) bin_index++;
-    out[i] = bin_index;
-  }
+  // The first edge is the lower endpoint. Equality belongs to the lower bin.
+  const auto edges = bins.size() ? bins.begin() + 1 : bins.begin();
+  for ( usize i = 0; i < obj.size(); ++i )
+    out[i] = static_cast<typename T::value_type>(micron::lower_bound(edges, bins.end(), obj[i]) - edges);
   return out;
 }
 
@@ -87,42 +93,21 @@ concat(const T &obj1, const T &obj2)
 }
 
 template<typename I>
-void
+constexpr void
 reverse(I first, I last)
 {
-  while ( (first != last) && (first != --last) ) {
-    auto tmp = *first;
-    *first = *last;
-    *last = tmp;
-    ++first;
-  }
+  __impl::__reverse_range(first, last);
 }
 
 template<typename I>
-I
+constexpr I
 rotate(I first, I n_first, I last)
 {
   if ( first == n_first ) return last;
   if ( n_first == last ) return first;
-
-  auto rev = [](I a, I b) {
-    while ( a < b ) {
-      --b;
-      if ( !(a < b) ) {
-        auto tmp = *a;
-        *a = *b;
-        *b = tmp;
-        break;
-      }
-      auto tmp = *a;
-      *a = *b;
-      *b = tmp;
-      ++a;
-    }
-  };
-  rev(first, n_first);
-  rev(n_first, last);
-  rev(first, last);
+  __impl::__reverse_range(first, n_first);
+  __impl::__reverse_range(n_first, last);
+  __impl::__reverse_range(first, last);
   return first + (last - n_first);
 }
 
@@ -130,7 +115,8 @@ template<typename I>
 I
 cycle_rotate(I first, I n_first, I last)
 {
-  if ( first == n_first || n_first == last ) return last;
+  if ( first == n_first ) return last;
+  if ( n_first == last ) return first;
 
   using diff_t = ptrdiff_t;
   diff_t n = last - first;
@@ -138,18 +124,17 @@ cycle_rotate(I first, I n_first, I last)
   diff_t g = math::gcd(n, k);
 
   for ( diff_t i = 0; i < g; ++i ) {
-    auto tmp = *(first + i);
+    auto tmp = __impl::__algo_transfer(*(first + i));
     diff_t j = i;
 
     while ( true ) {
-      diff_t m = j + k;
-      if ( m >= n ) m -= n;
+      const diff_t m = j >= n - k ? j - (n - k) : j + k;
       if ( m == i ) break;
-      *(first + j) = *(first + m);
+      *(first + j) = __impl::__algo_transfer(*(first + m));
       j = m;
     }
 
-    *(first + j) = tmp;
+    *(first + j) = __impl::__algo_transfer(tmp);
   }
 
   return first + (last - n_first);
@@ -159,203 +144,206 @@ template<typename T, typename Cmp>
 constexpr void
 __sift_down(T *first, umax_t start, umax_t end, Cmp comp)
 {
-  umax_t root = start;
-  while ( true ) {
-    umax_t child = 2 * root + 1;
-    if ( child >= end ) break;
-    if ( child + 1 < end && comp(first[child], first[child + 1]) ) child++;
-    if ( comp(first[root], first[child]) ) {
-      micron::swap(first[root], first[child]);
-      root = child;
-    } else {
-      break;
-    }
+  if ( start >= end / 2 ) return;
+  auto value = __impl::__algo_transfer(first[start]);
+  while ( start < end / 2 ) {
+    umax_t child = 2 * start + 1;
+    if ( child + 1 < end && comp(first[child], first[child + 1]) ) ++child;
+    if ( !comp(value, first[child]) ) break;
+    first[start] = __impl::__algo_transfer(first[child]);
+    start = child;
   }
+  first[start] = __impl::__algo_transfer(value);
 }
 
 template<typename T, typename Cmp>
 constexpr void
 __sift_up(T *first, umax_t idx, Cmp comp) noexcept
 {
+  auto value = __impl::__algo_transfer(first[idx]);
   while ( idx > 0 ) {
-    umax_t parent = (idx - 1) >> 1;
-
-    if ( !comp(first[parent], first[idx]) ) return;
-
-    auto tmp = micron::move(first[parent]);
-    first[parent] = micron::move(first[idx]);
-    first[idx] = micron::move(tmp);
-
+    const umax_t parent = (idx - 1) >> 1;
+    if ( !comp(first[parent], value) ) break;
+    first[idx] = __impl::__algo_transfer(first[parent]);
     idx = parent;
   }
+  first[idx] = __impl::__algo_transfer(value);
+}
+
+namespace __impl
+{
+template<typename C, typename Cmp>
+constexpr void
+__make_heap_prefix(C &c, umax_t lim, Cmp comp) noexcept
+{
+  if ( lim > c.size() ) lim = c.size();
+  if ( lim < 2 ) return;
+
+  for ( umax_t i = (lim >> 1); i > 0; ) {
+    --i;
+    __sift_down(c.begin(), i, lim, comp);
+  }
+}
+
+template<typename C, typename Cmp>
+constexpr void
+__push_heap_prefix(C &c, umax_t lim, Cmp comp) noexcept
+{
+  if ( lim > c.size() ) lim = c.size();
+  if ( lim < 2 ) return;
+
+  __sift_up(c.begin(), lim - 1, comp);
+}
+
+template<typename C, typename Cmp>
+constexpr void
+__pop_heap_prefix(C &c, umax_t lim, Cmp comp) noexcept
+{
+  if ( lim > c.size() ) lim = c.size();
+  if ( lim < 2 ) return;
+
+  auto *first = c.begin();
+
+  __impl::__algo_swap(first, first + lim - 1);
+
+  __sift_down(first, 0, lim - 1, comp);
+}
+
+}      // namespace __impl
+
+template<is_iterable_container C, typename Cmp>
+  requires(!micron::is_integral_v<Cmp>)
+constexpr void
+make_heap(C &c, Cmp comp) noexcept
+{
+  __impl::__make_heap_prefix(c, c.size(), comp);
 }
 
 template<is_iterable_container C>
 constexpr void
 make_heap(C &c) noexcept
 {
-  using T = typename C::value_type;
-  auto comp = [](const T &a, const T &b) { return a < b; };
-
-  umax_t n = c.size();
-  if ( n < 2 ) return;
-
-  for ( umax_t i = (n >> 1); i > 0; ) {
-    --i;
-    __sift_down(c.begin(), i, n, comp);
-  }
-}
-
-template<is_iterable_container C, typename Cmp>
-constexpr void
-make_heap(C &c, Cmp comp) noexcept
-{
-  umax_t n = c.size();
-  if ( n < 2 ) return;
-
-  for ( umax_t i = (n >> 1); i > 0; ) {
-    --i;
-    __sift_down(c.begin(), i, n, comp);
-  }
-}
-
-template<is_iterable_container C>
-constexpr void
-make_heap(C &c, typename C::umax_type lim) noexcept
-{
-  using T = typename C::value_type;
-  auto comp = [](const T &a, const T &b) { return a < b; };
-
-  if ( lim < 2 ) return;
-
-  for ( umax_t i = (lim >> 1); i > 0; ) {
-    --i;
-    __sift_down(c.begin(), i, lim, comp);
-  }
+  __impl::__make_heap_prefix(c, c.size(), __impl::__algo_less{});
 }
 
 template<is_iterable_container C, typename Cmp>
 constexpr void
 make_heap(C &c, typename C::umax_type lim, Cmp comp) noexcept
 {
-  if ( lim < 2 ) return;
+  __impl::__make_heap_prefix(c, lim, comp);
+}
 
-  for ( umax_t i = (lim >> 1); i > 0; ) {
-    --i;
-    __sift_down(c.begin(), i, lim, comp);
-  }
+template<is_iterable_container C>
+constexpr void
+make_heap(C &c, typename C::umax_type lim) noexcept
+{
+  __impl::__make_heap_prefix(c, lim, __impl::__algo_less{});
+}
+
+template<is_iterable_container C, typename Cmp>
+  requires(!requires { typename C::umax_type; })
+constexpr void
+make_heap(C &c, typename C::size_type lim, Cmp comp) noexcept
+{
+  __impl::__make_heap_prefix(c, lim, comp);
+}
+
+template<is_iterable_container C>
+  requires(!requires { typename C::umax_type; })
+constexpr void
+make_heap(C &c, typename C::size_type lim) noexcept
+{
+  __impl::__make_heap_prefix(c, lim, __impl::__algo_less{});
+}
+
+template<is_iterable_container C, typename Cmp>
+  requires(!micron::is_integral_v<Cmp>)
+constexpr void
+push_heap(C &c, Cmp comp) noexcept
+{
+  __impl::__push_heap_prefix(c, c.size(), comp);
 }
 
 template<is_iterable_container C>
 constexpr void
 push_heap(C &c) noexcept
 {
-  using T = typename C::value_type;
-  auto comp = [](const T &a, const T &b) { return a < b; };
-
-  umax_t n = c.size();
-  if ( n < 2 ) return;
-
-  __sift_up(c.begin(), n - 1, comp);
+  __impl::__push_heap_prefix(c, c.size(), __impl::__algo_less{});
 }
 
 template<is_iterable_container C, typename Cmp>
 constexpr void
 push_heap(C &c, typename C::umax_type lim, Cmp comp) noexcept
 {
-  if ( lim < 2 ) return;
-
-  __sift_up(c.begin(), lim - 1, comp);
+  __impl::__push_heap_prefix(c, lim, comp);
 }
 
 template<is_iterable_container C>
 constexpr void
 push_heap(C &c, typename C::umax_type lim) noexcept
 {
-  using T = typename C::value_type;
-  auto comp = [](const T &a, const T &b) { return a < b; };
-
-  if ( lim < 2 ) return;
-
-  __sift_up(c.begin(), lim - 1, comp);
+  __impl::__push_heap_prefix(c, lim, __impl::__algo_less{});
 }
 
 template<is_iterable_container C, typename Cmp>
+  requires(!requires { typename C::umax_type; })
 constexpr void
-push_heap(C &c, Cmp comp) noexcept
+push_heap(C &c, typename C::size_type lim, Cmp comp) noexcept
 {
-  umax_t n = c.size();
-  if ( n < 2 ) return;
+  __impl::__push_heap_prefix(c, lim, comp);
+}
 
-  __sift_up(c.begin(), n - 1, comp);
+template<is_iterable_container C>
+  requires(!requires { typename C::umax_type; })
+constexpr void
+push_heap(C &c, typename C::size_type lim) noexcept
+{
+  __impl::__push_heap_prefix(c, lim, __impl::__algo_less{});
+}
+
+template<is_iterable_container C, typename Cmp>
+  requires(!micron::is_integral_v<Cmp>)
+constexpr void
+pop_heap(C &c, Cmp comp) noexcept
+{
+  __impl::__pop_heap_prefix(c, c.size(), comp);
 }
 
 template<is_iterable_container C>
 constexpr void
 pop_heap(C &c) noexcept
 {
-  using T = typename C::value_type;
-  auto comp = [](const T &a, const T &b) { return a < b; };
-
-  umax_t n = c.size();
-  if ( n < 2 ) return;
-
-  auto *first = c.begin();
-
-  auto tmp = micron::move(first[0]);
-  first[0] = micron::move(first[n - 1]);
-  first[n - 1] = micron::move(tmp);
-
-  __sift_down(first, 0, n - 1, comp);
-}
-
-template<is_iterable_container C, typename Cmp>
-constexpr void
-pop_heap(C &c, Cmp comp) noexcept
-{
-  umax_t n = c.size();
-  if ( n < 2 ) return;
-
-  auto *first = c.begin();
-
-  auto tmp = micron::move(first[0]);
-  first[0] = micron::move(first[n - 1]);
-  first[n - 1] = micron::move(tmp);
-
-  __sift_down(first, 0, n - 1, comp);
-}
-
-template<is_iterable_container C>
-constexpr void
-pop_heap(C &c, typename C::umax_type lim) noexcept
-{
-  using T = typename C::value_type;
-  auto comp = [](const T &a, const T &b) { return a < b; };
-
-  if ( lim < 2 ) return;
-
-  auto *first = c.begin();
-
-  auto tmp = micron::move(first[0]);
-  first[0] = micron::move(first[lim - 1]);
-  first[lim - 1] = micron::move(tmp);
-
-  __sift_down(first, 0, lim - 1, comp);
+  __impl::__pop_heap_prefix(c, c.size(), __impl::__algo_less{});
 }
 
 template<is_iterable_container C, typename Cmp>
 constexpr void
 pop_heap(C &c, typename C::umax_type lim, Cmp comp) noexcept
 {
-  if ( lim < 2 ) return;
+  __impl::__pop_heap_prefix(c, lim, comp);
+}
 
-  auto *first = c.begin();
+template<is_iterable_container C>
+constexpr void
+pop_heap(C &c, typename C::umax_type lim) noexcept
+{
+  __impl::__pop_heap_prefix(c, lim, __impl::__algo_less{});
+}
 
-  auto tmp = micron::move(first[0]);
-  first[0] = micron::move(first[lim - 1]);
-  first[lim - 1] = micron::move(tmp);
+template<is_iterable_container C, typename Cmp>
+  requires(!requires { typename C::umax_type; })
+constexpr void
+pop_heap(C &c, typename C::size_type lim, Cmp comp) noexcept
+{
+  __impl::__pop_heap_prefix(c, lim, comp);
+}
 
-  __sift_down(first, 0, lim - 1, comp);
+template<is_iterable_container C>
+  requires(!requires { typename C::umax_type; })
+constexpr void
+pop_heap(C &c, typename C::size_type lim) noexcept
+{
+  __impl::__pop_heap_prefix(c, lim, __impl::__algo_less{});
 }
 
 template<is_iterable_container C>
@@ -371,9 +359,7 @@ sort_heap(C &c) noexcept
   auto *first = c.begin();
 
   while ( n > 1 ) {
-    auto tmp = micron::move(first[0]);
-    first[0] = micron::move(first[n - 1]);
-    first[n - 1] = micron::move(tmp);
+    __impl::__algo_swap(first, first + n - 1);
 
     --n;
     __sift_down(first, 0, n, comp);
@@ -390,9 +376,7 @@ sort_heap_min(C &c) noexcept
   auto *first = c.begin();
 
   while ( n > 1 ) {
-    auto tmp = micron::move(first[0]);
-    first[0] = micron::move(first[n - 1]);
-    first[n - 1] = micron::move(tmp);
+    __impl::__algo_swap(first, first + n - 1);
 
     --n;
     __sift_down(first, 0, n, comp);
@@ -407,9 +391,7 @@ sort_heap(C &c, Cmp comp) noexcept
   auto *first = c.begin();
 
   while ( n > 1 ) {
-    auto tmp = micron::move(first[0]);
-    first[0] = micron::move(first[n - 1]);
-    first[n - 1] = micron::move(tmp);
+    __impl::__algo_swap(first, first + n - 1);
 
     --n;
     __sift_down(first, 0, n, comp);

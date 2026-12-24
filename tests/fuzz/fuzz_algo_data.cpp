@@ -22,16 +22,8 @@
 // Only the five-iterator form actually merges. That is asserted below rather than assumed, so
 // the day it changes a test says so.
 //
-// memory.hpp's _n family does NOT have one count convention, which is why this suite exercises
-// most of it only at T = u8. simd::memcpy256 / memcmp256 / memset256 all compute
-// `bytes = count * sizeof(T)` (ELEMENTS), while micron::memset and bytecmp take BYTES -- so
-// zero_n, set_n, compare_n and equal_n mean ELEMENTS when the count divides by 16 or 32 and BYTES
-// otherwise. The meaning of the argument depends on its value. See ISSUES.md; it is invisible
-// today because callers pass byte pointers, where the two coincide.
-//
-// At T = u8 the conventions are identical, so the whole family is covered there. For wider T only
-// copy_n (elements throughout) and swap_n (bytes throughout) are self-consistent, so only those
-// two are asserted.
+// The typed block algorithms count elements, except swap_n and cswap_n, which swap bytes.
+// Exercise every count at all four widths, including partial SIMD blocks.
 
 #include "../snowball/snowball_fuzz.hpp"
 #include "../support/algo_fuzz.hpp"
@@ -230,42 +222,24 @@ block_suite(const char *tag, u64 seed)
         FUZZ_FAIL_IF(!mtest::fuzz::bits_equal(dst, save_a, n), "swap_n is not its own inverse");
         FUZZ_FAIL_IF(!mtest::fuzz::bits_equal(other, save_b, n), "swap_n is not its own inverse");
 
-        // -- the rest of the family, only where ELEMENTS == BYTES -------------
-        if constexpr ( sizeof(T) == 1 ) {
-          // zero_n / set_n
-          for ( usize i = 0; i < n; ++i ) dst[i] = buf[i];
-          micron::zero_n(dst, n);
-          for ( usize i = 0; i < n; ++i ) FUZZ_FAIL_IF(dst[i] != T{}, "zero_n left a nonzero element");
+        micron::zero_n(dst, n);
+        for ( usize i = 0; i < n; ++i ) FUZZ_FAIL_IF(dst[i] != T{}, "zero_n left a nonzero element");
 
-          micron::set_n(dst, static_cast<byte>(0xAB), n);
-          for ( usize i = 0; i < n; ++i )
-            FUZZ_FAIL_IF(reinterpret_cast<const byte *>(dst)[i] != static_cast<byte>(0xAB), "set_n left a byte unwritten");
+        micron::set_n(dst, static_cast<byte>(0xAB), n);
+        for ( usize i = 0; i < n * sizeof(T); ++i )
+          FUZZ_FAIL_IF(reinterpret_cast<const byte *>(dst)[i] != static_cast<byte>(0xAB), "set_n left a byte unwritten");
 
-          // compare_n / equal_n, including a single altered element
-          for ( usize i = 0; i < n; ++i ) dst[i] = buf[i];
-          FUZZ_FAIL_IF(!micron::equal_n(static_cast<const T *>(buf), static_cast<const T *>(dst), n), "equal_n says an exact copy differs");
-          FUZZ_FAIL_IF(micron::compare_n(static_cast<const T *>(buf), static_cast<const T *>(dst), n) != 0,
-                       "compare_n is nonzero for an exact copy");
-          {
-            const usize at = static_cast<usize>(rng.next() % n);
-            dst[at] = static_cast<T>(buf[at] ^ static_cast<T>(0xFF));
-            if ( dst[at] != buf[at] )
-              FUZZ_FAIL_IF(micron::equal_n(static_cast<const T *>(buf), static_cast<const T *>(dst), n),
-                           "equal_n missed an altered element");
-          }
+        for ( usize i = 0; i < n; ++i ) dst[i] = buf[i];
+        FUZZ_FAIL_IF(!micron::equal_n(buf, dst, n), "equal_n says an exact copy differs");
+        FUZZ_FAIL_IF(micron::compare_n(buf, dst, n) != 0, "compare_n is nonzero for an exact copy");
+        const usize at = rng.next() % (n * sizeof(T));
+        reinterpret_cast<byte *>(dst)[at] ^= 0xff;
+        FUZZ_FAIL_IF(micron::equal_n(buf, dst, n), "equal_n missed an altered byte");
 
-          // move_n copies the payload; its source-clear half is NOT asserted, because it
-          // memcpy's cnt elements and then bytesets cnt bytes (see ISSUES.md)
-          {
-            static T src_[MAXN];
-            for ( usize i = 0; i < n; ++i ) {
-              src_[i] = buf[i];
-              dst[i] = T{};
-            }
-            micron::move_n(src_, dst, n);
-            FUZZ_FAIL_IF(!mtest::fuzz::bits_equal(dst, buf, n), "move_n did not reproduce the source payload");
-          }
-        }
+        for ( usize i = 0; i < n; ++i ) other[i] = buf[i];
+        micron::move_n(other, dst, n);
+        FUZZ_FAIL_IF(!mtest::fuzz::bits_equal(dst, buf, n), "move_n did not reproduce the source payload");
+        for ( usize i = 0; i < n; ++i ) FUZZ_FAIL_IF(other[i] != T{}, "move_n left a nonzero source element");
       },
       seed, 2);
 }
