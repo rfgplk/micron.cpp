@@ -1,0 +1,4 @@
+# Build the math workload and microbenchmark suites from the repository root.
+build benches/math_statistics.cpp -i . --std c++23 --perf --fp --no-ssp --no-lto -o bin/math-bench
+build benches/math_workloads.cpp -i . --std c++23 --perf --fp --no-ssp --no-lto -o bin/math-bench
+build benches/micro/math.cpp -i . --std c++23 --perf --fp --no-ssp --no-lto -o bin/math-bench/micro
