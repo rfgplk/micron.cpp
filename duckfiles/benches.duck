@@ -2,6 +2,7 @@
 build benches/algorithm_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
 build benches/lazy_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
 build benches/sort_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
+build benches/sort_keys.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -o bin/benches
 build benches/cmemory_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
 build benches/allocator_types_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
 build benches/memory_detail_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches

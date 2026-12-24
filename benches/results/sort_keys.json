@@ -1,0 +1,39 @@
+{
+  "benchmark": "benches/sort_keys.cpp",
+  "reference": "2481c28",
+  "cpu": "Intel Core i7-5960X",
+  "compiler": "GCC 16.2.1",
+  "build": "duck build benches/sort_keys.cpp -i . -i src -i tests --perf --fp --no-ssp --no-lto -o bin/sort",
+  "profile": "taskset -c 4 perf stat -r 3 -e cycles:u,instructions:u,branches:u,branch-misses:u bin/sort/sort_keys",
+  "method": "4096 u32 keys, input reset included. Median thread CPU nanoseconds over seven samples and three processes. Counters cover the full process on a shared host.",
+  "before": {
+    "nanoseconds_per_sort": {
+      "quick equal": 5059473,
+      "quick 16 keys": 443871,
+      "quick full range": 219591,
+      "counting 16 keys": 13011,
+      "radix full range": 55579
+    },
+    "perf_stat": {
+      "cycles": 1533172541,
+      "instructions": 2140723146,
+      "branches": 472945998,
+      "branch-misses": 15337160
+    }
+  },
+  "after": {
+    "nanoseconds_per_sort": {
+      "quick equal": 8179,
+      "quick 16 keys": 66000,
+      "quick full range": 221315,
+      "counting 16 keys": 12634,
+      "radix full range": 53758
+    },
+    "perf_stat": {
+      "cycles": 855728970,
+      "instructions": 962767607,
+      "branches": 129447794,
+      "branch-misses": 14061588
+    }
+  }
+}

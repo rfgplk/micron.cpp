@@ -15,3 +15,4 @@ test tests/rigor/rigor_lz_laziness.cpp -O2 --no-lto -i . -i src -i tests --timeo
 test tests/rigor/rigor_lz_terminals.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
 test tests/rigor/algorithm_maps.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
 test tests/rigor/sort_rigor.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/sort_boundaries.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/algorithms
