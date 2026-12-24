@@ -9,8 +9,8 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "verify_compile_gcc.duck"
-OUTPUT = ROOT / "verify_compile_clang.duck"
+SOURCE = ROOT / "duckfiles" / "verify_compile_gcc.duck"
+OUTPUT = ROOT / "duckfiles" / "verify_compile_clang.duck"
 
 
 def generate() -> str:
@@ -35,10 +35,10 @@ def generate() -> str:
                 result.extend(("# %%%%%%%%%%%%%%", "# chrono"))
             continue
 
-        if line.startswith("#  duck verify_compile_gcc.duck"):
-            line = "#  duck verify_compile_clang.duck"
-        elif line.startswith("#  duck batch parallel verify_compile_gcc.duck"):
-            line = "#  duck batch parallel verify_compile_clang.duck   (pool every cell concurrently)"
+        if line.startswith("#  duck duckfiles/verify_compile_gcc.duck"):
+            line = "#  duck duckfiles/verify_compile_clang.duck"
+        elif line.startswith("#  duck batch parallel duckfiles/verify_compile_gcc.duck"):
+            line = "#  duck batch parallel duckfiles/verify_compile_clang.duck   (pool every cell concurrently)"
         elif line.startswith(("build ", "compile ", "link ")):
             command, rest = line.split(" ", 1)
             line = f"{command} --clang {rest}"

@@ -1,15 +1,15 @@
-#  duck verify_compile_gcc.duck
-#  duck batch parallel verify_compile_gcc.duck   (pool every cell concurrently)
+#  duck duckfiles/verify_compile_gcc.duck
+#  duck batch parallel duckfiles/verify_compile_gcc.duck   (pool every cell concurrently)
 #
 # {amd64, arm64, arm32, i386} x {-O0 -O1 -O2 -O3 -Ofast, debug (-g)} x hosted/freestanding
 #   plus  amd64 x {base, v2, v3, v4} ISA levels
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # x86 ISA levels
-#   base = -march=x86-64     
-#   v2   = -march=x86-64-v2 
-#   v3   = -march=x86-64-v3 
-#   v4   = -march=x86-64-v4 
+#   base = -march=x86-64
+#   v2   = -march=x86-64-v2
+#   v3   = -march=x86-64-v3
+#   v4   = -march=x86-64-v4
 
 compile tests/compiletests/ --x86 --isa base -O0 --raw-obj -o bin/compiletests/amd64_base_O0
 compile tests/compiletests/ --x86 --isa base -O2 --raw-obj -o bin/compiletests/amd64_base_O2
@@ -235,7 +235,7 @@ compile tests/compiletests/ --i386 -g -o bin/compiletests/i386_debug_knoeh_link 
 #
 # x86 only, and no --arm/--arm64 rows are possible: the cross toolchains are gcc 15, which has no
 # -freflection. duck rejects that combination outright rather than emitting a command gcc will
-# refuse. the deeper reflection matrix lives in tests/reflect/reflect.duck.
+# refuse. the deeper reflection matrix lives in duckfiles/reflect.duck.
 
 compile tests/compiletests/reflect.cpp --x86 --isa base -O0 -freflection --raw-obj -o bin/compiletests/refl_base_O0
 compile tests/compiletests/reflect.cpp --x86 --isa base -Ofast -freflection --raw-obj -o bin/compiletests/refl_base_Ofast

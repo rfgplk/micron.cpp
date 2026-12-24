@@ -1,15 +1,15 @@
-#  duck verify_compile_clang.duck
-#  duck batch parallel verify_compile_clang.duck   (pool every cell concurrently)
+#  duck duckfiles/verify_compile_clang.duck
+#  duck batch parallel duckfiles/verify_compile_clang.duck   (pool every cell concurrently)
 #
 # {amd64, arm64, arm32, i386} x {-O0 -O1 -O2 -O3 -Ofast, debug (-g)} x hosted/freestanding
 #   plus  amd64 x {base, v2, v3, v4} ISA levels
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # x86 ISA levels
-#   base = -march=x86-64     
-#   v2   = -march=x86-64-v2 
-#   v3   = -march=x86-64-v3 
-#   v4   = -march=x86-64-v4 
+#   base = -march=x86-64
+#   v2   = -march=x86-64-v2
+#   v3   = -march=x86-64-v3
+#   v4   = -march=x86-64-v4
 
 compile --clang tests/compiletests/ --x86 --isa base -O0 --raw-obj -o bin/compiletests-clang/amd64_base_O0
 compile --clang tests/compiletests/ --x86 --isa base -O2 --raw-obj -o bin/compiletests-clang/amd64_base_O2
@@ -309,7 +309,7 @@ compile --clang tests/compiletests/vk_headers.cpp --x86 --isa base -O2 --def MIC
 compile --clang tests/rigor/vk_allocator.cpp --x86 -Ofast --def MICRON_VK_HOST_STATS -i . -o bin/compiletests-clang/vk_alloc_stats_x86
 compile --clang tests/rigor/vk_allocator.cpp --arm -Ofast --def MICRON_VK_HOST_STATS -i . -o bin/compiletests-clang/vk_alloc_stats_arm32
 
-# %%%%%%%%%%%%%%%%%%%%%%%%%%
+# %%%%%%%%%%%%%%%%%%%%%%%%%%%
 # libstdc++ interop
 compile --clang tests/rigor/libc_interop.cpp --x86 -O2 -i . -o bin/compiletests-clang/libc_interop_x86
 compile --clang tests/rigor/libc_interop.cpp --i386 -O2 -i . -o bin/compiletests-clang/libc_interop_i386

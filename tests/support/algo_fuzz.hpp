@@ -169,7 +169,7 @@ bits_equal(const T *a, const T *b, usize n) noexcept
 // range cannot be differentially tested in such a build.
 //
 // So the algorithms are still CALLED on NaN input either way (crash and UB coverage is
-// unaffected), and only the comparison assertions are withheld. tests/rigor/fuzz_algo.duck
+// unaffected), and only the comparison assertions are withheld. duckfiles/fuzz_algo.duck
 // builds one cell at -O2, where __FINITE_MATH_ONLY__ is 0 and the full NaN contract IS asserted
 // -- that is the cell which proves the f64 scan is not a bitwise lane compare.
 //

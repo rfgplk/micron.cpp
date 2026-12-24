@@ -1,17 +1,1 @@
-# Run from the repository root. The same driver exercises the native CRT and the wasm Node host.
-test tests/rigor/math_portable.cpp -i . --std c++23 -Ofast --no-lto --timeout 150 -o bin/math-portable/fast
-test tests/rigor/math_portable.cpp -i . --std c++23 --clang -Ofast --no-lto --timeout 150 -o bin/math-portable/clang-fast
-test tests/rigor/math_geom_kernels.cpp -i . --std c++23 --clang -Ofast --no-lto --timeout 150 -o bin/math-portable/clang-fast
-test tests/rigor/math_numeric.cpp -i . --std c++23 --clang -Ofast --no-lto --timeout 150 -o bin/math-portable/clang-fast
-test tests/rigor/math_quaternions.cpp -i . --std c++23 --clang -Ofast --no-lto --timeout 150 -o bin/math-portable/clang-fast
-test tests/rigor/math_statistics.cpp -i . --std c++23 --clang -Ofast --no-lto --timeout 150 -o bin/math-portable/clang-fast
-test tests/rigor/math_student.cpp -i . --std c++23 --clang -Ofast --no-lto --timeout 150 -o bin/math-portable/clang-fast
-test tests/rigor/math_portable.cpp -i . --std c++23 --clang -O1 -k -s --start start --isa base --no-lto --timeout 150 -o bin/math-portable/amd64
-test tests/rigor/math_portable.cpp -i . --std c++23 --clang -O1 -k -s --start start --i386 --no-lto --timeout 150 -o bin/math-portable/i386
-test tests/rigor/math_portable.cpp -i . --std c++23 --clang -O1 -k -s --start start --arm --no-lto --timeout 150 -o bin/math-portable/arm
-test tests/rigor/math_portable.cpp -i . --std c++23 --clang -O1 -k -s --start start --arm64 --no-lto --timeout 150 -o bin/math-portable/arm64
-test tests/rigor/math_portable.cpp -i . --std c++23 --wasm32 --start start -O2 --wasm-ubsan-traps --timeout 120 -o bin/math-portable/wasm
-test tests/rigor/math_portable.cpp -i . --std c++23 --wasm32 --start start -O3 --wasm-ubsan-traps --timeout 120 -o bin/math-portable/wasm-opt
-test tests/rigor/math_portable.cpp -i . --std c++23 --wasm32 --start start -O2 --wasm-simd128 --wasm-ubsan-traps --timeout 120 -o bin/math-portable/wasm-simd
-test tests/rigor/math_portable.cpp -i . --std c++23 --clang -O1 --asan --ubsan --no-lto --timeout 150 -o bin/math-portable/sanitize
-test tests/rigor/math_student.cpp -i . --std c++23 --clang -O1 --asan --ubsan --no-lto --timeout 150 -o bin/math-portable/sanitize
+../../duckfiles/math_portable.duck

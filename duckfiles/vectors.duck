@@ -1,0 +1,22 @@
+# Run from the repository root with duck batch duckfiles/vectors.duck.
+test tests/rigor/convector_exhaustive.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/fvector_exhaustive.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/ivector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/pvector_exhaustive.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/rigor_circle_vector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/rigor_convector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/rigor_fvector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/rigor_ivector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/rigor_pvector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/rigor_svector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/rigor_vector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/robin_vector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/svector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/vector.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/vector_exhaustive.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/vector_integrity.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/vector_self_assignment.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/vector_try_reserve.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/vector_defects.cpp --timeout 300 -i . -i src -i tests -o bin/vectors
+test tests/rigor/vector_fast_clear.cpp --std c++23 --timeout 180 -i . -i src -i tests -o bin/vectors
+test tests/rigor/simd_find_lanes.cpp --timeout 300 -i . -i src -i tests -o bin/vectors

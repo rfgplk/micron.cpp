@@ -56,7 +56,7 @@ help(void)
   mc::console("    splat      print the command(s) duck would issue, verbatim, and run nothing");
   mc::console("               takes any duck command line: `duck splat build src/main.cpp -g -ke`");
   mc::console("               a batchfile is splatted line by line, not run:");
-  mc::console("                   duck splat verify_compile_clang.duck");
+  mc::console("                   duck splat duckfiles/verify_compile_clang.duck");
   mc::console("               `parallel` is accepted and ignored; a nested splat is a noop");
   mc::console("    make       scaffold a new project from template          (reserved)");
   mc::console("    recipes    list/select build recipes                     (reserved)");
@@ -358,6 +358,6 @@ help(void)
   mc::console("    duck build.duck                       # implicit batch (== duck batch ...)");
   mc::console("    duck batch scripts/build_all.duck     # script of duck commands");
   mc::console("    duck splat build src/main.cpp -g -ke  # print the g++ line, compile nothing");
-  mc::console("    duck splat verify_compile_clang.duck  # print every Clang matrix command");
+  mc::console("    duck splat duckfiles/verify_compile_clang.duck  # print every Clang matrix command");
   mc::console("    sh -c \"$(duck splat build src/x.cpp)\"  # ...and run one verbatim");
 }

@@ -120,8 +120,8 @@ AArch64, ISA tiers, optimization levels, hosted/freestanding builds, and real li
 reflection rows remain in the GCC matrix.
 
 ```bash
-duck batch parallel verify_compile_gcc.duck
-duck batch parallel verify_compile_clang.duck
+duck batch parallel duckfiles/verify_compile_gcc.duck
+duck batch parallel duckfiles/verify_compile_clang.duck
 ```
 
 ###### x86 ISA levels
