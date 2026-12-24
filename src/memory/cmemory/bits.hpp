@@ -11,11 +11,7 @@
 #include "../../simd/intrin.hpp"
 #include "../../simd/memory.hpp"
 
-#include "../stack_constants.hpp"
-
-#if defined(__micron_freestanding)
 #include "../stack.hpp"
-#endif
 
 #include "../allocation/__seam.hpp"
 
@@ -23,12 +19,6 @@ namespace micron
 {
 // byte threshold below which mem* dispatch uses the scalar fast path
 constexpr u64 __simd_dispatch_threshold = 32;
-
-#if !defined(__micron_freestanding)
-auto get_stack(void) -> stack_t;
-auto get_stack_start(void) -> addr_t *;
-auto get_stack_size(void) -> usize;
-#endif
 
 inline void
 __mem_barrier() noexcept
@@ -431,14 +421,14 @@ template<typename F>
 constexpr bool
 __is_aligned_to(const F *ptr, const u64 alignment) noexcept
 {
-  return (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0;
+  return alignment != 0 && (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0;
 };
 
 template<typename F>
 constexpr bool
 __is_aligned_to_r(const F &ref, const u64 alignment) noexcept
 {
-  return (reinterpret_cast<uintptr_t>(&ref) % alignment) == 0;
+  return alignment != 0 && (reinterpret_cast<uintptr_t>(__builtin_addressof(ref)) % alignment) == 0;
 };
 
 template<typename F>
@@ -452,14 +442,14 @@ template<typename F>
 constexpr bool
 __is_aligned(const F &ref) noexcept
 {
-  return (reinterpret_cast<uintptr_t>(&ref) % alignof(F)) == 0;
+  return (reinterpret_cast<uintptr_t>(__builtin_addressof(ref)) % alignof(F)) == 0;
 };
 
 template<typename F>
 constexpr bool
 __is_region_aligned_to(const F *ptr, const u64 size, const u64 alignment) noexcept
 {
-  return (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0 && (size % alignment) == 0;
+  return alignment != 0 && (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0 && (size % alignment) == 0;
 };
 
 template<typename F>
@@ -467,7 +457,7 @@ constexpr bool
 __is_aligned_to_s(const F *ptr, const u64 alignment) noexcept
 {
   if ( ptr == nullptr ) return false;
-  return (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0;
+  return alignment != 0 && (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0;
 };
 
 template<typename F>
@@ -483,7 +473,7 @@ constexpr bool
 __is_region_aligned_to_s(const F *ptr, const u64 size, const u64 alignment) noexcept
 {
   if ( ptr == nullptr ) return false;
-  return (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0 && (size % alignment) == 0;
+  return alignment != 0 && (reinterpret_cast<uintptr_t>(ptr) % alignment) == 0 && (size % alignment) == 0;
 };
 
 // all of these functions slow you down a lot - be warned!
@@ -505,7 +495,7 @@ template<typename F>
 bool
 __is_at_stack(F &ref, const u64 size) noexcept
 {
-  const uintptr_t a = reinterpret_cast<uintptr_t>(&ref);
+  const uintptr_t a = reinterpret_cast<uintptr_t>(__builtin_addressof(ref));
   stack_t st = get_stack();
   const uintptr_t lo = reinterpret_cast<uintptr_t>(st.start);
   const uintptr_t hi = lo + st.size;
@@ -517,7 +507,7 @@ template<typename F>
 bool
 __is_at_stack(const F &ref, const u64 size) noexcept
 {
-  const uintptr_t a = reinterpret_cast<uintptr_t>(&ref);
+  const uintptr_t a = reinterpret_cast<uintptr_t>(__builtin_addressof(ref));
   stack_t st = get_stack();
   const uintptr_t lo = reinterpret_cast<uintptr_t>(st.start);
   const uintptr_t hi = lo + st.size;
@@ -539,34 +529,76 @@ template<typename F>
 bool
 __is_at_heap(F &ref) noexcept
 {
-  return __heap_owns(&ref);
+  return __heap_owns(__builtin_addressof(ref));
 }
 
 template<typename F>
 bool
 __is_at_heap(const F &ref) noexcept
 {
-  return __heap_owns(&ref);
+  return __heap_owns(__builtin_addressof(ref));
 }
 
+#if defined(__micron_sanitize_asan)
+extern "C" void *__asan_get_current_fake_stack();
+extern "C" void *__asan_addr_is_in_fake_stack(void *, void *, void **, void **);
+extern "C" const char *__asan_locate_address(void *, char *, usize, void **, usize *);
+extern "C" void *__asan_region_is_poisoned(void *, usize);
+#endif
+
 template<typename F>
-bool
+[[gnu::always_inline]] inline bool
 __is_valid_address(const F *ptr, const u64 size) noexcept
 {
-  return (__is_at_stack(ptr, size) or __is_at_heap(ptr));
+  if ( !ptr || (size && size - 1 > static_cast<uintptr_t>(-1) - reinterpret_cast<uintptr_t>(ptr)) ) return false;
+#if defined(__micron_sanitize_asan)
+  // ASan can move local arrays onto a fake stack outside the native stack interval.
+  void *address = const_cast<void *>(static_cast<const void *>(ptr));
+  char name[2]{};
+  void *base = nullptr;
+  usize bytes = 0;
+  void *end = nullptr;
+  if ( __asan_addr_is_in_fake_stack(__asan_get_current_fake_stack(), address, nullptr, &end) )
+    return size <= reinterpret_cast<uintptr_t>(end) - reinterpret_cast<uintptr_t>(address)
+           && !__asan_region_is_poisoned(address, static_cast<usize>(size));
+  const char *kind = __asan_locate_address(address, name, sizeof(name), &base, &bytes);
+  if ( base ) {
+    const uintptr_t offset = reinterpret_cast<uintptr_t>(address) - reinterpret_cast<uintptr_t>(base);
+    return offset <= bytes && size <= bytes - offset && !__asan_region_is_poisoned(address, static_cast<usize>(size));
+  }
+  // GCC's ASan can classify a fake stack frame without reporting its bounds.
+  if ( kind && __builtin_strcmp(kind, "stack") == 0 )
+    return size <= default_stack_size && !__asan_region_is_poisoned(address, static_cast<usize>(size));
+#endif
+  const usize extent = __builtin_dynamic_object_size(ptr, 0);
+  if ( extent != static_cast<usize>(-1) ) return size <= extent;
+  return __is_at_stack(ptr, size) || (__heap_range && __heap_range(ptr, static_cast<usize>(size)));
 }
 
 template<typename F>
-bool
+[[gnu::always_inline]] inline bool
 __is_valid_address(F &ref, const u64 size) noexcept
 {
-  return (__is_at_stack(ref, size) or __is_at_heap(ref));
+  if constexpr ( micron::is_pointer_v<F> )
+    return __is_valid_address(static_cast<const micron::remove_pointer_t<F> *>(ref), size);
+  else
+    return __is_valid_address(__builtin_addressof(ref), size);
 }
 
 template<typename F>
-bool
+[[gnu::always_inline]] inline bool
 __is_valid_address(const F &ref, const u64 size) noexcept
 {
-  return (__is_at_stack(ref, size) or __is_at_heap(ref));
+  if constexpr ( micron::is_pointer_v<F> )
+    return __is_valid_address(static_cast<const micron::remove_pointer_t<F> *>(ref), size);
+  else
+    return __is_valid_address(__builtin_addressof(ref), size);
+}
+
+template<typename T, typename F>
+[[gnu::always_inline]] inline bool
+__is_valid_elements(const F *ptr, u64 count) noexcept
+{
+  return count <= static_cast<usize>(-1) / sizeof(T) && __is_valid_address(ptr, count * sizeof(T));
 }
 };      // namespace micron

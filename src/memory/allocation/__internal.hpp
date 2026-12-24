@@ -15,10 +15,16 @@
 namespace micron
 {
 #if defined(__micron_abcmalloc_std_backend) || defined(__micron_wasmalloc_backend)
-inline bool
-__heap_owns(const void *ptr) noexcept
+[[gnu::weak, gnu::used]] bool
+__heap_range(const void *ptr, usize bytes) noexcept
 {
-  return abc::within(reinterpret_cast<const addr_t *>(ptr));
+  if ( !ptr || !abc::within(reinterpret_cast<const addr_t *>(ptr)) ) return false;
+  if ( bytes <= 1 ) return true;
+  // query_size requires a base address. Interior views only have provenance.
+  const usize extent = abc::query_size(static_cast<const byte *>(ptr));
+  if ( extent ) return bytes <= extent;
+  const uintptr_t start = reinterpret_cast<uintptr_t>(ptr);
+  return bytes - 1 <= static_cast<uintptr_t>(-1) - start && abc::within(reinterpret_cast<const addr_t *>(start + bytes - 1));
 }
 
 inline __attribute__((always_inline)) byte *
@@ -48,8 +54,8 @@ __free_aligned(void *ptr, usize alignment)
   abc::aligned_free(ptr, alignment);
 }
 #else
-inline bool
-__heap_owns(const void *) noexcept
+[[gnu::weak, gnu::used]] bool
+__heap_range(const void *, usize) noexcept
 {
   return false;
 }

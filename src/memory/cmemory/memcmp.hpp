@@ -126,8 +126,8 @@ template<typename T, typename F>
 i64
 rmemcmp(const F &_src, const F &_dest, const u64 cnt) noexcept
 {
-  const T *src = reinterpret_cast<const T *>(&_src);
-  const T *dest = reinterpret_cast<const T *>(&_dest);
+  const T *src = reinterpret_cast<const T *>(__builtin_addressof(_src));
+  const T *dest = reinterpret_cast<const T *>(__builtin_addressof(_dest));
   if constexpr ( sizeof(T) == 1 ) {
     return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), cnt);
   } else {
@@ -216,56 +216,28 @@ template<typename F>
 inline i64
 memcmp_8b(const F *src, const F *dest) noexcept
 {
-  const byte *sa = reinterpret_cast<const byte *>(src);
-  const byte *da = reinterpret_cast<const byte *>(dest);
-  bool eq = true;
-  for ( int i = 0; i < 8; i += 8 ) eq &= __cmp_word(sa + i) == __cmp_word(da + i);
-  if ( eq ) return 0;
-  for ( int i = 0; i < 8; i++ )
-    if ( sa[i] != da[i] ) return &sa[i] - &da[i];
-  return 0;
+  return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), 8);
 };
 
 template<typename F>
 inline i64
 memcmp_16b(const F *src, const F *dest) noexcept
 {
-  const byte *sa = reinterpret_cast<const byte *>(src);
-  const byte *da = reinterpret_cast<const byte *>(dest);
-  bool eq = true;
-  for ( int i = 0; i < 16; i += 8 ) eq &= __cmp_word(sa + i) == __cmp_word(da + i);
-  if ( eq ) return 0;
-  for ( int i = 0; i < 16; i++ )
-    if ( sa[i] != da[i] ) return &sa[i] - &da[i];
-  return 0;
+  return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), 16);
 };
 
 template<typename F>
 inline i64
 memcmp_32b(const F *src, const F *dest) noexcept
 {
-  const byte *sa = reinterpret_cast<const byte *>(src);
-  const byte *da = reinterpret_cast<const byte *>(dest);
-  bool eq = true;
-  for ( int i = 0; i < 32; i += 8 ) eq &= __cmp_word(sa + i) == __cmp_word(da + i);
-  if ( eq ) return 0;
-  for ( int i = 0; i < 32; i++ )
-    if ( sa[i] != da[i] ) return &sa[i] - &da[i];
-  return 0;
+  return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), 32);
 };
 
 template<typename F>
 inline i64
 memcmp_64b(const F *src, const F *dest) noexcept
 {
-  const byte *sa = reinterpret_cast<const byte *>(src);
-  const byte *da = reinterpret_cast<const byte *>(dest);
-  bool eq = true;
-  for ( int i = 0; i < 64; i += 8 ) eq &= __cmp_word(sa + i) == __cmp_word(da + i);
-  if ( eq ) return 0;
-  for ( int i = 0; i < 64; i++ )
-    if ( sa[i] != da[i] ) return &sa[i] - &da[i];
-  return 0;
+  return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), 64);
 };
 
 template<typename T, typename F, u64 alignment = alignof(T)>
@@ -275,16 +247,8 @@ smemcmp(const F *__restrict _src, const F *__restrict _dest, const u64 cnt) noex
 {
   if ( _src == nullptr or _dest == nullptr ) return micron::numeric_limits<i64>::min();
   if ( !__is_aligned_to(_src, alignment) or !__is_aligned_to(_dest, alignment) ) return micron::numeric_limits<i64>::min();
-  if ( !__is_valid_address(_src, cnt) or !__is_valid_address(_dest, cnt) ) return micron::numeric_limits<i64>::min();
-  if constexpr ( sizeof(T) == 1 ) {
-    return __memcmp_bytes(reinterpret_cast<const byte *>(_src), reinterpret_cast<const byte *>(_dest), cnt);
-  } else {
-    const T *src = reinterpret_cast<const T *>(_src);
-    const T *dest = reinterpret_cast<const T *>(_dest);
-    for ( u64 i = 0; i < cnt; i++ )
-      if ( src[i] != dest[i] ) return reinterpret_cast<const byte *>(&src[i]) - reinterpret_cast<const byte *>(&dest[i]);
-    return 0;
-  }
+  if ( !__is_valid_elements<T>(_src, cnt) or !__is_valid_elements<T>(_dest, cnt) ) return micron::numeric_limits<i64>::min();
+  return micron::memcmp<T>(_src, _dest, cnt);
 };
 
 template<typename T, typename F, u64 alignment = alignof(T)>
@@ -292,17 +256,7 @@ template<typename T, typename F, u64 alignment = alignof(T)>
 i64
 rsmemcmp(const F &_src, const F &_dest, const u64 cnt) noexcept
 {
-  if ( !__is_aligned_to(_src, alignment) or !__is_aligned_to(_dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(_src, cnt) or !__is_valid_address(_dest, cnt) ) return numeric_limits<i64>::min();
-  if constexpr ( sizeof(T) == 1 ) {
-    return __memcmp_bytes(reinterpret_cast<const byte *>(&_src), reinterpret_cast<const byte *>(&_dest), cnt);
-  } else {
-    const T *src = reinterpret_cast<const T *>(&_src);
-    const T *dest = reinterpret_cast<const T *>(&_dest);
-    for ( u64 i = 0; i < cnt; i++ )
-      if ( src[i] != dest[i] ) return reinterpret_cast<const byte *>(&src[i]) - reinterpret_cast<const byte *>(&dest[i]);
-    return 0;
-  }
+  return smemcmp<T, F, alignment>(__builtin_addressof(_src), __builtin_addressof(_dest), cnt);
 };
 
 template<u64 M, typename T, typename F, u64 alignment = alignof(T)>
@@ -312,49 +266,15 @@ scmemcmp_safe(const F *__restrict _src, const F *__restrict _dest) noexcept
 {
   if ( _src == nullptr or _dest == nullptr ) return numeric_limits<i64>::min();
   if ( !__is_aligned_to(_src, alignment) or !__is_aligned_to(_dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(_src, M) or !__is_valid_address(_dest, M) ) return numeric_limits<i64>::min();
-  if constexpr ( sizeof(T) == 1 ) {
-    return __memcmp_bytes(reinterpret_cast<const byte *>(_src), reinterpret_cast<const byte *>(_dest), M);
-  } else {
-    const T *src = reinterpret_cast<const T *>(_src);
-    const T *dest = reinterpret_cast<const T *>(_dest);
-    if constexpr ( M % 4 == 0 )
-      for ( u64 i = 0; i < M; i += 4 ) {
-        if ( src[i] != dest[i] ) return reinterpret_cast<const byte *>(&src[i]) - reinterpret_cast<const byte *>(&dest[i]);
-        if ( src[i + 1] != dest[i + 1] ) return reinterpret_cast<const byte *>(&src[i + 1]) - reinterpret_cast<const byte *>(&dest[i + 1]);
-        if ( src[i + 2] != dest[i + 2] ) return reinterpret_cast<const byte *>(&src[i + 2]) - reinterpret_cast<const byte *>(&dest[i + 2]);
-        if ( src[i + 3] != dest[i + 3] ) return reinterpret_cast<const byte *>(&src[i + 3]) - reinterpret_cast<const byte *>(&dest[i + 3]);
-      }
-    else
-      for ( u64 i = 0; i < M; i++ )
-        if ( src[i] != dest[i] ) return reinterpret_cast<const byte *>(&src[i]) - reinterpret_cast<const byte *>(&dest[i]);
-    return 0;
-  }
+  if ( !__is_valid_elements<T>(_src, M) or !__is_valid_elements<T>(_dest, M) ) return numeric_limits<i64>::min();
+  return micron::cmemcmp<M, T>(_src, _dest);
 };
 
 template<u64 M, typename T, typename F, u64 alignment = alignof(T)>
 i64
 rscmemcmp_safe(const F &_src, const F &_dest) noexcept
 {
-  if ( !__is_aligned_to(_src, alignment) or !__is_aligned_to(_dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(_src, M) or !__is_valid_address(_dest, M) ) return numeric_limits<i64>::min();
-  if constexpr ( sizeof(T) == 1 ) {
-    return __memcmp_bytes(reinterpret_cast<const byte *>(&_src), reinterpret_cast<const byte *>(&_dest), M);
-  } else {
-    const T *src = reinterpret_cast<const T *>(&_src);
-    const T *dest = reinterpret_cast<const T *>(&_dest);
-    if constexpr ( M % 4 == 0 )
-      for ( u64 i = 0; i < M; i += 4 ) {
-        if ( src[i] != dest[i] ) return reinterpret_cast<const byte *>(&src[i]) - reinterpret_cast<const byte *>(&dest[i]);
-        if ( src[i + 1] != dest[i + 1] ) return reinterpret_cast<const byte *>(&src[i + 1]) - reinterpret_cast<const byte *>(&dest[i + 1]);
-        if ( src[i + 2] != dest[i + 2] ) return reinterpret_cast<const byte *>(&src[i + 2]) - reinterpret_cast<const byte *>(&dest[i + 2]);
-        if ( src[i + 3] != dest[i + 3] ) return reinterpret_cast<const byte *>(&src[i + 3]) - reinterpret_cast<const byte *>(&dest[i + 3]);
-      }
-    else
-      for ( u64 i = 0; i < M; i++ )
-        if ( src[i] != dest[i] ) return reinterpret_cast<const byte *>(&src[i]) - reinterpret_cast<const byte *>(&dest[i]);
-    return 0;
-  }
+  return scmemcmp_safe<M, T, F, alignment>(__builtin_addressof(_src), __builtin_addressof(_dest));
 };
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -417,10 +337,7 @@ inline i64
 // __cmp_word above -- a *(const u64 *) here faults on a strict-alignment target
 bytecmp_8b(const byte *src, const byte *dest) noexcept
 {
-  if ( __cmp_word(src) == __cmp_word(dest) ) return 0;
-  for ( int i = 0; i < 8; i++ )
-    if ( src[i] != dest[i] ) return &src[i] - &dest[i];
-  return 0;
+  return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), 8);
 };
 
 inline i64
@@ -432,12 +349,7 @@ bcmp_8b(const byte *src, const byte *dest) noexcept
 inline i64
 bytecmp_16b(const byte *src, const byte *dest) noexcept
 {
-  bool eq = true;
-  for ( int i = 0; i < 16; i += 8 ) eq &= __cmp_word(src + i) == __cmp_word(dest + i);
-  if ( eq ) return 0;
-  for ( int i = 0; i < 16; i++ )
-    if ( src[i] != dest[i] ) return &src[i] - &dest[i];
-  return 0;
+  return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), 16);
 };
 
 inline i64
@@ -449,12 +361,7 @@ bcmp_16b(const byte *src, const byte *dest) noexcept
 inline i64
 bytecmp_32b(const byte *src, const byte *dest) noexcept
 {
-  bool eq = true;
-  for ( int i = 0; i < 32; i += 8 ) eq &= __cmp_word(src + i) == __cmp_word(dest + i);
-  if ( eq ) return 0;
-  for ( int i = 0; i < 32; i++ )
-    if ( src[i] != dest[i] ) return &src[i] - &dest[i];
-  return 0;
+  return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), 32);
 };
 
 inline i64
@@ -466,12 +373,7 @@ bcmp_32b(const byte *src, const byte *dest) noexcept
 inline i64
 bytecmp_64b(const byte *src, const byte *dest) noexcept
 {
-  bool eq = true;
-  for ( int i = 0; i < 64; i += 8 ) eq &= __cmp_word(src + i) == __cmp_word(dest + i);
-  if ( eq ) return 0;
-  for ( int i = 0; i < 64; i++ )
-    if ( src[i] != dest[i] ) return &src[i] - &dest[i];
-  return 0;
+  return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), 64);
 };
 
 inline i64
@@ -502,7 +404,7 @@ i64
 rsbytecmp(const byte &src, const byte &dest, const u64 cnt) noexcept
 {
   if ( !__is_aligned_to_r(src, alignment) or !__is_aligned_to_r(dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(src, cnt) or !__is_valid_address(dest, cnt) ) return numeric_limits<i64>::min();
+  if ( !__is_valid_address(__builtin_addressof(src), cnt) or !__is_valid_address(__builtin_addressof(dest), cnt) ) return numeric_limits<i64>::min();
   return __memcmp_bytes(&src, &dest, cnt);
 };
 
@@ -535,20 +437,8 @@ i64
 rscbytecmp_safe(const byte &src, const byte &dest) noexcept
 {
   if ( !__is_aligned_to_r(src, alignment) or !__is_aligned_to_r(dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(src, N) or !__is_valid_address(dest, N) ) return numeric_limits<i64>::min();
-  const byte *s = &src;
-  const byte *d = &dest;
-  if constexpr ( N % 4 == 0 )
-    for ( u64 i = 0; i < N; i += 4 ) {
-      if ( s[i] != d[i] ) return &s[i] - &d[i];
-      if ( s[i + 1] != d[i + 1] ) return &s[i + 1] - &d[i + 1];
-      if ( s[i + 2] != d[i + 2] ) return &s[i + 2] - &d[i + 2];
-      if ( s[i + 3] != d[i + 3] ) return &s[i + 3] - &d[i + 3];
-    }
-  else
-    for ( u64 i = 0; i < N; i++ )
-      if ( s[i] != d[i] ) return &s[i] - &d[i];
-  return 0;
+  if ( !__is_valid_address(__builtin_addressof(src), N) or !__is_valid_address(__builtin_addressof(dest), N) ) return numeric_limits<i64>::min();
+  return __memcmp_bytes(&src, &dest, N);
 };
 
 template<u64 N, u64 alignment = 1>
@@ -574,7 +464,7 @@ template<typename T, typename F>
 i64
 rtypecmp(const F &_src, const F &_dest, const u64 cnt) noexcept
 {
-  return __memcmp_bytes(reinterpret_cast<const byte *>(&_src), reinterpret_cast<const byte *>(&_dest), cnt * sizeof(T));
+  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(_src)), reinterpret_cast<const byte *>(__builtin_addressof(_dest)), cnt * sizeof(T));
 };
 
 template<u64 M, typename T, typename F>
@@ -588,7 +478,7 @@ template<u64 M, typename T, typename F>
 i64
 rctypecmp(const F &_src, const F &_dest) noexcept
 {
-  return __memcmp_bytes(reinterpret_cast<const byte *>(&_src), reinterpret_cast<const byte *>(&_dest), M * sizeof(T));
+  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(_src)), reinterpret_cast<const byte *>(__builtin_addressof(_dest)), M * sizeof(T));
 };
 
 template<typename T, typename F, u64 alignment = alignof(T)>
@@ -598,7 +488,7 @@ stypecmp(const F *__restrict _src, const F *__restrict _dest, const u64 cnt) noe
 {
   if ( _src == nullptr or _dest == nullptr ) return numeric_limits<i64>::min();
   if ( !__is_aligned_to(_src, alignment) or !__is_aligned_to(_dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(_src, cnt) or !__is_valid_address(_dest, cnt) ) return numeric_limits<i64>::min();
+  if ( !__is_valid_elements<T>(_src, cnt) or !__is_valid_elements<T>(_dest, cnt) ) return numeric_limits<i64>::min();
   return __memcmp_bytes(reinterpret_cast<const byte *>(_src), reinterpret_cast<const byte *>(_dest), cnt * sizeof(T));
 };
 
@@ -607,9 +497,7 @@ template<typename T, typename F, u64 alignment = alignof(T)>
 i64
 rstypecmp(const F &_src, const F &_dest, const u64 cnt) noexcept
 {
-  if ( !__is_aligned_to(_src, alignment) or !__is_aligned_to(_dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(_src, cnt) or !__is_valid_address(_dest, cnt) ) return numeric_limits<i64>::min();
-  return __memcmp_bytes(reinterpret_cast<const byte *>(&_src), reinterpret_cast<const byte *>(&_dest), cnt * sizeof(T));
+  return stypecmp<T, F, alignment>(__builtin_addressof(_src), __builtin_addressof(_dest), cnt);
 };
 
 template<u64 M, typename T, typename F, u64 alignment = alignof(T)>
@@ -618,7 +506,7 @@ sctypecmp_safe(const F *__restrict _src, const F *__restrict _dest) noexcept
 {
   if ( _src == nullptr or _dest == nullptr ) return numeric_limits<i64>::min();
   if ( !__is_aligned_to(_src, alignment) or !__is_aligned_to(_dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(_src, M) or !__is_valid_address(_dest, M) ) return numeric_limits<i64>::min();
+  if ( !__is_valid_elements<T>(_src, M) or !__is_valid_elements<T>(_dest, M) ) return numeric_limits<i64>::min();
   return __memcmp_bytes(reinterpret_cast<const byte *>(_src), reinterpret_cast<const byte *>(_dest), M * sizeof(T));
 };
 
@@ -626,9 +514,7 @@ template<u64 M, typename T, typename F, u64 alignment = alignof(T)>
 i64
 rsctypecmp_safe(const F &_src, const F &_dest) noexcept
 {
-  if ( !__is_aligned_to(_src, alignment) or !__is_aligned_to(_dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(_src, M) or !__is_valid_address(_dest, M) ) return numeric_limits<i64>::min();
-  return __memcmp_bytes(reinterpret_cast<const byte *>(&_src), reinterpret_cast<const byte *>(&_dest), M * sizeof(T));
+  return sctypecmp_safe<M, T, F, alignment>(__builtin_addressof(_src), __builtin_addressof(_dest));
 };
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -643,7 +529,7 @@ wordcmp(const word *__restrict src, const word *__restrict dest, const u64 cnt) 
 inline i64
 rwordcmp(const word &src, const word &dest, const u64 cnt) noexcept
 {
-  return __memcmp_bytes(reinterpret_cast<const byte *>(&src), reinterpret_cast<const byte *>(&dest), cnt * sizeof(word));
+  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(src)), reinterpret_cast<const byte *>(__builtin_addressof(dest)), cnt * sizeof(word));
 };
 
 template<u64 M>
@@ -657,41 +543,31 @@ template<u64 M>
 i64
 rcwordcmp(const word &src, const word &dest) noexcept
 {
-  return __memcmp_bytes(reinterpret_cast<const byte *>(&src), reinterpret_cast<const byte *>(&dest), M * sizeof(word));
+  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(src)), reinterpret_cast<const byte *>(__builtin_addressof(dest)), M * sizeof(word));
 };
 
 inline i64
 wordcmp_4w(const word *src, const word *dest) noexcept
 {
-  if ( src[0] != dest[0] ) return reinterpret_cast<const byte *>(&src[0]) - reinterpret_cast<const byte *>(&dest[0]);
-  if ( src[1] != dest[1] ) return reinterpret_cast<const byte *>(&src[1]) - reinterpret_cast<const byte *>(&dest[1]);
-  if ( src[2] != dest[2] ) return reinterpret_cast<const byte *>(&src[2]) - reinterpret_cast<const byte *>(&dest[2]);
-  if ( src[3] != dest[3] ) return reinterpret_cast<const byte *>(&src[3]) - reinterpret_cast<const byte *>(&dest[3]);
-  return 0;
+  return wordcmp(src, dest, 4);
 };
 
 inline i64
 wordcmp_8w(const word *src, const word *dest) noexcept
 {
-  for ( int i = 0; i < 8; i++ )
-    if ( src[i] != dest[i] ) return reinterpret_cast<const byte *>(&src[i]) - reinterpret_cast<const byte *>(&dest[i]);
-  return 0;
+  return wordcmp(src, dest, 8);
 };
 
 inline i64
 wordcmp_16w(const word *src, const word *dest) noexcept
 {
-  for ( int i = 0; i < 16; i++ )
-    if ( src[i] != dest[i] ) return reinterpret_cast<const byte *>(&src[i]) - reinterpret_cast<const byte *>(&dest[i]);
-  return 0;
+  return wordcmp(src, dest, 16);
 };
 
 inline i64
 wordcmp_32w(const word *src, const word *dest) noexcept
 {
-  for ( int i = 0; i < 32; i++ )
-    if ( src[i] != dest[i] ) return reinterpret_cast<const byte *>(&src[i]) - reinterpret_cast<const byte *>(&dest[i]);
-  return 0;
+  return wordcmp(src, dest, 32);
 };
 
 template<u64 alignment = alignof(word)>
@@ -700,7 +576,7 @@ swordcmp(const word *__restrict src, const word *__restrict dest, const u64 cnt)
 {
   if ( src == nullptr or dest == nullptr ) return numeric_limits<i64>::min();
   if ( !__is_aligned_to(src, alignment) or !__is_aligned_to(dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(src, cnt) or !__is_valid_address(dest, cnt) ) return numeric_limits<i64>::min();
+  if ( !__is_valid_elements<word>(src, cnt) or !__is_valid_elements<word>(dest, cnt) ) return numeric_limits<i64>::min();
   return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), cnt * sizeof(word));
 };
 
@@ -709,8 +585,8 @@ i64
 rswordcmp(const word &src, const word &dest, const u64 cnt) noexcept
 {
   if ( !__is_aligned_to_r(src, alignment) or !__is_aligned_to_r(dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(src, cnt) or !__is_valid_address(dest, cnt) ) return numeric_limits<i64>::min();
-  return __memcmp_bytes(reinterpret_cast<const byte *>(&src), reinterpret_cast<const byte *>(&dest), cnt * sizeof(word));
+  if ( !__is_valid_elements<word>(__builtin_addressof(src), cnt) or !__is_valid_elements<word>(__builtin_addressof(dest), cnt) ) return numeric_limits<i64>::min();
+  return __memcmp_bytes(reinterpret_cast<const byte *>(__builtin_addressof(src)), reinterpret_cast<const byte *>(__builtin_addressof(dest)), cnt * sizeof(word));
 };
 
 // SAFE COMPILE-TIME CONSTANT WORDCMP - TEMPLATE COUNT ONLY
@@ -720,7 +596,7 @@ scwordcmp_safe(const word *__restrict src, const word *__restrict dest) noexcept
 {
   if ( src == nullptr or dest == nullptr ) return numeric_limits<i64>::min();
   if ( !__is_aligned_to(src, alignment) or !__is_aligned_to(dest, alignment) ) return numeric_limits<i64>::min();
-  if ( !__is_valid_address(src, M) or !__is_valid_address(dest, M) ) return numeric_limits<i64>::min();
+  if ( !__is_valid_elements<word>(src, M) or !__is_valid_elements<word>(dest, M) ) return numeric_limits<i64>::min();
   return __memcmp_bytes(reinterpret_cast<const byte *>(src), reinterpret_cast<const byte *>(dest), M * sizeof(word));
 };
 
