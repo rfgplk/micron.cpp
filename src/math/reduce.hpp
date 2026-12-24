@@ -8,6 +8,7 @@
 #include "../concepts.hpp"
 #include "../types.hpp"
 #include "__asm/hw.hpp"
+#include "__precision.hpp"
 #include "mk.hpp"
 
 namespace micron
@@ -34,7 +35,8 @@ prod(const T *first, const T *last) noexcept
 }
 
 // NOTE: we __must__ disable fast-math and associated opts since reordering/collapsing fp operations will yield *wrong* results
-__micron_push_options __micron_optimize_no_fast_math template<ieee754_floating F>
+__micron_math_precise_begin
+template<ieee754_floating F>
 [[nodiscard, gnu::flatten]] inline F
 kahan_sum(const F *first, const F *last) noexcept
 {
@@ -68,7 +70,8 @@ neumaier_sum(const F *first, const F *last) noexcept
   return s + c;
 }
 
-__micron_pop_options template<ieee754_floating F>
+__micron_math_precise_end
+template<ieee754_floating F>
 [[nodiscard, gnu::flatten]] inline constexpr F
 mean(const F *first, const F *last) noexcept
 {
@@ -221,22 +224,21 @@ quickselect(T *lo, T *hi, T *k) noexcept
       *mid = tmp;
     }
     const T pivot = *mid;
-    T *i = lo, *j = hi - 1;
-    while ( i <= j ) {
-      while ( *i < pivot ) ++i;
-      while ( *j > pivot ) --j;
-      if ( i <= j ) {
-        T tmp = *i;
-        *i = *j;
-        *j = tmp;
-        ++i;
-        --j;
-      }
+    T *left = lo, *right = hi;
+    while ( left < right ) {
+      while ( left < right && *left < pivot ) ++left;
+      while ( left < right && *(right - 1) > pivot ) --right;
+      if ( left == right ) break;
+      --right;
+      T temporary = *left;
+      *left = *right;
+      *right = temporary;
+      ++left;
     }
-    if ( k <= j )
-      hi = j + 1;
-    else if ( k >= i )
-      lo = i;
+    if ( k < right )
+      hi = right;
+    else if ( k >= left )
+      lo = left;
     else
       return;
   }
@@ -253,6 +255,7 @@ nth_element(T *first, T *last, usize k) noexcept
   return first[k];
 }
 
+__micron_math_precise_begin
 // lo <= hi; forming lo + hi overflows for integer values living in the top half of T's range
 template<typename T>
 [[nodiscard, gnu::always_inline]] inline constexpr T
@@ -265,40 +268,79 @@ __mid2(T lo, T hi) noexcept
     if constexpr ( micron::is_signed_v<T> )
       if ( (d & U(1)) && m < T(0) ) m = T(m + T(1));      // truncate toward zero, as (lo + hi) / 2 does
     return m;
-  } else
+  } else if constexpr ( ieee754_floating<T> ) {
+    constexpr T half_limit = numeric_limits<T>::max() / T(2);
+    if ( lo < -half_limit || hi > half_limit ) return lo / T(2) + hi / T(2);
     return T((lo + hi) / T(2));
+  } else {
+    return T((lo + hi) / T(2));
+  }
 }
 
 template<typename T>
 [[nodiscard]] inline T
 median(T *first, T *last) noexcept
 {
+  [[maybe_unused]] const __impl::gradual_underflow fp{};
+  if ( first == last ) return T{};
   const usize n = usize(last - first);
-  if ( n == 0 ) return T{};
   const usize k = n / 2;
   T hi = nth_element(first, last, k);
   if ( n & 1 ) return hi;
-  T lo = nth_element(first, first + k, k - 1);
+  T lo = max<T>(first, first + k);
   return __mid2<T>(lo, hi);
 }
+
+namespace __select
+{
+template<ieee754_floating F>
+[[nodiscard]] inline F
+quantile_at(F *first, F *last, F index) noexcept
+{
+  const usize n = usize(last - first);
+  if ( index <= F(0) ) return min<F>(first, last);
+  if ( index >= F(n - 1) ) return max<F>(first, last);
+  const usize lower = usize(mk::round_ns::floor<F>(index));
+  const F fraction = index - F(lower);
+  if ( fraction == F(0) ) return nth_element(first, last, lower);
+  // Select one endpoint and scan only the shorter partition for its neighbor.
+  const bool prefix = lower < n / 2;
+  const F selected = nth_element(first, last, lower + usize(prefix));
+  const F a = prefix ? max<F>(first, first + lower + 1) : selected;
+  const F b = prefix ? selected : min<F>(first + lower + 1, last);
+  if ( fraction == F(.5) ) return __mid2(a, b);
+  constexpr F limit = numeric_limits<F>::max() / F(2);
+  if ( a < 0 && b > 0 && (a < -limit || b > limit) ) return (F(1) - fraction) * a + fraction * b;
+  return a + fraction * (b - a);
+}
+}      // namespace __select
 
 template<ieee754_floating F>
 [[nodiscard]] inline F
 quantile(F *first, F *last, F q) noexcept
 {
-  const usize n = usize(last - first);
-  if ( n == 0 ) return F(0);
+  [[maybe_unused]] const __impl::gradual_underflow fp{};
+  if ( first == last ) return F(0);
+  if ( ieee::is_nan(q) ) return q;
   if ( q <= F(0) ) return min<F>(first, last);
   if ( q >= F(1) ) return max<F>(first, last);
-  const F idx = q * F(n - 1);
-  const F i_lo_f = mk::round_ns::floor<F>(idx);
-  const usize i_lo = usize(i_lo_f);
-  const usize i_hi = i_lo + (i_lo + 1 < n ? 1 : 0);
-  const F frac = idx - i_lo_f;
-  const F a = nth_element(first, last, i_lo);
-  const F b = nth_element(first, last, i_hi);
-  return a + frac * (b - a);
+  return __select::quantile_at(first, last, q * F(last - first - 1));
 }
+
+template<ieee754_floating F>
+[[nodiscard]] inline F
+exclusive_quantile(F *first, F *last, F q) noexcept
+{
+  [[maybe_unused]] const __impl::gradual_underflow fp{};
+  if ( first == last || !(q > F(0) && q < F(1)) ) return ieee::qnan_v<F>();
+  const F n = F(last - first), intervals = n + F(1);
+  const F lowest = F(1) / intervals, highest = n / intervals;
+  if ( q < lowest || q > highest ) return ieee::qnan_v<F>();
+  if ( q == lowest ) return min<F>(first, last);
+  if ( q == highest ) return max<F>(first, last);
+  return __select::quantile_at(first, last, q * intervals - F(1));
+}
+__micron_math_precise_end
 
 template<typename T>
 [[gnu::flatten]] inline constexpr void
@@ -434,6 +476,14 @@ template<is_iterable_container C>
 quantile(C &c, typename C::value_type q) noexcept
 {
   return quantile<typename C::value_type>(c.begin(), c.end(), q);
+}
+
+template<is_iterable_container C>
+  requires ieee754_floating<typename C::value_type>
+[[nodiscard]] inline typename C::value_type
+exclusive_quantile(C &c, typename C::value_type q) noexcept
+{
+  return exclusive_quantile<typename C::value_type>(c.begin(), c.end(), q);
 }
 
 template<is_iterable_container C>
