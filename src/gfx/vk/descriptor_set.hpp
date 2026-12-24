@@ -22,7 +22,7 @@ namespace vk
 class descriptor_set
 {
   VkDevice __dev = nullptr;
-  VkDescriptorSet __h = nullptr;
+  VkDescriptorSet __h = VK_NULL_HANDLE;
 
   friend class descriptor_pool;
 
@@ -40,7 +40,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit

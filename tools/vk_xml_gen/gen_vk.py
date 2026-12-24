@@ -15,14 +15,19 @@ BITS_DIR = VK_DIR / "__bits"
 VULKAN_HPP = VK_DIR / "vulkan.hpp"
 
 TARGET_VERSIONS = ("VK_VERSION_1_0", "VK_VERSION_1_1", "VK_VERSION_1_2", "VK_VERSION_1_3")
-ALLOWED_EXTENSIONS = {
+# Loader indices are public through MICRON_VK_SYM. Append new extensions here
+# so their position in vk.xml cannot renumber existing entries.
+ALLOWED_EXTENSIONS = (
     "VK_KHR_surface",
     "VK_KHR_swapchain",
     "VK_KHR_xlib_surface",
     "VK_KHR_wayland_surface",
     "VK_EXT_debug_utils",
     "VK_KHR_synchronization2",
-}
+    "VK_KHR_deferred_host_operations",
+    "VK_KHR_acceleration_structure",
+    "VK_KHR_ray_query",
+)
 
 C_TYPE_MAP = {
     "uint8_t":  "u8",
@@ -297,10 +302,9 @@ def parse(root: ET.Element) -> Registry:
             continue
         collect_requires(f, reg, is_extension=False)
 
-    for ext in root.find("extensions").findall("extension"):
-        name = ext.get("name")
-        if name not in ALLOWED_EXTENSIONS:
-            continue
+    extensions = {ext.get("name"): ext for ext in root.find("extensions").findall("extension")}
+    for name in ALLOWED_EXTENSIONS:
+        ext = extensions[name]
         number = int(ext.get("number"))
         reg.ext_numbers[name] = number
         collect_requires(ext, reg, is_extension=True, ext_number=number)
@@ -315,6 +319,9 @@ def parse(root: ET.Element) -> Registry:
             continue
         for value_name, _v, _t in reg.enum_values.get(name, []):
             reg.required_enums.add(value_name)
+    for alias, target in reg.enum_aliases.items():
+        if target in reg.required_enums and alias.endswith("_KHR") and target.endswith("_KHR"):
+            reg.required_enums.add(alias)
 
     return reg
 
@@ -406,7 +413,7 @@ def emit_type(name: str, t: ET.Element, reg: Registry) -> str | None:
     if category == "handle":
         body = squash(text_walk(t))
         if "VK_DEFINE_NON_DISPATCHABLE_HANDLE" in body:
-            return f"struct {name}_T; using {name} = {name}_T *;"
+            return f"struct {name}_T; using {name} = __non_dispatchable_handle<{name}_T>;"
         if "VK_DEFINE_HANDLE" in body:
             return f"struct {name}_T; using {name} = {name}_T *;"
         return None
@@ -501,6 +508,10 @@ def emit_record(name: str, t: ET.Element, *, is_union: bool) -> str:
         decl = squash(text_walk(m))
         decl = re.sub(r"//.*$", "", decl).strip()
         decl = rewrite_all(decl)
+        # A C++ flags wrapper cannot occupy a bit-field. Use the integral
+        # mask for the eight flag bits packed beside the 24-bit instance offset.
+        if m.findtext("type") == "VkGeometryInstanceFlagsKHR" and ":" in decl:
+            decl = decl.replace("VkGeometryInstanceFlagsKHR", "VkFlags")
         decl = decl.rstrip(";").strip()
         if not decl:
             continue
@@ -575,6 +586,8 @@ def pfn_name(api_name: str) -> str:
 def dispatch_kind(api_name: str, first_types: list[str]) -> int:
     if api_name in GLOBAL_COMMANDS:
         return 0
+    if api_name == "vkGetDeviceProcAddr":
+        return 1
     if not first_types:
         return 0
     f = first_types[0]
@@ -714,6 +727,7 @@ def write_types(reg: Registry) -> str:
     out.append("")
 
     out.append("// Handles (dispatchable + non-dispatchable)")
+    out.append("template<typename T> using __non_dispatchable_handle = micron::conditional_t<sizeof(void *) == 8, T *, u64>;")
     for name in handles:
         decl = emit_type(name, reg.types[name], reg)
         if decl:
@@ -964,7 +978,7 @@ def write_structure_types(reg: Registry) -> str:
 def write_deleters(reg: Registry) -> str:
     # the deleters default alloc to host_allocation_callbacks(), so its definition has to be visible
     out = [LICENSE_HEADER, "#pragma once", "", '#include "../vulkan.hpp"',
-           '#include "__vk_host_alloc.hpp"', ""]
+           '#include "__vk_host_alloc.hpp"      // host_allocation_callbacks(), the deleters\' default allocator', ""]
     out.append("namespace micron { namespace gfx { namespace vk {")
     out.append("")
 
@@ -1041,7 +1055,7 @@ def _emit_pool_deleter(out: list[str], handle_t: str, parent_t: str, pool_t: str
     name = to_deleter_name(handle_t)
     out.append(f"struct {name} {{")
     out.append(f"  {parent_t} parent = nullptr;")
-    out.append(f"  {pool_t} pool = nullptr;")
+    out.append(f"  {pool_t} pool{{}};")
     out.append(f"  void operator()({handle_t} h) const noexcept")
     out.append(f"  {{")
     out.append(f"    if ( h && parent && pool && {free_cmd} ) {free_cmd}(parent, pool, 1, &h);")

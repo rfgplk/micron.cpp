@@ -23,7 +23,7 @@ namespace vk
 class pipeline_layout
 {
   VkDevice __dev = nullptr;
-  VkPipelineLayout __h = nullptr;
+  VkPipelineLayout __h = VK_NULL_HANDLE;
 
 public:
   ~pipeline_layout() { reset(); }
@@ -49,7 +49,7 @@ public:
   pipeline_layout(pipeline_layout &&o) noexcept : __dev(o.__dev), __h(o.__h)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   pipeline_layout &operator=(const pipeline_layout &) = delete;
@@ -62,7 +62,7 @@ public:
       __dev = o.__dev;
       __h = o.__h;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -76,7 +76,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -89,7 +89,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyPipelineLayout ) vkDestroyPipelineLayout(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
   }
 };

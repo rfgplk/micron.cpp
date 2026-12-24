@@ -25,7 +25,7 @@ class command_buffer;      // command_buffer.hpp
 class command_pool
 {
   VkDevice __dev = nullptr;
-  VkCommandPool __h = nullptr;
+  VkCommandPool __h = VK_NULL_HANDLE;
   u32 __family = ~0u;
 
 public:
@@ -48,7 +48,7 @@ public:
   command_pool(command_pool &&o) noexcept : __dev(o.__dev), __h(o.__h), __family(o.__family)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
     o.__family = ~0u;
   }
 
@@ -63,7 +63,7 @@ public:
       __h = o.__h;
       __family = o.__family;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
       o.__family = ~0u;
     }
     return *this;
@@ -90,7 +90,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -114,7 +114,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyCommandPool ) vkDestroyCommandPool(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
     __family = ~0u;
   }

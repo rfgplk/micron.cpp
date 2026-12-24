@@ -277,6 +277,27 @@ inline PFN_vkCmdWriteTimestamp2KHR vkCmdWriteTimestamp2KHR = nullptr;
 inline PFN_vkQueueSubmit2KHR vkQueueSubmit2KHR = nullptr;
 inline PFN_vkCmdWriteBufferMarker2AMD vkCmdWriteBufferMarker2AMD = nullptr;
 inline PFN_vkGetQueueCheckpointData2NV vkGetQueueCheckpointData2NV = nullptr;
+inline PFN_vkCreateDeferredOperationKHR vkCreateDeferredOperationKHR = nullptr;
+inline PFN_vkDestroyDeferredOperationKHR vkDestroyDeferredOperationKHR = nullptr;
+inline PFN_vkGetDeferredOperationMaxConcurrencyKHR vkGetDeferredOperationMaxConcurrencyKHR = nullptr;
+inline PFN_vkGetDeferredOperationResultKHR vkGetDeferredOperationResultKHR = nullptr;
+inline PFN_vkDeferredOperationJoinKHR vkDeferredOperationJoinKHR = nullptr;
+inline PFN_vkCreateAccelerationStructureKHR vkCreateAccelerationStructureKHR = nullptr;
+inline PFN_vkDestroyAccelerationStructureKHR vkDestroyAccelerationStructureKHR = nullptr;
+inline PFN_vkCmdBuildAccelerationStructuresKHR vkCmdBuildAccelerationStructuresKHR = nullptr;
+inline PFN_vkCmdBuildAccelerationStructuresIndirectKHR vkCmdBuildAccelerationStructuresIndirectKHR = nullptr;
+inline PFN_vkBuildAccelerationStructuresKHR vkBuildAccelerationStructuresKHR = nullptr;
+inline PFN_vkCopyAccelerationStructureKHR vkCopyAccelerationStructureKHR = nullptr;
+inline PFN_vkCopyAccelerationStructureToMemoryKHR vkCopyAccelerationStructureToMemoryKHR = nullptr;
+inline PFN_vkCopyMemoryToAccelerationStructureKHR vkCopyMemoryToAccelerationStructureKHR = nullptr;
+inline PFN_vkWriteAccelerationStructuresPropertiesKHR vkWriteAccelerationStructuresPropertiesKHR = nullptr;
+inline PFN_vkCmdCopyAccelerationStructureKHR vkCmdCopyAccelerationStructureKHR = nullptr;
+inline PFN_vkCmdCopyAccelerationStructureToMemoryKHR vkCmdCopyAccelerationStructureToMemoryKHR = nullptr;
+inline PFN_vkCmdCopyMemoryToAccelerationStructureKHR vkCmdCopyMemoryToAccelerationStructureKHR = nullptr;
+inline PFN_vkGetAccelerationStructureDeviceAddressKHR vkGetAccelerationStructureDeviceAddressKHR = nullptr;
+inline PFN_vkCmdWriteAccelerationStructuresPropertiesKHR vkCmdWriteAccelerationStructuresPropertiesKHR = nullptr;
+inline PFN_vkGetDeviceAccelerationStructureCompatibilityKHR vkGetDeviceAccelerationStructureCompatibilityKHR = nullptr;
+inline PFN_vkGetAccelerationStructureBuildSizesKHR vkGetAccelerationStructureBuildSizesKHR = nullptr;
 
 inline void **const __vk_fnptr_slots[] = {
   reinterpret_cast<void **>(&vkCreateInstance),
@@ -531,6 +552,27 @@ inline void **const __vk_fnptr_slots[] = {
   reinterpret_cast<void **>(&vkQueueSubmit2KHR),
   reinterpret_cast<void **>(&vkCmdWriteBufferMarker2AMD),
   reinterpret_cast<void **>(&vkGetQueueCheckpointData2NV),
+  reinterpret_cast<void **>(&vkCreateDeferredOperationKHR),
+  reinterpret_cast<void **>(&vkDestroyDeferredOperationKHR),
+  reinterpret_cast<void **>(&vkGetDeferredOperationMaxConcurrencyKHR),
+  reinterpret_cast<void **>(&vkGetDeferredOperationResultKHR),
+  reinterpret_cast<void **>(&vkDeferredOperationJoinKHR),
+  reinterpret_cast<void **>(&vkCreateAccelerationStructureKHR),
+  reinterpret_cast<void **>(&vkDestroyAccelerationStructureKHR),
+  reinterpret_cast<void **>(&vkCmdBuildAccelerationStructuresKHR),
+  reinterpret_cast<void **>(&vkCmdBuildAccelerationStructuresIndirectKHR),
+  reinterpret_cast<void **>(&vkBuildAccelerationStructuresKHR),
+  reinterpret_cast<void **>(&vkCopyAccelerationStructureKHR),
+  reinterpret_cast<void **>(&vkCopyAccelerationStructureToMemoryKHR),
+  reinterpret_cast<void **>(&vkCopyMemoryToAccelerationStructureKHR),
+  reinterpret_cast<void **>(&vkWriteAccelerationStructuresPropertiesKHR),
+  reinterpret_cast<void **>(&vkCmdCopyAccelerationStructureKHR),
+  reinterpret_cast<void **>(&vkCmdCopyAccelerationStructureToMemoryKHR),
+  reinterpret_cast<void **>(&vkCmdCopyMemoryToAccelerationStructureKHR),
+  reinterpret_cast<void **>(&vkGetAccelerationStructureDeviceAddressKHR),
+  reinterpret_cast<void **>(&vkCmdWriteAccelerationStructuresPropertiesKHR),
+  reinterpret_cast<void **>(&vkGetDeviceAccelerationStructureCompatibilityKHR),
+  reinterpret_cast<void **>(&vkGetAccelerationStructureBuildSizesKHR),
 };
 
 static_assert(sizeof(__vk_fnptr_slots) / sizeof(__vk_fnptr_slots[0]) == vk_table_size,

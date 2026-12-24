@@ -53,7 +53,7 @@ class messenger
 {
 private:
   VkInstance __inst = nullptr;
-  VkDebugUtilsMessengerEXT __h = nullptr;
+  VkDebugUtilsMessengerEXT __h = VK_NULL_HANDLE;
 
 public:
   ~messenger() { reset(); }
@@ -82,7 +82,7 @@ public:
   messenger(messenger &&o) noexcept : __inst(o.__inst), __h(o.__h)
   {
     o.__inst = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   messenger &operator=(const messenger &) = delete;
@@ -95,7 +95,7 @@ public:
       __inst = o.__inst;
       __h = o.__h;
       o.__inst = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -109,7 +109,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -122,7 +122,7 @@ public:
   reset() noexcept
   {
     if ( __h && __inst && vkDestroyDebugUtilsMessengerEXT ) vkDestroyDebugUtilsMessengerEXT(__inst, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __inst = nullptr;
   }
 };

@@ -24,7 +24,7 @@ namespace vk
 class image_view
 {
   VkDevice __dev = nullptr;
-  VkImageView __h = nullptr;
+  VkImageView __h = VK_NULL_HANDLE;
 
 public:
   ~image_view() { reset(); }
@@ -64,7 +64,7 @@ public:
   image_view(image_view &&o) noexcept : __dev(o.__dev), __h(o.__h)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   image_view &operator=(const image_view &) = delete;
@@ -77,7 +77,7 @@ public:
       __dev = o.__dev;
       __h = o.__h;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -91,7 +91,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -104,7 +104,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyImageView ) vkDestroyImageView(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
   }
 };

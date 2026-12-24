@@ -23,7 +23,7 @@ namespace vk
 class memory_allocation
 {
   VkDevice __dev = nullptr;
-  VkDeviceMemory __h = nullptr;
+  VkDeviceMemory __h = VK_NULL_HANDLE;
   VkDeviceSize __size = 0;
   u32 __type_index = ~0u;
   void *__mapped = nullptr;
@@ -67,7 +67,7 @@ public:
       : __dev(o.__dev), __h(o.__h), __size(o.__size), __type_index(o.__type_index), __mapped(o.__mapped), __coherent(o.__coherent)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
     o.__mapped = nullptr;
   }
 
@@ -85,7 +85,7 @@ public:
       __mapped = o.__mapped;
       __coherent = o.__coherent;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
       o.__mapped = nullptr;
     }
     return *this;
@@ -130,7 +130,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -185,7 +185,7 @@ public:
   {
     if ( __mapped ) unmap();
     if ( __h && __dev && vkFreeMemory ) vkFreeMemory(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
     __size = 0;
     __type_index = ~0u;

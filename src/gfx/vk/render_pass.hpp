@@ -23,7 +23,7 @@ namespace vk
 class render_pass
 {
   VkDevice __dev = nullptr;
-  VkRenderPass __h = nullptr;
+  VkRenderPass __h = VK_NULL_HANDLE;
 
 public:
   ~render_pass() { reset(); }
@@ -41,7 +41,7 @@ public:
   render_pass(render_pass &&o) noexcept : __dev(o.__dev), __h(o.__h)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   render_pass &operator=(const render_pass &) = delete;
@@ -54,7 +54,7 @@ public:
       __dev = o.__dev;
       __h = o.__h;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -68,7 +68,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -81,7 +81,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyRenderPass ) vkDestroyRenderPass(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
   }
 };

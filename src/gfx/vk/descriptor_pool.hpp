@@ -26,7 +26,7 @@ class descriptor_set;
 class descriptor_pool
 {
   VkDevice __dev = nullptr;
-  VkDescriptorPool __h = nullptr;
+  VkDescriptorPool __h = VK_NULL_HANDLE;
   bool __free_allowed = false;
 
 public:
@@ -59,7 +59,7 @@ public:
   descriptor_pool(descriptor_pool &&o) noexcept : __dev(o.__dev), __h(o.__h), __free_allowed(o.__free_allowed)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
     o.__free_allowed = false;
   }
 
@@ -74,7 +74,7 @@ public:
       __h = o.__h;
       __free_allowed = o.__free_allowed;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
       o.__free_allowed = false;
     }
     return *this;
@@ -101,7 +101,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -125,7 +125,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyDescriptorPool ) vkDestroyDescriptorPool(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
     __free_allowed = false;
   }

@@ -28,7 +28,7 @@ public:
 
 private:
   VkDevice __dev = nullptr;
-  VkPipeline __h = nullptr;
+  VkPipeline __h = VK_NULL_HANDLE;
   bind_point __bp = bind_point::graphics;
 
   static VkResult
@@ -67,7 +67,7 @@ public:
   pipeline(pipeline &&o) noexcept : __dev(o.__dev), __h(o.__h), __bp(o.__bp)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   pipeline &operator=(const pipeline &) = delete;
@@ -81,7 +81,7 @@ public:
       __h = o.__h;
       __bp = o.__bp;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -101,7 +101,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -132,7 +132,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyPipeline ) vkDestroyPipeline(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
     __bp = bind_point::graphics;
   }

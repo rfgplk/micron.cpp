@@ -26,7 +26,7 @@ namespace vk
 class shader_module
 {
   VkDevice __dev = nullptr;
-  VkShaderModule __h = nullptr;
+  VkShaderModule __h = VK_NULL_HANDLE;
 
 public:
   ~shader_module() { reset(); }
@@ -54,7 +54,7 @@ public:
   shader_module(shader_module &&o) noexcept : __dev(o.__dev), __h(o.__h)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   shader_module &operator=(const shader_module &) = delete;
@@ -67,7 +67,7 @@ public:
       __dev = o.__dev;
       __h = o.__h;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -81,7 +81,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -94,7 +94,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyShaderModule ) vkDestroyShaderModule(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
   }
 };

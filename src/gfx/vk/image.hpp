@@ -38,7 +38,7 @@ struct image_2d_request {
 class image
 {
   VkDevice __dev = nullptr;
-  VkImage __h = nullptr;
+  VkImage __h = VK_NULL_HANDLE;
   VkFormat __format = VK_FORMAT_UNDEFINED;
   VkExtent3D __extent{};
   bool __owned = true;
@@ -91,7 +91,7 @@ public:
   image(image &&o) noexcept : __dev(o.__dev), __h(o.__h), __format(o.__format), __extent(o.__extent), __owned(o.__owned)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
     o.__owned = true;
   }
 
@@ -108,7 +108,7 @@ public:
       __extent = o.__extent;
       __owned = o.__owned;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
       o.__owned = true;
     }
     return *this;
@@ -135,7 +135,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -163,7 +163,7 @@ public:
   reset() noexcept
   {
     if ( __owned && __h && __dev && vkDestroyImage ) vkDestroyImage(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
     __format = VK_FORMAT_UNDEFINED;
     __extent = {};

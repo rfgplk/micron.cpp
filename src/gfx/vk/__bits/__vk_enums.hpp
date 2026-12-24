@@ -20,6 +20,32 @@ namespace vk
 
 // legacy VK_* aliases pointing into the matching enum class
 
+// --- VkAccelerationStructureBuildTypeKHR ---
+inline constexpr VkAccelerationStructureBuildTypeKHR VK_ACCELERATION_STRUCTURE_BUILD_TYPE_HOST_KHR
+    = VkAccelerationStructureBuildTypeKHR::ACCELERATION_STRUCTURE_BUILD_TYPE_HOST_KHR;
+inline constexpr VkAccelerationStructureBuildTypeKHR VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR
+    = VkAccelerationStructureBuildTypeKHR::ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR;
+inline constexpr VkAccelerationStructureBuildTypeKHR VK_ACCELERATION_STRUCTURE_BUILD_TYPE_HOST_OR_DEVICE_KHR
+    = VkAccelerationStructureBuildTypeKHR::ACCELERATION_STRUCTURE_BUILD_TYPE_HOST_OR_DEVICE_KHR;
+
+// --- VkAccelerationStructureCompatibilityKHR ---
+inline constexpr VkAccelerationStructureCompatibilityKHR VK_ACCELERATION_STRUCTURE_COMPATIBILITY_COMPATIBLE_KHR
+    = VkAccelerationStructureCompatibilityKHR::ACCELERATION_STRUCTURE_COMPATIBILITY_COMPATIBLE_KHR;
+inline constexpr VkAccelerationStructureCompatibilityKHR VK_ACCELERATION_STRUCTURE_COMPATIBILITY_INCOMPATIBLE_KHR
+    = VkAccelerationStructureCompatibilityKHR::ACCELERATION_STRUCTURE_COMPATIBILITY_INCOMPATIBLE_KHR;
+
+// --- VkAccelerationStructureCreateFlagBitsKHR ---
+inline constexpr VkAccelerationStructureCreateFlagBitsKHR VK_ACCELERATION_STRUCTURE_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT_KHR
+    = VkAccelerationStructureCreateFlagBitsKHR::ACCELERATION_STRUCTURE_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT_KHR;
+
+// --- VkAccelerationStructureTypeKHR ---
+inline constexpr VkAccelerationStructureTypeKHR VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR
+    = VkAccelerationStructureTypeKHR::ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+inline constexpr VkAccelerationStructureTypeKHR VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR
+    = VkAccelerationStructureTypeKHR::ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+inline constexpr VkAccelerationStructureTypeKHR VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR
+    = VkAccelerationStructureTypeKHR::ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR;
+
 // --- VkAccessFlagBits ---
 inline constexpr VkAccessFlagBits VK_ACCESS_INDIRECT_COMMAND_READ_BIT = VkAccessFlagBits::INDIRECT_COMMAND_READ_BIT;
 inline constexpr VkAccessFlagBits VK_ACCESS_INDEX_READ_BIT = VkAccessFlagBits::INDEX_READ_BIT;
@@ -39,6 +65,8 @@ inline constexpr VkAccessFlagBits VK_ACCESS_HOST_WRITE_BIT = VkAccessFlagBits::H
 inline constexpr VkAccessFlagBits VK_ACCESS_MEMORY_READ_BIT = VkAccessFlagBits::MEMORY_READ_BIT;
 inline constexpr VkAccessFlagBits VK_ACCESS_MEMORY_WRITE_BIT = VkAccessFlagBits::MEMORY_WRITE_BIT;
 inline constexpr VkAccessFlagBits VK_ACCESS_NONE = VkAccessFlagBits::NONE;
+inline constexpr VkAccessFlagBits VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR = VkAccessFlagBits::ACCELERATION_STRUCTURE_READ_BIT_KHR;
+inline constexpr VkAccessFlagBits VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR = VkAccessFlagBits::ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
 
 // --- VkAccessFlagBits2 ---
 inline constexpr VkAccessFlagBits2 VK_ACCESS_2_NONE = VkAccessFlagBits2::NONE;
@@ -147,6 +175,28 @@ inline constexpr VkBufferUsageFlagBits VK_BUFFER_USAGE_INDEX_BUFFER_BIT = VkBuff
 inline constexpr VkBufferUsageFlagBits VK_BUFFER_USAGE_VERTEX_BUFFER_BIT = VkBufferUsageFlagBits::VERTEX_BUFFER_BIT;
 inline constexpr VkBufferUsageFlagBits VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT = VkBufferUsageFlagBits::INDIRECT_BUFFER_BIT;
 inline constexpr VkBufferUsageFlagBits VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT = VkBufferUsageFlagBits::SHADER_DEVICE_ADDRESS_BIT;
+inline constexpr VkBufferUsageFlagBits VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
+    = VkBufferUsageFlagBits::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+inline constexpr VkBufferUsageFlagBits VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR
+    = VkBufferUsageFlagBits::ACCELERATION_STRUCTURE_STORAGE_BIT_KHR;
+
+// --- VkBuildAccelerationStructureFlagBitsKHR ---
+inline constexpr VkBuildAccelerationStructureFlagBitsKHR VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR
+    = VkBuildAccelerationStructureFlagBitsKHR::BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
+inline constexpr VkBuildAccelerationStructureFlagBitsKHR VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR
+    = VkBuildAccelerationStructureFlagBitsKHR::BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR;
+inline constexpr VkBuildAccelerationStructureFlagBitsKHR VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
+    = VkBuildAccelerationStructureFlagBitsKHR::BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+inline constexpr VkBuildAccelerationStructureFlagBitsKHR VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR
+    = VkBuildAccelerationStructureFlagBitsKHR::BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR;
+inline constexpr VkBuildAccelerationStructureFlagBitsKHR VK_BUILD_ACCELERATION_STRUCTURE_LOW_MEMORY_BIT_KHR
+    = VkBuildAccelerationStructureFlagBitsKHR::BUILD_ACCELERATION_STRUCTURE_LOW_MEMORY_BIT_KHR;
+
+// --- VkBuildAccelerationStructureModeKHR ---
+inline constexpr VkBuildAccelerationStructureModeKHR VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR
+    = VkBuildAccelerationStructureModeKHR::BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+inline constexpr VkBuildAccelerationStructureModeKHR VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR
+    = VkBuildAccelerationStructureModeKHR::BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
 
 // --- VkChromaLocation ---
 inline constexpr VkChromaLocation VK_CHROMA_LOCATION_COSITED_EVEN = VkChromaLocation::COSITED_EVEN;
@@ -215,6 +265,16 @@ inline constexpr VkCompositeAlphaFlagBitsKHR VK_COMPOSITE_ALPHA_POST_MULTIPLIED_
 inline constexpr VkCompositeAlphaFlagBitsKHR VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR
     = VkCompositeAlphaFlagBitsKHR::COMPOSITE_ALPHA_INHERIT_BIT_KHR;
 
+// --- VkCopyAccelerationStructureModeKHR ---
+inline constexpr VkCopyAccelerationStructureModeKHR VK_COPY_ACCELERATION_STRUCTURE_MODE_CLONE_KHR
+    = VkCopyAccelerationStructureModeKHR::COPY_ACCELERATION_STRUCTURE_MODE_CLONE_KHR;
+inline constexpr VkCopyAccelerationStructureModeKHR VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR
+    = VkCopyAccelerationStructureModeKHR::COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR;
+inline constexpr VkCopyAccelerationStructureModeKHR VK_COPY_ACCELERATION_STRUCTURE_MODE_SERIALIZE_KHR
+    = VkCopyAccelerationStructureModeKHR::COPY_ACCELERATION_STRUCTURE_MODE_SERIALIZE_KHR;
+inline constexpr VkCopyAccelerationStructureModeKHR VK_COPY_ACCELERATION_STRUCTURE_MODE_DESERIALIZE_KHR
+    = VkCopyAccelerationStructureModeKHR::COPY_ACCELERATION_STRUCTURE_MODE_DESERIALIZE_KHR;
+
 // --- VkCullModeFlagBits ---
 inline constexpr VkCullModeFlagBits VK_CULL_MODE_NONE = VkCullModeFlagBits::NONE;
 inline constexpr VkCullModeFlagBits VK_CULL_MODE_FRONT_BIT = VkCullModeFlagBits::FRONT_BIT;
@@ -276,6 +336,7 @@ inline constexpr VkDescriptorType VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC = Vk
 inline constexpr VkDescriptorType VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC = VkDescriptorType::STORAGE_BUFFER_DYNAMIC;
 inline constexpr VkDescriptorType VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT = VkDescriptorType::INPUT_ATTACHMENT;
 inline constexpr VkDescriptorType VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK = VkDescriptorType::INLINE_UNIFORM_BLOCK;
+inline constexpr VkDescriptorType VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR = VkDescriptorType::ACCELERATION_STRUCTURE_KHR;
 
 // --- VkDescriptorUpdateTemplateType ---
 inline constexpr VkDescriptorUpdateTemplateType VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET
@@ -692,6 +753,8 @@ inline constexpr VkFormatFeatureFlagBits VK_FORMAT_FEATURE_DISJOINT_BIT = VkForm
 inline constexpr VkFormatFeatureFlagBits VK_FORMAT_FEATURE_COSITED_CHROMA_SAMPLES_BIT = VkFormatFeatureFlagBits::COSITED_CHROMA_SAMPLES_BIT;
 inline constexpr VkFormatFeatureFlagBits VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_MINMAX_BIT
     = VkFormatFeatureFlagBits::SAMPLED_IMAGE_FILTER_MINMAX_BIT;
+inline constexpr VkFormatFeatureFlagBits VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR
+    = VkFormatFeatureFlagBits::ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR;
 
 // --- VkFormatFeatureFlagBits2 ---
 inline constexpr VkFormatFeatureFlagBits2 VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT = VkFormatFeatureFlagBits2::SAMPLED_IMAGE_BIT;
@@ -736,6 +799,8 @@ inline constexpr VkFormatFeatureFlagBits2 VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITH
     = VkFormatFeatureFlagBits2::STORAGE_WRITE_WITHOUT_FORMAT_BIT;
 inline constexpr VkFormatFeatureFlagBits2 VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT
     = VkFormatFeatureFlagBits2::SAMPLED_IMAGE_DEPTH_COMPARISON_BIT;
+inline constexpr VkFormatFeatureFlagBits2 VK_FORMAT_FEATURE_2_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR
+    = VkFormatFeatureFlagBits2::ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR;
 
 // --- VkFramebufferCreateFlagBits ---
 inline constexpr VkFramebufferCreateFlagBits VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT = VkFramebufferCreateFlagBits::IMAGELESS_BIT;
@@ -743,6 +808,26 @@ inline constexpr VkFramebufferCreateFlagBits VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT
 // --- VkFrontFace ---
 inline constexpr VkFrontFace VK_FRONT_FACE_COUNTER_CLOCKWISE = VkFrontFace::COUNTER_CLOCKWISE;
 inline constexpr VkFrontFace VK_FRONT_FACE_CLOCKWISE = VkFrontFace::CLOCKWISE;
+
+// --- VkGeometryFlagBitsKHR ---
+inline constexpr VkGeometryFlagBitsKHR VK_GEOMETRY_OPAQUE_BIT_KHR = VkGeometryFlagBitsKHR::GEOMETRY_OPAQUE_BIT_KHR;
+inline constexpr VkGeometryFlagBitsKHR VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR
+    = VkGeometryFlagBitsKHR::GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR;
+
+// --- VkGeometryInstanceFlagBitsKHR ---
+inline constexpr VkGeometryInstanceFlagBitsKHR VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR
+    = VkGeometryInstanceFlagBitsKHR::GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+inline constexpr VkGeometryInstanceFlagBitsKHR VK_GEOMETRY_INSTANCE_TRIANGLE_FLIP_FACING_BIT_KHR
+    = VkGeometryInstanceFlagBitsKHR::GEOMETRY_INSTANCE_TRIANGLE_FLIP_FACING_BIT_KHR;
+inline constexpr VkGeometryInstanceFlagBitsKHR VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR
+    = VkGeometryInstanceFlagBitsKHR::GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
+inline constexpr VkGeometryInstanceFlagBitsKHR VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR
+    = VkGeometryInstanceFlagBitsKHR::GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR;
+
+// --- VkGeometryTypeKHR ---
+inline constexpr VkGeometryTypeKHR VK_GEOMETRY_TYPE_TRIANGLES_KHR = VkGeometryTypeKHR::GEOMETRY_TYPE_TRIANGLES_KHR;
+inline constexpr VkGeometryTypeKHR VK_GEOMETRY_TYPE_AABBS_KHR = VkGeometryTypeKHR::GEOMETRY_TYPE_AABBS_KHR;
+inline constexpr VkGeometryTypeKHR VK_GEOMETRY_TYPE_INSTANCES_KHR = VkGeometryTypeKHR::GEOMETRY_TYPE_INSTANCES_KHR;
 
 // --- VkImageAspectFlagBits ---
 inline constexpr VkImageAspectFlagBits VK_IMAGE_ASPECT_COLOR_BIT = VkImageAspectFlagBits::COLOR_BIT;
@@ -823,6 +908,7 @@ inline constexpr VkImageViewType VK_IMAGE_VIEW_TYPE_CUBE_ARRAY = VkImageViewType
 // --- VkIndexType ---
 inline constexpr VkIndexType VK_INDEX_TYPE_UINT16 = VkIndexType::UINT16;
 inline constexpr VkIndexType VK_INDEX_TYPE_UINT32 = VkIndexType::UINT32;
+inline constexpr VkIndexType VK_INDEX_TYPE_NONE_KHR = VkIndexType::NONE_KHR;
 
 // --- VkInternalAllocationType ---
 inline constexpr VkInternalAllocationType VK_INTERNAL_ALLOCATION_TYPE_EXECUTABLE = VkInternalAllocationType::EXECUTABLE;
@@ -896,6 +982,8 @@ inline constexpr VkObjectType VK_OBJECT_TYPE_PRIVATE_DATA_SLOT = VkObjectType::P
 inline constexpr VkObjectType VK_OBJECT_TYPE_SURFACE_KHR = VkObjectType::SURFACE_KHR;
 inline constexpr VkObjectType VK_OBJECT_TYPE_SWAPCHAIN_KHR = VkObjectType::SWAPCHAIN_KHR;
 inline constexpr VkObjectType VK_OBJECT_TYPE_DEBUG_UTILS_MESSENGER_EXT = VkObjectType::DEBUG_UTILS_MESSENGER_EXT;
+inline constexpr VkObjectType VK_OBJECT_TYPE_DEFERRED_OPERATION_KHR = VkObjectType::DEFERRED_OPERATION_KHR;
+inline constexpr VkObjectType VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR = VkObjectType::ACCELERATION_STRUCTURE_KHR;
 
 // --- VkPeerMemoryFeatureFlagBits ---
 inline constexpr VkPeerMemoryFeatureFlagBits VK_PEER_MEMORY_FEATURE_COPY_SRC_BIT = VkPeerMemoryFeatureFlagBits::COPY_SRC_BIT;
@@ -968,6 +1056,8 @@ inline constexpr VkPipelineStageFlagBits VK_PIPELINE_STAGE_HOST_BIT = VkPipeline
 inline constexpr VkPipelineStageFlagBits VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT = VkPipelineStageFlagBits::ALL_GRAPHICS_BIT;
 inline constexpr VkPipelineStageFlagBits VK_PIPELINE_STAGE_ALL_COMMANDS_BIT = VkPipelineStageFlagBits::ALL_COMMANDS_BIT;
 inline constexpr VkPipelineStageFlagBits VK_PIPELINE_STAGE_NONE = VkPipelineStageFlagBits::NONE;
+inline constexpr VkPipelineStageFlagBits VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR
+    = VkPipelineStageFlagBits::ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
 
 // --- VkPipelineStageFlagBits2 ---
 inline constexpr VkPipelineStageFlagBits2 VK_PIPELINE_STAGE_2_NONE = VkPipelineStageFlagBits2::NONE;
@@ -1083,6 +1173,10 @@ inline constexpr VkQueryResultFlagBits VK_QUERY_RESULT_PARTIAL_BIT = VkQueryResu
 inline constexpr VkQueryType VK_QUERY_TYPE_OCCLUSION = VkQueryType::OCCLUSION;
 inline constexpr VkQueryType VK_QUERY_TYPE_PIPELINE_STATISTICS = VkQueryType::PIPELINE_STATISTICS;
 inline constexpr VkQueryType VK_QUERY_TYPE_TIMESTAMP = VkQueryType::TIMESTAMP;
+inline constexpr VkQueryType VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR
+    = VkQueryType::ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR;
+inline constexpr VkQueryType VK_QUERY_TYPE_ACCELERATION_STRUCTURE_SERIALIZATION_SIZE_KHR
+    = VkQueryType::ACCELERATION_STRUCTURE_SERIALIZATION_SIZE_KHR;
 
 // --- VkQueueFlagBits ---
 inline constexpr VkQueueFlagBits VK_QUEUE_GRAPHICS_BIT = VkQueueFlagBits::GRAPHICS_BIT;
@@ -1133,6 +1227,10 @@ inline constexpr VkResult VK_ERROR_SURFACE_LOST_KHR = VkResult::ERROR_SURFACE_LO
 inline constexpr VkResult VK_ERROR_NATIVE_WINDOW_IN_USE_KHR = VkResult::ERROR_NATIVE_WINDOW_IN_USE_KHR;
 inline constexpr VkResult VK_SUBOPTIMAL_KHR = VkResult::SUBOPTIMAL_KHR;
 inline constexpr VkResult VK_ERROR_OUT_OF_DATE_KHR = VkResult::ERROR_OUT_OF_DATE_KHR;
+inline constexpr VkResult VK_THREAD_IDLE_KHR = VkResult::THREAD_IDLE_KHR;
+inline constexpr VkResult VK_THREAD_DONE_KHR = VkResult::THREAD_DONE_KHR;
+inline constexpr VkResult VK_OPERATION_DEFERRED_KHR = VkResult::OPERATION_DEFERRED_KHR;
+inline constexpr VkResult VK_OPERATION_NOT_DEFERRED_KHR = VkResult::OPERATION_NOT_DEFERRED_KHR;
 
 // --- VkSampleCountFlagBits ---
 inline constexpr VkSampleCountFlagBits VK_SAMPLE_COUNT_1_BIT = VkSampleCountFlagBits::_1_BIT;
@@ -1559,6 +1657,38 @@ inline constexpr VkStructureType VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_
 inline constexpr VkStructureType VK_STRUCTURE_TYPE_QUEUE_FAMILY_CHECKPOINT_PROPERTIES_2_NV
     = VkStructureType::QUEUE_FAMILY_CHECKPOINT_PROPERTIES_2_NV;
 inline constexpr VkStructureType VK_STRUCTURE_TYPE_CHECKPOINT_DATA_2_NV = VkStructureType::CHECKPOINT_DATA_2_NV;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR
+    = VkStructureType::WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR
+    = VkStructureType::ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR
+    = VkStructureType::ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR
+    = VkStructureType::ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR
+    = VkStructureType::ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
+    = VkStructureType::ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
+    = VkStructureType::ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_VERSION_INFO_KHR
+    = VkStructureType::ACCELERATION_STRUCTURE_VERSION_INFO_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR
+    = VkStructureType::COPY_ACCELERATION_STRUCTURE_INFO_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_TO_MEMORY_INFO_KHR
+    = VkStructureType::COPY_ACCELERATION_STRUCTURE_TO_MEMORY_INFO_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_COPY_MEMORY_TO_ACCELERATION_STRUCTURE_INFO_KHR
+    = VkStructureType::COPY_MEMORY_TO_ACCELERATION_STRUCTURE_INFO_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR
+    = VkStructureType::PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR
+    = VkStructureType::PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR
+    = VkStructureType::ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
+    = VkStructureType::ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
+inline constexpr VkStructureType VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR
+    = VkStructureType::PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
 
 // --- VkSubgroupFeatureFlagBits ---
 inline constexpr VkSubgroupFeatureFlagBits VK_SUBGROUP_FEATURE_BASIC_BIT = VkSubgroupFeatureFlagBits::BASIC_BIT;
@@ -1634,6 +1764,10 @@ inline constexpr VkVendorId VK_VENDOR_ID_MOBILEYE = VkVendorId::MOBILEYE;
 // --- VkVertexInputRate ---
 inline constexpr VkVertexInputRate VK_VERTEX_INPUT_RATE_VERTEX = VkVertexInputRate::VERTEX;
 inline constexpr VkVertexInputRate VK_VERTEX_INPUT_RATE_INSTANCE = VkVertexInputRate::INSTANCE;
+
+// Enum aliases
+inline constexpr auto VK_COLORSPACE_SRGB_NONLINEAR_KHR = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+inline constexpr auto VK_GEOMETRY_INSTANCE_TRIANGLE_FRONT_COUNTERCLOCKWISE_BIT_KHR = VK_GEOMETRY_INSTANCE_TRIANGLE_FLIP_FACING_BIT_KHR;
 
 };      // namespace vk
 };      // namespace gfx

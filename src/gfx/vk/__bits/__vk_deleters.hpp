@@ -217,7 +217,7 @@ struct descriptor_pool_deleter {
 
 struct descriptor_set_deleter {
   VkDevice parent = nullptr;
-  VkDescriptorPool pool = nullptr;
+  VkDescriptorPool pool{};
 
   void
   operator()(VkDescriptorSet h) const noexcept
@@ -261,7 +261,7 @@ struct command_pool_deleter {
 
 struct command_buffer_deleter {
   VkDevice parent = nullptr;
-  VkCommandPool pool = nullptr;
+  VkCommandPool pool{};
 
   void
   operator()(VkCommandBuffer h) const noexcept
@@ -333,6 +333,28 @@ struct debug_utils_messenger_e_x_t_deleter {
   operator()(VkDebugUtilsMessengerEXT h) const noexcept
   {
     if ( h && parent && vkDestroyDebugUtilsMessengerEXT ) vkDestroyDebugUtilsMessengerEXT(parent, h, alloc);
+  }
+};
+
+struct deferred_operation_k_h_r_deleter {
+  VkDevice parent = nullptr;
+  const VkAllocationCallbacks *alloc = host_allocation_callbacks();
+
+  void
+  operator()(VkDeferredOperationKHR h) const noexcept
+  {
+    if ( h && parent && vkDestroyDeferredOperationKHR ) vkDestroyDeferredOperationKHR(parent, h, alloc);
+  }
+};
+
+struct acceleration_structure_k_h_r_deleter {
+  VkDevice parent = nullptr;
+  const VkAllocationCallbacks *alloc = host_allocation_callbacks();
+
+  void
+  operator()(VkAccelerationStructureKHR h) const noexcept
+  {
+    if ( h && parent && vkDestroyAccelerationStructureKHR ) vkDestroyAccelerationStructureKHR(parent, h, alloc);
   }
 };
 

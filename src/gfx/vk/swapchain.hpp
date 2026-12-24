@@ -40,7 +40,7 @@ class swapchain
 private:
   device *__dev = nullptr;
   surface *__surf = nullptr;
-  VkSwapchainKHR __h = nullptr;
+  VkSwapchainKHR __h = VK_NULL_HANDLE;
   VkFormat __format = VK_FORMAT_UNDEFINED;
   VkColorSpaceKHR __color_space = static_cast<VkColorSpaceKHR>(0);
   VkExtent2D __extent{};
@@ -176,7 +176,7 @@ public:
       __images[i] = static_cast<image &&>(o.__images[i]);
       __views[i] = static_cast<image_view &&>(o.__views[i]);
     }
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
     o.__image_count = 0;
   }
 
@@ -201,7 +201,7 @@ public:
         __images[i] = static_cast<image &&>(o.__images[i]);
         __views[i] = static_cast<image_view &&>(o.__views[i]);
       }
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
       o.__image_count = 0;
     }
     return *this;
@@ -216,7 +216,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -327,7 +327,7 @@ public:
 
     VkSwapchainKHR old = __h;
     __destroy_views();
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __build(r, old);
     if ( old && vkDestroySwapchainKHR ) vkDestroySwapchainKHR(__dev->handle(), old, host_allocation_callbacks());
   }
@@ -337,7 +337,7 @@ public:
   {
     __destroy_views();
     if ( __h && __dev && vkDestroySwapchainKHR ) vkDestroySwapchainKHR(__dev->handle(), __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
   }
 };
 

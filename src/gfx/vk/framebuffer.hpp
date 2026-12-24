@@ -25,7 +25,7 @@ class framebuffer
 {
 private:
   VkDevice __dev = nullptr;
-  VkFramebuffer __h = nullptr;
+  VkFramebuffer __h = VK_NULL_HANDLE;
   VkExtent2D __extent{};
 
 public:
@@ -60,7 +60,7 @@ public:
   framebuffer(framebuffer &&o) noexcept : __dev(o.__dev), __h(o.__h), __extent(o.__extent)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   framebuffer &operator=(const framebuffer &) = delete;
@@ -74,7 +74,7 @@ public:
       __h = o.__h;
       __extent = o.__extent;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -94,7 +94,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -107,7 +107,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyFramebuffer ) vkDestroyFramebuffer(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
     __extent = {};
   }

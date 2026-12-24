@@ -42,7 +42,7 @@ class sampler
 {
 private:
   VkDevice __dev = nullptr;
-  VkSampler __h = nullptr;
+  VkSampler __h = VK_NULL_HANDLE;
 
 public:
   ~sampler() { reset(); }
@@ -83,7 +83,7 @@ public:
   sampler(sampler &&o) noexcept : __dev(o.__dev), __h(o.__h)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   sampler &operator=(const sampler &) = delete;
@@ -96,7 +96,7 @@ public:
       __dev = o.__dev;
       __h = o.__h;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -110,7 +110,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -123,7 +123,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroySampler ) vkDestroySampler(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
   }
 };

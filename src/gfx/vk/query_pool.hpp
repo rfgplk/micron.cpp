@@ -23,7 +23,7 @@ namespace vk
 class query_pool
 {
   VkDevice __dev = nullptr;
-  VkQueryPool __h = nullptr;
+  VkQueryPool __h = VK_NULL_HANDLE;
   VkQueryType __type = static_cast<VkQueryType>(0);
   u32 __count = 0;
 
@@ -49,7 +49,7 @@ public:
   query_pool(query_pool &&o) noexcept : __dev(o.__dev), __h(o.__h), __type(o.__type), __count(o.__count)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
     o.__count = 0;
   }
 
@@ -65,7 +65,7 @@ public:
       __type = o.__type;
       __count = o.__count;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
       o.__count = 0;
     }
     return *this;
@@ -92,7 +92,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -120,7 +120,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyQueryPool ) vkDestroyQueryPool(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
     __count = 0;
   }

@@ -28,7 +28,7 @@ namespace vk
 class fence
 {
   VkDevice __dev = nullptr;
-  VkFence __h = nullptr;
+  VkFence __h = VK_NULL_HANDLE;
 
 public:
   ~fence() { reset(); }
@@ -49,7 +49,7 @@ public:
   fence(fence &&o) noexcept : __dev(o.__dev), __h(o.__h)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   fence &operator=(const fence &) = delete;
@@ -62,7 +62,7 @@ public:
       __dev = o.__dev;
       __h = o.__h;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -76,7 +76,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -114,7 +114,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyFence ) vkDestroyFence(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
   }
 };
@@ -126,7 +126,7 @@ inline constexpr timeline_t timeline_tag{};
 class semaphore
 {
   VkDevice __dev = nullptr;
-  VkSemaphore __h = nullptr;
+  VkSemaphore __h = VK_NULL_HANDLE;
   bool __is_timeline = false;
 
 public:
@@ -161,7 +161,7 @@ public:
   semaphore(semaphore &&o) noexcept : __dev(o.__dev), __h(o.__h), __is_timeline(o.__is_timeline)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
     o.__is_timeline = false;
   }
 
@@ -176,7 +176,7 @@ public:
       __h = o.__h;
       __is_timeline = o.__is_timeline;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
       o.__is_timeline = false;
     }
     return *this;
@@ -191,7 +191,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   bool
@@ -247,7 +247,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroySemaphore ) vkDestroySemaphore(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
     __is_timeline = false;
   }
@@ -256,7 +256,7 @@ public:
 class event
 {
   VkDevice __dev = nullptr;
-  VkEvent __h = nullptr;
+  VkEvent __h = VK_NULL_HANDLE;
 
 public:
   ~event() { reset(); }
@@ -276,7 +276,7 @@ public:
   event(event &&o) noexcept : __dev(o.__dev), __h(o.__h)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   event &operator=(const event &) = delete;
@@ -289,7 +289,7 @@ public:
       __dev = o.__dev;
       __h = o.__h;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -303,7 +303,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -337,7 +337,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyEvent ) vkDestroyEvent(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
   }
 };

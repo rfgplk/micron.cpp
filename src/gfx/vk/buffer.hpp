@@ -66,7 +66,7 @@ has(buffer_usage set, buffer_usage bit) noexcept
 class buffer
 {
   VkDevice __dev = nullptr;
-  VkBuffer __h = nullptr;
+  VkBuffer __h = VK_NULL_HANDLE;
   VkDeviceSize __size = 0;
   buffer_usage __usage = buffer_usage::none;
 
@@ -92,7 +92,7 @@ public:
   buffer(buffer &&o) noexcept : __dev(o.__dev), __h(o.__h), __size(o.__size), __usage(o.__usage)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   buffer &operator=(const buffer &) = delete;
@@ -107,7 +107,7 @@ public:
       __size = o.__size;
       __usage = o.__usage;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -133,7 +133,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -171,7 +171,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyBuffer ) vkDestroyBuffer(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
     __size = 0;
     __usage = buffer_usage::none;

@@ -695,6 +695,22 @@ template<> struct structure_type_of<VkSubpassDescriptionDepthStencilResolve> {
   static constexpr VkStructureType value = VkStructureType::SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE;
 };
 
+template<> struct structure_type_of<VkWriteDescriptorSetAccelerationStructureKHR> {
+  static constexpr VkStructureType value = VkStructureType::WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+};
+
+template<> struct structure_type_of<VkPhysicalDeviceAccelerationStructureFeaturesKHR> {
+  static constexpr VkStructureType value = VkStructureType::PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+};
+
+template<> struct structure_type_of<VkPhysicalDeviceRayQueryFeaturesKHR> {
+  static constexpr VkStructureType value = VkStructureType::PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+};
+
+template<> struct structure_type_of<VkPhysicalDeviceAccelerationStructurePropertiesKHR> {
+  static constexpr VkStructureType value = VkStructureType::PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
+};
+
 template<> struct structure_type_of<VkImageStencilUsageCreateInfo> {
   static constexpr VkStructureType value = VkStructureType::IMAGE_STENCIL_USAGE_CREATE_INFO;
 };
@@ -815,6 +831,50 @@ template<> struct structure_type_of<VkPhysicalDeviceToolProperties> {
   static constexpr VkStructureType value = VkStructureType::PHYSICAL_DEVICE_TOOL_PROPERTIES;
 };
 
+template<> struct structure_type_of<VkAccelerationStructureGeometryTrianglesDataKHR> {
+  static constexpr VkStructureType value = VkStructureType::ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+};
+
+template<> struct structure_type_of<VkAccelerationStructureGeometryAabbsDataKHR> {
+  static constexpr VkStructureType value = VkStructureType::ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR;
+};
+
+template<> struct structure_type_of<VkAccelerationStructureGeometryInstancesDataKHR> {
+  static constexpr VkStructureType value = VkStructureType::ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
+};
+
+template<> struct structure_type_of<VkAccelerationStructureGeometryKHR> {
+  static constexpr VkStructureType value = VkStructureType::ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+};
+
+template<> struct structure_type_of<VkAccelerationStructureBuildGeometryInfoKHR> {
+  static constexpr VkStructureType value = VkStructureType::ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+};
+
+template<> struct structure_type_of<VkAccelerationStructureCreateInfoKHR> {
+  static constexpr VkStructureType value = VkStructureType::ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+};
+
+template<> struct structure_type_of<VkAccelerationStructureDeviceAddressInfoKHR> {
+  static constexpr VkStructureType value = VkStructureType::ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+};
+
+template<> struct structure_type_of<VkAccelerationStructureVersionInfoKHR> {
+  static constexpr VkStructureType value = VkStructureType::ACCELERATION_STRUCTURE_VERSION_INFO_KHR;
+};
+
+template<> struct structure_type_of<VkCopyAccelerationStructureInfoKHR> {
+  static constexpr VkStructureType value = VkStructureType::COPY_ACCELERATION_STRUCTURE_INFO_KHR;
+};
+
+template<> struct structure_type_of<VkCopyAccelerationStructureToMemoryInfoKHR> {
+  static constexpr VkStructureType value = VkStructureType::COPY_ACCELERATION_STRUCTURE_TO_MEMORY_INFO_KHR;
+};
+
+template<> struct structure_type_of<VkCopyMemoryToAccelerationStructureInfoKHR> {
+  static constexpr VkStructureType value = VkStructureType::COPY_MEMORY_TO_ACCELERATION_STRUCTURE_INFO_KHR;
+};
+
 template<> struct structure_type_of<VkPhysicalDeviceZeroInitializeWorkgroupMemoryFeatures> {
   static constexpr VkStructureType value = VkStructureType::PHYSICAL_DEVICE_ZERO_INITIALIZE_WORKGROUP_MEMORY_FEATURES;
 };
@@ -869,6 +929,10 @@ template<> struct structure_type_of<VkResolveImageInfo2> {
 
 template<> struct structure_type_of<VkPhysicalDeviceShaderTerminateInvocationFeatures> {
   static constexpr VkStructureType value = VkStructureType::PHYSICAL_DEVICE_SHADER_TERMINATE_INVOCATION_FEATURES;
+};
+
+template<> struct structure_type_of<VkAccelerationStructureBuildSizesInfoKHR> {
+  static constexpr VkStructureType value = VkStructureType::ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
 };
 
 template<> struct structure_type_of<VkMemoryBarrier2> {

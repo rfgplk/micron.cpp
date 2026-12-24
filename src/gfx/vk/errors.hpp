@@ -36,6 +36,14 @@ result_name(VkResult r) noexcept
     return "VK_EVENT_RESET";
   case VK_INCOMPLETE:
     return "VK_INCOMPLETE";
+  case VK_THREAD_IDLE_KHR:
+    return "VK_THREAD_IDLE_KHR";
+  case VK_THREAD_DONE_KHR:
+    return "VK_THREAD_DONE_KHR";
+  case VK_OPERATION_DEFERRED_KHR:
+    return "VK_OPERATION_DEFERRED_KHR";
+  case VK_OPERATION_NOT_DEFERRED_KHR:
+    return "VK_OPERATION_NOT_DEFERRED_KHR";
   case VK_ERROR_OUT_OF_HOST_MEMORY:
     return "VK_ERROR_OUT_OF_HOST_MEMORY";
   case VK_ERROR_OUT_OF_DEVICE_MEMORY:
@@ -104,6 +112,10 @@ check_vk_ok(VkResult r, const char *where)
   case VK_EVENT_RESET:
   case VK_INCOMPLETE:
   case VK_SUBOPTIMAL_KHR:
+  case VK_THREAD_IDLE_KHR:
+  case VK_THREAD_DONE_KHR:
+  case VK_OPERATION_DEFERRED_KHR:
+  case VK_OPERATION_NOT_DEFERRED_KHR:
     return r;
   default:
     (void)where;

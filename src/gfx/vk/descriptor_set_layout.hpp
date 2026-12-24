@@ -23,7 +23,7 @@ namespace vk
 class descriptor_set_layout
 {
   VkDevice __dev = nullptr;
-  VkDescriptorSetLayout __h = nullptr;
+  VkDescriptorSetLayout __h = VK_NULL_HANDLE;
 
 public:
   ~descriptor_set_layout() { reset(); }
@@ -56,7 +56,7 @@ public:
   descriptor_set_layout(descriptor_set_layout &&o) noexcept : __dev(o.__dev), __h(o.__h)
   {
     o.__dev = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   descriptor_set_layout &operator=(const descriptor_set_layout &) = delete;
@@ -69,7 +69,7 @@ public:
       __dev = o.__dev;
       __h = o.__h;
       o.__dev = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -83,7 +83,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -96,7 +96,7 @@ public:
   reset() noexcept
   {
     if ( __h && __dev && vkDestroyDescriptorSetLayout ) vkDestroyDescriptorSetLayout(__dev, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __dev = nullptr;
   }
 };

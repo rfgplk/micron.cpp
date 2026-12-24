@@ -412,6 +412,53 @@ using PFN_vkQueueSubmit2KHR = VkResult (*)(VkQueue queue, u32 submitCount, const
 using PFN_vkCmdWriteBufferMarker2AMD
     = void (*)(VkCommandBuffer commandBuffer, VkPipelineStageFlags2 stage, VkBuffer dstBuffer, VkDeviceSize dstOffset, u32 marker);
 using PFN_vkGetQueueCheckpointData2NV = void (*)(VkQueue queue, u32 *pCheckpointDataCount, VkCheckpointData2NV *pCheckpointData);
+using PFN_vkCreateDeferredOperationKHR
+    = VkResult (*)(VkDevice device, const VkAllocationCallbacks *pAllocator, VkDeferredOperationKHR *pDeferredOperation);
+using PFN_vkDestroyDeferredOperationKHR
+    = void (*)(VkDevice device, VkDeferredOperationKHR operation, const VkAllocationCallbacks *pAllocator);
+using PFN_vkGetDeferredOperationMaxConcurrencyKHR = u32 (*)(VkDevice device, VkDeferredOperationKHR operation);
+using PFN_vkGetDeferredOperationResultKHR = VkResult (*)(VkDevice device, VkDeferredOperationKHR operation);
+using PFN_vkDeferredOperationJoinKHR = VkResult (*)(VkDevice device, VkDeferredOperationKHR operation);
+using PFN_vkCreateAccelerationStructureKHR
+    = VkResult (*)(VkDevice device, const VkAccelerationStructureCreateInfoKHR *pCreateInfo, const VkAllocationCallbacks *pAllocator,
+                   VkAccelerationStructureKHR *pAccelerationStructure);
+using PFN_vkDestroyAccelerationStructureKHR
+    = void (*)(VkDevice device, VkAccelerationStructureKHR accelerationStructure, const VkAllocationCallbacks *pAllocator);
+using PFN_vkCmdBuildAccelerationStructuresKHR
+    = void (*)(VkCommandBuffer commandBuffer, u32 infoCount, const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+               const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos);
+using PFN_vkCmdBuildAccelerationStructuresIndirectKHR
+    = void (*)(VkCommandBuffer commandBuffer, u32 infoCount, const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+               const VkDeviceAddress *pIndirectDeviceAddresses, const u32 *pIndirectStrides, const u32 *const *ppMaxPrimitiveCounts);
+using PFN_vkBuildAccelerationStructuresKHR = VkResult (*)(VkDevice device, VkDeferredOperationKHR deferredOperation, u32 infoCount,
+                                                          const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+                                                          const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos);
+using PFN_vkCopyAccelerationStructureKHR
+    = VkResult (*)(VkDevice device, VkDeferredOperationKHR deferredOperation, const VkCopyAccelerationStructureInfoKHR *pInfo);
+using PFN_vkCopyAccelerationStructureToMemoryKHR
+    = VkResult (*)(VkDevice device, VkDeferredOperationKHR deferredOperation, const VkCopyAccelerationStructureToMemoryInfoKHR *pInfo);
+using PFN_vkCopyMemoryToAccelerationStructureKHR
+    = VkResult (*)(VkDevice device, VkDeferredOperationKHR deferredOperation, const VkCopyMemoryToAccelerationStructureInfoKHR *pInfo);
+using PFN_vkWriteAccelerationStructuresPropertiesKHR
+    = VkResult (*)(VkDevice device, u32 accelerationStructureCount, const VkAccelerationStructureKHR *pAccelerationStructures,
+                   VkQueryType queryType, usize dataSize, void *pData, usize stride);
+using PFN_vkCmdCopyAccelerationStructureKHR = void (*)(VkCommandBuffer commandBuffer, const VkCopyAccelerationStructureInfoKHR *pInfo);
+using PFN_vkCmdCopyAccelerationStructureToMemoryKHR
+    = void (*)(VkCommandBuffer commandBuffer, const VkCopyAccelerationStructureToMemoryInfoKHR *pInfo);
+using PFN_vkCmdCopyMemoryToAccelerationStructureKHR
+    = void (*)(VkCommandBuffer commandBuffer, const VkCopyMemoryToAccelerationStructureInfoKHR *pInfo);
+using PFN_vkGetAccelerationStructureDeviceAddressKHR
+    = VkDeviceAddress (*)(VkDevice device, const VkAccelerationStructureDeviceAddressInfoKHR *pInfo);
+using PFN_vkCmdWriteAccelerationStructuresPropertiesKHR
+    = void (*)(VkCommandBuffer commandBuffer, u32 accelerationStructureCount, const VkAccelerationStructureKHR *pAccelerationStructures,
+               VkQueryType queryType, VkQueryPool queryPool, u32 firstQuery);
+using PFN_vkGetDeviceAccelerationStructureCompatibilityKHR
+    = void (*)(VkDevice device, const VkAccelerationStructureVersionInfoKHR *pVersionInfo,
+               VkAccelerationStructureCompatibilityKHR *pCompatibility);
+using PFN_vkGetAccelerationStructureBuildSizesKHR
+    = void (*)(VkDevice device, VkAccelerationStructureBuildTypeKHR buildType,
+               const VkAccelerationStructureBuildGeometryInfoKHR *pBuildInfo, const u32 *pMaxPrimitiveCounts,
+               VkAccelerationStructureBuildSizesInfoKHR *pSizeInfo);
 
 };      // namespace vk
 };      // namespace gfx

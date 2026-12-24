@@ -25,6 +25,31 @@
 
 namespace v = micron::gfx::vk;
 
+static_assert(sizeof(v::VkDevice) == sizeof(void *));
+static_assert(sizeof(v::VkBuffer) == 8 && sizeof(v::VkDeviceMemory) == 8);
+static_assert(sizeof(v::VkAccelerationStructureKHR) == 8 && sizeof(v::VkDeferredOperationKHR) == 8);
+static_assert(sizeof(v::VkAccelerationStructureDeviceAddressInfoKHR) == (sizeof(void *) == 4 ? 16 : 24));
+static_assert(__builtin_offsetof(v::VkAccelerationStructureCreateInfoKHR, offset)
+              == (sizeof(void *) == 8 ? 32
+                  : alignof(u64) == 8 ? 24
+                                      : 20));
+static_assert(sizeof(v::VkTransformMatrixKHR) == 48);
+static_assert(sizeof(v::VkAccelerationStructureInstanceKHR) == 64);
+static_assert(__builtin_offsetof(v::VkAccelerationStructureInstanceKHR, accelerationStructureReference) == 56);
+static_assert(sizeof(v::VkAccelerationStructureBuildRangeInfoKHR) == 16);
+static_assert(v::structure_type_of_v<v::VkPhysicalDeviceRayQueryFeaturesKHR>
+              == v::VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR);
+static_assert(v::structure_type_of_v<v::VkAccelerationStructureBuildGeometryInfoKHR>
+              == v::VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR);
+static_assert(v::vk_table[MICRON_VK_SYM(vkGetAccelerationStructureBuildSizesKHR)].dispatch_kind == 2);
+static_assert(v::vk_table[MICRON_VK_SYM(vkCmdBuildAccelerationStructuresKHR)].dispatch_kind == 2);
+static_assert(v::vk_table[MICRON_VK_SYM(vkDeferredOperationJoinKHR)].dispatch_kind == 2);
+static_assert(v::vk_table[MICRON_VK_SYM(vkGetDeviceProcAddr)].dispatch_kind == 1);
+static_assert(v::flag_traits<v::VkGeometryInstanceFlagBitsKHR>::is_bitmask);
+static_assert(u32(v::VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) == 1000150000u);
+static_assert(u32(v::VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR) == (1u << 20));
+static_assert(u32(v::VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR) == (1u << 21));
+
 // the header the host allocator hides below every block. these are the invariants the arithmetic in
 // __alloc depends on, and all four break quietly rather than loudly if they stop holding.
 static_assert(v::__vk_host::__off_raw < v::__vk_host::__header_size);

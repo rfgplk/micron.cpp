@@ -269,6 +269,10 @@ struct VkPhysicalDeviceVulkanMemoryModelFeatures;
 struct VkPhysicalDeviceShaderAtomicInt64Features;
 struct VkPhysicalDeviceDepthStencilResolveProperties;
 struct VkSubpassDescriptionDepthStencilResolve;
+struct VkWriteDescriptorSetAccelerationStructureKHR;
+struct VkPhysicalDeviceAccelerationStructureFeaturesKHR;
+struct VkPhysicalDeviceRayQueryFeaturesKHR;
+struct VkPhysicalDeviceAccelerationStructurePropertiesKHR;
 struct VkImageStencilUsageCreateInfo;
 struct VkPhysicalDeviceScalarBlockLayoutFeatures;
 struct VkPhysicalDeviceUniformBufferStandardLayoutFeatures;
@@ -300,6 +304,24 @@ struct VkPhysicalDeviceVulkan12Properties;
 struct VkPhysicalDeviceVulkan13Features;
 struct VkPhysicalDeviceVulkan13Properties;
 struct VkPhysicalDeviceToolProperties;
+union VkDeviceOrHostAddressKHR;
+union VkDeviceOrHostAddressConstKHR;
+struct VkAccelerationStructureGeometryTrianglesDataKHR;
+struct VkAccelerationStructureGeometryAabbsDataKHR;
+struct VkAccelerationStructureGeometryInstancesDataKHR;
+union VkAccelerationStructureGeometryDataKHR;
+struct VkAccelerationStructureGeometryKHR;
+struct VkAccelerationStructureBuildGeometryInfoKHR;
+struct VkAccelerationStructureBuildRangeInfoKHR;
+struct VkAccelerationStructureCreateInfoKHR;
+struct VkAabbPositionsKHR;
+struct VkTransformMatrixKHR;
+struct VkAccelerationStructureInstanceKHR;
+struct VkAccelerationStructureDeviceAddressInfoKHR;
+struct VkAccelerationStructureVersionInfoKHR;
+struct VkCopyAccelerationStructureInfoKHR;
+struct VkCopyAccelerationStructureToMemoryInfoKHR;
+struct VkCopyMemoryToAccelerationStructureInfoKHR;
 struct VkPhysicalDeviceZeroInitializeWorkgroupMemoryFeatures;
 struct VkPhysicalDeviceImageRobustnessFeatures;
 struct VkBufferCopy2;
@@ -314,6 +336,7 @@ struct VkCopyBufferToImageInfo2;
 struct VkCopyImageToBufferInfo2;
 struct VkResolveImageInfo2;
 struct VkPhysicalDeviceShaderTerminateInvocationFeatures;
+struct VkAccelerationStructureBuildSizesInfoKHR;
 struct VkMemoryBarrier2;
 struct VkImageMemoryBarrier2;
 struct VkBufferMemoryBarrier2;
@@ -348,6 +371,7 @@ using VkDeviceSize = u64;
 using VkDeviceAddress = u64;
 
 // Handles (dispatchable + non-dispatchable)
+template<typename T> using __non_dispatchable_handle = micron::conditional_t<sizeof(void *) == 8, T *, u64>;
 struct VkInstance_T;
 using VkInstance = VkInstance_T *;
 struct VkPhysicalDevice_T;
@@ -359,57 +383,61 @@ using VkQueue = VkQueue_T *;
 struct VkCommandBuffer_T;
 using VkCommandBuffer = VkCommandBuffer_T *;
 struct VkDeviceMemory_T;
-using VkDeviceMemory = VkDeviceMemory_T *;
+using VkDeviceMemory = __non_dispatchable_handle<VkDeviceMemory_T>;
 struct VkCommandPool_T;
-using VkCommandPool = VkCommandPool_T *;
+using VkCommandPool = __non_dispatchable_handle<VkCommandPool_T>;
 struct VkBuffer_T;
-using VkBuffer = VkBuffer_T *;
+using VkBuffer = __non_dispatchable_handle<VkBuffer_T>;
 struct VkBufferView_T;
-using VkBufferView = VkBufferView_T *;
+using VkBufferView = __non_dispatchable_handle<VkBufferView_T>;
 struct VkImage_T;
-using VkImage = VkImage_T *;
+using VkImage = __non_dispatchable_handle<VkImage_T>;
 struct VkImageView_T;
-using VkImageView = VkImageView_T *;
+using VkImageView = __non_dispatchable_handle<VkImageView_T>;
 struct VkShaderModule_T;
-using VkShaderModule = VkShaderModule_T *;
+using VkShaderModule = __non_dispatchable_handle<VkShaderModule_T>;
 struct VkPipeline_T;
-using VkPipeline = VkPipeline_T *;
+using VkPipeline = __non_dispatchable_handle<VkPipeline_T>;
 struct VkPipelineLayout_T;
-using VkPipelineLayout = VkPipelineLayout_T *;
+using VkPipelineLayout = __non_dispatchable_handle<VkPipelineLayout_T>;
 struct VkSampler_T;
-using VkSampler = VkSampler_T *;
+using VkSampler = __non_dispatchable_handle<VkSampler_T>;
 struct VkDescriptorSet_T;
-using VkDescriptorSet = VkDescriptorSet_T *;
+using VkDescriptorSet = __non_dispatchable_handle<VkDescriptorSet_T>;
 struct VkDescriptorSetLayout_T;
-using VkDescriptorSetLayout = VkDescriptorSetLayout_T *;
+using VkDescriptorSetLayout = __non_dispatchable_handle<VkDescriptorSetLayout_T>;
 struct VkDescriptorPool_T;
-using VkDescriptorPool = VkDescriptorPool_T *;
+using VkDescriptorPool = __non_dispatchable_handle<VkDescriptorPool_T>;
 struct VkFence_T;
-using VkFence = VkFence_T *;
+using VkFence = __non_dispatchable_handle<VkFence_T>;
 struct VkSemaphore_T;
-using VkSemaphore = VkSemaphore_T *;
+using VkSemaphore = __non_dispatchable_handle<VkSemaphore_T>;
 struct VkEvent_T;
-using VkEvent = VkEvent_T *;
+using VkEvent = __non_dispatchable_handle<VkEvent_T>;
 struct VkQueryPool_T;
-using VkQueryPool = VkQueryPool_T *;
+using VkQueryPool = __non_dispatchable_handle<VkQueryPool_T>;
 struct VkFramebuffer_T;
-using VkFramebuffer = VkFramebuffer_T *;
+using VkFramebuffer = __non_dispatchable_handle<VkFramebuffer_T>;
 struct VkRenderPass_T;
-using VkRenderPass = VkRenderPass_T *;
+using VkRenderPass = __non_dispatchable_handle<VkRenderPass_T>;
 struct VkPipelineCache_T;
-using VkPipelineCache = VkPipelineCache_T *;
+using VkPipelineCache = __non_dispatchable_handle<VkPipelineCache_T>;
 struct VkDescriptorUpdateTemplate_T;
-using VkDescriptorUpdateTemplate = VkDescriptorUpdateTemplate_T *;
+using VkDescriptorUpdateTemplate = __non_dispatchable_handle<VkDescriptorUpdateTemplate_T>;
 struct VkSamplerYcbcrConversion_T;
-using VkSamplerYcbcrConversion = VkSamplerYcbcrConversion_T *;
+using VkSamplerYcbcrConversion = __non_dispatchable_handle<VkSamplerYcbcrConversion_T>;
+struct VkAccelerationStructureKHR_T;
+using VkAccelerationStructureKHR = __non_dispatchable_handle<VkAccelerationStructureKHR_T>;
+struct VkDeferredOperationKHR_T;
+using VkDeferredOperationKHR = __non_dispatchable_handle<VkDeferredOperationKHR_T>;
 struct VkPrivateDataSlot_T;
-using VkPrivateDataSlot = VkPrivateDataSlot_T *;
+using VkPrivateDataSlot = __non_dispatchable_handle<VkPrivateDataSlot_T>;
 struct VkSurfaceKHR_T;
-using VkSurfaceKHR = VkSurfaceKHR_T *;
+using VkSurfaceKHR = __non_dispatchable_handle<VkSurfaceKHR_T>;
 struct VkSwapchainKHR_T;
-using VkSwapchainKHR = VkSwapchainKHR_T *;
+using VkSwapchainKHR = __non_dispatchable_handle<VkSwapchainKHR_T>;
 struct VkDebugUtilsMessengerEXT_T;
-using VkDebugUtilsMessengerEXT = VkDebugUtilsMessengerEXT_T *;
+using VkDebugUtilsMessengerEXT = __non_dispatchable_handle<VkDebugUtilsMessengerEXT_T>;
 
 // Scoped enum class definitions
 enum class VkAttachmentLoadOp : i32 {
@@ -498,6 +526,8 @@ enum class VkBufferUsageFlagBits : u32 {
   VERTEX_BUFFER_BIT = (1ULL << 7),
   INDIRECT_BUFFER_BIT = (1ULL << 8),
   SHADER_DEVICE_ADDRESS_BIT = (1ULL << 17),
+  ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR = (1ULL << 19),
+  ACCELERATION_STRUCTURE_STORAGE_BIT_KHR = (1ULL << 20),
 };
 enum class VkColorComponentFlagBits : u32 {
   R_BIT = (1ULL << 0),
@@ -563,6 +593,7 @@ enum class VkDescriptorType : i32 {
   STORAGE_BUFFER_DYNAMIC = 9,
   INPUT_ATTACHMENT = 10,
   INLINE_UNIFORM_BLOCK = 1000138000,
+  ACCELERATION_STRUCTURE_KHR = 1000150000,
 };
 enum class VkDynamicState : i32 {
   VIEWPORT = 0,
@@ -863,6 +894,7 @@ enum class VkFormatFeatureFlagBits : u32 {
   DISJOINT_BIT = (1ULL << 22),
   COSITED_CHROMA_SAMPLES_BIT = (1ULL << 23),
   SAMPLED_IMAGE_FILTER_MINMAX_BIT = (1ULL << 16),
+  ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR = (1ULL << 29),
 };
 enum class VkFrontFace : i32 {
   COUNTER_CLOCKWISE = 0,
@@ -949,6 +981,7 @@ enum class VkSharingMode : i32 {
 enum class VkIndexType : i32 {
   UINT16 = 0,
   UINT32 = 1,
+  NONE_KHR = 1000165000,
 };
 enum class VkLogicOp : i32 {
   CLEAR = 0,
@@ -991,6 +1024,8 @@ enum class VkAccessFlagBits : u32 {
   MEMORY_READ_BIT = (1ULL << 15),
   MEMORY_WRITE_BIT = (1ULL << 16),
   NONE = 0,
+  ACCELERATION_STRUCTURE_READ_BIT_KHR = (1ULL << 21),
+  ACCELERATION_STRUCTURE_WRITE_BIT_KHR = (1ULL << 22),
 };
 enum class VkMemoryPropertyFlagBits : u32 {
   DEVICE_LOCAL_BIT = (1ULL << 0),
@@ -1059,6 +1094,8 @@ enum class VkQueryType : i32 {
   OCCLUSION = 0,
   PIPELINE_STATISTICS = 1,
   TIMESTAMP = 2,
+  ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR = 1000150000,
+  ACCELERATION_STRUCTURE_SERIALIZATION_SIZE_KHR = 1000150001,
 };
 enum class VkQueueFlagBits : u32 {
   GRAPHICS_BIT = (1ULL << 0),
@@ -1100,6 +1137,10 @@ enum class VkResult : i32 {
   ERROR_NATIVE_WINDOW_IN_USE_KHR = -1000000001,
   SUBOPTIMAL_KHR = 1000001003,
   ERROR_OUT_OF_DATE_KHR = -1000001004,
+  THREAD_IDLE_KHR = 1000268000,
+  THREAD_DONE_KHR = 1000268001,
+  OPERATION_DEFERRED_KHR = 1000268002,
+  OPERATION_NOT_DEFERRED_KHR = 1000268003,
 };
 enum class VkShaderStageFlagBits : u32 {
   VERTEX_BIT = (1ULL << 0),
@@ -1363,6 +1404,22 @@ enum class VkStructureType : i32 {
   DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT = 1000128004,
   QUEUE_FAMILY_CHECKPOINT_PROPERTIES_2_NV = 1000314008,
   CHECKPOINT_DATA_2_NV = 1000314009,
+  WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR = 1000150007,
+  ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR = 1000150000,
+  ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR = 1000150002,
+  ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR = 1000150003,
+  ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR = 1000150004,
+  ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR = 1000150005,
+  ACCELERATION_STRUCTURE_GEOMETRY_KHR = 1000150006,
+  ACCELERATION_STRUCTURE_VERSION_INFO_KHR = 1000150009,
+  COPY_ACCELERATION_STRUCTURE_INFO_KHR = 1000150010,
+  COPY_ACCELERATION_STRUCTURE_TO_MEMORY_INFO_KHR = 1000150011,
+  COPY_MEMORY_TO_ACCELERATION_STRUCTURE_INFO_KHR = 1000150012,
+  PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR = 1000150013,
+  PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR = 1000150014,
+  ACCELERATION_STRUCTURE_CREATE_INFO_KHR = 1000150017,
+  ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR = 1000150020,
+  PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR = 1000348013,
 };
 enum class VkSystemAllocationScope : i32 {
   COMMAND = 0,
@@ -1412,6 +1469,7 @@ enum class VkPipelineStageFlagBits : u32 {
   ALL_GRAPHICS_BIT = (1ULL << 15),
   ALL_COMMANDS_BIT = (1ULL << 16),
   NONE = 0,
+  ACCELERATION_STRUCTURE_BUILD_BIT_KHR = (1ULL << 25),
 };
 enum class VkSparseImageFormatFlagBits : u32 {
   SINGLE_MIPTAIL_BIT = (1ULL << 0),
@@ -1472,6 +1530,8 @@ enum class VkObjectType : i32 {
   SURFACE_KHR = 1000000000,
   SWAPCHAIN_KHR = 1000001000,
   DEBUG_UTILS_MESSENGER_EXT = 1000128000,
+  DEFERRED_OPERATION_KHR = 1000268000,
+  ACCELERATION_STRUCTURE_KHR = 1000150000,
 };
 enum class VkEventCreateFlagBits : u32 {
   DEVICE_ONLY_BIT = (1ULL << 0),
@@ -1501,6 +1561,55 @@ enum class VkDescriptorBindingFlagBits : u32 {
 enum class VkSemaphoreType : i32 {
   BINARY = 0,
   TIMELINE = 1,
+};
+enum class VkGeometryFlagBitsKHR : u32 {
+  GEOMETRY_OPAQUE_BIT_KHR = (1ULL << 0),
+  GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR = (1ULL << 1),
+};
+enum class VkGeometryInstanceFlagBitsKHR : u32 {
+  GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR = (1ULL << 0),
+  GEOMETRY_INSTANCE_TRIANGLE_FLIP_FACING_BIT_KHR = (1ULL << 1),
+  GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR = (1ULL << 2),
+  GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR = (1ULL << 3),
+};
+enum class VkBuildAccelerationStructureFlagBitsKHR : u32 {
+  BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR = (1ULL << 0),
+  BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR = (1ULL << 1),
+  BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR = (1ULL << 2),
+  BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR = (1ULL << 3),
+  BUILD_ACCELERATION_STRUCTURE_LOW_MEMORY_BIT_KHR = (1ULL << 4),
+};
+enum class VkAccelerationStructureCreateFlagBitsKHR : u32 {
+  ACCELERATION_STRUCTURE_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT_KHR = (1ULL << 0),
+};
+enum class VkBuildAccelerationStructureModeKHR : i32 {
+  BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR = 0,
+  BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR = 1,
+};
+enum class VkCopyAccelerationStructureModeKHR : i32 {
+  COPY_ACCELERATION_STRUCTURE_MODE_CLONE_KHR = 0,
+  COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR = 1,
+  COPY_ACCELERATION_STRUCTURE_MODE_SERIALIZE_KHR = 2,
+  COPY_ACCELERATION_STRUCTURE_MODE_DESERIALIZE_KHR = 3,
+};
+enum class VkAccelerationStructureTypeKHR : i32 {
+  ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR = 0,
+  ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR = 1,
+  ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR = 2,
+};
+enum class VkGeometryTypeKHR : i32 {
+  GEOMETRY_TYPE_TRIANGLES_KHR = 0,
+  GEOMETRY_TYPE_AABBS_KHR = 1,
+  GEOMETRY_TYPE_INSTANCES_KHR = 2,
+};
+enum class VkAccelerationStructureBuildTypeKHR : i32 {
+  ACCELERATION_STRUCTURE_BUILD_TYPE_HOST_KHR = 0,
+  ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR = 1,
+  ACCELERATION_STRUCTURE_BUILD_TYPE_HOST_OR_DEVICE_KHR = 2,
+};
+enum class VkAccelerationStructureCompatibilityKHR : i32 {
+  ACCELERATION_STRUCTURE_COMPATIBILITY_COMPATIBLE_KHR = 0,
+  ACCELERATION_STRUCTURE_COMPATIBILITY_INCOMPATIBLE_KHR = 1,
 };
 enum class VkPipelineCreationFeedbackFlagBits : u32 {
   VALID_BIT = (1ULL << 0),
@@ -1615,6 +1724,7 @@ enum class VkFormatFeatureFlagBits2 : u64 {
   STORAGE_READ_WITHOUT_FORMAT_BIT = (1ULL << 31),
   STORAGE_WRITE_WITHOUT_FORMAT_BIT = (1ULL << 32),
   SAMPLED_IMAGE_DEPTH_COMPARISON_BIT = (1ULL << 33),
+  ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR = (1ULL << 29),
 };
 enum class VkRenderingFlagBits : u32 {
   CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT = (1ULL << 0),
@@ -1863,7 +1973,11 @@ using VkDescriptorPoolCreateFlags = micron::gfx::vk::flags<VkDescriptorPoolCreat
 using VkDescriptorPoolResetFlags = VkFlags;
 using VkDependencyFlags = micron::gfx::vk::flags<VkDependencyFlagBits>;
 using VkSubgroupFeatureFlags = micron::gfx::vk::flags<VkSubgroupFeatureFlagBits>;
+using VkGeometryFlagsKHR = micron::gfx::vk::flags<VkGeometryFlagBitsKHR>;
+using VkGeometryInstanceFlagsKHR = micron::gfx::vk::flags<VkGeometryInstanceFlagBitsKHR>;
+using VkBuildAccelerationStructureFlagsKHR = micron::gfx::vk::flags<VkBuildAccelerationStructureFlagBitsKHR>;
 using VkPrivateDataSlotCreateFlags = VkFlags;
+using VkAccelerationStructureCreateFlagsKHR = micron::gfx::vk::flags<VkAccelerationStructureCreateFlagBitsKHR>;
 using VkDescriptorUpdateTemplateCreateFlags = VkFlags;
 using VkPipelineCreationFeedbackFlags = micron::gfx::vk::flags<VkPipelineCreationFeedbackFlagBits>;
 using VkSemaphoreWaitFlags = micron::gfx::vk::flags<VkSemaphoreWaitFlagBits>;
@@ -1951,6 +2065,12 @@ inline constexpr i32 VK_EXT_DEBUG_UTILS_SPEC_VERSION = 2;
 inline constexpr const char *VK_EXT_DEBUG_UTILS_EXTENSION_NAME = "VK_EXT_debug_utils";
 inline constexpr i32 VK_KHR_SYNCHRONIZATION_2_SPEC_VERSION = 1;
 inline constexpr const char *VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME = "VK_KHR_synchronization2";
+inline constexpr i32 VK_KHR_DEFERRED_HOST_OPERATIONS_SPEC_VERSION = 4;
+inline constexpr const char *VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME = "VK_KHR_deferred_host_operations";
+inline constexpr i32 VK_KHR_ACCELERATION_STRUCTURE_SPEC_VERSION = 13;
+inline constexpr const char *VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME = "VK_KHR_acceleration_structure";
+inline constexpr i32 VK_KHR_RAY_QUERY_SPEC_VERSION = 1;
+inline constexpr const char *VK_KHR_RAY_QUERY_EXTENSION_NAME = "VK_KHR_ray_query";
 
 // Struct / union definitions
 struct VkBaseOutStructure {
@@ -4073,6 +4193,42 @@ struct VkSubpassDescriptionDepthStencilResolve {
   const VkAttachmentReference2 *pDepthStencilResolveAttachment;
 };
 
+struct VkWriteDescriptorSetAccelerationStructureKHR {
+  VkStructureType sType;
+  const void *pNext;
+  u32 accelerationStructureCount;
+  const VkAccelerationStructureKHR *pAccelerationStructures;
+};
+
+struct VkPhysicalDeviceAccelerationStructureFeaturesKHR {
+  VkStructureType sType;
+  void *pNext;
+  VkBool32 accelerationStructure;
+  VkBool32 accelerationStructureCaptureReplay;
+  VkBool32 accelerationStructureIndirectBuild;
+  VkBool32 accelerationStructureHostCommands;
+  VkBool32 descriptorBindingAccelerationStructureUpdateAfterBind;
+};
+
+struct VkPhysicalDeviceRayQueryFeaturesKHR {
+  VkStructureType sType;
+  void *pNext;
+  VkBool32 rayQuery;
+};
+
+struct VkPhysicalDeviceAccelerationStructurePropertiesKHR {
+  VkStructureType sType;
+  void *pNext;
+  u64 maxGeometryCount;
+  u64 maxInstanceCount;
+  u64 maxPrimitiveCount;
+  u32 maxPerStageDescriptorAccelerationStructures;
+  u32 maxPerStageDescriptorUpdateAfterBindAccelerationStructures;
+  u32 maxDescriptorSetAccelerationStructures;
+  u32 maxDescriptorSetUpdateAfterBindAccelerationStructures;
+  u32 minAccelerationStructureScratchOffsetAlignment;
+};
+
 struct VkImageStencilUsageCreateInfo {
   VkStructureType sType;
   const void *pNext;
@@ -4462,6 +4618,146 @@ struct VkPhysicalDeviceToolProperties {
   char layer[VK_MAX_EXTENSION_NAME_SIZE];
 };
 
+union VkDeviceOrHostAddressKHR {
+  VkDeviceAddress deviceAddress;
+  void *hostAddress;
+};
+
+union VkDeviceOrHostAddressConstKHR {
+  VkDeviceAddress deviceAddress;
+  const void *hostAddress;
+};
+
+struct VkAccelerationStructureGeometryTrianglesDataKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkFormat vertexFormat;
+  VkDeviceOrHostAddressConstKHR vertexData;
+  VkDeviceSize vertexStride;
+  u32 maxVertex;
+  VkIndexType indexType;
+  VkDeviceOrHostAddressConstKHR indexData;
+  VkDeviceOrHostAddressConstKHR transformData;
+};
+
+struct VkAccelerationStructureGeometryAabbsDataKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkDeviceOrHostAddressConstKHR data;
+  VkDeviceSize stride;
+};
+
+struct VkAccelerationStructureGeometryInstancesDataKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkBool32 arrayOfPointers;
+  VkDeviceOrHostAddressConstKHR data;
+};
+
+union VkAccelerationStructureGeometryDataKHR {
+  VkAccelerationStructureGeometryTrianglesDataKHR triangles;
+  VkAccelerationStructureGeometryAabbsDataKHR aabbs;
+  VkAccelerationStructureGeometryInstancesDataKHR instances;
+};
+
+struct VkAccelerationStructureGeometryKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkGeometryTypeKHR geometryType;
+  VkAccelerationStructureGeometryDataKHR geometry;
+  VkGeometryFlagsKHR flags;
+};
+
+struct VkAccelerationStructureBuildGeometryInfoKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkAccelerationStructureTypeKHR type;
+  VkBuildAccelerationStructureFlagsKHR flags;
+  VkBuildAccelerationStructureModeKHR mode;
+  VkAccelerationStructureKHR srcAccelerationStructure;
+  VkAccelerationStructureKHR dstAccelerationStructure;
+  u32 geometryCount;
+  const VkAccelerationStructureGeometryKHR *pGeometries;
+  const VkAccelerationStructureGeometryKHR *const *ppGeometries;
+  VkDeviceOrHostAddressKHR scratchData;
+};
+
+struct VkAccelerationStructureBuildRangeInfoKHR {
+  u32 primitiveCount;
+  u32 primitiveOffset;
+  u32 firstVertex;
+  u32 transformOffset;
+};
+
+struct VkAccelerationStructureCreateInfoKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkAccelerationStructureCreateFlagsKHR createFlags;
+  VkBuffer buffer;
+  VkDeviceSize offset;
+  VkDeviceSize size;
+  VkAccelerationStructureTypeKHR type;
+  VkDeviceAddress deviceAddress;
+};
+
+struct VkAabbPositionsKHR {
+  float minX;
+  float minY;
+  float minZ;
+  float maxX;
+  float maxY;
+  float maxZ;
+};
+
+struct VkTransformMatrixKHR {
+  float matrix[3][4];
+};
+
+struct VkAccelerationStructureInstanceKHR {
+  VkTransformMatrixKHR transform;
+  u32 instanceCustomIndex : 24;
+  u32 mask : 8;
+  u32 instanceShaderBindingTableRecordOffset : 24;
+  VkFlags flags : 8;
+  u64 accelerationStructureReference;
+};
+
+struct VkAccelerationStructureDeviceAddressInfoKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkAccelerationStructureKHR accelerationStructure;
+};
+
+struct VkAccelerationStructureVersionInfoKHR {
+  VkStructureType sType;
+  const void *pNext;
+  const u8 *pVersionData;
+};
+
+struct VkCopyAccelerationStructureInfoKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkAccelerationStructureKHR src;
+  VkAccelerationStructureKHR dst;
+  VkCopyAccelerationStructureModeKHR mode;
+};
+
+struct VkCopyAccelerationStructureToMemoryInfoKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkAccelerationStructureKHR src;
+  VkDeviceOrHostAddressKHR dst;
+  VkCopyAccelerationStructureModeKHR mode;
+};
+
+struct VkCopyMemoryToAccelerationStructureInfoKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkDeviceOrHostAddressConstKHR src;
+  VkAccelerationStructureKHR dst;
+  VkCopyAccelerationStructureModeKHR mode;
+};
+
 struct VkPhysicalDeviceZeroInitializeWorkgroupMemoryFeatures {
   VkStructureType sType;
   void *pNext;
@@ -4589,6 +4885,14 @@ struct VkPhysicalDeviceShaderTerminateInvocationFeatures {
   VkStructureType sType;
   void *pNext;
   VkBool32 shaderTerminateInvocation;
+};
+
+struct VkAccelerationStructureBuildSizesInfoKHR {
+  VkStructureType sType;
+  const void *pNext;
+  VkDeviceSize accelerationStructureSize;
+  VkDeviceSize updateScratchSize;
+  VkDeviceSize buildScratchSize;
 };
 
 struct VkMemoryBarrier2 {

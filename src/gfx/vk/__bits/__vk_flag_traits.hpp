@@ -19,6 +19,12 @@ namespace gfx
 namespace vk
 {
 
+template<> struct flag_traits<VkAccelerationStructureCreateFlagBitsKHR> {
+  static constexpr bool is_bitmask = true;
+  static constexpr VkAccelerationStructureCreateFlagsKHR all_flags{ static_cast<u32>(
+      static_cast<u32>(VkAccelerationStructureCreateFlagBitsKHR::ACCELERATION_STRUCTURE_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT_KHR)) };
+};
+
 template<> struct flag_traits<VkAccessFlagBits> {
   static constexpr bool is_bitmask = true;
   static constexpr VkAccessFlags all_flags{ static_cast<u32>(
@@ -31,7 +37,9 @@ template<> struct flag_traits<VkAccessFlagBits> {
       | static_cast<u32>(VkAccessFlagBits::DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) | static_cast<u32>(VkAccessFlagBits::TRANSFER_READ_BIT)
       | static_cast<u32>(VkAccessFlagBits::TRANSFER_WRITE_BIT) | static_cast<u32>(VkAccessFlagBits::HOST_READ_BIT)
       | static_cast<u32>(VkAccessFlagBits::HOST_WRITE_BIT) | static_cast<u32>(VkAccessFlagBits::MEMORY_READ_BIT)
-      | static_cast<u32>(VkAccessFlagBits::MEMORY_WRITE_BIT) | static_cast<u32>(VkAccessFlagBits::NONE)) };
+      | static_cast<u32>(VkAccessFlagBits::MEMORY_WRITE_BIT) | static_cast<u32>(VkAccessFlagBits::NONE)
+      | static_cast<u32>(VkAccessFlagBits::ACCELERATION_STRUCTURE_READ_BIT_KHR)
+      | static_cast<u32>(VkAccessFlagBits::ACCELERATION_STRUCTURE_WRITE_BIT_KHR)) };
 };
 
 template<> struct flag_traits<VkAccessFlagBits2> {
@@ -83,7 +91,19 @@ template<> struct flag_traits<VkBufferUsageFlagBits> {
       | static_cast<u32>(VkBufferUsageFlagBits::STORAGE_TEXEL_BUFFER_BIT) | static_cast<u32>(VkBufferUsageFlagBits::UNIFORM_BUFFER_BIT)
       | static_cast<u32>(VkBufferUsageFlagBits::STORAGE_BUFFER_BIT) | static_cast<u32>(VkBufferUsageFlagBits::INDEX_BUFFER_BIT)
       | static_cast<u32>(VkBufferUsageFlagBits::VERTEX_BUFFER_BIT) | static_cast<u32>(VkBufferUsageFlagBits::INDIRECT_BUFFER_BIT)
-      | static_cast<u32>(VkBufferUsageFlagBits::SHADER_DEVICE_ADDRESS_BIT)) };
+      | static_cast<u32>(VkBufferUsageFlagBits::SHADER_DEVICE_ADDRESS_BIT)
+      | static_cast<u32>(VkBufferUsageFlagBits::ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR)
+      | static_cast<u32>(VkBufferUsageFlagBits::ACCELERATION_STRUCTURE_STORAGE_BIT_KHR)) };
+};
+
+template<> struct flag_traits<VkBuildAccelerationStructureFlagBitsKHR> {
+  static constexpr bool is_bitmask = true;
+  static constexpr VkBuildAccelerationStructureFlagsKHR all_flags{ static_cast<u32>(
+      static_cast<u32>(VkBuildAccelerationStructureFlagBitsKHR::BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR)
+      | static_cast<u32>(VkBuildAccelerationStructureFlagBitsKHR::BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR)
+      | static_cast<u32>(VkBuildAccelerationStructureFlagBitsKHR::BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR)
+      | static_cast<u32>(VkBuildAccelerationStructureFlagBitsKHR::BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR)
+      | static_cast<u32>(VkBuildAccelerationStructureFlagBitsKHR::BUILD_ACCELERATION_STRUCTURE_LOW_MEMORY_BIT_KHR)) };
 };
 
 template<> struct flag_traits<VkColorComponentFlagBits> {
@@ -283,7 +303,8 @@ template<> struct flag_traits<VkFormatFeatureFlagBits> {
       | static_cast<u32>(VkFormatFeatureFlagBits::SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_BIT)
       | static_cast<u32>(VkFormatFeatureFlagBits::SAMPLED_IMAGE_YCBCR_CONVERSION_CHROMA_RECONSTRUCTION_EXPLICIT_FORCEABLE_BIT)
       | static_cast<u32>(VkFormatFeatureFlagBits::DISJOINT_BIT) | static_cast<u32>(VkFormatFeatureFlagBits::COSITED_CHROMA_SAMPLES_BIT)
-      | static_cast<u32>(VkFormatFeatureFlagBits::SAMPLED_IMAGE_FILTER_MINMAX_BIT)) };
+      | static_cast<u32>(VkFormatFeatureFlagBits::SAMPLED_IMAGE_FILTER_MINMAX_BIT)
+      | static_cast<u32>(VkFormatFeatureFlagBits::ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR)) };
 };
 
 template<> struct flag_traits<VkFormatFeatureFlagBits2> {
@@ -310,12 +331,29 @@ template<> struct flag_traits<VkFormatFeatureFlagBits2> {
       | static_cast<u64>(VkFormatFeatureFlagBits2::DISJOINT_BIT) | static_cast<u64>(VkFormatFeatureFlagBits2::COSITED_CHROMA_SAMPLES_BIT)
       | static_cast<u64>(VkFormatFeatureFlagBits2::STORAGE_READ_WITHOUT_FORMAT_BIT)
       | static_cast<u64>(VkFormatFeatureFlagBits2::STORAGE_WRITE_WITHOUT_FORMAT_BIT)
-      | static_cast<u64>(VkFormatFeatureFlagBits2::SAMPLED_IMAGE_DEPTH_COMPARISON_BIT)) };
+      | static_cast<u64>(VkFormatFeatureFlagBits2::SAMPLED_IMAGE_DEPTH_COMPARISON_BIT)
+      | static_cast<u64>(VkFormatFeatureFlagBits2::ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR)) };
 };
 
 template<> struct flag_traits<VkFramebufferCreateFlagBits> {
   static constexpr bool is_bitmask = true;
   static constexpr VkFramebufferCreateFlags all_flags{ static_cast<u32>(static_cast<u32>(VkFramebufferCreateFlagBits::IMAGELESS_BIT)) };
+};
+
+template<> struct flag_traits<VkGeometryFlagBitsKHR> {
+  static constexpr bool is_bitmask = true;
+  static constexpr VkGeometryFlagsKHR all_flags{ static_cast<u32>(
+      static_cast<u32>(VkGeometryFlagBitsKHR::GEOMETRY_OPAQUE_BIT_KHR)
+      | static_cast<u32>(VkGeometryFlagBitsKHR::GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR)) };
+};
+
+template<> struct flag_traits<VkGeometryInstanceFlagBitsKHR> {
+  static constexpr bool is_bitmask = true;
+  static constexpr VkGeometryInstanceFlagsKHR all_flags{ static_cast<u32>(
+      static_cast<u32>(VkGeometryInstanceFlagBitsKHR::GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR)
+      | static_cast<u32>(VkGeometryInstanceFlagBitsKHR::GEOMETRY_INSTANCE_TRIANGLE_FLIP_FACING_BIT_KHR)
+      | static_cast<u32>(VkGeometryInstanceFlagBitsKHR::GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR)
+      | static_cast<u32>(VkGeometryInstanceFlagBitsKHR::GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR)) };
 };
 
 template<> struct flag_traits<VkImageAspectFlagBits> {
@@ -423,7 +461,8 @@ template<> struct flag_traits<VkPipelineStageFlagBits> {
       | static_cast<u32>(VkPipelineStageFlagBits::COMPUTE_SHADER_BIT) | static_cast<u32>(VkPipelineStageFlagBits::TRANSFER_BIT)
       | static_cast<u32>(VkPipelineStageFlagBits::BOTTOM_OF_PIPE_BIT) | static_cast<u32>(VkPipelineStageFlagBits::HOST_BIT)
       | static_cast<u32>(VkPipelineStageFlagBits::ALL_GRAPHICS_BIT) | static_cast<u32>(VkPipelineStageFlagBits::ALL_COMMANDS_BIT)
-      | static_cast<u32>(VkPipelineStageFlagBits::NONE)) };
+      | static_cast<u32>(VkPipelineStageFlagBits::NONE)
+      | static_cast<u32>(VkPipelineStageFlagBits::ACCELERATION_STRUCTURE_BUILD_BIT_KHR)) };
 };
 
 template<> struct flag_traits<VkPipelineStageFlagBits2> {

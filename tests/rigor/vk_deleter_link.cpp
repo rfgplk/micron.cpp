@@ -57,7 +57,7 @@ main()
     // every vk* entry point is still an inline nullptr global here, so this exercises the guards in
     // the generated operator() bodies and nothing else
     const v::buffer_deleter buf{};
-    buf(nullptr);
+    buf(VK_NULL_HANDLE);
     const v::instance_deleter inst{};
     inst(nullptr);
   }

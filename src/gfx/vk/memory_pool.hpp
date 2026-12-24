@@ -23,7 +23,7 @@ namespace vk
 inline constexpr usize max_pool_pages = 64;
 
 struct sub_allocation {
-  VkDeviceMemory memory = nullptr;
+  VkDeviceMemory memory = VK_NULL_HANDLE;
   VkDeviceSize offset = 0;
   VkDeviceSize size = 0;
   void *mapped = nullptr;
@@ -31,7 +31,7 @@ struct sub_allocation {
   bool
   valid() const noexcept
   {
-    return memory != nullptr;
+    return memory != VK_NULL_HANDLE;
   }
 
   explicit

@@ -25,7 +25,7 @@ class surface
 {
 private:
   VkInstance __inst = nullptr;
-  VkSurfaceKHR __h = nullptr;
+  VkSurfaceKHR __h = VK_NULL_HANDLE;
 
   void
   __build_x11(platform::window &w)
@@ -82,7 +82,7 @@ public:
   surface(surface &&o) noexcept : __inst(o.__inst), __h(o.__h)
   {
     o.__inst = nullptr;
-    o.__h = nullptr;
+    o.__h = VK_NULL_HANDLE;
   }
 
   surface &operator=(const surface &) = delete;
@@ -95,7 +95,7 @@ public:
       __inst = o.__inst;
       __h = o.__h;
       o.__inst = nullptr;
-      o.__h = nullptr;
+      o.__h = VK_NULL_HANDLE;
     }
     return *this;
   }
@@ -115,7 +115,7 @@ public:
   bool
   valid() const noexcept
   {
-    return __h != nullptr;
+    return __h != VK_NULL_HANDLE;
   }
 
   explicit
@@ -128,7 +128,7 @@ public:
   reset() noexcept
   {
     if ( __h && __inst && vkDestroySurfaceKHR ) vkDestroySurfaceKHR(__inst, __h, host_allocation_callbacks());
-    __h = nullptr;
+    __h = VK_NULL_HANDLE;
     __inst = nullptr;
   }
 };
