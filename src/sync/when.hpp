@@ -9,6 +9,7 @@
 #error "micron: detached native thread arenas are unavailable on wasm32; use micron::thread or micron::wasm::spawn"
 #else
 
+#include "../bits/__abc_mt.hpp"
 #include "../mutex/locks/spin_lock.hpp"
 #include "../type_traits.hpp"
 #include "../types.hpp"
@@ -31,9 +32,13 @@ template<typename Fn, typename... Args>
 void
 when(atomic_token<bool> *result, Fn fn, Args... args)
 {
+  if ( !result ) exc<except::invalid_argument>("micron::when requires a flag");
   go([result, fn = micron::move(fn), ... args = micron::move(args)]() mutable {
     while ( result->get(memory_order::acquire) != true ) cpu_pause<500>();
-    fn(args...);
+    if constexpr ( micron::is_invocable_v<Fn &, Args &...> )
+      micron::invoke(fn, args...);
+    else
+      micron::invoke(micron::move(fn), micron::move(args)...);
   });
 }
 
@@ -42,6 +47,7 @@ template<typename Fn, typename... Flags>
 void
 when_any(Fn fn, Flags *...flags)
 {
+  if ( !(flags && ...) ) exc<except::invalid_argument>("micron::when_any requires valid flags");
   (go([f = flags, fn = fn]() mutable {
      while ( f->get(memory_order::acquire) != true ) cpu_pause<500>();
      fn();

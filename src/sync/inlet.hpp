@@ -73,13 +73,13 @@ public:
     T *
     operator->() noexcept
     {
-      return &src->value;
+      return __builtin_addressof(src->value);
     }
 
     const T *
     operator->() const noexcept
     {
-      return &src->value;
+      return __builtin_addressof(src->value);
     }
 
     T &
@@ -137,9 +137,8 @@ public:
   void
   reset() override
   {
-    mtx.lock();
-    value = T{};
-    mtx.unlock();
+    auto guard = access();
+    guard.set(T{});
   }
 
   handle_t
@@ -160,40 +159,30 @@ public:
   auto
   apply(Fn &&fn) -> decltype(fn(value))
   {
-    mtx.lock();
-
-    struct guard_t {
-      Mtx &m;
-
-      ~guard_t() { m.unlock(); }
-    } g{ mtx };
-
-    return fn(value);
+    auto guard = access();
+    return fn(*guard);
   }
 
   T
   load() const
   {
-    const_cast<Mtx &>(mtx).lock();
-    T tmp = value;
-    const_cast<Mtx &>(mtx).unlock();
-    return tmp;
+    mtx.lock();
+    handle_t guard(const_cast<inlet *>(this));
+    return value;
   }
 
   void
   store(const T &v)
   {
-    mtx.lock();
-    value = v;
-    mtx.unlock();
+    auto guard = access();
+    guard.set(v);
   }
 
   void
   store(T &&v)
   {
-    mtx.lock();
-    value = static_cast<T &&>(v);
-    mtx.unlock();
+    auto guard = access();
+    guard.set(static_cast<T &&>(v));
   }
 
   inlet &

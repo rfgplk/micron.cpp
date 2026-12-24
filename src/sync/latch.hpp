@@ -47,9 +47,9 @@ public:
       const int cur = counter.get(memory_order::acquire);
       if ( cur <= 0 ) return;
       if ( bo.next() != spin_step::park ) continue;
-      auto r = micron::__futex(const_cast<u32 *>(reinterpret_cast<const u32 *>(counter.ptr())), futex_wait | futex_private_flag,
-                               static_cast<u32>(cur), nullptr, nullptr, 0);
-      if ( r < 0 && r != -11 && r != -4 ) return;
+      // A failed park cannot satisfy the latch.
+      micron::__futex(const_cast<u32 *>(reinterpret_cast<const u32 *>(counter.ptr())), futex_wait | futex_private_flag,
+                      static_cast<u32>(cur), nullptr, nullptr, 0);
     }
   }
 
@@ -79,7 +79,10 @@ class barrier
   }
 
 public:
-  explicit barrier(int num_threads) : state(pack(0, (u32)num_threads)), threshold((u32)num_threads) { }
+  explicit barrier(int num_threads) : state(pack(0, (u32)num_threads)), threshold((u32)num_threads)
+  {
+    if ( num_threads <= 0 ) exc<except::invalid_argument>("micron::barrier requires a positive count");
+  }
 
   int
   arrive_and_wait() noexcept

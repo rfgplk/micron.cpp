@@ -215,7 +215,7 @@ template<typename... Args>
 void
 until_any_false(Args &&...args)
 {
-  while ( (args() || ...) ) {
+  while ( (args() && ...) ) {
     __cpu_pause();
   }
 }
@@ -224,7 +224,7 @@ template<typename... Args>
 void
 until_all_false(Args &&...args)
 {
-  while ( (args() && ...) ) {
+  while ( (args() || ...) ) {
     __cpu_pause();
   }
 }

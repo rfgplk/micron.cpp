@@ -44,36 +44,33 @@ cpu_pause()
   }
 }
 
+inline int
+__wait_for_signal(const posix::sigset_t &signals, int &received)
+{
+  micron::__testcancel();
+  posix::sigset_t old{};
+  const int blocked = posix::sigprocmask(posix::sig_block, signals, &old);
+  if ( blocked < 0 ) return blocked;
+  const int err = posix::sigwait(signals, received);
+  const int restored = posix::sigprocmask(posix::sig_setmask, old, nullptr);
+  micron::__testcancel();
+  return restored < 0 ? restored : -err;
+}
+
 template<typename F, typename... Args>
 inline void
 pause(F f, Args... args)
 {
-  micron::__testcancel();
-  micron::posix::sigset_t old;
-  micron::posix::sigset_t signal;
-  micron::posix::sigemptyset(signal);
-  micron::posix::sigaddset(signal, posix::sig_cont);
-  micron::posix::sigprocmask(posix::sig_block, signal, &old);
-  int sig = 0;
-  auto s = micron::posix::sigwait(signal, sig);
-  micron::posix::sigprocmask(posix::sig_setmask, old, nullptr);
-  micron::__testcancel();
-  if ( s == 0 ) f(sig, args...);
-  return;
+  posix::sigset_t signals{};
+  posix::sigaddset(signals, posix::sig_cont);
+  int received = 0;
+  if ( __wait_for_signal(signals, received) == 0 ) f(received, args...);
 }
 
 inline void
 pause()
 {
-  micron::__testcancel();
-  micron::posix::sigset_t signal;
-  micron::posix::sigemptyset(signal);
-  micron::posix::sigaddset(signal, posix::sig_cont);
-  micron::posix::sigprocmask(posix::sig_block, signal, nullptr);
-  int sig = 0;
-  micron::posix::sigwait(signal, sig);
-  micron::__testcancel();
-  return;
+  micron::pause([](int) { });
 }
 
 // WAITING SECTION
@@ -93,24 +90,19 @@ wait(int pid)
 inline int
 wait_thread(int tid)
 {
-  // int waitid(idtype_t idtype, id_t id, micron::siginfo_t *infop, int options);
   micron::__testcancel();
-  micron::posix::siginfo_t i;
+  micron::posix::siginfo_t i{};
   int r = static_cast<int>(micron::waitid(static_cast<idtype_t>(P_PID), static_cast<posix::id_t>(tid), i, exited));
   micron::__testcancel();
-  if ( r < 0 ) {
-    if ( r == -10 ) {
-    }
-  }
   return r;
 }
 
 inline int
 can_wait(int tid)
 {
-  // int waitid(idtype_t idtype, id_t id, micron::siginfo_t *infop, int options);
-  micron::posix::siginfo_t i;
-  micron::waitid(static_cast<idtype_t>(P_PID), static_cast<posix::id_t>(tid), i, exited | nowait);
+  micron::posix::siginfo_t i{};
+  if ( micron::waitid(static_cast<idtype_t>(P_PID), static_cast<posix::id_t>(tid), i, exited | nowait | nohang) < 0 ) return false;
+  if ( i._sifields._sigchld.si_pid == 0 ) return false;
   if ( i.si_code == posix::cld_exited or i.si_code == posix::cld_dumped or i.si_code == posix::cld_killed ) return true;
   return false;
 }
@@ -118,27 +110,19 @@ can_wait(int tid)
 inline int
 try_wait_thread(int tid)
 {
-  // int waitid(idtype_t idtype, id_t id, micron::siginfo_t *infop, int options);
   int status = 0;
   return micron::waitpid(tid, &status, nohang);
 }
 
-// wait for signal, equivalent to sigsuspend
+// Wait for one of the selected signals without unblocking unrelated signals.
 template<typename... Args>
 inline int
 await(Args... args)
 {
-  micron::__testcancel();
-  micron::posix::sigset_t old;
-  int save;
-  micron::posix::sigset_t signal;
-  micron::posix::sigemptyset(signal);
-  (micron::posix::sigaddset(signal, args), ...);
-  if ( micron::posix::sigprocmask(posix::sig_setmask, signal, &old) < 0 ) return -1;
-  micron::posix::sigwait(signal, save);
-  if ( micron::posix::sigprocmask(posix::sig_setmask, old, nullptr) < 0 ) return -1;
-  micron::__testcancel();
-  return 0;
+  posix::sigset_t signals{};
+  (posix::sigaddset(signals, args), ...);
+  int received = 0;
+  return __wait_for_signal(signals, received);
 }
 
 // SLEEPING SECTION

@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../bits/__abc_mt.hpp"
 #include "../mutex/locks/spin_lock.hpp"
 #include "../type_traits.hpp"
 #include "../types.hpp"
@@ -75,19 +76,66 @@ template<contract_state S, typename T> class contract
     }
   };
 
-  micron::atomic_token<bool> is_signed;
-  micron::atomic_token<bool> __violated;
+  enum class phase : u8 { idle, editing, running, stopping, passed, breached, reporting, reported };
+  micron::atomic_token<phase> __phase;
   fduration_t __duration;
-  // the enforcing function runs within the lambda which is spawned off in a separate thread. will be called exclusively from violation(),
-  // essentially acts as a callback
+  // Enforcement runs once on the waiting or destroying thread.
   fn_base_t *__enforcing_fn;
   // the condition function determines whether the contract succeeds/is satisfied or not
   fn_base_t *__condition_fn;
   // may be added to the contract, all must evaluate to true for the contract to succeed
   micron::queue<requirement_t<T> *> __requirements;
 
-  // non-throwing predicate: are all requirements + the condition currently satisfied?  callable from the
-  // detached worker (records a violation flag, never throws / never calls the throwing violation())
+  static bool
+  __busy(phase p) noexcept
+  {
+    return p == phase::editing || p == phase::running || p == phase::stopping || p == phase::reporting;
+  }
+
+  phase
+  __join() const
+  {
+    for ( ;; ) {
+      const auto p = __phase.get(memory_order::acquire);
+      if ( !__busy(p) ) return p;
+      cpu_pause<5000>();
+    }
+  }
+
+  // Reserve configuration before touching callbacks or the requirement queue.
+  // Restore the previous result on failure, including when go() cannot launch.
+  struct __edit {
+    contract &owner;
+    phase previous;
+    bool started = false;
+    bool installed = false;
+
+    explicit __edit(contract &c) : owner(c), previous(c.__phase.get(memory_order::acquire))
+    {
+      if ( __busy(previous) || !c.__phase.compare_exchange_strong(previous, phase::editing, memory_order::acq_rel) )
+        exc<except::future_error>("micron::contract is in use");
+    }
+
+    ~__edit()
+    {
+      if ( started ) return;
+      if ( installed ) {
+        delete owner.__enforcing_fn;
+        owner.__enforcing_fn = nullptr;
+      }
+      owner.__phase.store(previous, memory_order::release);
+    }
+
+    void
+    launch()
+    {
+      if ( !owner.__condition_fn ) exc<except::future_error>("micron::contract has no condition");
+      owner.__phase.store(phase::running, memory_order::release);
+      owner.__spawn_worker();
+      started = true;
+    }
+  };
+
   bool
   __all_satisfied(void)
   {
@@ -99,24 +147,81 @@ template<contract_state S, typename T> class contract
     return true;
   }
 
-  void
-  __spawn_worker(void)
+  bool
+  __evaluate(fduration_t budget)
   {
-    go([this]() {
-      // __duration <= 0 => evaluate once, no waiting. otherwise treat __duration as the total budget (ms)
-      const fduration_t budget = this->__duration;
-      const fduration_t deadline = micron::steady_clock::now() + (budget > 0 ? budget : 0);
-      // poll slice: a fraction of the budget, clamped to a sane [1ms, 50ms] range
-      const fduration_t slice = budget > 0 ? (budget > 50.0 ? 50.0 : (budget < 1.0 ? budget : budget / 4.0)) : 0;
-      bool ok = this->__all_satisfied();
-      while ( !ok && budget > 0 && micron::steady_clock::now() < deadline ) {
-        sleep_duration(slice);
-        ok = this->__all_satisfied();
+    if ( __phase.get(memory_order::acquire) == phase::stopping ) return true;
+    const fduration_t deadline = micron::steady_clock::now() + budget;
+    const fduration_t slice = budget > 50.0 ? 50.0 : (budget < 1.0 ? budget : budget / 4.0);
+    while ( !__all_satisfied() ) {
+      if ( !(budget > 0) || micron::steady_clock::now() >= deadline ) return false;
+      if ( __phase.get(memory_order::acquire) == phase::stopping ) break;
+      sleep_duration(slice);
+      if ( __phase.get(memory_order::acquire) == phase::stopping ) break;
+    }
+    return true;
+  }
+
+  bool
+  __check(fduration_t budget) noexcept
+  {
+#if defined(__cpp_exceptions)
+    try {
+      return __evaluate(budget);
+    } catch ( ... ) {
+      return false;
+    }
+#else
+    return __evaluate(budget);
+#endif
+  }
+
+  void
+  __spawn_worker()
+  {
+    // A cooperative cancellation exits at a checkpoint without returning
+    // through operator(). Both paths destroy the executing launch object.
+    struct worker {
+      contract *owner;
+      bool entered = false;
+      bool ok = false;
+
+      void
+      operator()() noexcept
+      {
+        entered = true;
+        ok = owner->__check(owner->__duration);
       }
-      if ( !ok ) this->__violated.store(true, memory_order_release);
-      // release the contract last; ~contract/wait() observe this with acquire and then surface a breach
-      this->is_signed.store(false, memory_order_release);
-    });
+
+      ~worker()
+      {
+        if ( !entered ) return;
+        // Only this worker relinquishes its reference. satisfy() merely
+        // requests success while a predicate may still be executing.
+        auto expected = phase::running;
+        if ( !owner->__phase.compare_exchange_strong(expected, ok ? phase::passed : phase::breached, memory_order::acq_rel) )
+          owner->__phase.store(phase::passed, memory_order::release);
+      }
+    };
+
+    go(worker{ this });
+  }
+
+  void
+  __report()
+  {
+    if constexpr ( S == contract_state::enforcing ) {
+      auto expected = phase::breached;
+      if ( !__phase.compare_exchange_strong(expected, phase::reporting, memory_order::acq_rel) ) return;
+
+      struct __finish {
+        atomic_token<phase> &state;
+
+        ~__finish() { state.store(phase::reported, memory_order::release); }
+      } finish{ __phase };
+
+      violation(this, __enforcing_fn);
+    }
   }
 
 public:
@@ -124,41 +229,32 @@ public:
 
   ~contract()
   {
-    // if contract has been signed, the worker is in flight; it is deadline-bounded so this terminates;
-    // it clears is_signed on completion. we never re-enter the worker, only observe its result
-    while ( is_signed.get(memory_order::acquire) ) cpu_pause<5000>();
-    if ( __violated.get(memory_order::acquire) || (__condition_fn != nullptr && !__all_satisfied()) ) {
-      if constexpr ( S == contract_state::enforcing ) violation(this, __enforcing_fn);
-      // strict/lenient breach is recorded but not thrown from the destructor (use wait() to surface it)
-    }
-    if ( __enforcing_fn != nullptr ) {
-      delete __enforcing_fn;
-      __enforcing_fn = nullptr;
-    }
-    if ( __condition_fn != nullptr ) {
-      delete __condition_fn;
-      __condition_fn = nullptr;
-    }
+    auto p = __join();
+    if ( p == phase::idle && __condition_fn && !__check(0) ) __phase.store(phase::breached, memory_order::release);
+    __report();
+    delete __enforcing_fn;
+    delete __condition_fn;
   }
 
   contract(void) = delete;
 
   template<typename Fn, typename... Args>
   contract(Fn &&fn, Args &&...args)
-      : is_signed{ false }, __violated{ false }, __duration{ 0 }, __enforcing_fn(nullptr), __condition_fn(nullptr), __requirements{}
+      : __phase{ phase::idle }, __duration{ 0 }, __enforcing_fn(nullptr), __condition_fn(nullptr), __requirements{}
   {
-    auto __fn = [f = micron::forward<Fn>(fn), ... a = micron::forward<Args>(args)] { return f(a...); };
+    auto __fn = [f = micron::forward<Fn>(fn), ... a = micron::forward<Args>(args)]() mutable { return f(a...); };
     __condition_fn = new fn_t<decltype(__fn)>(micron::move(__fn));
   }
 
   contract(const contract &o) = delete;
 
   contract(contract &&o)
-      : is_signed{ micron::move(o.is_signed) }, __violated{ micron::move(o.__violated) }, __duration{ o.__duration },
-        __enforcing_fn(o.__enforcing_fn), __condition_fn(o.__condition_fn), __requirements{ micron::move(o.__requirements) }
+      : __phase{ o.__join() }, __duration{ o.__duration }, __enforcing_fn(o.__enforcing_fn), __condition_fn(o.__condition_fn),
+        __requirements{ micron::move(o.__requirements) }
   {
     o.__condition_fn = nullptr;
     o.__enforcing_fn = nullptr;
+    o.__phase.store(phase::idle, memory_order::release);
   };
 
   contract &operator=(const contract &) = delete;
@@ -167,10 +263,8 @@ public:
   void
   sign(void)
   {
-    bool expected = false;
-    if ( !is_signed.compare_exchange_strong(expected, true, memory_order_acq_rel) ) [[unlikely]]
-      exc<except::future_error>("contract::sign(): was already signed");
-    __spawn_worker();
+    __edit edit(*this);
+    edit.launch();
   }
 
   template<typename Fn, typename... Args>
@@ -178,41 +272,42 @@ public:
   void
   sign(Fn &&fn, Args &&...args)
   {
+    __edit edit(*this);
     if ( __enforcing_fn != nullptr ) exc<except::future_error>("contract::sign(): already has a stored enforcing function");
-    auto __fn = [f = micron::forward<Fn>(fn), ... a = micron::forward<Args>(args)] { return f(a...); };
-    fn_base_t *enf = new fn_t<decltype(__fn)>(micron::move(__fn));
-    bool expected = false;
-    if ( !is_signed.compare_exchange_strong(expected, true, memory_order_acq_rel) ) [[unlikely]] {
-      delete enf;
-      exc<except::future_error>("contract::sign(): was already signed");
-    }
-    __enforcing_fn = enf;
-    __spawn_worker();
+    auto __fn = [f = micron::forward<Fn>(fn), ... a = micron::forward<Args>(args)]() mutable { return f(a...); };
+    __enforcing_fn = new fn_t<decltype(__fn)>(micron::move(__fn));
+    edit.installed = true;
+    edit.launch();
   }
 
-  // TODO: think about making this private
   void
   satisfy(void)
   {
-    is_signed.store(false, memory_order_release);
+    auto expected = phase::running;
+    __phase.compare_exchange_strong(expected, phase::stopping, memory_order::acq_rel);
   }
 
   void
   wait(void)
   {
-    while ( is_signed.get(memory_order::acquire) ) cpu_pause<5000>();
-    if ( __violated.get(memory_order::acquire) ) violation(this, __enforcing_fn);
+    if ( __join() != phase::breached ) return;
+    if constexpr ( S == contract_state::strict )
+      violation(this, static_cast<fn_base_t *>(nullptr));
+    else
+      __report();
   }
 
   bool
   violated(void) const
   {
-    return __violated.get(memory_order::acquire);
+    const auto p = __phase.get(memory_order::acquire);
+    return p == phase::breached || p == phase::reporting || p == phase::reported;
   }
 
   void
   duration(fduration_t tm)
   {
+    __edit edit(*this);
     __duration = tm;
   }
 
@@ -220,9 +315,11 @@ public:
   void
   enforce(Fn &&fn, Args &&...args)
   {
-    if ( __enforcing_fn != nullptr ) delete __enforcing_fn;
-    auto __fn = [f = micron::forward<Fn>(fn), ... a = micron::forward<Args>(args)] { return f(a...); };
-    __enforcing_fn = new fn_t<decltype(__fn)>(micron::move(__fn));
+    __edit edit(*this);
+    auto __fn = [f = micron::forward<Fn>(fn), ... a = micron::forward<Args>(args)]() mutable { return f(a...); };
+    auto *replacement = new fn_t<decltype(__fn)>(micron::move(__fn));
+    delete __enforcing_fn;
+    __enforcing_fn = replacement;
   }
 
   template<typename... Args>
@@ -230,6 +327,7 @@ public:
   void
   require(Args &...args)
   {
+    __edit edit(*this);
     (__requirements.push(micron::addressof(args)), ...);
   }
 };

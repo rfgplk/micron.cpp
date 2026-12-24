@@ -9,9 +9,13 @@ template<typename F> struct __defer_guard {
   F f;
   bool active;
 
-  constexpr explicit __defer_guard(F &&fn) noexcept : f(static_cast<F &&>(fn)), active(true) { }
+  constexpr explicit __defer_guard(F &&fn) noexcept(noexcept(F(static_cast<F &&>(fn)))) : f(static_cast<F &&>(fn)), active(true) { }
 
-  constexpr __defer_guard(__defer_guard &&other) noexcept : f(static_cast<F &&>(other.f)), active(other.active) { other.active = false; }
+  constexpr __defer_guard(__defer_guard &&other) noexcept(noexcept(F(static_cast<F &&>(other.f))))
+      : f(static_cast<F &&>(other.f)), active(other.active)
+  {
+    other.active = false;
+  }
 
   __defer_guard(const __defer_guard &) = delete;
   __defer_guard &operator=(const __defer_guard &) = delete;
@@ -25,7 +29,7 @@ template<typename F> struct __defer_guard {
 
 template<typename F>
 constexpr auto
-__make_defer(F &&f) noexcept
+__make_defer(F &&f) noexcept(noexcept(__defer_guard<F>(static_cast<F &&>(f))))
 {
   return __defer_guard<F>(static_cast<F &&>(f));
 }

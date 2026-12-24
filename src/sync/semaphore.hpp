@@ -26,7 +26,7 @@ public:
 
   basic_semaphore(void) : counter(0), wakeups(0) { }
 
-  basic_semaphore(i32 __init) : counter(__init), wakeups(0) { }
+  basic_semaphore(i32 __init) : counter(__init), wakeups(__init < 0 ? static_cast<u32>(__init) : 0) { }
 
   basic_semaphore(const basic_semaphore &) = delete;
   basic_semaphore &operator=(const basic_semaphore &) = delete;
@@ -36,6 +36,7 @@ public:
   basic_semaphore &
   operator=(basic_semaphore &&o)
   {
+    if ( this == &o ) return *this;
     counter = micron::move(o.counter);
     wakeups = micron::move(o.wakeups);
     return *this;
@@ -48,11 +49,12 @@ public:
 
     for ( ;; ) {
       u32 w = wakeups.get(memory_order::acquire);
-      while ( w > 0 ) {
+      while ( static_cast<i32>(w) > 0 ) {
         if ( wakeups.compare_exchange_weak(w, w - 1, memory_order::acquire, memory_order::relaxed) ) return;
       }
-      auto r = micron::__futex(wakeups.ptr(), futex_wait | futex_private_flag, 0u, nullptr, nullptr, 0);
-      if ( r < 0 and r != -11 and r != -4 ) return;      // not EAGAIN/EINTR
+      // A failed park never grants a permit. An initial deficit is paid off
+      // before a post may hand a token to any waiter.
+      micron::__futex(wakeups.ptr(), futex_wait | futex_private_flag, w, nullptr, nullptr, 0);
     }
   }
 
@@ -70,10 +72,7 @@ public:
   flag() noexcept
   {
     i32 o = counter.add_fetch(1, memory_order::release);
-    if ( o <= 0 ) {      // this permit landed on a parked waiter: hand it a token, then wake one
-      wakeups.add_fetch(1, memory_order::release);
-      wake_futex(wakeups.ptr(), 1);
-    }
+    if ( o <= 0 && static_cast<i32>(wakeups.add_fetch(1, memory_order::release)) > 0 ) wake_futex(wakeups.ptr(), 1);
   }
 
   i32
@@ -82,11 +81,12 @@ public:
     return counter.get(memory_order::relaxed);
   }
 
+  // Reset, like move, requires quiescence. Use abort() to release active waiters.
   void
   reset(i32 init = 0) noexcept
   {
     counter.store(init, memory_order::relaxed);
-    wakeups.store(0, memory_order::relaxed);
+    wakeups.store(init < 0 ? static_cast<u32>(init) : 0, memory_order::relaxed);
   }
 
   // for coroutines (WIP)

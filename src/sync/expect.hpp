@@ -43,7 +43,7 @@ inline bool
 expect(const T &t, const F &f, R r, Args &&...args)
 {
   if ( t == f ) {
-    r(args...);
+    r(micron::forward<Args>(args)...);
     return true;
   }
   return false;

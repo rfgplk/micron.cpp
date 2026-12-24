@@ -15,14 +15,13 @@ namespace micron
 
 template<typename T> class channel
 {
-  // micron::spin_lock _spin;
   micron::mutex _lock;
   micron::stack<T> obj;
 
 public:
   channel(void) : obj{} { }
 
-  template<typename... Args> channel(Args &&...args)      // : _spin{}
+  template<typename... Args> channel(Args &&...args)
   {
     micron::lock_guard m(_lock);
     (obj.emplace(micron::forward<Args>(args)), ...);
@@ -51,7 +50,7 @@ public:
       {
         micron::lock_guard m(_lock);
         if ( !obj.empty() ) {
-          to = obj();
+          to = obj.pop();
           return *this;
         }
       }
