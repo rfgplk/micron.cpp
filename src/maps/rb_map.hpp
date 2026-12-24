@@ -18,6 +18,8 @@
 
 #include "../trees/rb.hpp"
 
+#include "bits.hpp"
+
 // NOTE: stable, yet experimental
 
 namespace micron
@@ -369,10 +371,12 @@ class rb_map
     if constexpr ( micron::is_copy_constructible_v<K> ) {
       rb_map next(__raw_bins_tag{}, new_n_bins);
       for ( usize i = 0; i < __n_soa; ++i ) next.__insert_absent(__hashes[i], __keys[i], __values[i]);
-      for ( usize i = 0; i < __n_bins; ++i ) {
-        const __tree_t *tree = __bins[i].tree;
-        if ( !tree ) continue;
-        tree->for_each([&next](const __tree_entry &entry) { next.__insert_absent(entry.hash, entry.key, entry.value); });
+      if ( __n_soa != __total ) {
+        for ( usize i = 0; i < __n_bins; ++i ) {
+          const __tree_t *tree = __bins[i].tree;
+          if ( !tree ) continue;
+          tree->for_each([&next](const __tree_entry &entry) { next.__insert_absent(entry.hash, entry.key, entry.value); });
+        }
       }
       swap(next);
       return;
@@ -530,7 +534,7 @@ class rb_map
   {
     if ( !__bins ) return nullptr;
     __bin_t &bin = __bins[__bin_of(h)];
-    if ( bin.tree ) {
+    if ( bin.tree ) [[unlikely]] {
       __tree_entry *entry
           = bin.tree->find_by([h, &key](const __tree_entry &data) { return h != data.hash ? h < data.hash : key < data.key; },
                               [h, &key](const __tree_entry &data) { return data.hash != h ? data.hash < h : data.key < key; });
@@ -547,12 +551,38 @@ class rb_map
     return const_cast<rb_map *>(this)->__find_hash(h, key);
   }
 
+  template<class VV>
+  bool
+  __borrows_entry(const K &key, const VV &value, bool rehash) const
+  {
+    if ( __maps::in_storage(__keys, __n_soa, key) || __maps::in_storage(__values, __n_soa, key)
+         || __maps::in_storage(__keys, __n_soa, value) || __maps::in_storage(__values, __n_soa, value) )
+      return true;
+    if ( !rehash || __n_soa == __total ) return false;
+    for ( usize i = 0; i < __n_bins; ++i ) {
+      const __tree_t *tree = __bins[i].tree;
+      if ( !tree ) continue;
+      for ( const auto &entry : *tree )
+        if ( __maps::in_storage(micron::addressof(entry), 1, key) || __maps::in_storage(micron::addressof(entry), 1, value) ) return true;
+    }
+    return false;
+  }
+
   template<class KK, class VV>
   micron::pair<bool, V *>
   __insert_absent(hash64_t h, KK &&key, VV &&value)
   {
     if ( __total == numeric_limits<usize>::max() ) exc<except::library_error>("rb_map: size overflow");
-    if ( __total + 1u > __load_limit(__n_bins) ) {
+    const bool grow = __total + 1u > __load_limit(__n_bins);
+    if ( grow || __n_soa == __cap_soa || __bins[__bin_of(h)].chain_len + 1u >= __treeify_threshold ) [[unlikely]] {
+      // A dense array can move even if a different bin becomes a tree.
+      if ( __borrows_entry(key, value, grow) ) {
+        K saved_key(micron::forward<KK>(key));
+        V saved_value(micron::forward<VV>(value));
+        return __insert_absent(h, micron::forward<KK>(saved_key), micron::forward<VV>(saved_value));
+      }
+    }
+    if ( grow ) {
       if ( __n_bins > static_cast<usize>(numeric_limits<i32>::max()) / 2u )
         exc<except::library_error>("rb_map: bin index capacity overflow");
       __rehash(__n_bins * 2u);
@@ -855,7 +885,7 @@ public:
     void
     __enter_bin(usize b)
     {
-      __bin_i = b;
+      __bin_i = __m->__n_soa == __m->__total ? __m->__n_bins : b;
       while ( __bin_i < __m->__n_bins ) {
         const __tree_t *t = __m->__bins[__bin_i].tree;
         if ( t ) {
@@ -953,6 +983,7 @@ public:
   for_each(Fn &&fn)
   {
     for ( usize i = 0; i < __n_soa; ++i ) fn(__keys[i], __values[i]);
+    if ( __n_soa == __total ) return;
     for ( usize i = 0; i < __n_bins; ++i ) {
       __tree_t *t = __bins[i].tree;
       if ( !t ) continue;
@@ -965,6 +996,7 @@ public:
   for_each(Fn &&fn) const
   {
     for ( usize i = 0; i < __n_soa; ++i ) fn(__keys[i], __values[i]);
+    if ( __n_soa == __total ) return;
     for ( usize i = 0; i < __n_bins; ++i ) {
       const __tree_t *t = __bins[i].tree;
       if ( !t ) continue;

@@ -268,13 +268,7 @@ class hopscotch_map
     }
     usize home = static_cast<usize>(__hop_impl::mix(hsh) & __bmask);
 
-    for ( usize i = 0; i <= MH; ++i ) {
-      usize probe = (home + i) & __bmask;
-      if ( entries[probe].key == hsh ) {
-        return true;
-      }
-    }
-
+    // Resize replays each occupied hash exactly once into an empty table.
     for ( usize i = 0; i <= MH; ++i ) {
       usize probe = (home + i) & __bmask;
       if ( !entries[probe].key ) {
@@ -303,6 +297,22 @@ class hopscotch_map
     return false;
   }
 
+  __attribute__((always_inline)) Nd *
+  __find_slot(hash64_t hsh)
+  {
+    if ( !hsh || !__bmask ) return nullptr;
+    const usize home = __hop_impl::mix(hsh) & __bmask;
+    // Deletion leaves holes, so an empty slot cannot terminate the scan.
+#if defined(__micron_compiler_gcc_compat)
+    __micron_gcc_unroll_4
+#endif
+    for ( usize i = 0; i < MH + 1; ++i ) {
+      Nd *slot = entries.data() + ((home + i) & __bmask);
+      if ( slot->key == hsh ) return slot;
+    }
+    return nullptr;
+  }
+
   template<typename VV>
   V *
   __insert_hashed(hash64_t hsh, VV &&value)
@@ -314,6 +324,12 @@ class hopscotch_map
     for ( usize i = 0; i <= MH; ++i ) {
       usize probe = (home + i) & __bmask;
       if ( entries[probe].key == hsh ) return micron::addressof(entries[probe].value);
+    }
+
+    // Displacement as well as growth can invalidate a borrowed value.
+    if ( __maps::in_storage(entries.data(), entries.size(), value) ) [[unlikely]] {
+      V stable(micron::forward<VV>(value));
+      return __insert_hashed(hsh, micron::forward<VV>(stable));
     }
 
     if ( length >= (__bmask + 1u) * 3u / 4u ) {
@@ -564,43 +580,8 @@ public:
   V *
   find_hash(hash64_t hsh)
   {
-    if ( hsh == 0 ) {
-      return nullptr;
-    }
-
-    if ( __bmask == 0 ) {
-      return nullptr;
-    }
-
-    usize home = static_cast<usize>(__hop_impl::mix(hsh) & __bmask);
-
-    // unrolled 4x probe
-    __builtin_prefetch(&entries[home], 0, 1);
-    constexpr usize __slots = MH + 1;               // 33 slots
-    constexpr usize __tail = __slots & 3u;          // 1 trailing slot
-    constexpr usize __head = __slots - __tail;      // 32 covered by groups
-    for ( usize i = 0; i < __head; i += 4 ) {
-      const usize p0 = (home + i + 0) & __bmask;
-      const usize p1 = (home + i + 1) & __bmask;
-      const usize p2 = (home + i + 2) & __bmask;
-      const usize p3 = (home + i + 3) & __bmask;
-      const hash64_t k0 = entries[p0].key;
-      const hash64_t k1 = entries[p1].key;
-      const hash64_t k2 = entries[p2].key;
-      const hash64_t k3 = entries[p3].key;
-      u32 hits = (u32(k0 == hsh) << 0) | (u32(k1 == hsh) << 1) | (u32(k2 == hsh) << 2) | (u32(k3 == hsh) << 3);
-      if ( hits ) {
-        u32 b = static_cast<u32>(__builtin_ctz(hits));
-        const usize probe = (home + i + b) & __bmask;
-        return micron::addressof(entries[probe].value);
-      }
-    }
-    // scalar tail
-    for ( usize i = __head; i < __slots; ++i ) {
-      usize probe = (home + i) & __bmask;
-      if ( entries[probe].key == hsh ) return micron::addressof(entries[probe].value);
-    }
-    return nullptr;
+    Nd *slot = __find_slot(hsh);
+    return slot ? micron::addressof(slot->value) : nullptr;
   }
 
   const V *
@@ -630,47 +611,11 @@ public:
   bool
   erase_hash(hash64_t hsh)
   {
-    if ( hsh == 0 ) {
-      return false;
-    }
-
-    if ( __bmask == 0 ) {
-      return false;
-    }
-
-    usize home = __hop_impl::mix(hsh) & __bmask;
-
-    // unrolled 4x probe
-    constexpr usize __slots = MH + 1;
-    constexpr usize __tail = __slots & 3u;
-    constexpr usize __head = __slots - __tail;
-    for ( usize i = 0; i < __head; i += 4 ) {
-      const usize p0 = (home + i + 0) & __bmask;
-      const usize p1 = (home + i + 1) & __bmask;
-      const usize p2 = (home + i + 2) & __bmask;
-      const usize p3 = (home + i + 3) & __bmask;
-      const hash64_t k0 = entries[p0].key;
-      const hash64_t k1 = entries[p1].key;
-      const hash64_t k2 = entries[p2].key;
-      const hash64_t k3 = entries[p3].key;
-      u32 hits = (u32(k0 == hsh) << 0) | (u32(k1 == hsh) << 1) | (u32(k2 == hsh) << 2) | (u32(k3 == hsh) << 3);
-      if ( hits ) {
-        u32 b = static_cast<u32>(__builtin_ctz(hits));
-        const usize probe = (home + i + b) & __bmask;
-        entries[probe].clear();
-        --length;
-        return true;
-      }
-    }
-    for ( usize i = __head; i < __slots; ++i ) {
-      usize probe = (home + i) & __bmask;
-      if ( entries[probe].key == hsh ) {
-        entries[probe].clear();
-        --length;
-        return true;
-      }
-    }
-    return false;
+    Nd *slot = __find_slot(hsh);
+    if ( !slot ) return false;
+    slot->clear();
+    --length;
+    return true;
   }
 
   bool

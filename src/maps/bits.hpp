@@ -19,6 +19,13 @@ namespace micron
 namespace __maps
 {
 
+template<typename T, typename U>
+inline bool
+in_storage(const T *base, usize count, const U &object) noexcept
+{
+  return reinterpret_cast<uintptr_t>(micron::addressof(object)) - reinterpret_cast<uintptr_t>(base) < count * sizeof(T);
+}
+
 template<class Alloc, typename T> struct storage_allocator {
   static constexpr usize
   auto_size() noexcept

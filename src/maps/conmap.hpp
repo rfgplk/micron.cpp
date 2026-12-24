@@ -261,12 +261,9 @@ public:
   void
   swap(conmap &o) noexcept
   {
-    __stripe *t = __stripes_buf;
-    __stripes_buf = o.__stripes_buf;
-    o.__stripes_buf = t;
-    usize p = __per_stripe_cap;
-    __per_stripe_cap = o.__per_stripe_cap;
-    o.__per_stripe_cap = p;
+    micron::swap(__stripes_buf, o.__stripes_buf);
+    micron::swap(__stripes_block, o.__stripes_block);
+    micron::swap(__per_stripe_cap, o.__per_stripe_cap);
   }
 
   V
