@@ -6,13 +6,13 @@
 
 #### a core library implementation (& redesign) of libc and the C++ Standard Library
 
-**micron** is a comprehensive core library; a collection of algorithms, containers, iterators, functions, and OS interfaces; a header-only core system library written in c++23 targeting the Linux syscall API.
+**micron** is a header-only C++23 core library providing algorithms, containers, iterators, functions, and OS interfaces. It targets the Linux syscall API and supports freestanding WebAssembly in browsers.
 Unlike library collections such as Boost et al., *micron* does not intend to merely *augment* the STL, but entirely replace it.
 
 </div>
 
 [![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)](#)
-![Version](https://img.shields.io/badge/version-1.10.2.0-green)
+![Version](https://img.shields.io/badge/version-1.11.0.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 
@@ -43,7 +43,7 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 
 ##### Using the Library
 
-All necessary code is self-contained within the `src/` directory. Since *micron* is freestanding, it relies on no external sources; no other files or libraries are necessary. Simply include any header file you want into your project and compile. Multi-threaded code builds two ways: a **hosted** default that links the system `pthread`, and a from-scratch freestanding backend. See *Threading & Concurrency* below. For examples, check out the `examples/` directory.
+All necessary code is self-contained within the `src/` directory. Since *micron* is freestanding, it relies on no external sources; no other files or libraries are necessary. Simply include any header file you want into your project and compile. On Linux, multithreaded code can use the **hosted** default that links the system `pthread` or micron's freestanding backend. See *Threading & Concurrency* below. For examples, check out the `examples/` directory.
 
 
 ##### Installation
@@ -83,9 +83,19 @@ The simplest, most straightforward installation; just copy all the files in `src
 
 The same exact steps as above. If you are cross compiling on amd64 for arm32 or aarch64, you should manually copy the source files to the include path of your cross compiler, which usually differs from system wide include paths. `scripts/install_local_linaro.py` will do that for you (if using the linaro toolchain on fedora), but exact paths may differ based on your configuration, so double check. Hint: `echo | /usr/gcc-linaro/bin/arm-none-linux-gnueabihf-c++ -E -Wp,-v -` will tell you which include directories the compiler uses. 
 
+###### WebAssembly (`wasm32`)
+
+Pass `--wasm32` to `duck` to build freestanding `wasm32-unknown-unknown` modules with Clang 22 and LLD. Run the runtime smoke test from the repository root with Node.js installed.
+
+```bash
+duck test tests/wasm/runtime.cpp --wasm32 --std c++23 --start start -i . -i src -O2
+```
+
+For browser integration and build profiles, see the [WebAssembly reference](docs/reference/modules/wasm.html).
+
 ###### Freestanding builds
  
-In order to compile micron binaries in freestanding mode (not linking against glibc or any system objects), you'll first need to run `scripts/install_start.py` which copies over all the `start/` files (containing _start and various other init code) to `/usr/src/mc_start`. Then you'll need to compile your binaries by providing the path to the start source files, example: 
+For freestanding Linux builds, `scripts/install_start.py` copies the startup files, including `_start`, to `/usr/src/mc_start`.
 
 Neither the path nor the `sudo` is mandatory: `install_start.py <dir>` takes a destination, and duck finds the crt via `--start <dir>`, else `$MICRON_START`, else `/usr/src/mc_start`. To build straight out of a clone with no install at all, use `duck build x.cpp -k --start ./start -i .` -- the `-i .` matters, because the crt sources pull `<micron/...>` off the include path and the repo-root `micron -> src` symlink is what resolves it in-tree.
 
@@ -105,7 +115,7 @@ CXX=clang++ sh scripts/bootstap_duck.sh
 duck compile examples/ --clang -O2 -o bin/examples-clang
 ```
 
-The complete compile matrices are compiler-specific. The Clang matrix covers amd64, i386, ARMv7,
+The Linux compile matrices are compiler-specific. The Clang matrix covers amd64, i386, ARMv7,
 AArch64, ISA tiers, optimization levels, hosted/freestanding builds, and real links; GCC-only C++26
 reflection rows remain in the GCC matrix.
 
@@ -150,24 +160,27 @@ Yes, *micron* relies on no external code other than what is included in this rep
 
 ###### Architecture Support
 
-*micron* is built and tuned first for **x86_64 (amd64)**. Support for other CPU architectures is tiered as follows:
+*micron* is built and tuned first for **x86_64 (amd64)**.
 
-| Tier | Architectures | Status |
+| Support | Architectures | Status |
 |------|---------------|--------|
 | 🟢 **Full** | `amd64` / `x86_64`, `arm32` / `armv7-a` | Fully supported and tested. |
 | 🟡 **Effective** | `arm64` / `aarch64`, `i386` / `x86` | Compiles properly, untested. (you may run into bugs!) |
+| 🟢 **Browser** | `wasm32` (WebAssembly) | Tested freestanding backend with optional SIMD128, worker threads, and C++ exceptions. |
 | 🔵 **Future** | `RISC-V`, `POWER` (`ppc64`) | Planned in the future. No backend present today. |
 
 > [!IMPORTANT]
-> *micron* targets **Linux specifically**. It is built directly on Linux syscalls, ABI, and kernel conventions throughout; it is **NOT** a portable POSIX library. Some code may happen to build and run on other POSIX systems (the BSDs, macOS, etc.), but this is neither guaranteed nor supported. Linux is the only supported operating system. We will release a dedicated macOS version eventually.
+> Native OS support is specific to **Linux** and uses its syscall ABI and kernel conventions. The WebAssembly backend runs through micron's JavaScript host. We will release a dedicated macOS version eventually.
 
 
 ##### Threading & Concurrency
 
-micron's threading is **dual-backend**, selected at compile time via the `__micron_freestanding` macro. The *same source API* compiles against either:
+On Linux, the `__micron_freestanding` macro selects between two threading backends for the *same source API*.
 
 - **Hosted (default)** Threads are backed by the system POSIX `pthread`.
 - **Freestanding** A from-scratch backend built directly on the `clone3` syscall with micron's own per-thread thread-local storage.
+
+On WebAssembly, `--wasm-threads` enables worker threads with shared linear memory.
 
 ##### Reflection (C++26)
 
@@ -241,6 +254,9 @@ All headers live under `src/` and may be included directly. Each top-level modul
 
 ###### Numerics and compute
 - **`math/`** -- arithmetic, trigonometry, logarithms, square roots, activations, special functions, branchless helpers and dispatch
+- **`math/statistics.hpp`** -- ranks, mode, geometric and harmonic means, covariance, correlation and least-squares regression
+- **`math/distributions.hpp`**, **`math/discrete_distributions.hpp`**, **`math/inference.hpp`** -- normal, lognormal, exponential, Weibull, binomial and Poisson probabilities and quantiles, one-sample z tests and confidence intervals
+- **`math/decimal.hpp`**, **`math/round_decimal.hpp`** -- exact and rounded decimal output, fixed precision, grouping and decimal grid rounding
 - **`math/blas/`** -- BLAS levels 1–3 with extensions and tag-based dispatch
 - **`math/fft/`** -- planned arbitrary-length real/complex FFTs, ND layouts, DCT/DST, convolution, and explicit executors
 - **`math/arbint/`** -- arbitrary precision integer support and associated utilities
