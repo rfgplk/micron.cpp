@@ -20,7 +20,7 @@ public:
     if ( internal_pointer != nullptr ) exc<except::memory_error>("empty_pointer ~(): pointer is not empty");
   }
 
-  empty_pointer(void) : internal_pointer(occupied) { }
+  empty_pointer(void) : internal_pointer(reinterpret_cast<Type *>(occupied)) { }
 
   empty_pointer(const empty_pointer &) = delete;
 

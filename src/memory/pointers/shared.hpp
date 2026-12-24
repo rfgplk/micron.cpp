@@ -17,11 +17,11 @@ template<class Type> class shared_pointer: private __internal_pointer_alloc<shar
   void
   __release() noexcept
   {
-    if ( control != nullptr && --control->refs == 0 ) {
-      __delete(control->pnt);
-      __alloc::__impl_dealloc(control);
+    auto *old = micron::exchange(control, nullptr);
+    if ( old != nullptr && --old->refs == 0 ) {
+      __delete(old->pnt);
+      __alloc::__impl_dealloc(old);
     }
-    control = nullptr;
   }
 
   static shared_handler<Type> *
@@ -74,9 +74,9 @@ public:
   operator=(shared_pointer &&o) noexcept
   {
     if ( this != &o ) {
+      auto *incoming = micron::exchange(o.control, nullptr);
       __release();
-      control = o.control;
-      o.control = nullptr;
+      control = incoming;
     }
     return *this;
   }
@@ -86,9 +86,10 @@ public:
   {
     if ( this != &o ) {
 
-      if ( o.control ) ++o.control->refs;
+      auto *incoming = o.control;
+      if ( incoming ) ++incoming->refs;
       __release();
-      control = o.control;
+      control = incoming;
     }
     return *this;
   }
@@ -114,14 +115,9 @@ public:
   shared_pointer &
   operator=(Type *&&t) noexcept
   {
-    if ( t == nullptr ) {
-      __release();
-      t = nullptr;
-      return *this;
-    }
-
-    shared_handler<Type> *nc = __make_control(t);
-    t = nullptr;
+    Type *incoming = micron::exchange(t, nullptr);
+    if ( incoming == get() ) return *this;
+    shared_handler<Type> *nc = incoming ? __make_control(incoming) : nullptr;
     __release();
     control = nc;
     return *this;

@@ -283,29 +283,21 @@ template<class T>
 void *
 voidify(const pointer<T> &pnt)
 {
-  using erase_type = micron::remove_cv_t<decltype(pnt())>;
-  if ( pnt() != nullptr )
-    return const_cast<void *>(static_cast<const void *>(static_cast<erase_type>(pnt())));
-  else
-    return (void *)nullptr;
+  return micron::voidify(pnt.get());
 }
 
 template<class T, size_t N>
 void *
 voidify(const pointer<T[N]> &pnt)
 {
-  using erase_type = micron::remove_cv_t<decltype(pnt())>;
-  if ( pnt() != nullptr )
-    return const_cast<void *>(static_cast<const void *>(static_cast<erase_type>(pnt())));
-  else
-    return (void *)nullptr;
+  return micron::voidify(pnt.get());
 }
 
 template<is_pointer_class P>
 void *
 voidify(const P &pnt) noexcept
 {
-  return pnt.get() ? const_cast<void *>(static_cast<const void *>(pnt.get())) : nullptr;
+  return micron::voidify(pnt.get());
 }
 
 template<typename To, is_pointer_class P>

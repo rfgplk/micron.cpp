@@ -49,17 +49,18 @@ public:
   free_pointer &
   operator=(free_pointer &&t)
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = t.internal_pointer;
-    t.internal_pointer = nullptr;
+    if ( this != __builtin_addressof(t) ) {
+      Type *incoming = t.release();
+      if ( incoming != internal_pointer ) __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
+    }
     return *this;
   };
 
   free_pointer &
   operator=(Type *raw_ptr)
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = raw_ptr;
+    Type *incoming = raw_ptr;
+    if ( incoming != internal_pointer ) __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
     return *this;
   };
 
@@ -109,8 +110,8 @@ public:
   free_pointer &
   operator=(Ft *raw_ptr)
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = raw_ptr;
+    Type *incoming = raw_ptr;
+    if ( incoming != internal_pointer ) __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
     return *this;
   };
 
@@ -137,14 +138,14 @@ public:
   inline void
   clear()
   {
-    __alloc::__impl_dealloc(internal_pointer);
+    __alloc::__impl_dealloc(release());
   };
 
   template<is_pointer_class P>
   inline P
   convert(void)
   {
-    return P(micron::move(internal_pointer));
+    return P(release());
   }
 
   constexpr explicit
@@ -160,8 +161,8 @@ template<class Type> class free_pointer<Type[]>: private __internal_pointer_arra
   using category_type = pointer_tag;
   using mutability_type = mutable_tag;
   using value_type = Type;
-  using __alloc = __internal_pointer_arralloc<Type[]>;
-  Type *internal_pointer;
+  using __alloc = __internal_pointer_arralloc<Type>;
+  mutable Type *internal_pointer;
 
 public:
   ~free_pointer() { };
@@ -192,40 +193,41 @@ public:
   auto &
   operator[](const usize n)
   {
-    if ( internal_pointer != nullptr ) return (*internal_pointer)[n];
-    throw nullptr;
+    if ( internal_pointer != nullptr ) return internal_pointer[n];
+    exc<except::memory_error>("free_pointer[] operator[](): internal_pointer was null");
   };
 
   const auto &
   operator[](const usize n) const
   {
-    if ( internal_pointer != nullptr ) return (*internal_pointer)[n];
+    if ( internal_pointer != nullptr ) return internal_pointer[n];
     exc<except::memory_error>("free_pointer[] operator[](): internal_pointer was null");
   };
 
   free_pointer &
   operator=(Type *&&t)
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = t;
+    Type *incoming = t;
     t = nullptr;
+    if ( incoming != internal_pointer ) __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
     return *this;
   };
 
   free_pointer &
   operator=(free_pointer &&t)
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = t.internal_pointer;
-    t.internal_pointer = nullptr;
+    if ( this != __builtin_addressof(t) ) {
+      Type *incoming = t.release();
+      if ( incoming != internal_pointer ) __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
+    }
     return *this;
   };
 
   free_pointer &
   operator=(Type *raw_ptr)
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = raw_ptr;
+    Type *incoming = raw_ptr;
+    if ( incoming != internal_pointer ) __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
     return *this;
   };
 
@@ -233,8 +235,8 @@ public:
   free_pointer &
   operator=(Ft *raw_ptr)
   {
-    __alloc::__impl_dealloc(internal_pointer);
-    internal_pointer = raw_ptr;
+    Type *incoming = raw_ptr;
+    if ( incoming != internal_pointer ) __alloc::__impl_dealloc(micron::exchange(internal_pointer, incoming));
     return *this;
   };
 
@@ -324,14 +326,14 @@ public:
   inline void
   clear()
   {
-    __alloc::__impl_dealloc(internal_pointer);
+    __alloc::__impl_dealloc(release());
   };
 
   template<is_pointer_class P>
   inline P
   convert(void)
   {
-    return P(micron::move(internal_pointer));
+    return P(release());
   }
 };
 

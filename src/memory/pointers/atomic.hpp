@@ -5,13 +5,13 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "atomic.hpp"
 #include "bits.hpp"
 
 namespace micron
 {
 
-// atomic_pointer
+// Atomic exchanges transfer ownership. Keep the pointee alive separately while
+// using a borrowed address or reference across a concurrent reset.
 template<class Type> class atomic_pointer: private __internal_pointer_alloc<Type>
 {
   atomic_token<Type *> internal_pointer;
@@ -51,7 +51,7 @@ public:
   atomic_pointer &
   operator=(atomic_pointer &&o) noexcept
   {
-    if ( this != &o ) {
+    if ( this != __builtin_addressof(o) ) {
       Type *incoming = o.internal_pointer.swap(nullptr);
       Type *old = internal_pointer.swap(incoming);
       __alloc::__impl_dealloc(old);
@@ -62,9 +62,9 @@ public:
   atomic_pointer &
   operator=(Type *&&raw_ptr) noexcept
   {
-    Type *old = internal_pointer.swap(raw_ptr);
+    Type *incoming = raw_ptr;
     raw_ptr = nullptr;
-    __alloc::__impl_dealloc(old);
+    reset(incoming);
     return *this;
   }
 
@@ -183,7 +183,7 @@ public:
   reset(Type *p = nullptr) noexcept
   {
     Type *old = internal_pointer.swap(p);
-    __alloc::__impl_dealloc(old);
+    if ( old != p ) __alloc::__impl_dealloc(old);
   }
 
   inline Type *
@@ -197,9 +197,11 @@ public:
   inline void
   swap(atomic_pointer &o) noexcept
   {
+    if ( this == __builtin_addressof(o) ) return;
     Type *mine = internal_pointer.swap(nullptr);
     Type *theirs = o.internal_pointer.swap(mine);
-    internal_pointer.swap(theirs);
+    Type *displaced = internal_pointer.swap(theirs);
+    __alloc::__impl_dealloc(displaced);
   }
 
   bool
@@ -260,7 +262,7 @@ public:
   atomic_pointer &
   operator=(atomic_pointer &&o) noexcept
   {
-    if ( this != &o ) {
+    if ( this != __builtin_addressof(o) ) {
       Type *incoming = o.internal_pointer.swap(nullptr);
       Type *old = internal_pointer.swap(incoming);
       __alloc::__impl_dealloc(old);
@@ -271,9 +273,9 @@ public:
   atomic_pointer &
   operator=(Type *&&raw_ptr) noexcept
   {
-    Type *old = internal_pointer.swap(raw_ptr);
+    Type *incoming = raw_ptr;
     raw_ptr = nullptr;
-    __alloc::__impl_dealloc(old);
+    reset(incoming);
     return *this;
   }
 
@@ -378,7 +380,7 @@ public:
   reset(Type *p = nullptr) noexcept
   {
     Type *old = internal_pointer.swap(p);
-    __alloc::__impl_dealloc(old);
+    if ( old != p ) __alloc::__impl_dealloc(old);
   }
 
   inline Type *
@@ -392,9 +394,11 @@ public:
   inline void
   swap(atomic_pointer &o) noexcept
   {
+    if ( this == __builtin_addressof(o) ) return;
     Type *mine = internal_pointer.swap(nullptr);
     Type *theirs = o.internal_pointer.swap(mine);
-    internal_pointer.swap(theirs);
+    Type *displaced = internal_pointer.swap(theirs);
+    __alloc::__impl_dealloc(displaced);
   }
 
   inline void

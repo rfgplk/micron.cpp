@@ -11,11 +11,69 @@
 namespace micron
 {
 // shared_pointer implementation for use in threading
-// threadsafe
+// Copy the owner before borrowing a pointer or reference across a concurrent assignment.
 template<class Type> class thread_pointer
 {
   shared_handler<Type> *control;
   mutable micron::mutex mtx;
+
+  static shared_handler<Type> *
+  __make_control(Type *p)
+  {
+    if ( !p ) return nullptr;
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+    try {
+      return __alloc::__impl_alloc(p, count_t{ 1 });
+    } catch ( ... ) {
+      __delete(p);
+      throw;
+    }
+#else
+    return __alloc::__impl_alloc(p, count_t{ 1 });
+#endif
+  }
+
+  static void
+  __release(shared_handler<Type> *old) noexcept
+  {
+    if ( old && --old->refs == 0 ) {
+      __delete(old->pnt);
+      __alloc::__impl_dealloc(old);
+    }
+  }
+
+  // Snapshot the incoming owner first. Never run a user destructor under a pointer lock.
+  void
+  __replace(shared_handler<Type> *incoming) noexcept
+  {
+    shared_handler<Type> *old;
+    {
+      micron::lock_guard lock(mtx);
+      old = micron::exchange(control, incoming);
+    }
+    __release(old);
+  }
+
+  template<bool Move, typename Owner>
+  thread_pointer &
+  __assign(Owner &other) noexcept
+  {
+    if ( this == &other ) return *this;
+    shared_handler<Type> *old;
+    {
+      // Serialize opposite assignments in the same address order.
+      const bool first = reinterpret_cast<uintptr_t>(this) < reinterpret_cast<uintptr_t>(&other);
+      micron::lock_guard lock_first(first ? mtx : other.mtx);
+      micron::lock_guard lock_second(first ? other.mtx : mtx);
+      old = micron::exchange(control, other.control);
+      if constexpr ( Move )
+        other.control = nullptr;
+      else if ( control )
+        ++control->refs;
+    }
+    __release(old);
+    return *this;
+  }
 
 public:
   using pointer_type = owning_pointer_tag;
@@ -26,24 +84,13 @@ public:
 
   using __alloc = __internal_pointer_alloc<shared_handler<Type>>;
 
-  ~thread_pointer()
-  {
-    micron::lock_guard lock(mtx);
-    if ( control && --control->refs == 0 ) {
-      __delete(control->pnt);
-      __alloc::__impl_dealloc(control);
-    }
-  }
+  ~thread_pointer() { __release(control); }
 
   thread_pointer() : control(nullptr) { }
 
   template<is_nullptr V> thread_pointer(V) : control(nullptr) { }
 
-  explicit thread_pointer(Type *p)
-  {
-    micron::lock_guard lock(mtx);
-    control = p ? __alloc::__impl_alloc(p, 1) : nullptr;
-  }
+  explicit thread_pointer(Type *p) : control(__make_control(p)) { }
 
   thread_pointer(const thread_pointer &t)
   {
@@ -68,80 +115,40 @@ public:
 
   template<class... Args> explicit thread_pointer(Args &&...args)
   {
-    micron::lock_guard lock(mtx);
-    control = __alloc::__impl_alloc(__new<Type>(micron::forward<Args>(args)...), 1);
+    control = __make_control(__new<Type>(micron::forward<Args>(args)...));
   }
 
   thread_pointer &
   operator=(thread_pointer &&o) noexcept
   {
-    if ( this != &o ) {
-      micron::lock_guard lock_this(mtx);
-      micron::lock_guard lock_other(o.mtx);
-
-      if ( control && --control->refs == 0 ) {
-        __delete(control->pnt);
-        __alloc::__impl_dealloc(control);
-      }
-
-      control = o.control;
-      o.control = nullptr;
-    }
-    return *this;
+    return __assign<true>(o);
   }
 
   thread_pointer &
   operator=(const thread_pointer &o) noexcept
   {
-    if ( this != &o ) {
-      micron::lock_guard lock_this(mtx);
-      micron::lock_guard lock_other(o.mtx);
-
-      if ( control && --control->refs == 0 ) {
-        __delete(control->pnt);
-        __alloc::__impl_dealloc(control);
-      }
-
-      control = o.control;
-      if ( control ) ++control->refs;
-    }
-    return *this;
+    return __assign<false>(o);
   }
 
   thread_pointer &
   operator=(const Type &obj) noexcept
   {
-    micron::lock_guard lock(mtx);
-    if ( control && --control->refs == 0 ) {
-      __delete(control->pnt);
-      __alloc::__impl_dealloc(control);
-    }
-    control = __alloc::__impl_alloc(__new<Type>(obj), 1);
+    __replace(__make_control(__new<Type>(obj)));
     return *this;
   }
 
   thread_pointer &
   operator=(Type &&obj) noexcept
   {
-    micron::lock_guard lock(mtx);
-    if ( control && --control->refs == 0 ) {
-      __delete(control->pnt);
-      __alloc::__impl_dealloc(control);
-    }
-    control = __alloc::__impl_alloc(__new<Type>(micron::move(obj)), 1);
+    __replace(__make_control(__new<Type>(micron::move(obj))));
     return *this;
   }
 
   thread_pointer &
   operator=(Type *&&t) noexcept
   {
-    micron::lock_guard lock(mtx);
-    if ( control && --control->refs == 0 ) {
-      __delete(control->pnt);
-      __alloc::__impl_dealloc(control);
-    }
-    control = t ? __alloc::__impl_alloc(t, 1) : nullptr;
-    t = nullptr;
+    Type *incoming = micron::exchange(t, nullptr);
+    if ( incoming != get() ) __replace(__make_control(incoming));
     return *this;
   }
 
@@ -155,12 +162,7 @@ public:
   thread_pointer &
   operator=(V) noexcept
   {
-    micron::lock_guard lock(mtx);
-    if ( control && --control->refs == 0 ) {
-      __delete(control->pnt);
-      __alloc::__impl_dealloc(control);
-    }
-    control = nullptr;
+    __replace(nullptr);
     return *this;
   }
 

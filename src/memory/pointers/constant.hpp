@@ -31,7 +31,11 @@ public:
   // null construction is explicitly forbidden const_pointer always owns something.
   template<is_nullptr V> const_pointer(V) = delete;
 
-  const_pointer(Type *&raw_ptr) : internal_pointer(raw_ptr) { raw_ptr = nullptr; }
+  const_pointer(Type *&raw_ptr) : internal_pointer(raw_ptr)
+  {
+    if ( !internal_pointer ) exc<except::memory_error>("const_pointer: null raw pointer");
+    raw_ptr = nullptr;
+  }
 
   template<class... Args> const_pointer(Args &&...args) : internal_pointer(__alloc::__impl_alloc(micron::forward<Args>(args)...)) { }
 
@@ -168,7 +172,7 @@ public:
   const Type &
   operator*() const
   {
-    if ( internal_pointer != nullptr )
+    if ( internal_pointer != nullptr && array_size != 0 )
       return *internal_pointer;
     else
       exc<except::memory_error>("const_pointer[] operator*(): internal_pointer was null");
@@ -177,7 +181,7 @@ public:
   const Type *
   operator->() const
   {
-    if ( internal_pointer != nullptr )
+    if ( internal_pointer != nullptr && array_size != 0 )
       return internal_pointer;
     else
       exc<except::memory_error>("const_pointer[] operator->(): internal_pointer was null");
