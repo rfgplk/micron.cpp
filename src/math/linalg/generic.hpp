@@ -20,6 +20,7 @@
 
 #include "../../concepts.hpp"
 #include "../../types.hpp"
+#include "../blas/level1.hpp"
 #include "../mk.hpp"
 #include "decomp.hpp"
 #include "ops.hpp"
@@ -96,15 +97,89 @@ kron(const mat<T, R1, C1> &A, const mat<T, R2, C2> &B) noexcept
   return K;
 }
 
+// Dynamic matrices may have padding at the end of each row. Reject
+// malformed strides and storage before addressing any element.
+namespace detail
+{
+template<ieee754_floating F>
+[[nodiscard]] inline bool
+valid_storage(const dynmat<F> &a) noexcept
+{
+  return a.ld >= a.cols && (!a.rows || !a.cols || a.rows <= a.size() / a.ld);
+}
+
+template<ieee754_floating F>
+[[nodiscard]] inline constexpr F
+entry_norm(const F *data, usize rows, usize cols, usize stride, F p) noexcept
+{
+  if ( !ieee::is_finite(p) || p <= F(0) ) return ieee::qnan_v<F>();
+  if ( !rows || !cols ) return F(0);
+  // Scaling before taking powers keeps finite extremes representable.
+  F scale = F(0);
+  for ( usize i = 0; i < rows; ++i )
+    for ( usize j = 0; j < cols; ++j ) {
+      const auto x = mk::manip::fabs<F>(data[i * stride + j]);
+      if ( ieee::is_nan(x) ) return x;
+      if ( x > scale ) scale = x;
+    }
+  if ( scale == F(0) || !ieee::is_finite(scale) ) return scale;
+  F sum = F(0);
+  for ( usize i = 0; i < rows; ++i ) {
+    const auto *row = data + i * stride;
+    if ( p == F(1) ) {
+      sum += blas::level1::asum(row, row + cols);
+      continue;
+    }
+    for ( usize j = 0; j < cols; ++j ) {
+      const F ratio = mk::manip::fabs<F>(row[j]) / scale;
+      sum = p == F(2) ? math::fma<F>(ratio, ratio, sum) : sum + mk::pow_ns::pow<F>(ratio, p);
+    }
+  }
+  if ( p == F(1) ) return sum;
+  return scale * (p == F(2) ? mk::pow_ns::sqrt<F>(sum) : mk::pow_ns::pow<F>(sum, F(1) / p));
+}
+}      // namespace detail
+
+template<ieee754_floating F>
+[[nodiscard]] inline F
+trace(const dynmat<F> &a) noexcept
+{
+  if ( a.rows != a.cols || !detail::valid_storage(a) ) return ieee::qnan_v<F>();
+  F sum = F(0);
+  for ( usize i = 0; i < a.rows; ++i ) sum += a.at(i, i);
+  return sum;
+}
+
+// Write into caller-owned storage. Neither padding nor the destination
+// changes on a shape or alias error.
+template<ieee754_floating F>
+[[nodiscard]] inline bool
+kron(const dynmat<F> &a, const dynmat<F> &b, dynmat<F> &out) noexcept
+{
+  if ( &a == &out || &b == &out || !detail::valid_storage(a) || !detail::valid_storage(b) || !detail::valid_storage(out) ) return false;
+  if ( (a.rows && b.rows > ~usize{ 0 } / a.rows) || (a.cols && b.cols > ~usize{ 0 } / a.cols) ) return false;
+  if ( out.rows != a.rows * b.rows || out.cols != a.cols * b.cols ) return false;
+  if ( !out.rows || !out.cols ) return true;
+  for ( usize i = 0; i < a.rows; ++i )
+    for ( usize r = 0; r < b.rows; ++r ) {
+      const auto *row = b.data() + r * b.ld;
+      auto *dst = out.data() + (i * b.rows + r) * out.ld;
+      for ( usize j = 0; j < a.cols; ++j ) {
+        blas::level1::copy(row, row + b.cols, dst);
+        blas::level1::scal(a.at(i, j), dst, dst + b.cols);
+        dst += b.cols;
+      }
+    }
+  return true;
+}
+
 // norms
 
 template<ieee754_floating F, usize R_, usize C_>
 [[nodiscard, gnu::flatten]] inline constexpr F
 frobenius_norm(const mat<F, R_, C_> &A) noexcept
 {
-  F s = F(0);
-  for ( usize i = 0; i < R_ * C_; ++i ) s = math::fma<F>(A.data[i], A.data[i], s);
-  return mk::pow_ns::sqrt<F>(s);
+  return detail::entry_norm<F>(A.data, R_, C_, C_, F(2));
 }
 
 template<ieee754_floating F, usize R_, usize C_>
@@ -138,11 +213,54 @@ template<ieee754_floating F, usize R_, usize C_>
 [[nodiscard, gnu::flatten]] inline constexpr F
 norm_p_mat(const mat<F, R_, C_> &A, F p) noexcept
 {
-  F s = F(0);
-  for ( usize i = 0; i < R_ * C_; ++i ) {
-    s = s + mk::pow_ns::pow<F>(mk::manip::fabs<F>(A.data[i]), p);
+  return detail::entry_norm<F>(A.data, R_, C_, C_, p);
+}
+
+template<ieee754_floating F>
+[[nodiscard]] inline F
+norm_p_mat(const dynmat<F> &a, F p) noexcept
+{
+  if ( !detail::valid_storage(a) ) return ieee::qnan_v<F>();
+  return detail::entry_norm<F>(a.data(), a.rows, a.cols, a.ld, p);
+}
+
+template<ieee754_floating F>
+[[nodiscard]] inline F
+frobenius_norm(const dynmat<F> &a) noexcept
+{
+  return norm_p_mat(a, F(2));
+}
+
+template<ieee754_floating F>
+[[nodiscard]] inline F
+norm_inf_mat(const dynmat<F> &a) noexcept
+{
+  if ( !detail::valid_storage(a) ) return ieee::qnan_v<F>();
+  if ( !a.rows || !a.cols ) return F(0);
+  F largest = F(0);
+  for ( usize i = 0; i < a.rows; ++i ) {
+    const auto *row = a.data() + i * a.ld;
+    const auto total = blas::level1::asum(row, row + a.cols);
+    if ( ieee::is_nan(total) ) return total;
+    if ( total > largest ) largest = total;
   }
-  return mk::pow_ns::pow<F>(s, F(1) / p);
+  return largest;
+}
+
+template<ieee754_floating F>
+[[nodiscard]] inline F
+norm_l1_mat(const dynmat<F> &a) noexcept
+{
+  if ( !detail::valid_storage(a) ) return ieee::qnan_v<F>();
+  if ( !a.rows || !a.cols ) return F(0);
+  F largest = F(0);
+  for ( usize j = 0; j < a.cols; ++j ) {
+    F sum = F(0);
+    for ( usize i = 0; i < a.rows; ++i ) sum += mk::manip::fabs<F>(a.at(i, j));
+    if ( ieee::is_nan(sum) ) return sum;
+    if ( sum > largest ) largest = sum;
+  }
+  return largest;
 }
 
 template<ieee754_floating F, usize N>

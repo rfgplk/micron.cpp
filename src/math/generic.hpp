@@ -75,7 +75,7 @@ constexpr int
 digits(T x)
 {
   using U = micron::make_unsigned_t<T>;
-  U v = x < 0 ? U(-x) : U(x);
+  U v = x < 0 ? U(0) - U(x) : U(x);
 
   if ( v == 0 ) return 1;
 
@@ -876,7 +876,12 @@ template<typename T>
 constexpr T
 fabsmax(T a, T b)
 {
-  return fmax(fabs(a), fabs(b));
+  if constexpr ( sizeof(T) == 4 || sizeof(T) == 8 )
+    return fmax(mkbits::manip::fabs(a), mkbits::manip::fabs(b));
+  else {
+    const auto magnitude = [](T x) { return x == T(0) ? T(0) : x < T(0) ? -x : x; };
+    return fmax(magnitude(a), magnitude(b));
+  }
 }
 
 constexpr f32

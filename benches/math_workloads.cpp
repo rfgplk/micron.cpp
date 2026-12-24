@@ -74,6 +74,18 @@ statistics_bench()
     }
     return output[i] + output[n + i];
   });
+  measure("bounded_power[256]", 1024, [](usize i) {
+    u64 sum = 0;
+    for ( usize j = 0; j < n; ++j ) {
+      const auto power = micron::math::bounded_power(2 + (j & 7), (i + j) & 63, ~u64(0));
+      sum += power.overflow ? 0 : micron::math::digits(power.value);
+    }
+    return f64(sum);
+  });
+  measure("fabsmax[256]", 4096, [](usize i) {
+    for ( usize j = 0; j < n; ++j ) output[j] = micron::math::fabsmax(-x[j], y[j]);
+    return output[i];
+  });
   measure("gradient[256]", 4096, [](usize i) {
     gradient(y, n, output);
     return output[i];

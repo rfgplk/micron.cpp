@@ -115,6 +115,65 @@ main()
   }
   end_test_case();
 
+  test_case("scaled entry norms survive overflow and underflow of the unscaled squares");
+  {
+    for ( const f64 scale : { 0x1p600, 0x1p-600 } ) {
+      mat<f64, 2, 2> fixed = mat<f64, 2, 2>::zero();
+      fixed.at(0, 0) = 3 * scale;
+      fixed.at(1, 0) = -4 * scale;
+      const auto matrix = dynmat<f64>::from(fixed);
+      require_true(near(frobenius_norm(fixed) / scale, 5) && near(frobenius_norm(matrix) / scale, 5));
+      require_true(near(norm_p_mat(fixed, 2.) / scale, 5) && near(norm_p_mat(matrix, 2.) / scale, 5));
+      require_true(near(norm_p_mat(matrix, 1.) / scale, 7));
+      require_true(near(norm_p_mat(matrix, 3.) / scale, 4.497941445275415, 1e-10));
+    }
+    const auto zero = dynmat<f32>::zero(3, 5);
+    require_true(norm_p_mat(zero, 3.f) == 0.f && frobenius_norm(zero) == 0.f);
+    require_true(math::ieee::is_nan(norm_p_mat(zero, 0.f)) && math::ieee::is_nan(norm_p_mat(zero, -1.f)));
+    require_true(math::ieee::is_nan(trace(zero)));
+    const dynmat<f64> empty;
+    require_true(trace(empty) == 0 && norm_inf_mat(empty) == 0 && norm_l1_mat(empty) == 0 && frobenius_norm(empty) == 0);
+  }
+  end_test_case();
+
+  test_case("row and column norms and Kronecker products exclude leading-dimension padding at every vector tail");
+  {
+    for ( usize width = 1; width <= 33; ++width ) {
+      auto a = dynmat<f64>::with_ld(2, 2, 3);
+      a.at(0, 0) = 1;
+      a.at(0, 1) = -2;
+      a.at(1, 0) = 3;
+      a.at(1, 1) = 4;
+      a[2] = a[5] = 1000;
+      require_true(trace(a) == 5 && norm_inf_mat(a) == 7 && norm_l1_mat(a) == 6);
+      require_true(near(frobenius_norm(a), 5.477225575051661) && norm_p_mat(a, 1.) == 10);
+      auto b = dynmat<f64>::with_ld(3, width, width + 1);
+      auto out = dynmat<f64>::with_ld(6, width * 2, width * 2 + 3);
+      for ( usize i = 0; i < out.size(); ++i ) out[i] = -10001;
+      for ( usize row = 0; row < 3; ++row ) {
+        for ( usize col = 0; col < width; ++col ) b.at(row, col) = f64(row * width + col + 1);
+        b[row * b.ld + width] = math::ieee::qnan_v<f64>();
+      }
+      require_true(kron(a, b, out));
+      for ( usize row = 0; row < out.rows; ++row ) {
+        for ( usize col = 0; col < out.cols; ++col )
+          require_true(out.at(row, col) == a.at(row / 3, col / width) * b.at(row % 3, col % width));
+        for ( usize col = out.cols; col < out.ld; ++col ) require_true(out[row * out.ld + col] == -10001);
+      }
+      require_true(norm_inf_mat(b) == f64(width * (5 * width + 1)) / 2 && norm_l1_mat(b) == f64(6 * width));
+      require_true(!kron(a, b, a) && trace(a) == 5);
+      auto wrong = dynmat<f64>::filled(2, 3, -99.);
+      require_true(!kron(a, b, wrong) && wrong.at(0, 0) == -99 && wrong.at(1, 2) == -99);
+      wrong.ld = 1;
+      require_true(math::ieee::is_nan(frobenius_norm(wrong)) && !kron(wrong, b, out));
+      wrong.ld = ~usize{ 0 };
+      require_true(math::ieee::is_nan(norm_l1_mat(wrong)) && math::ieee::is_nan(norm_inf_mat(wrong)));
+      b.at(0, 0) = math::ieee::qnan_v<f64>();
+      require_true(math::ieee::is_nan(frobenius_norm(b)) && math::ieee::is_nan(norm_inf_mat(b)) && math::ieee::is_nan(norm_l1_mat(b)));
+    }
+  }
+  end_test_case();
+
   print("=== linalg-generic ok ===");
   return 1;
 }

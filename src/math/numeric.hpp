@@ -227,6 +227,40 @@ bounded_lcm(T a, T b, T maximum) noexcept
   return { T(reduced * b), false };
 }
 
+// Exact nonnegative power. Select the unchecked forms only where all
+// products are representable. The general path checks before storing a
+// new square and never requires a wider integer type.
+[[nodiscard]] inline constexpr arith::checked_result<u64>
+bounded_power(u64 base, u64 exponent, u64 maximum) noexcept
+{
+  if ( !exponent || base < 2 ) {
+    const auto value = exponent ? base : u64(1);
+    return value > maximum ? arith::checked_result<u64>{ 0, true } : arith::checked_result<u64>{ value, false };
+  }
+  if ( exponent >= 64 ) return { 0, true };
+  u64 result = 1;
+  if ( exponent <= 8 && base <= 255 )
+    result = math::power_loop(base, exponent);
+  else if ( exponent <= 32 && base <= 3 )
+    result = math::power(base, exponent);
+  else {
+    while ( exponent ) {
+      if ( exponent & 1 ) {
+        const auto product = arith::checked::mul(result, base);
+        if ( product.overflow || product.value > maximum ) return { 0, true };
+        result = product.value;
+      }
+      exponent >>= 1;
+      if ( !exponent ) break;
+      const auto square = arith::checked::mul(base, base);
+      if ( square.overflow || square.value > maximum ) return { 0, true };
+      base = square.value;
+    }
+  }
+  if ( result > maximum ) return { 0, true };
+  return { result, false };
+}
+
 template<typename T>
   requires(micron::is_integral_v<T>)
 struct divmod_result {
