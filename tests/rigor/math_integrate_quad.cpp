@@ -96,6 +96,25 @@ main()
   }
   end_test_case();
 
+  test_case("Romberg and Richardson distinguish convergence on the last refinement from exhaustion");
+  {
+    const auto square = [](f64 x) noexcept { return x * x; };
+    bool converged = true;
+    const auto early = integrate::romberg<f64>(square, 0, 3, 1e-8, 2, converged);
+    require_true(early == 9 && !converged);
+    const auto last = integrate::romberg<f64>(square, 0, 3, 1e-8, 3, converged);
+    require_true(last == 9 && converged);
+    require_true(integrate::romberg<f64>(square, 3, 0, 1e-8, 3, converged) == -9 && converged);
+    converged = false;
+    require_true(integrate::romberg<f64>(square, 3, 3, 1e-8, 0, converged) == 0 && converged);
+    usize levels = 0;
+    const auto step = [](f64 h) noexcept { return 7 + 4 * h * h; };
+    require_true(integrate::richardson::extrapolate<f64>(step, 1, 2, 2, 2, 1e-8, &levels, converged) == 7 && levels == 2 && !converged);
+    require_true(integrate::richardson::extrapolate<f64>(step, 1, 2, 2, 3, 1e-8, &levels, converged) == 7 && levels == 3 && converged);
+    require_true(integrate::richardson::extrapolate<f64>(step, 1, 2, 2, 5, 1e-8, &levels) == 7 && levels == 3);
+  }
+  end_test_case();
+
   test_case("dblquad rectangular: ∫∫ x²·y dx dy on [0,1]²  = 1/6");
   {
     auto f = [](f64 x, f64 y) noexcept -> f64 { return x * x * y; };

@@ -22,70 +22,50 @@ namespace integrate
 namespace __impl_newton_cotes
 {
 
-template<usize Order, ieee754_floating F, bool Open>
-[[nodiscard]] inline constexpr F
-weight(usize index) noexcept
-{
+// Integrate each Lagrange basis polynomial exactly on the integer grid.
+// 2520 is lcm(1,...,9). With at most eight factors the sum of absolute
+// scaled terms is at most 2520 * 10 * 19^8, which fits a signed 64-bit word.
+template<usize Order, ieee754_floating F, bool Open> struct weights {
   static_assert(Order >= 1 && Order <= 8, "Newton-Cotes order must be in [1, 8]");
-  constexpr usize points = Order + 1;
-  F coefficients[points]{};
-  coefficients[0] = F(1);
-  usize degree = 0;
-  const F xi = F(index + (Open ? 1 : 0));
-  for ( usize j = 0; j < points; ++j ) {
-    if ( j == index ) continue;
-    const F xj = F(j + (Open ? 1 : 0));
-    const F divisor = xi - xj;
-    F next[points]{};
-    for ( usize k = 0; k <= degree; ++k ) {
-      next[k] -= xj * coefficients[k] / divisor;
-      next[k + 1] += coefficients[k] / divisor;
+  F values[Order + 1]{};
+
+  consteval weights()
+  {
+    constexpr i64 scale = 2520;
+    constexpr i64 upper = Order + (Open ? 2 : 0);
+    for ( usize i = 0; i <= Order / 2; ++i ) {
+      i64 coefficients[Order + 1]{ 1 };
+      i64 denominator = scale;
+      usize degree = 0;
+      for ( usize j = 0; j <= Order; ++j ) {
+        if ( i == j ) continue;
+        const i64 node = i64(j) + (Open ? 1 : 0);
+        denominator *= i64(i) - i64(j);
+        for ( usize k = ++degree; k > 0; --k ) coefficients[k] = coefficients[k - 1] - node * coefficients[k];
+        coefficients[0] *= -node;
+      }
+      i64 numerator = 0;
+      i64 power = upper;
+      for ( usize k = 0; k <= Order; ++k ) {
+        numerator += coefficients[k] * power * (scale / i64(k + 1));
+        power *= upper;
+      }
+      if constexpr ( sizeof(F) < sizeof(f64) )
+        values[i] = values[Order - i] = F(f64(numerator) / f64(denominator));
+      else
+        values[i] = values[Order - i] = F(numerator) / F(denominator);
     }
-    ++degree;
-    for ( usize k = 0; k <= degree; ++k ) coefficients[k] = next[k];
   }
-  const F upper = F(Open ? Order + 2 : Order);
-  F power = upper;
-  F result = F(0);
-  for ( usize k = 0; k < points; ++k ) {
-    result += coefficients[k] * power / F(k + 1);
-    power *= upper;
-  }
-  return result;
-}
+};
+
+template<usize Order, ieee754_floating F, bool Open>
+inline constexpr weights<Order, F, Open> rule{};
 
 template<usize Order, ieee754_floating F, bool Open>
 [[nodiscard]] inline constexpr F
 table_weight(usize index) noexcept
 {
-  switch ( index ) {
-  case 0:
-    return weight<Order, F, Open>(0);
-  case 1:
-    return weight<Order, F, Open>(1);
-  case 2:
-    if constexpr ( Order >= 2 ) return weight<Order, F, Open>(2);
-    break;
-  case 3:
-    if constexpr ( Order >= 3 ) return weight<Order, F, Open>(3);
-    break;
-  case 4:
-    if constexpr ( Order >= 4 ) return weight<Order, F, Open>(4);
-    break;
-  case 5:
-    if constexpr ( Order >= 5 ) return weight<Order, F, Open>(5);
-    break;
-  case 6:
-    if constexpr ( Order >= 6 ) return weight<Order, F, Open>(6);
-    break;
-  case 7:
-    if constexpr ( Order >= 7 ) return weight<Order, F, Open>(7);
-    break;
-  case 8:
-    if constexpr ( Order >= 8 ) return weight<Order, F, Open>(8);
-    break;
-  }
-  return F(0);
+  return index <= Order ? rule<Order, F, Open>.values[index] : F(0);
 }
 
 };      // namespace __impl_newton_cotes
@@ -113,7 +93,7 @@ newton_cotes(Fn f, F a, F b, usize panels = Order, accumulation_policy policy = 
   const F h = (b - a) / F(panels);
   __impl_accumulate::runtime_sum<F> total{ policy };
   usize first = 0;
-  for ( ; first + Order <= panels; first += Order ) {
+  for ( ; panels - first >= Order; first += Order ) {
     F panel = F(0);
     for ( usize j = 0; j <= Order; ++j ) {
       const F x = math::fma<F>(F(first + j), h, a);

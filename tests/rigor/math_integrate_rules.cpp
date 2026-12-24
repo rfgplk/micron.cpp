@@ -29,7 +29,14 @@ template<usize Order>
 static void
 check_newton_cotes() noexcept
 {
-  for ( usize degree = 0; degree <= Order; ++degree ) {
+  for ( usize i = 0; i <= Order; ++i ) {
+    require_true(integrate::closed_newton_cotes_weight<Order, f64>(i) == integrate::closed_newton_cotes_weight<Order, f64>(Order - i));
+    require_true(integrate::open_newton_cotes_weight<Order, f64>(i) == integrate::open_newton_cotes_weight<Order, f64>(Order - i));
+    require_true(integrate::open_newton_cotes_weight<Order, f32>(i) == f32(integrate::open_newton_cotes_weight<Order, f64>(i)));
+  }
+  require_true(integrate::closed_newton_cotes_weight<Order, f64>(Order + 1) == 0);
+  require_true(integrate::open_newton_cotes_weight<Order, f64>(usize(-1)) == 0);
+  for ( usize degree = 0; degree <= Order + (Order % 2 == 0); ++degree ) {
     f64 closed = 0.0;
     f64 open = 0.0;
     for ( usize i = 0; i <= Order; ++i ) {
@@ -38,8 +45,8 @@ check_newton_cotes() noexcept
     }
     const f64 closed_limit = f64(Order);
     const f64 open_limit = f64(Order + 2);
-    require_true(near(closed, integer_power(closed_limit, degree + 1) / f64(degree + 1), 3e-11));
-    require_true(near(open, integer_power(open_limit, degree + 1) / f64(degree + 1), 3e-10));
+    require_true(near(closed, integer_power(closed_limit, degree + 1) / f64(degree + 1), 5e-15));
+    require_true(near(open, integer_power(open_limit, degree + 1) / f64(degree + 1), 5e-14));
   }
 }
 
@@ -101,6 +108,10 @@ main()
   check_newton_cotes<6>();
   check_newton_cotes<7>();
   check_newton_cotes<8>();
+  constexpr f64 expected[]{ 989, 5888, -928, 10496, -4540, 10496, -928, 5888, 989 };
+  for ( usize i = 0; i < 9; ++i ) require_true(integrate::closed_newton_cotes_weight<8, f64>(i) == expected[i] * 4 / 14175);
+  const auto fourth = [](f64 x) noexcept { return x * x * x * x; };
+  require_true(near(integrate::newton_cotes<8, f64>(fourth, 0, 4, 16, integrate::accumulation_policy::accurate), 204.8, 1e-15));
   end_test_case();
 
   test_case("fixed Legendre and generated Clenshaw-Curtis tables preserve moments");
