@@ -33,14 +33,6 @@ restore_rt(void)
                "svc #0\n\t"
                "udf #0\n\t");
 }
-#elif defined(__micron_arch_arm64)
-[[maybe_unused]] static naked_fn
-restore_rt(void)
-{
-  asm volatile("mov x8, #139\n\t"
-               "svc #0\n\t"
-               "brk #0\n\t");
-}
 #elif defined(__micron_arch_x86)
 [[maybe_unused]] static naked_fn
 restore_rt(void)

@@ -23,9 +23,9 @@ template<is_simd_type B>
 inline B
 load(B *ptr)
 {
-  if constexpr ( micron::is_same_v<B, f128> ) return vld1q_f32(reinterpret_cast<const float *>(ptr));
-  if constexpr ( micron::is_same_v<B, d128> ) return vld1q_f64(reinterpret_cast<const double *>(ptr));
-  if constexpr ( micron::is_same_v<B, i128> ) return vreinterpretq_s32_u8(vld1q_u8(reinterpret_cast<const u8 *>(ptr)));
+  if constexpr ( __is_same(B, f128) ) return vld1q_f32(reinterpret_cast<const float *>(ptr));
+  if constexpr ( __is_same(B, d128) ) return vld1q_f64(reinterpret_cast<const double *>(ptr));
+  if constexpr ( __is_same(B, i128) ) return vreinterpretq_s32_u8(vld1q_u8(reinterpret_cast<const u8 *>(ptr)));
 }
 
 template<is_simd_type B>
@@ -39,9 +39,9 @@ template<is_simd_type B, typename T>
 inline B
 load(T *ptr)
 {
-  if constexpr ( micron::is_same_v<B, f128> ) return vld1q_f32(reinterpret_cast<const float *>(ptr));
-  if constexpr ( micron::is_same_v<B, d128> ) return vld1q_f64(reinterpret_cast<const double *>(ptr));
-  if constexpr ( micron::is_same_v<B, i128> ) return vreinterpretq_s32_u8(vld1q_u8(reinterpret_cast<const u8 *>(ptr)));
+  if constexpr ( __is_same(B, f128) ) return vld1q_f32(reinterpret_cast<const float *>(ptr));
+  if constexpr ( __is_same(B, d128) ) return vld1q_f64(reinterpret_cast<const double *>(ptr));
+  if constexpr ( __is_same(B, i128) ) return vreinterpretq_s32_u8(vld1q_u8(reinterpret_cast<const u8 *>(ptr)));
 }
 
 template<is_simd_type B, typename T>
@@ -254,7 +254,7 @@ template<is_simd_type B>
 inline B
 broadcast_8(i128 src)
 {
-  static_assert(micron::is_same_v<B, i128>, "broadcast_8 target must be i128");
+  static_assert(__is_same(B, i128), "broadcast_8 target must be i128");
   return vreinterpretq_s32_s8(vdupq_n_s8(vgetq_lane_s8(vreinterpretq_s8_s32(src), 0)));
 }
 
@@ -262,7 +262,7 @@ template<is_simd_type B>
 inline B
 broadcast_16(i128 src)
 {
-  static_assert(micron::is_same_v<B, i128>, "broadcast_16 target must be i128");
+  static_assert(__is_same(B, i128), "broadcast_16 target must be i128");
   return vreinterpretq_s32_s16(vdupq_n_s16(vgetq_lane_s16(vreinterpretq_s16_s32(src), 0)));
 }
 
@@ -270,7 +270,7 @@ template<is_simd_type B>
 inline B
 broadcast_32(i128 src)
 {
-  static_assert(micron::is_same_v<B, i128>, "broadcast_32 target must be i128");
+  static_assert(__is_same(B, i128), "broadcast_32 target must be i128");
   return vdupq_n_s32(vgetq_lane_s32(src, 0));
 }
 
@@ -278,7 +278,7 @@ template<is_simd_type B>
 inline B
 broadcast_64(i128 src)
 {
-  static_assert(micron::is_same_v<B, i128>, "broadcast_64 target must be i128");
+  static_assert(__is_same(B, i128), "broadcast_64 target must be i128");
   return vreinterpretq_s32_s64(vdupq_n_s64(vgetq_lane_s64(vreinterpretq_s64_s32(src), 0)));
 }
 
@@ -286,7 +286,7 @@ template<is_simd_type B>
 inline B
 maskload_32(int *ptr, B mask)
 {
-  static_assert(micron::is_same_v<B, i128>, "maskload_32 mask/result must be i128");
+  static_assert(__is_same(B, i128), "maskload_32 mask/result must be i128");
   const i128 loaded = vld1q_s32(reinterpret_cast<const int32_t *>(ptr));
   const i128 smask = vshrq_n_s32(mask, 31);
   return vandq_s32(loaded, smask);
@@ -303,7 +303,7 @@ template<is_simd_type B>
 inline B
 maskload_64(long long *ptr, B mask)
 {
-  static_assert(micron::is_same_v<B, i128>, "maskload_64 mask/result must be i128");
+  static_assert(__is_same(B, i128), "maskload_64 mask/result must be i128");
   const i128 loaded = vreinterpretq_s32_s64(vld1q_s64(reinterpret_cast<const i64 *>(ptr)));
   const i128 smask = vreinterpretq_s32_s64(vshrq_n_s64(vreinterpretq_s64_s32(mask), 63));
   return vandq_s32(loaded, smask);
@@ -320,7 +320,7 @@ template<is_simd_type B, is_simd_type M>
 inline B
 maskload_ps(float *ptr, M mask)
 {
-  static_assert(micron::is_same_v<B, f128> && micron::is_same_v<M, f128>, "maskload_ps: B and M must be f128");
+  static_assert(__is_same(B, f128) && __is_same(M, f128), "maskload_ps: B and M must be f128");
   const f128 loaded = vld1q_f32(ptr);
   const int32x4_t smask = vshrq_n_s32(vreinterpretq_s32_f32(mask), 31);
   return vreinterpretq_f32_s32(vandq_s32(vreinterpretq_s32_f32(loaded), smask));
@@ -337,7 +337,7 @@ template<is_simd_type B, is_simd_type M>
 inline B
 maskload_pd(double *ptr, M mask)
 {
-  static_assert(micron::is_same_v<B, d128> && micron::is_same_v<M, d128>, "maskload_pd: B and M must be d128");
+  static_assert(__is_same(B, d128) && __is_same(M, d128), "maskload_pd: B and M must be d128");
   const d128 loaded = vld1q_f64(ptr);
   const int64x2_t smask = vshrq_n_s64(vreinterpretq_s64_f64(mask), 63);
   return vreinterpretq_f64_s64(vandq_s64(vreinterpretq_s64_f64(loaded), smask));

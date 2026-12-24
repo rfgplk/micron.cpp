@@ -208,22 +208,22 @@ __tls_from_phdrs(unsigned long phdr_addr, unsigned long phent, unsigned long phn
   if ( !tls ) return true;
   if ( tls->p_filesz > tls->p_memsz || (tls->p_align && (tls->p_align & (tls->p_align - 1))) ) return false;
 
-  uintptr_t runtime = 0, linked = 0;
+  uintptr_t runtime_address = 0, linked = 0;
   if ( phdr ) {
-    runtime = phdr_addr;
+    runtime_address = phdr_addr;
     linked = phdr->p_vaddr;
   } else if ( first_load && __ehdr_usable() ) {
     const auto *eh = micron::ptr_cast<const ehdr_t *>(__ehdr_start);
     if ( reinterpret_cast<uintptr_t>(eh) + eh->e_phoff == phdr_addr ) {
-      runtime = reinterpret_cast<uintptr_t>(eh);
+      runtime_address = reinterpret_cast<uintptr_t>(eh);
       linked = first_load->p_vaddr;
     }
   }
 
   uintptr_t address;
-  if ( runtime >= linked ) {
-    if ( __builtin_add_overflow(tls->p_vaddr, runtime - linked, &address) ) return false;
-  } else if ( __builtin_sub_overflow(tls->p_vaddr, linked - runtime, &address) )
+  if ( runtime_address >= linked ) {
+    if ( __builtin_add_overflow(tls->p_vaddr, runtime_address - linked, &address) ) return false;
+  } else if ( __builtin_sub_overflow(tls->p_vaddr, linked - runtime_address, &address) )
     return false;
   if ( tls->p_filesz ) {
     if ( !address || tls->p_filesz > ~uintptr_t(0) - address ) return false;
