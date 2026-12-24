@@ -1,6 +1,8 @@
 # Native counters require Linux perf access. QEMU rows use thread CPU time.
 # Run bin/benches/simd/stat/simd_bench under perf stat without nested bbench counters.
 build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --gcc -o bin/benches/simd/gcc
+build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --gcc --i386 -o bin/benches/simd/i386
+build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --gcc --i386 --def MICRON_SIMD_BENCH_STAT -o bin/benches/simd/i386_stat
 build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --clang -o bin/benches/simd/clang
 build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --gcc --def MICRON_SIMD_BENCH_STAT -o bin/benches/simd/stat
 build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --gcc --def MICRON_SIMD_BENCH_STAT --def MICRON_SIMD_BENCH_COMMON -o bin/benches/simd/paired
