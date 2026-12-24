@@ -158,16 +158,15 @@ public:
   {
     if ( __mem::length == 0 ) [[unlikely]]
       exc<except::library_error>("micron::stack operator()() called on empty stack");
-    T n = micron::move(__mem::memory[__mem::length - 1]);
-    pop();
-    return n;
+    return pop();
   }
 
   inline void
   push()
   {
     __ensure_one();
-    new (micron::addr(__mem::memory[__mem::length++])) T{};
+    new (micron::addr(__mem::memory[__mem::length])) T{};
+    ++__mem::length;
   }
 
   inline void
@@ -175,16 +174,18 @@ public:
   {
     __ensure_one();
     if constexpr ( micron::is_class_v<T> || !micron::is_trivially_constructible_v<T> )
-      new (micron::addr(__mem::memory[__mem::length++])) T(v);
+      new (micron::addr(__mem::memory[__mem::length])) T(v);
     else
-      __mem::memory[__mem::length++] = v;
+      __mem::memory[__mem::length] = v;
+    ++__mem::length;
   }
 
   inline void
   push(T &&v)
   {
     __ensure_one();
-    new (micron::addr(__mem::memory[__mem::length++])) T(micron::move(v));
+    new (micron::addr(__mem::memory[__mem::length])) T(micron::move(v));
+    ++__mem::length;
   }
 
   inline void
@@ -205,7 +206,8 @@ public:
   emplace(Args &&...args)
   {
     __ensure_one();
-    new (micron::addr(__mem::memory[__mem::length++])) T(micron::forward<Args>(args)...);
+    new (micron::addr(__mem::memory[__mem::length])) T(micron::forward<Args>(args)...);
+    ++__mem::length;
   }
 
   inline T
