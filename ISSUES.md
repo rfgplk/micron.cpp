@@ -12,6 +12,18 @@
 
 ## Containers
 
+- **`immutable_map::erase` can lose unrelated keys after a rotation.** On
+  `96fc126`, the following snapshot reports size 3 but visits only keys 1 and
+  3. The source still contains all four keys. The equality result computed
+  before `__move_red_right` can refer to a different node after rotation.
+  The expected keys in the result are 1, 2 and 4.
+
+  ```cpp
+  micron::immutable_map<u64, u64> source;
+  for ( auto k : { 3, 2, 4, 1 } ) source = source.insert(k, k);
+  auto result = source.erase(3);
+  ```
+
   **convector -- locks, then leaks the handle out** in `T &operator[]`, `at`, `front`, `back`, both
   `slice<T> operator[]` forms and `into_bytes()`. `at_n(iterator)`
 
