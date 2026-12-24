@@ -16,7 +16,7 @@ using namespace snowball;
 
 namespace
 {
-constexpr usize GT_STACK = 4ul * 1024 * 1024;
+constexpr usize GT_STACK = 512ul * 1024;
 using gthread = micron::group_thread<GT_STACK>;
 
 int
