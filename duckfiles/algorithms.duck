@@ -1,0 +1,17 @@
+# Eager and lazy algorithms, including ordered, repeated and empty inputs.
+test tests/rigor/rigor_algo_accumulate_fold.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_arith.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_core_imperative.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_data_heap.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_fp_arith.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_fp_core.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_fp_data.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_fp_filter.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_math.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_memory.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_algo_search.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_lz_buffered.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_lz_laziness.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/rigor_lz_terminals.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/algorithm_maps.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms
+test tests/rigor/sort_rigor.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/algorithms

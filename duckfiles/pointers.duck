@@ -1,0 +1,10 @@
+# Allocation boundaries and owning, shared and non-owning pointer behavior.
+test tests/rigor/allocator_edge_cases.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/pointers
+test tests/rigor/allocator_traits.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/pointers
+test tests/rigor/uniquepointer.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/pointers
+test tests/rigor/sharedpointer.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/pointers
+test tests/rigor/weakpointer.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/pointers
+test tests/rigor/atomicpointer.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/pointers
+test tests/rigor/constpointer.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/pointers
+test tests/rigor/globalpointer.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/pointers
+test tests/rigor/sentinelpointer.cpp -O2 --no-lto -i . -i src -i tests --timeout 300 -o bin/pointers

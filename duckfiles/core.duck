@@ -1,0 +1,6 @@
+# Linux syscall, lock and thread regressions. Manual probes in tests/core are opt-in.
+test tests/core/syscall_rename.cpp --i386 -k -s --start ./start -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/core/i386
+test tests/rigor/kernel.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/core
+test tests/rigor/mutex_lock_guard.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/core
+test tests/rigor/thread_status.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/core
+test tests/rigor/thread_void.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/core

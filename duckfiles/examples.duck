@@ -1,0 +1,2 @@
+# Build the standalone Linux examples without running them.
+build examples/ --std c++23 -O2 --no-lto -i . -i src -o bin/examples

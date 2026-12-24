@@ -1,0 +1,3 @@
+# Node runtime smoke tests for the scalar and SIMD128 backends.
+test tests/wasm/runtime.cpp --wasm32 --std c++23 --start ./start -i . -i src -i tests -O2 --timeout 120 -o bin/wasm/smoke
+test tests/wasm/fuzz_simd.cpp --wasm32 --wasm-simd128 --std c++23 --start ./start -i . -i src -i tests -O2 --timeout 120 -o bin/wasm/simd

@@ -1,0 +1,4 @@
+# A quick build from a checkout. Generate real code for the headers and link both runtimes.
+compile tests/compiletests/containers.cpp --std c++23 --isa base --raw-obj -O2 -i . -i src -i tests -o bin/build
+build examples/array.cpp --std c++23 -O2 --no-lto -i . -i src -o bin/build/hosted
+build tests/rigor/crt_tls_boot.cpp --std c++23 -O2 --no-lto -k -s --start ./start -i . -i src -o bin/build/freestanding

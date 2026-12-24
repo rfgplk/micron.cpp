@@ -1,0 +1,9 @@
+# Run the two freestanding exception modes and exercise the alternate entry points.
+test tests/smoke/array_freestanding_smoke.cpp -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 60 -o bin/freestanding/gcc
+test tests/smoke/array_freestanding_smoke.cpp --clang -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 60 -o bin/freestanding/clang
+test tests/rigor/eh_registers.cpp -ke -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 60 -o bin/freestanding/gcc
+test tests/rigor/eh_registers.cpp --clang -ke -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 60 -o bin/freestanding/clang
+test tests/build/attach_cont.cpp -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 60 -o bin/freestanding/cont
+build tests/build/direct.cpp -k -s --direct -O2 --no-lto --start ./start -i . -i src -o bin/freestanding/direct
+build tests/build/mx_entry_sim.cpp -k -s --mx -O2 --no-lto --start ./start -i . -i src -i tests -o bin/freestanding/mx
+compile tests/support/mx_cont_stub.cpp -k --cont --raw-obj --def MICRON_ATTACH_MODULE --def MICRON_MX_CONTINUATION -O2 --start ./start -i . -i src -o bin/freestanding/cont
