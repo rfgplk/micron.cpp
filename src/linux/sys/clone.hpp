@@ -383,7 +383,10 @@ __micron_diagnostic_pop namespace micron
                unsigned long flags = micthread_flags)
   {
     const auto top = __clone_stack_top(stack_low, stack_size);
-    if ( !thunk || !top ) return -EINVAL;
+    if ( !thunk || !top ) {
+      if ( child_tid ) *child_tid = 0;
+      return -EINVAL;
+    }
     if ( child_tid ) *child_tid = __micthread_ctid_alive;
     unsigned long tls_arg = tls;
 #if defined(__micron_arch_x86)
@@ -438,7 +441,28 @@ __micron_diagnostic_pop namespace micron
   }
 
   template<auto Fn, typename... Args> struct __clone_payload {
-    void *args[sizeof...(Args)];
+    void *args[sizeof...(Args) ? sizeof...(Args) : 1];
+
+    template<typename... Values>
+    static __clone_payload *
+    make(Values &&...values)
+    {
+      // Only publish fully constructed copies. A later copy can throw.
+      auto *p = new __clone_payload{};
+      struct rollback {
+        __clone_payload *payload;
+        ~rollback()
+        {
+          if ( payload ) __clone_payload::destroy(payload);
+        }
+      } guard{ p };
+      if constexpr ( sizeof...(Args) ) {
+        usize i = 0;
+        ((p->args[i++] = new Args(static_cast<Values &&>(values))), ...);
+      }
+      guard.payload = nullptr;
+      return p;
+    }
 
     static int
     thunk(void *p)
@@ -486,7 +510,7 @@ __micron_diagnostic_pop namespace micron
     if ( !top ) return -EINVAL;
 
     using payload_t = __clone_payload<Fn, micron::decay_t<Args>...>;
-    auto *payload = new payload_t{ { reinterpret_cast<void *>(new micron::decay_t<Args>(static_cast<Args &&>(args)))... } };
+    auto *payload = payload_t::make(static_cast<Args &&>(args)...);
 
     unsigned long f = static_cast<unsigned long>(static_cast<unsigned>(flags));
     int exit_signal = sig_chld;

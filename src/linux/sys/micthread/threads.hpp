@@ -170,7 +170,7 @@ inline tid_t
 spawn(addr_t *stack_low, usize usable, unsigned long tls, int *ctid, KArgs &&...kargs)
 {
   using payload_t = posix::__clone_payload<KFn, micron::decay_t<KArgs>...>;
-  auto *p = new payload_t{ { reinterpret_cast<void *>(new micron::decay_t<KArgs>(static_cast<KArgs &&>(kargs)))... } };
+  auto *p = payload_t::make(static_cast<KArgs &&>(kargs)...);
 
   pid_t tid = posix::clone3_spawn(&payload_t::thunk, p, stack_low, usable, tls, nullptr, ctid);
   if ( micron::syscall_failed(tid) ) {
@@ -222,43 +222,65 @@ try_join(int *ctid) noexcept
   return atom::load(ctid, static_cast<int>(memory_order_acquire)) == 0 ? 0 : static_cast<int>(error::busy);
 }
 
-// we name threads via /proc
+inline void
+__thread_comm_path(char (&path)[64], tid_t tid) noexcept
+{
+  char *q = path;
+  for ( const char *s = "/proc/self/task/"; *s; ++s ) *q++ = *s;
+  char num[16];
+  int n = 0;
+  for ( unsigned t = static_cast<unsigned>(tid); t; t /= 10 ) num[n++] = static_cast<char>('0' + (t % 10));
+  while ( n ) *q++ = num[--n];
+  for ( const char *s = "/comm"; *s; ++s ) *q++ = *s;
+  *q = '\0';
+}
+
 inline void
 set_name(tid_t tid, const char *name) noexcept
 {
-  // simple but dirty
-  char path[64];
-  char *q = path;
-  for ( const char *s = "/proc/self/task/"; *s; ++s ) *q++ = *s;
-  // itoa tid
-  char num[16];
-  int n = 0;
-  unsigned t = static_cast<unsigned>(tid);
-  if ( t == 0 ) num[n++] = '0';
-  while ( t ) {
-    num[n++] = static_cast<char>('0' + (t % 10));
-    t /= 10;
-  }
-  while ( n-- ) *q++ = num[n];
-  for ( const char *s = "/comm"; *s; ++s ) *q++ = *s;
-  *q = '\0';
-
-  i32 fd = posix::open(path, posix::o_wronly);
-  if ( fd < 0 ) return;
+  if ( tid <= 0 || !name ) return;
+  char tmp[16]{};
   usize len = 0;
-  while ( name[len] && len < 15 ) ++len;
-  posix::write(fd, name, len);
+  while ( len < 15 && name[len] ) {
+    tmp[len] = name[len];
+    ++len;
+  }
+  if ( tid == self() ) {
+    micron::prctl(micron::PR_SET_NAME, reinterpret_cast<unsigned long>(tmp));
+    return;
+  }
+  char path[64];
+  __thread_comm_path(path, tid);
+  const i32 fd = posix::open(path, posix::o_wronly | posix::o_cloexec);
+  if ( fd < 0 ) return;
+  posix::write(fd, tmp, len);
   posix::close(fd);
 }
 
 inline auto
-get_name(tid_t, char *buf, usize sz) noexcept
+get_name(tid_t tid, char *buf, usize sz) noexcept
 {
-  char tmp[16] = {};
-  micron::prctl(micron::PR_GET_NAME, reinterpret_cast<unsigned long>(tmp));
+  if ( !buf || !sz ) return -EINVAL;
+  buf[0] = '\0';
+  if ( tid <= 0 ) return -EINVAL;
+  char tmp[16]{};
+  if ( tid == self() ) {
+    const auto rc = micron::prctl(micron::PR_GET_NAME, reinterpret_cast<unsigned long>(tmp));
+    if ( rc < 0 ) return static_cast<int>(rc);
+  } else {
+    // PR_GET_NAME always reads the caller. A sibling's comm includes one trailing newline.
+    char path[64];
+    __thread_comm_path(path, tid);
+    const i32 fd = posix::open(path, posix::o_rdonly | posix::o_cloexec);
+    if ( fd < 0 ) return static_cast<int>(fd);
+    auto n = posix::read(fd, tmp, sizeof(tmp));
+    posix::close(fd);
+    if ( n < 0 ) return static_cast<int>(n);
+    if ( n && tmp[n - 1] == '\n' ) tmp[n - 1] = '\0';
+  }
   usize i = 0;
-  for ( ; i + 1 < sz && tmp[i]; ++i ) buf[i] = tmp[i];
-  if ( sz ) buf[i] = '\0';
+  for ( ; i + 1 < sz && i < sizeof(tmp) - 1 && tmp[i]; ++i ) buf[i] = tmp[i];
+  buf[i] = '\0';
   return 0;
 }
 
