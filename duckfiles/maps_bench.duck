@@ -1,0 +1,4 @@
+# Run from the repository root with bin/duck batch duckfiles/maps_bench.duck.
+# taskset -c 10 perf stat -r 5 -e cycles:u,instructions:u,branches:u,branch-misses:u bin/maps-bench/maps_workloads robin
+# Omit the family argument to run all ten workloads.
+build benches/maps_workloads.cpp -i . -i src -i tests --perf --fp --no-ssp --no-lto --std c++23 --timeout 180 -o bin/maps-bench
