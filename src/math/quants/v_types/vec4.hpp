@@ -424,7 +424,8 @@ struct alignas(micron::math::vec_align_v<T, 4>) vector_4 {
   constexpr vector_4<T>
   sign() const
   {
-    return { static_cast<T>(isign(x)), static_cast<T>(isign(y)), static_cast<T>(isign(z)), static_cast<T>(isign(w)) };
+    return { static_cast<T>(math::isign(x)), static_cast<T>(math::isign(y)), static_cast<T>(math::isign(z)),
+             static_cast<T>(math::isign(w)) };
   }
 
   constexpr vector_4<T>

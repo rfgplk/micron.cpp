@@ -151,6 +151,23 @@ main()
 {
   print("=== VECTOR COMPONENTWISE OPS ===");
 
+  test_case("fixed vector signs preserve component order and map either signed zero to zero");
+  {
+    constexpr micron::vector_2<f64> pair{ -0.0, -0.5 };
+    constexpr micron::vector_3<f32> triple{ -2, 0, 0.25f };
+    constexpr micron::vector_4<f64> four{ 12, 0, -1, 21 };
+    constexpr micron::vector_8<f64> eight{ -1, 2, 3, 0, -4, 5, 0, -6 };
+    constexpr micron::vector_16<f64> all{ -1, 2, 3, 0, -4, 5, 0, -6, 9, -10, 0, 12, -13, 14, -15, 16 };
+    require_true(pair.sign().x == 0 && pair.sign().y == -1);
+    require_true(triple.sign().x == -1 && triple.sign().y == 0 && triple.sign().z == 1);
+    require_true(four.sign().x == 1 && four.sign().y == 0 && four.sign().z == -1 && four.sign().w == 1);
+    require_true(eight.sign().a == -1 && eight.sign().b == 1 && eight.sign().c == 0 && eight.sign().d == -1);
+    const auto signs = all.sign();
+    require_true(signs.e == 1 && signs.f == -1 && signs.g == 0 && signs.h == 1);
+    require_true(signs.i == -1 && signs.j == 1 && signs.k == -1 && signs.l == 1);
+  }
+  end_test_case();
+
   test_case("vector_2/3/4 componentwise * / *= /= against a scalar oracle, const operands");
   {
     require_true(run2<f32>(2000, 1e-5) && run2<f64>(2000, 1e-12));

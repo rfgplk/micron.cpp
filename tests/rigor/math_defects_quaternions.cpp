@@ -267,8 +267,8 @@ main()
     require_true(batched_matches_scalar<f32>(qf{ 1e-30f, 0, 0, 0 }, 1e-6f));
     require_true(batched_matches_scalar<f32>(qf{ 0, 0, 0, 0 }, 1e-6f));
     require_true(batched_matches_scalar<f32>(qf{ inff, 0, 0, 1 }, 1e-6f));
-    // finite components whose SQUARES overflow: normalize() answers (0,0,0,0) via frsqrt(inf),
-    // the NEON f32 rsqrt estimate answers NaN.  Only this shape reaches the armv7-a body
+    // Overflowing squares require rescaling even for finite components.
+    // These lanes also exercise the armv7-a vector path.
     require_true(batched_matches_scalar<f64>(qd{ 1e200, 0, 0, 0 }, 1e-14));
     require_true(batched_matches_scalar<f64>(qd{ 1e200, 1e200, 0, 1 }, 1e-14));
     require_true(batched_matches_scalar<f32>(qf{ 1e30f, 0, 0, 0 }, 1e-6f));

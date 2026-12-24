@@ -58,6 +58,7 @@
 #include "../../concepts.hpp"
 #include "../../type_traits.hpp"
 #include "../../types.hpp"
+#include "../__precision.hpp"
 #include "../constants.hpp"
 #include "../generic.hpp"
 #include "../ieee.hpp"
@@ -77,14 +78,27 @@ namespace math
 namespace quaternions
 {
 
-// smallest |q|^2 whose reciprocal is still representable as a normal floating-point value
-// anything at or below this threshold is treated as a degenerate quaternion
+// Switch to scaled arithmetic at and below the smallest positive normal
+// squared length. Finite, nonzero quaternions can have a rounded square of zero.
 template<ieee754_floating T>
 [[nodiscard, gnu::always_inline]] inline constexpr T
 __safe_min_n2() noexcept
 {
   return ieee::from_bits<T>(typename ieee::traits<T>::uint_type(ieee::traits<T>::implicit_one));
 }
+
+#if defined(__FAST_MATH__)
+__micron_math_precise_begin
+#endif
+namespace detail
+{
+template<ieee754_floating T>
+[[nodiscard]] inline constexpr T
+quaternion_scale(T x, T y, T z, T w) noexcept
+{
+  return math::fmax(math::fmax(math::fabs(x), math::fabs(y)), math::fmax(math::fabs(z), math::fabs(w)));
+}
+}      // namespace detail
 
 template<ieee754_floating T> struct alignas(micron::math::vec_align_v<T, 4>) quaternion {
   using value_type = T;
@@ -145,10 +159,16 @@ template<ieee754_floating T> struct alignas(micron::math::vec_align_v<T, 4>) qua
     return x * x + y * y + z * z + w * w;
   }
 
-  [[nodiscard, gnu::always_inline]] constexpr T
+  [[nodiscard]] constexpr T
   magnitude() const noexcept
   {
-    return math::fsqrt(squared_norm());
+    [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+    const T n2 = squared_norm();
+    if ( (n2 > __safe_min_n2<T>() && ieee::is_finite(n2)) || !all_finite() ) return math::fsqrt(n2);
+    const T m = detail::quaternion_scale(x, y, z, w);
+    if ( m == T(0) ) return T(0);
+    const quaternion unit{ x / m, y / m, z / m, w / m };
+    return m * math::fsqrt(unit.squared_norm());
   }
 
   [[nodiscard]] constexpr bool
@@ -160,9 +180,16 @@ template<ieee754_floating T> struct alignas(micron::math::vec_align_v<T, 4>) qua
   [[nodiscard]] constexpr quaternion
   normalized() const noexcept
   {
-    if ( !all_finite() ) return nan();
+    [[maybe_unused]] const math::__impl::gradual_underflow fp{};
     const T n2 = squared_norm();
-    if ( n2 <= __safe_min_n2<T>() ) return nan();
+    if ( n2 <= __safe_min_n2<T>() || !ieee::is_finite(n2) ) {
+      if ( !all_finite() ) return nan();
+      const T m = detail::quaternion_scale(x, y, z, w);
+      if ( m == T(0) ) return nan();
+      const quaternion scaled{ x / m, y / m, z / m, w / m };
+      const T inv = math::frsqrt(scaled.squared_norm());
+      return { scaled.x * inv, scaled.y * inv, scaled.z * inv, scaled.w * inv };
+    }
     const T inv = math::frsqrt(n2);
     return { x * inv, y * inv, z * inv, w * inv };
   }
@@ -175,6 +202,9 @@ template<ieee754_floating T> struct alignas(micron::math::vec_align_v<T, 4>) qua
     return math::fabs(diff) <= eps;
   }
 };
+#if defined(__FAST_MATH__)
+__micron_math_precise_end
+#endif
 
 template<ieee754_floating T>
 [[nodiscard, gnu::always_inline]] inline constexpr quaternion<T>
@@ -269,16 +299,29 @@ conjugate(const quaternion<T> &q) noexcept
   return quaternion<T>{ -q.x, -q.y, -q.z, q.w };
 }
 
+#if defined(__FAST_MATH__)
+__micron_math_precise_begin
+#endif
 template<ieee754_floating T>
 [[nodiscard]] inline constexpr quaternion<T>
 inverse(const quaternion<T> &q) noexcept
 {
-  if ( !q.all_finite() ) return quaternion<T>::nan();
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   const T n2 = q.squared_norm();
-  if ( n2 <= __safe_min_n2<T>() ) return quaternion<T>::nan();
+  if ( n2 <= __safe_min_n2<T>() || !ieee::is_finite(n2) ) {
+    if ( !q.all_finite() ) return quaternion<T>::nan();
+    const T m = detail::quaternion_scale(q.x, q.y, q.z, q.w);
+    if ( m == T(0) ) return quaternion<T>::nan();
+    const quaternion<T> scaled{ q.x / m, q.y / m, q.z / m, q.w / m };
+    const T inv = T(1) / scaled.squared_norm();
+    return { (-scaled.x * inv) / m, (-scaled.y * inv) / m, (-scaled.z * inv) / m, (scaled.w * inv) / m };
+  }
   const T inv = T(1) / n2;
   return quaternion<T>{ -q.x * inv, -q.y * inv, -q.z * inv, q.w * inv };
 }
+#if defined(__FAST_MATH__)
+__micron_math_precise_end
+#endif
 
 template<ieee754_floating T>
 [[nodiscard, gnu::always_inline]] inline constexpr quaternion<T>

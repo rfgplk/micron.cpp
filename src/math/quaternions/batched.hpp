@@ -24,7 +24,7 @@
 #include "../../simd/arch/types_amd64.hpp"
 #endif
 
-#if defined(__micron_arch_arm_any) && defined(__micron_arm_neon) && (defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA))
+#if defined(__micron_arm_neon) && defined(__micron_arm_fma)
 #define __micron_quat_batched_neon 1
 #include "../../simd/aliases.hpp"
 #if defined(__micron_arch_arm64)
@@ -361,10 +361,11 @@ template<ieee754_floating T>
 inline void
 batched_normalize(const quaternion<T> *in, quaternion<T> *out, usize n) noexcept
 {
+  // Check each block before storing it so in-place normalization and
+  // exceptional lanes never need to reread overwritten inputs.
 #if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
   if constexpr ( sizeof(T) == 8 ) {
     const __m256d one = simd::avx::splat_f64(1.0);
-    __m256d ok = __impl::normalizable_all();
     usize i = 0;
     for ( ; i + 4 <= n; i += 4 ) {
       const double *ip = reinterpret_cast<const double *>(in + i);
@@ -380,7 +381,11 @@ batched_normalize(const quaternion<T> *in, quaternion<T> *out, usize n) noexcept
       n2 = simd::fma::fma_f64(ys, ys, n2);
       n2 = simd::fma::fma_f64(zs, zs, n2);
       n2 = simd::fma::fma_f64(ws, ws, n2);
-      ok = __impl::keep_normalizable(ok, n2, __safe_min_n2<T>());
+      const auto ok = __impl::keep_normalizable(__impl::normalizable_all(), n2, __safe_min_n2<T>());
+      if ( !__impl::all_normalizable(ok) ) [[unlikely]] {
+        for ( usize k = i; k < i + 4; ++k ) out[k] = normalize<T>(in[k]);
+        continue;
+      }
 
       const __m256d sq = simd::avx::sqrt_f64(n2);
       const __m256d inv = simd::avx::div_f64(one, sq);
@@ -398,9 +403,6 @@ batched_normalize(const quaternion<T> *in, quaternion<T> *out, usize n) noexcept
       simd::avx::storeu_f64(op + 8, r2);
       simd::avx::storeu_f64(op + 12, r3);
     }
-    if ( !__impl::all_normalizable(ok) ) {
-      for ( usize k = 0; k < i; ++k ) out[k] = normalize<T>(in[k]);
-    }
     for ( ; i < n; ++i ) out[i] = normalize<T>(in[i]);
     return;
   }
@@ -409,7 +411,6 @@ batched_normalize(const quaternion<T> *in, quaternion<T> *out, usize n) noexcept
   if constexpr ( sizeof(T) == 4 ) {
     // NOTE: we multiply by rsqrt(n**2) rather than dividing by sqrt(n**2)
     // NEON's vrsqrteq_f32 + one NR step lands at ~22 bits of mantissa, close enough to fp32 precision
-    float32x4_t ok = simd::neon::splat_f32(1.0f);
     usize i = 0;
     for ( ; i + 4 <= n; i += 4 ) {
       const float *ip = reinterpret_cast<const float *>(in + i);
@@ -425,7 +426,11 @@ batched_normalize(const quaternion<T> *in, quaternion<T> *out, usize n) noexcept
       n2 = simd::neon::fma_f32(n2, ys, ys);
       n2 = simd::neon::fma_f32(n2, zs, zs);
       n2 = simd::neon::fma_f32(n2, ws, ws);
-      ok = __impl::keep_normalizable(ok, n2, __safe_min_n2<T>());
+      const auto ok = __impl::keep_normalizable(simd::neon::splat_f32(1.0f), n2, __safe_min_n2<T>());
+      if ( !__impl::all_normalizable(ok) ) [[unlikely]] {
+        for ( usize k = i; k < i + 4; ++k ) out[k] = normalize<T>(in[k]);
+        continue;
+      }
 
       float32x4_t inv = simd::neon::rsqrt_est(n2);
       inv = simd::neon::mul(inv, simd::neon::rsqrt_step(simd::neon::mul(n2, inv), inv));
@@ -444,16 +449,12 @@ batched_normalize(const quaternion<T> *in, quaternion<T> *out, usize n) noexcept
       simd::neon::store_f32(op + 8, r2);
       simd::neon::store_f32(op + 12, r3);
     }
-    if ( !__impl::all_normalizable(ok) ) {
-      for ( usize k = 0; k < i; ++k ) out[k] = normalize<T>(in[k]);
-    }
     for ( ; i < n; ++i ) out[i] = normalize<T>(in[i]);
     return;
   }
 #if defined(__micron_arch_arm64)
   if constexpr ( sizeof(T) == 8 ) {
     const float64x2_t one = simd::neon::splat_f64(1.0);
-    float64x2_t ok = simd::neon::splat_f64(1.0);
     usize i = 0;
     for ( ; i + 2 <= n; i += 2 ) {
       const double *ip = reinterpret_cast<const double *>(in + i);
@@ -469,7 +470,11 @@ batched_normalize(const quaternion<T> *in, quaternion<T> *out, usize n) noexcept
       n2 = simd::neon::fma_f64(n2, ys, ys);
       n2 = simd::neon::fma_f64(n2, zs, zs);
       n2 = simd::neon::fma_f64(n2, ws, ws);
-      ok = __impl::keep_normalizable(ok, n2, __safe_min_n2<T>());
+      const auto ok = __impl::keep_normalizable(simd::neon::splat_f64(1.0), n2, __safe_min_n2<T>());
+      if ( !__impl::all_normalizable(ok) ) [[unlikely]] {
+        for ( usize k = i; k < i + 2; ++k ) out[k] = normalize<T>(in[k]);
+        continue;
+      }
 
       const float64x2_t sq = simd::neon::sqrt(n2);
       const float64x2_t inv = simd::neon::div(one, sq);
@@ -486,9 +491,6 @@ batched_normalize(const quaternion<T> *in, quaternion<T> *out, usize n) noexcept
       simd::neon::store_f64(op + 2, rhi0);
       simd::neon::store_f64(op + 4, rlo1);
       simd::neon::store_f64(op + 6, rhi1);
-    }
-    if ( !__impl::all_normalizable(ok) ) {
-      for ( usize k = 0; k < i; ++k ) out[k] = normalize<T>(in[k]);
     }
     for ( ; i < n; ++i ) out[i] = normalize<T>(in[i]);
     return;

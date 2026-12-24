@@ -263,7 +263,14 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   [[nodiscard, gnu::always_inline]] inline simd::f128
   __inv_sqrt_exact(simd::f128 n2) noexcept
   {
-    return __div_exact(simd::sse::splat_f32(1.0f), simd::sse::sqrt_f32(n2));
+    // Fast math can turn the square root itself into a refined estimate.
+    simd::f128 root;
+#if defined(__micron_x86_avx)
+    __asm__("vsqrtps %1, %0" : "=x"(root) : "x"(n2));
+#else
+    __asm__("sqrtps %1, %0" : "=x"(root) : "x"(n2));
+#endif
+    return __div_exact(simd::sse::splat_f32(1.0f), root);
   }
 
   // 1/sqrt via rsqrtps + one NR step, ~2^-22 relative
