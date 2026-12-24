@@ -33,6 +33,8 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `algorithms`, `algorithm_cross`, `lz`, `fuzz_algo` | Eager and lazy ranges, sorting, selection and seeded comparisons against oracles. |
 | `fuzz` | Fixed-seed cases from `tests/fuzz/`. The aggregate generator needs GCC with C++26 reflection. |
 | `maps`, `vectors`, `strings`, `queues`, `hash` | Container and hashing suites. |
+| `maps_checks` | Map aliases, duplicate keys, Swiss probe limits and retained snapshots on all four targets. Includes lifetime checks under ASan/UBSan, scalar GCC and the freestanding exception runtime. |
+| `maps_bench` | Build the 58 map workloads for individual or aggregate profiling. |
 | `math`, `math_portable`, `graph` | Numerical, portable math and graph tests. |
 | `memory_checks` | Checked operations, ownership, alignment, allocator boundaries and mapping offsets on four targets. |
 | `memory`, `simd` | Native and target-specific memory and vector checks. Some rows use QEMU. |
@@ -59,6 +61,17 @@ The concurrency matrix uses the local CRT for both freestanding modes. A failed
 worker tests use the pthread-backed owners. The queued inlet stress suite retains its
 progress watchdog and allows 1,200 seconds overall on oversubscribed hosts. Cancellation
 tests use a raw per-thread exit. See [the TSan limitation](../ISSUES.md#worker-lifecycle).
+
+The [map results](../benches/results/maps_workloads.json) give CPU time per operation
+and whole-process hardware counters for each family. After building `maps_bench.duck`,
+omit the family argument to exercise all ten. The supported names are `robin`, `conmap`,
+`stack_swiss`, `heap_swiss`, `hopscotch`, `rb_map`, `btree`, `immutable`, `itable` and
+`pmap`. Pin both binaries to the same available CPU when comparing revisions.
+
+```sh
+bin/maps-bench/maps_workloads
+taskset -c 10 perf stat -r 5 -e cycles:u,instructions:u,branches:u,branch-misses:u bin/maps-bench/maps_workloads robin
+```
 
 For SIMD hardware counters, run the following after building `simd_bench.duck`.
 
