@@ -5,7 +5,11 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../namespace.hpp"
+#include "../../__special/initializer_list"
+#include "../bits.hpp"
+#include "../dispatch.hpp"
+#include "../load.hpp"
+#include "../types.hpp"
 
 namespace micron
 {
@@ -52,6 +56,10 @@ public:
   ~v256() = default;
 
   v256(void) { __impl_zero_init(); }
+
+  v256(T raw) noexcept : value(raw) { }
+
+  operator T() const noexcept { return value; }
 
   inline v256 &
   operator=(std::initializer_list<double> lst)
@@ -720,6 +728,21 @@ public:
     }
   }
 
+private:
+  static inline int
+  __comparison_mask(i256 bits)
+  {
+    if constexpr ( sizeof(F) == 1 ) return _mm256_movemask_epi8(bits);
+    if constexpr ( sizeof(F) == 2 ) {
+      // PACKSSWB packs the two 128-bit halves independently.
+      const unsigned packed = static_cast<unsigned>(_mm256_movemask_epi8(_mm256_packs_epi16(bits, bits)));
+      return static_cast<int>((packed & 0xffu) | ((packed >> 8) & 0xff00u));
+    }
+    if constexpr ( sizeof(F) == 4 ) return _mm256_movemask_ps(_mm256_castsi256_ps(bits));
+    return _mm256_movemask_pd(_mm256_castsi256_pd(bits));
+  }
+
+public:
   constexpr int
   operator==(const v256 &o) const
   {
@@ -743,7 +766,7 @@ public:
       if constexpr ( __is_64_wide<F>() ) {
         _r = _mm256_cmpeq_epi64(value, o.value);
       }
-      return _mm256_movemask_ps(_mm256_castsi256_ps(_r));
+      return __comparison_mask(_r);
     }
     return 0x0;
   }
@@ -752,10 +775,10 @@ public:
   operator!=(const v256 &o) const
   {
     if constexpr ( micron::is_same_v<T, f256> ) {
-      T _r = _mm256_cmp_ps(value, o.value, _CMP_NEQ_OQ);
+      T _r = _mm256_cmp_ps(value, o.value, _CMP_NEQ_UQ);
       return _mm256_movemask_ps(_r);
     } else if constexpr ( micron::is_same_v<T, d256> ) {
-      T _r = _mm256_cmp_pd(value, o.value, _CMP_NEQ_OQ);
+      T _r = _mm256_cmp_pd(value, o.value, _CMP_NEQ_UQ);
       return _mm256_movemask_pd(_r);
     } else if constexpr ( micron::is_same_v<T, i256> ) {
       T _eq;
@@ -772,7 +795,7 @@ public:
         _eq = _mm256_cmpeq_epi64(value, o.value);
       }
       T _r = _mm256_xor_si256(_eq, _mm256_set1_epi32(-1));
-      return _mm256_movemask_ps(_mm256_castsi256_ps(_r));
+      return __comparison_mask(_r);
     }
     return 0x0;
   }
@@ -802,7 +825,7 @@ public:
         _lt = _mm256_cmpgt_epi64(o.value, value);
       }
       T _r = _mm256_xor_si256(_lt, _mm256_set1_epi32(-1));
-      return _mm256_movemask_ps(_mm256_castsi256_ps(_r));
+      return __comparison_mask(_r);
     }
     return 0x0;
   }
@@ -830,7 +853,7 @@ public:
       if constexpr ( __is_64_wide<F>() ) {
         _r = _mm256_cmpgt_epi64(value, o.value);
       }
-      return _mm256_movemask_ps(_mm256_castsi256_ps(_r));
+      return __comparison_mask(_r);
     }
     return 0x0;
   }
@@ -859,7 +882,7 @@ public:
       if constexpr ( __is_64_wide<F>() ) {
         _r = _mm256_cmpgt_epi64(o.value, value);
       }
-      return _mm256_movemask_ps(_mm256_castsi256_ps(_r));
+      return __comparison_mask(_r);
     }
     return 0x0;
   }
@@ -889,7 +912,7 @@ public:
         _gt = _mm256_cmpgt_epi64(value, o.value);
       }
       T _r = _mm256_xor_si256(_gt, _mm256_set1_epi32(-1));
-      return _mm256_movemask_ps(_mm256_castsi256_ps(_r));
+      return __comparison_mask(_r);
     }
     return 0x0;
   }
@@ -969,50 +992,14 @@ public:
   constexpr inline v256 &
   operator*=(const v256 &o)
   {
-    if constexpr ( micron::is_same_v<T, f256> ) {
-      value = _mm256_mul_ps(value, o.value);
-    } else if constexpr ( micron::is_same_v<T, d256> ) {
-      value = _mm256_mul_pd(value, o.value);
-    } else if constexpr ( micron::is_same_v<T, i256> ) {
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "AVX2 has no epi8 multiply");
-      }
-      if constexpr ( __is_16_wide<F>() ) {
-        value = _mm256_mullo_epi16(value, o.value);
-      }
-      if constexpr ( __is_32_wide<F>() ) {
-        value = _mm256_mullo_epi32(value, o.value);
-      }
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "AVX2 has no epi64 multiply");
-      }
-    }
+    value = __lane_product<F>(value, o.value);
     return *this;
   }
 
   constexpr inline v256
   operator*(v256 x)
   {
-    v256 _d;
-    if constexpr ( micron::is_same_v<T, f256> ) {
-      _d.value = _mm256_mul_ps(value, x.value);
-    } else if constexpr ( micron::is_same_v<T, d256> ) {
-      _d.value = _mm256_mul_pd(value, x.value);
-    } else if constexpr ( micron::is_same_v<T, i256> ) {
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "AVX2 has no epi8 multiply");
-      }
-      if constexpr ( __is_16_wide<F>() ) {
-        _d.value = _mm256_mullo_epi16(value, x.value);
-      }
-      if constexpr ( __is_32_wide<F>() ) {
-        _d.value = _mm256_mullo_epi32(value, x.value);
-      }
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "AVX2 has no epi64 multiply");
-      }
-    }
-    return _d;
+    return __lane_product<F>(value, x.value);
   }
 
   // scalar const subs
@@ -1243,7 +1230,7 @@ public:
   inline v256 &
   uload(B *mem)
   {
-    value = loadu<T, F>(reinterpret_cast<F *>(mem));
+    value = ::micron::simd::loadu<T, B>(mem);
     return *this;
   }
 
@@ -1533,20 +1520,14 @@ public:
   constexpr inline v256 &
   operator*=(double x)
   {
-    if constexpr ( micron::is_same_v<T, d256> ) {
-      d256 _r = _mm256_set1_pd(x);
-      value = _mm256_mul_pd(value, _r);
-    }
+    value = __lane_product<F>(value, static_cast<F>(x));
     return *this;
   }
 
   constexpr inline v256 &
   operator*=(float x)
   {
-    if constexpr ( micron::is_same_v<T, f256> ) {
-      f256 _r = _mm256_set1_ps(x);
-      value = _mm256_mul_ps(value, _r);
-    }
+    value = __lane_product<F>(value, static_cast<F>(x));
     return *this;
   }
 
@@ -1555,23 +1536,7 @@ public:
   operator*=(A __x)
     requires is_int_flag_type<A>
   {
-    F x = static_cast<F>(__x);
-    if constexpr ( micron::is_same_v<T, i256> ) {
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "AVX2 has no epi8 multiply");
-      }
-      if constexpr ( __is_16_wide<F>() ) {
-        i256 _r = _mm256_set1_epi16(x);
-        value = _mm256_mullo_epi16(value, _r);
-      }
-      if constexpr ( __is_32_wide<F>() ) {
-        i256 _r = _mm256_set1_epi32(x);
-        value = _mm256_mullo_epi32(value, _r);
-      }
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "AVX2 has no epi64 multiply");
-      }
-    }
+    value = __lane_product<F>(value, static_cast<F>(__x));
     return *this;
   }
 
@@ -1605,46 +1570,19 @@ public:
   constexpr inline v256
   operator*(double x) const
   {
-    v256 _d;
-    if constexpr ( micron::is_same_v<T, d256> ) {
-      d256 _r = _mm256_set1_pd(x);
-      _d.value = _mm256_mul_pd(value, _r);
-    }
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   constexpr inline v256
   operator*(float x) const
   {
-    v256 _d;
-    if constexpr ( micron::is_same_v<T, f256> ) {
-      f256 _r = _mm256_set1_ps(x);
-      _d.value = _mm256_mul_ps(value, _r);
-    }
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   constexpr inline v256
   operator*(F x)
   {
-    v256 _d;
-    if constexpr ( micron::is_same_v<T, i256> ) {
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "AVX2 has no epi8 multiply");
-      }
-      if constexpr ( __is_16_wide<F>() ) {
-        i256 _r = _mm256_set1_epi16(x);
-        _d.value = _mm256_mullo_epi16(value, _r);
-      }
-      if constexpr ( __is_32_wide<F>() ) {
-        i256 _r = _mm256_set1_epi32(x);
-        _d.value = _mm256_mullo_epi32(value, _r);
-      }
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "AVX2 has no epi64 multiply");
-      }
-    }
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   inline void

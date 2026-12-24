@@ -1,4 +1,5 @@
 #pragma once
+#include "../../bits/__arch.hpp"
 
 #if defined(__micron_arch_wasm_any)
 #include "../../bits/wasm/simd/vector.hpp"

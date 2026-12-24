@@ -6,7 +6,7 @@
 #pragma once
 
 #include "../../bits/__arch.hpp"
-#include "../types.hpp"
+#include "math_amd64.hpp"
 
 namespace micron
 {
@@ -229,6 +229,10 @@ add_8(T &o, T &b)
     return _mm_add_epi8(o, b);
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_add_epi8(o, b);
+#if defined(__micron_x86_avx512bw)
+  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
+    return _mm512_add_epi8(o, b);
+#endif
   } else {
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
@@ -242,6 +246,10 @@ add_16(T &o, T &b)
     return _mm_add_epi16(o, b);
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_add_epi16(o, b);
+#if defined(__micron_x86_avx512bw)
+  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
+    return _mm512_add_epi16(o, b);
+#endif
   } else {
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
@@ -255,6 +263,10 @@ add_32(T &o, T &b)
     return _mm_add_epi32(o, b);
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_add_epi32(o, b);
+#if defined(__micron_x86_avx512f)
+  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
+    return _mm512_add_epi32(o, b);
+#endif
   } else {
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
@@ -268,6 +280,10 @@ add_64(T &o, T &b)
     return _mm_add_epi64(o, b);
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_add_epi64(o, b);
+#if defined(__micron_x86_avx512f)
+  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
+    return _mm512_add_epi64(o, b);
+#endif
   } else {
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
@@ -376,6 +392,10 @@ sub_8(T &o, T &b)
     return _mm_sub_epi8(o, b);
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_sub_epi8(o, b);
+#if defined(__micron_x86_avx512bw)
+  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
+    return _mm512_sub_epi8(o, b);
+#endif
   } else {
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
@@ -389,6 +409,10 @@ sub_16(T &o, T &b)
     return _mm_sub_epi16(o, b);
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_sub_epi16(o, b);
+#if defined(__micron_x86_avx512bw)
+  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
+    return _mm512_sub_epi16(o, b);
+#endif
   } else {
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
@@ -402,6 +426,10 @@ sub_32(T &o, T &b)
     return _mm_sub_epi32(o, b);
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_sub_epi32(o, b);
+#if defined(__micron_x86_avx512f)
+  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
+    return _mm512_sub_epi32(o, b);
+#endif
   } else {
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
@@ -415,6 +443,10 @@ sub_64(T &o, T &b)
     return _mm_sub_epi64(o, b);
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_sub_epi64(o, b);
+#if defined(__micron_x86_avx512f)
+  } else if constexpr ( micron::is_same_v<typename T::bit_width, i512> ) {
+    return _mm512_sub_epi64(o, b);
+#endif
   } else {
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
@@ -627,60 +659,42 @@ hsubs_16(T &o, T &b)
 
 template<is_simd_class T>
 inline T
+mullo_8(T &o, T &b)
+{
+  using B = typename T::bit_width;
+  return __lane_product<__v8>(static_cast<B>(o), static_cast<B>(b));
+}
+
+template<is_simd_class T>
+inline T
 mullo_16(T &o, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mullo_epi16(o, b);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mullo_epi16(o, b);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  using B = typename T::bit_width;
+  return __lane_product<__v16>(static_cast<B>(o), static_cast<B>(b));
 }
 
 template<is_simd_class T>
 inline T
 mullo_32(T &o, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mullo_epi32(o, b);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mullo_epi32(o, b);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
+  using B = typename T::bit_width;
+  return __lane_product<__v32>(static_cast<B>(o), static_cast<B>(b));
 }
 
-// NB: 64-bit packed mullo is AVX-512DQ+VL only (the 128/256-bit forms). Under a
-// plain -mavx2 baseline the intrinsic is unavailable, so this is gated; callers
-// on such a target get a hard diagnostic instead of an opaque builtin error.
-#if defined(__micron_x86_avx512dq) && defined(__micron_x86_avx512vl)
-template<is_simd_class T>
-[[gnu::target("avx512dq,avx512vl,avx512f")]] inline T
-mullo_64(T &o, T &b)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_mullo_epi64(o, b);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_mullo_epi64(o, b);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-#else
 template<is_simd_class T>
 inline T
-mullo_64(T &, T &)
+mullo_64(T &o, T &b)
 {
-  static_assert(!sizeof(T), "mullo_64 (packed 64-bit multiply) requires AVX-512DQ+VL");
+  using B = typename T::bit_width;
+  return __lane_product<__v64>(static_cast<B>(o), static_cast<B>(b));
 }
-#endif
 
 template<is_simd_class T>
 inline T
 mullo(T &o, T &b)
 {
-  if constexpr ( micron::is_same_v<typename T::lane_width, __v16> ) {
+  if constexpr ( micron::is_same_v<typename T::lane_width, __v8> ) return mullo_8(o, b);
+  else if constexpr ( micron::is_same_v<typename T::lane_width, __v16> ) {
     return mullo_16(o, b);
   } else if constexpr ( micron::is_same_v<typename T::lane_width, __v32> ) {
     return mullo_32(o, b);
@@ -968,45 +982,6 @@ min(T &o, T &b)
 
 template<is_simd_class T>
 inline T
-min_u8(T &o, T &b)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_min_epu8(o, b);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_min_epu8(o, b);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-
-template<is_simd_class T>
-inline T
-min_u16(T &o, T &b)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_min_epu16(o, b);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_min_epu16(o, b);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-
-template<is_simd_class T>
-inline T
-min_u32(T &o, T &b)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_min_epu32(o, b);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_min_epu32(o, b);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-
-template<is_simd_class T>
-inline T
 min_unsigned(T &o, T &b)
 {
   if constexpr ( micron::is_same_v<typename T::lane_width, __v8> ) {
@@ -1076,45 +1051,6 @@ max(T &o, T &b)
 
 template<is_simd_class T>
 inline T
-max_u8(T &o, T &b)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_max_epu8(o, b);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_max_epu8(o, b);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-
-template<is_simd_class T>
-inline T
-max_u16(T &o, T &b)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_max_epu16(o, b);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_max_epu16(o, b);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-
-template<is_simd_class T>
-inline T
-max_u32(T &o, T &b)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_max_epu32(o, b);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_max_epu32(o, b);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-
-template<is_simd_class T>
-inline T
 max_unsigned(T &o, T &b)
 {
   if constexpr ( micron::is_same_v<typename T::lane_width, __v8> ) {
@@ -1123,60 +1059,6 @@ max_unsigned(T &o, T &b)
     return max_u16(o, b);
   } else if constexpr ( micron::is_same_v<typename T::lane_width, __v32> ) {
     return max_u32(o, b);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-
-template<is_simd_class T>
-inline T
-abs_8(T &o)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_abs_epi8(o);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_abs_epi8(o);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-
-template<is_simd_class T>
-inline T
-abs_16(T &o)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_abs_epi16(o);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_abs_epi16(o);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-
-template<is_simd_class T>
-inline T
-abs_32(T &o)
-{
-  if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_abs_epi32(o);
-  } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
-    return _mm256_abs_epi32(o);
-  } else {
-    static_assert(!sizeof(T), "unsupported simd lane width");
-  }
-}
-
-template<is_simd_class T>
-inline T
-abs(T &o)
-{
-  if constexpr ( micron::is_same_v<typename T::lane_width, __v8> ) {
-    return abs_8(o);
-  } else if constexpr ( micron::is_same_v<typename T::lane_width, __v16> ) {
-    return abs_16(o);
-  } else if constexpr ( micron::is_same_v<typename T::lane_width, __v32> ) {
-    return abs_32(o);
   } else {
     static_assert(!sizeof(T), "unsupported simd lane width");
   }
@@ -1242,7 +1124,7 @@ inline T
 cmpeq_64(T &o, T &b)
 {
   if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_cmpeq_epi64(o, b);
+    return __eq_i64(o, b);
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_cmpeq_epi64(o, b);
   } else {
@@ -1311,7 +1193,7 @@ inline T
 cmpgt_64(T &o, T &b)
 {
   if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
-    return _mm_cmpgt_epi64(o, b);
+    return __gt_i64(o, b);
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_cmpgt_epi64(o, b);
   } else {

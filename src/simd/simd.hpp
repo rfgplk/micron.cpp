@@ -99,7 +99,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes")
 #if ( defined(__micron_arch_x86_any) && defined(__micron_x86_avx2) ) || defined(__micron_simd_wide_composite)
                           or micron::is_same_v<T, w8> or micron::is_same_v<T, w16> or micron::is_same_v<T, w32> or micron::is_same_v<T, w64>
 #endif
-#if defined(__micron_simd_wide_composite)
+#if defined(__micron_x86_avx512f) || defined(__micron_simd_wide_composite)
                           or micron::is_same_v<T, z8> or micron::is_same_v<T, z16> or micron::is_same_v<T, z32> or micron::is_same_v<T, z64>
                           or micron::is_same_v<T, zfloat> or micron::is_same_v<T, zdouble>
 #endif

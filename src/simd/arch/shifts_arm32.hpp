@@ -13,19 +13,7 @@ namespace micron
 namespace simd
 {
 
-__micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") template<typename T>
-concept is_neon_simd_class = requires {
-  typename T::bit_width;
-  typename T::lane_width;
-};
-
-template<is_neon_simd_class T>
-__attribute__((always_inline)) static inline typename T::bit_width
-__r(T &v) noexcept
-{
-  return static_cast<typename T::bit_width>(v);
-}
-
+__micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes")
 #define _ri8(x) vreinterpretq_s8_s32(x)
 #define _ri16(x) vreinterpretq_s16_s32(x)
 #define _ri32(x) (x)
@@ -451,6 +439,7 @@ template<is_neon_simd_class T>
 inline T
 rol_32(T &o, int imm8)
 {
+  imm8 &= 31;
   uint32x4_t a = _ru32(__r(o));
   return _ru32r(vorrq_u32(vshlq_u32(a, vdupq_n_s32(imm8)), vshlq_u32(a, vdupq_n_s32(imm8 - 32))));
 }
@@ -459,6 +448,7 @@ template<is_neon_simd_class T>
 inline T
 rol_64(T &o, int imm8)
 {
+  imm8 &= 63;
   uint64x2_t a = _ru64(__r(o));
   return _ru64r(
       vorrq_u64(vshlq_u64(a, vdupq_n_s64(static_cast<int64_t>(imm8))), vshlq_u64(a, vdupq_n_s64(static_cast<int64_t>(imm8 - 64)))));
@@ -477,7 +467,7 @@ inline T
 rolv_32(T &o, T &count)
 {
   uint32x4_t a = _ru32(__r(o));
-  int32x4_t c = __r(count);
+  int32x4_t c = __r(count) & 31;
   int32x4_t nc = vsubq_s32(c, vdupq_n_s32(32));
   return _ru32r(vorrq_u32(vshlq_u32(a, c), vshlq_u32(a, nc)));
 }
@@ -487,7 +477,7 @@ inline T
 rolv_64(T &o, T &count)
 {
   uint64x2_t a = _ru64(__r(o));
-  int64x2_t c = _ri64(__r(count));
+  int64x2_t c = _ri64(__r(count)) & 63;
   int64x2_t nc = vsubq_s64(c, vdupq_n_s64(64));
   return _ru64r(vorrq_u64(vshlq_u64(a, c), vshlq_u64(a, nc)));
 }
@@ -504,6 +494,7 @@ template<is_neon_simd_class T>
 inline T
 ror_32(T &o, int imm8)
 {
+  imm8 &= 31;
   uint32x4_t a = _ru32(__r(o));
   return _ru32r(vorrq_u32(vshlq_u32(a, vdupq_n_s32(-imm8)), vshlq_u32(a, vdupq_n_s32(32 - imm8))));
 }
@@ -512,6 +503,7 @@ template<is_neon_simd_class T>
 inline T
 ror_64(T &o, int imm8)
 {
+  imm8 &= 63;
   uint64x2_t a = _ru64(__r(o));
   return _ru64r(
       vorrq_u64(vshlq_u64(a, vdupq_n_s64(static_cast<int64_t>(-imm8))), vshlq_u64(a, vdupq_n_s64(static_cast<int64_t>(64 - imm8)))));
@@ -530,7 +522,7 @@ inline T
 rorv_32(T &o, T &count)
 {
   uint32x4_t a = _ru32(__r(o));
-  int32x4_t c = __r(count);
+  int32x4_t c = __r(count) & 31;
   int32x4_t nc = vsubq_s32(vdupq_n_s32(32), c);
   return _ru32r(vorrq_u32(vshlq_u32(a, vnegq_s32(c)), vshlq_u32(a, nc)));
 }
@@ -541,7 +533,7 @@ rorv_64(T &o, T &count)
 {
 
   uint64x2_t a = _ru64(__r(o));
-  int64x2_t c = _ri64(__r(count));
+  int64x2_t c = _ri64(__r(count)) & 63;
   int64x2_t nc = vsubq_s64(vdupq_n_s64(64), c);
   int64x2_t neg = vsubq_s64(vdupq_n_s64(0), c);
   return _ru64r(vorrq_u64(vshlq_u64(a, neg), vshlq_u64(a, nc)));
@@ -562,6 +554,7 @@ template<is_neon_simd_class T>
 inline T
 shldi_16(T &a, T &b, int imm8)
 {
+  imm8 &= 15;
   int16x8_t av = _ri16(__r(a));
   uint16x8_t bv = _ru16(__r(b));
   return _ri16r(vreinterpretq_s16_u16(vorrq_u16(vreinterpretq_u16_s16(vshlq_s16(av, vdupq_n_s16(static_cast<int16_t>(imm8)))),
@@ -572,6 +565,7 @@ template<is_neon_simd_class T>
 inline T
 shldi_32(T &a, T &b, int imm8)
 {
+  imm8 &= 31;
   return _ru32r(vorrq_u32(vshlq_u32(_ru32(__r(a)), vdupq_n_s32(imm8)), vshlq_u32(_ru32(__r(b)), vdupq_n_s32(imm8 - 32))));
 }
 
@@ -579,6 +573,7 @@ template<is_neon_simd_class T>
 inline T
 shldi_64(T &a, T &b, int imm8)
 {
+  imm8 &= 63;
   return _ru64r(vorrq_u64(vshlq_u64(_ru64(__r(a)), vdupq_n_s64(static_cast<int64_t>(imm8))),
                           vshlq_u64(_ru64(__r(b)), vdupq_n_s64(static_cast<int64_t>(imm8 - 64)))));
 }
@@ -598,7 +593,7 @@ shldv_16(T &a, T &b, T &c)
 {
   int16x8_t av = _ri16(__r(a));
   uint16x8_t bv = _ru16(__r(b));
-  int16x8_t cs = _ri16(__r(c));
+  int16x8_t cs = _ri16(__r(c)) & 15;
   int16x8_t nc = vsubq_s16(cs, vdupq_n_s16(16));
   return _ri16r(vreinterpretq_s16_u16(vorrq_u16(vreinterpretq_u16_s16(vshlq_s16(av, cs)), vshlq_u16(bv, nc))));
 }
@@ -609,7 +604,7 @@ shldv_32(T &a, T &b, T &c)
 {
   uint32x4_t av = _ru32(__r(a));
   uint32x4_t bv = _ru32(__r(b));
-  int32x4_t cs = __r(c);
+  int32x4_t cs = __r(c) & 31;
   return _ru32r(vorrq_u32(vshlq_u32(av, cs), vshlq_u32(bv, vsubq_s32(cs, vdupq_n_s32(32)))));
 }
 
@@ -619,7 +614,7 @@ shldv_64(T &a, T &b, T &c)
 {
   uint64x2_t av = _ru64(__r(a));
   uint64x2_t bv = _ru64(__r(b));
-  int64x2_t cs = _ri64(__r(c));
+  int64x2_t cs = _ri64(__r(c)) & 63;
   return _ru64r(vorrq_u64(vshlq_u64(av, cs), vshlq_u64(bv, vsubq_s64(cs, vdupq_n_s64(64)))));
 }
 
@@ -639,6 +634,7 @@ template<is_neon_simd_class T>
 inline T
 shrdi_16(T &a, T &b, int imm8)
 {
+  imm8 &= 15;
   return _ru16r(vorrq_u16(vshlq_u16(_ru16(__r(a)), vdupq_n_s16(static_cast<int16_t>(-imm8))),
                           vshlq_u16(_ru16(__r(b)), vdupq_n_s16(static_cast<int16_t>(16 - imm8)))));
 }
@@ -647,6 +643,7 @@ template<is_neon_simd_class T>
 inline T
 shrdi_32(T &a, T &b, int imm8)
 {
+  imm8 &= 31;
   return _ru32r(vorrq_u32(vshlq_u32(_ru32(__r(a)), vdupq_n_s32(-imm8)), vshlq_u32(_ru32(__r(b)), vdupq_n_s32(32 - imm8))));
 }
 
@@ -654,6 +651,7 @@ template<is_neon_simd_class T>
 inline T
 shrdi_64(T &a, T &b, int imm8)
 {
+  imm8 &= 63;
   return _ru64r(vorrq_u64(vshlq_u64(_ru64(__r(a)), vdupq_n_s64(static_cast<int64_t>(-imm8))),
                           vshlq_u64(_ru64(__r(b)), vdupq_n_s64(static_cast<int64_t>(64 - imm8)))));
 }
@@ -673,7 +671,7 @@ shrdv_16(T &a, T &b, T &c)
 {
   uint16x8_t av = _ru16(__r(a));
   uint16x8_t bv = _ru16(__r(b));
-  int16x8_t cs = _ri16(__r(c));
+  int16x8_t cs = _ri16(__r(c)) & 15;
   return _ru16r(vorrq_u16(vshlq_u16(av, vnegq_s16(cs)), vshlq_u16(bv, vsubq_s16(vdupq_n_s16(16), cs))));
 }
 
@@ -683,7 +681,7 @@ shrdv_32(T &a, T &b, T &c)
 {
   uint32x4_t av = _ru32(__r(a));
   uint32x4_t bv = _ru32(__r(b));
-  int32x4_t cs = __r(c);
+  int32x4_t cs = __r(c) & 31;
   return _ru32r(vorrq_u32(vshlq_u32(av, vnegq_s32(cs)), vshlq_u32(bv, vsubq_s32(vdupq_n_s32(32), cs))));
 }
 
@@ -694,7 +692,7 @@ shrdv_64(T &a, T &b, T &c)
 
   uint64x2_t av = _ru64(__r(a));
   uint64x2_t bv = _ru64(__r(b));
-  int64x2_t cs = _ri64(__r(c));
+  int64x2_t cs = _ri64(__r(c)) & 63;
   int64x2_t neg = vsubq_s64(vdupq_n_s64(0), cs);
   int64x2_t nc = vsubq_s64(vdupq_n_s64(64), cs);
   return _ru64r(vorrq_u64(vshlq_u64(av, neg), vshlq_u64(bv, nc)));

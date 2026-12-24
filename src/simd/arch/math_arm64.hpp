@@ -1258,7 +1258,7 @@ floor_sd(d128 a, d128 b)
 inline f128
 round(f128 &o, int rounding)
 {
-  switch ( rounding & 0x7 ) {
+  switch ( (rounding & 4) ? 4 : (rounding & 3) ) {
   case 0:
     return vrndnq_f32(o);
   case 1:
@@ -1277,7 +1277,7 @@ round(f128 &o, int rounding)
 inline d128
 round(d128 &o, int rounding)
 {
-  switch ( rounding & 0x7 ) {
+  switch ( (rounding & 4) ? 4 : (rounding & 3) ) {
   case 0:
     return vrndnq_f64(o);
   case 1:
@@ -1296,49 +1296,13 @@ round(d128 &o, int rounding)
 inline f128
 round_ss(f128 a, f128 b, int r)
 {
-  float val;
-  switch ( r & 0x7 ) {
-  case 0:
-    val = __sm::roundf(vgetq_lane_f32(b, 0));
-    break;
-  case 1:
-    val = __sm::floorf(vgetq_lane_f32(b, 0));
-    break;
-  case 2:
-    val = __sm::ceilf(vgetq_lane_f32(b, 0));
-    break;
-  case 3:
-    val = __sm::truncf(vgetq_lane_f32(b, 0));
-    break;
-  default:
-    val = __sm::roundf(vgetq_lane_f32(b, 0));
-    break;
-  }
-  return vsetq_lane_f32(val, a, 0);
+  return vsetq_lane_f32(vgetq_lane_f32(round(b, r), 0), a, 0);
 }
 
 inline d128
 round_sd(d128 a, d128 b, int r)
 {
-  double val;
-  switch ( r & 0x7 ) {
-  case 0:
-    val = __sm::round(vgetq_lane_f64(b, 0));
-    break;
-  case 1:
-    val = __sm::floor(vgetq_lane_f64(b, 0));
-    break;
-  case 2:
-    val = __sm::ceil(vgetq_lane_f64(b, 0));
-    break;
-  case 3:
-    val = __sm::trunc(vgetq_lane_f64(b, 0));
-    break;
-  default:
-    val = __sm::round(vgetq_lane_f64(b, 0));
-    break;
-  }
-  return vsetq_lane_f64(val, a, 0);
+  return vsetq_lane_f64(vgetq_lane_f64(round(b, r), 0), a, 0);
 }
 
 inline f128

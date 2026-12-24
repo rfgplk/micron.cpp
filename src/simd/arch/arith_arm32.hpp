@@ -12,19 +12,7 @@ namespace micron
 namespace simd
 {
 
-__micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") template<typename T>
-concept is_neon_simd_class = requires {
-  typename T::bit_width;
-  typename T::lane_width;
-};
-
-template<is_neon_simd_class T>
-__attribute__((always_inline)) static inline typename T::bit_width
-__r(T &v) noexcept
-{
-  return static_cast<typename T::bit_width>(v);
-}
-
+__micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes")
 #define _ri8(x) vreinterpretq_s8_s32(x)
 #define _ri16(x) vreinterpretq_s16_s32(x)
 #define _ri32(x) (x)
@@ -400,29 +388,41 @@ hsubs_16(T &o, T &b)
 
 template<is_neon_simd_class T>
 inline T
+mullo_8(T &o, T &b)
+{
+  using B = typename T::bit_width;
+  return __lane_product<__v8>(static_cast<B>(o), static_cast<B>(b));
+}
+
+template<is_neon_simd_class T>
+inline T
 mullo_16(T &o, T &b)
 {
-  return _ri16r(vmulq_s16(_ri16(__r(o)), _ri16(__r(b))));
+  using B = typename T::bit_width;
+  return __lane_product<__v16>(static_cast<B>(o), static_cast<B>(b));
 }
 
 template<is_neon_simd_class T>
 inline T
 mullo_32(T &o, T &b)
 {
-  return vmulq_s32(__r(o), __r(b));
+  using B = typename T::bit_width;
+  return __lane_product<__v32>(static_cast<B>(o), static_cast<B>(b));
 }
 
 template<is_neon_simd_class T>
 inline T
-mullo_64(T &, T &)
+mullo_64(T &o, T &b)
 {
-  static_assert(!micron::is_same_v<T, T>, "mullo_64: no hardware vmulq_s64 on NEON");
+  using B = typename T::bit_width;
+  return __lane_product<__v64>(static_cast<B>(o), static_cast<B>(b));
 }
 
 template<is_neon_simd_class T>
 inline T
 mullo(T &o, T &b)
 {
+  if constexpr ( micron::is_same_v<typename T::lane_width, __v8> ) return mullo_8(o, b);
   if constexpr ( micron::is_same_v<typename T::lane_width, __v16> ) return mullo_16(o, b);
   if constexpr ( micron::is_same_v<typename T::lane_width, __v32> ) return mullo_32(o, b);
   if constexpr ( micron::is_same_v<typename T::lane_width, __v64> ) return mullo_64(o, b);

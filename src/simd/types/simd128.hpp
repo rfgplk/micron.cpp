@@ -5,7 +5,11 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../namespace.hpp"
+#include "../../__special/initializer_list"
+#include "../bits.hpp"
+#include "../dispatch.hpp"
+#include "../load.hpp"
+#include "../types.hpp"
 
 namespace micron
 {
@@ -85,10 +89,10 @@ private:
   {
     if ( i <= 0 ) return v;
     if ( i >= 64 ) {
-      return _mm_cmpgt_epi64(_mm_setzero_si128(), v);
+      return __gt_i64(_mm_setzero_si128(), v);
     }
     i128 _logical = _mm_srli_epi64(v, i);
-    i128 _sign = _mm_cmpgt_epi64(_mm_setzero_si128(), v);
+    i128 _sign = __gt_i64(_mm_setzero_si128(), v);
     i128 _fill = _mm_slli_epi64(_sign, 64 - i);
     return _mm_or_si128(_logical, _fill);
   }
@@ -97,6 +101,10 @@ public:
   ~v128() = default;
 
   v128(void) { __impl_zero_init(); }
+
+  v128(T raw) noexcept : value(raw) { }
+
+  operator T() const noexcept { return value; }
 
   inline v128 &
   operator=(std::initializer_list<double> lst)
@@ -608,7 +616,7 @@ public:
       if constexpr ( __is_8_wide<F>() ) _r = _mm_cmpeq_epi8(value, o.value);
       if constexpr ( __is_16_wide<F>() ) _r = _mm_cmpeq_epi16(value, o.value);
       if constexpr ( __is_32_wide<F>() ) _r = _mm_cmpeq_epi32(value, o.value);
-      if constexpr ( __is_64_wide<F>() ) _r = _mm_cmpeq_epi64(value, o.value);
+      if constexpr ( __is_64_wide<F>() ) _r = __eq_i64(value, o.value);
       return _mm_movemask_epi8(_r);
     }
     return 0x0;
@@ -626,7 +634,7 @@ public:
       if constexpr ( __is_8_wide<F>() ) _eq = _mm_cmpeq_epi8(value, o.value);
       if constexpr ( __is_16_wide<F>() ) _eq = _mm_cmpeq_epi16(value, o.value);
       if constexpr ( __is_32_wide<F>() ) _eq = _mm_cmpeq_epi32(value, o.value);
-      if constexpr ( __is_64_wide<F>() ) _eq = _mm_cmpeq_epi64(value, o.value);
+      if constexpr ( __is_64_wide<F>() ) _eq = __eq_i64(value, o.value);
       T _r = _mm_xor_si128(_eq, __all_ones_si128());
       return _mm_movemask_epi8(_r);
     }
@@ -645,7 +653,7 @@ public:
       if constexpr ( __is_8_wide<F>() ) _lt = _mm_cmpgt_epi8(o.value, value);
       if constexpr ( __is_16_wide<F>() ) _lt = _mm_cmpgt_epi16(o.value, value);
       if constexpr ( __is_32_wide<F>() ) _lt = _mm_cmpgt_epi32(o.value, value);
-      if constexpr ( __is_64_wide<F>() ) _lt = _mm_cmpgt_epi64(o.value, value);
+      if constexpr ( __is_64_wide<F>() ) _lt = __gt_i64(o.value, value);
       T _r = _mm_xor_si128(_lt, __all_ones_si128());
       return _mm_movemask_epi8(_r);
     }
@@ -664,7 +672,7 @@ public:
       if constexpr ( __is_8_wide<F>() ) _r = _mm_cmpgt_epi8(value, o.value);
       if constexpr ( __is_16_wide<F>() ) _r = _mm_cmpgt_epi16(value, o.value);
       if constexpr ( __is_32_wide<F>() ) _r = _mm_cmpgt_epi32(value, o.value);
-      if constexpr ( __is_64_wide<F>() ) _r = _mm_cmpgt_epi64(value, o.value);
+      if constexpr ( __is_64_wide<F>() ) _r = __gt_i64(value, o.value);
       return _mm_movemask_epi8(_r);
     }
     return 0x0;
@@ -683,7 +691,7 @@ public:
       if constexpr ( __is_16_wide<F>() ) _r = _mm_cmplt_epi16(value, o.value);
       if constexpr ( __is_32_wide<F>() ) _r = _mm_cmplt_epi32(value, o.value);
 
-      if constexpr ( __is_64_wide<F>() ) _r = _mm_cmpgt_epi64(o.value, value);
+      if constexpr ( __is_64_wide<F>() ) _r = __gt_i64(o.value, value);
       return _mm_movemask_epi8(_r);
     }
     return 0x0;
@@ -701,7 +709,7 @@ public:
       if constexpr ( __is_8_wide<F>() ) _gt = _mm_cmpgt_epi8(value, o.value);
       if constexpr ( __is_16_wide<F>() ) _gt = _mm_cmpgt_epi16(value, o.value);
       if constexpr ( __is_32_wide<F>() ) _gt = _mm_cmpgt_epi32(value, o.value);
-      if constexpr ( __is_64_wide<F>() ) _gt = _mm_cmpgt_epi64(value, o.value);
+      if constexpr ( __is_64_wide<F>() ) _gt = __gt_i64(value, o.value);
       T _r = _mm_xor_si128(_gt, __all_ones_si128());
       return _mm_movemask_epi8(_r);
     }
@@ -760,20 +768,7 @@ public:
   constexpr inline v128 &
   operator*=(const v128 &o)
   {
-    if constexpr ( micron::is_same_v<T, f128> ) {
-      value = _mm_mul_ps(value, o.value);
-    } else if constexpr ( micron::is_same_v<T, d128> ) {
-      value = _mm_mul_pd(value, o.value);
-    } else if constexpr ( micron::is_same_v<T, i128> ) {
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "SSE has no epi8 multiply");
-      }
-      if constexpr ( __is_16_wide<F>() ) value = _mm_mullo_epi16(value, o.value);
-      if constexpr ( __is_32_wide<F>() ) value = __mullo_epi32_c(value, o.value);
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "SSE/AVX have no epi64 multiply");
-      }
-    }
+    value = __lane_product<F>(value, o.value);
     return *this;
   }
 
@@ -975,7 +970,7 @@ public:
   inline v128 &
   set(float const *f)
   {
-    value = _mm_broadcast_ss(f);
+    value = _mm_set1_ps(*f);
     return *this;
   }
 
@@ -998,7 +993,7 @@ public:
   inline v128 &
   uload(B *mem)
   {
-    value = loadu<T, F>(reinterpret_cast<F *>(mem));
+    value = ::micron::simd::loadu<T, B>(mem);
     return *this;
   }
 
@@ -1205,18 +1200,14 @@ public:
   constexpr inline v128 &
   operator*=(double x)
   {
-    if constexpr ( micron::is_same_v<T, d128> ) {
-      value = _mm_mul_pd(value, _mm_set1_pd(x));
-    }
+    value = __lane_product<F>(value, static_cast<F>(x));
     return *this;
   }
 
   constexpr inline v128 &
   operator*=(float x)
   {
-    if constexpr ( micron::is_same_v<T, f128> ) {
-      value = _mm_mul_ps(value, _mm_set1_ps(x));
-    }
+    value = __lane_product<F>(value, static_cast<F>(x));
     return *this;
   }
 
@@ -1225,77 +1216,33 @@ public:
   operator*=(A __x)
     requires is_int_flag_type<A>
   {
-    F x = static_cast<F>(__x);
-    if constexpr ( micron::is_same_v<T, i128> ) {
-
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "SSE has no epi8 multiply");
-      }
-      if constexpr ( __is_16_wide<F>() ) value = _mm_mullo_epi16(value, _mm_set1_epi16(x));
-      if constexpr ( __is_32_wide<F>() ) value = __mullo_epi32_c(value, _mm_set1_epi32(x));
-
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "SSE/AVX have no epi64 multiply");
-      }
-    }
+    value = __lane_product<F>(value, static_cast<F>(__x));
     return *this;
   }
 
   constexpr inline v128
   operator*(double x) const
   {
-    v128 _d;
-    if constexpr ( micron::is_same_v<T, d128> ) {
-      _d.value = _mm_mul_pd(value, _mm_set1_pd(x));
-    }
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   constexpr inline v128
   operator*(float x) const
   {
-    v128 _d;
-    if constexpr ( micron::is_same_v<T, f128> ) {
-      _d.value = _mm_mul_ps(value, _mm_set1_ps(x));
-    }
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   constexpr inline v128
   operator*(F x) const
     requires(micron::is_same_v<T, i128>)
   {
-    v128 _d;
-    if constexpr ( micron::is_same_v<T, i128> ) {
-
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "SSE has no epi8 multiply");
-      }
-      if constexpr ( __is_16_wide<F>() ) _d.value = _mm_mullo_epi16(value, _mm_set1_epi16(x));
-      if constexpr ( __is_32_wide<F>() ) _d.value = __mullo_epi32_c(value, _mm_set1_epi32(x));
-    }
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   constexpr inline v128
   operator*(v128 x) const
   {
-    v128 _d;
-    if constexpr ( micron::is_same_v<T, f128> ) {
-      _d.value = _mm_mul_ps(value, x.value);
-    } else if constexpr ( micron::is_same_v<T, d128> ) {
-      _d.value = _mm_mul_pd(value, x.value);
-    } else if constexpr ( micron::is_same_v<T, i128> ) {
-      if constexpr ( __is_8_wide<F>() ) {
-        static_assert(!__is_8_wide<F>(), "SSE has no epi8 multiply");
-      }
-      if constexpr ( __is_16_wide<F>() ) _d.value = _mm_mullo_epi16(value, x.value);
-      if constexpr ( __is_32_wide<F>() ) _d.value = __mullo_epi32_c(value, x.value);
-      if constexpr ( __is_64_wide<F>() ) {
-        static_assert(!__is_64_wide<F>(), "SSE has no epi64 multiply");
-      }
-    }
-    return _d;
+    return __lane_product<F>(value, x.value);
   }
 
   inline void
@@ -1394,7 +1341,18 @@ public:
   alignr(const v128 &o) const
   {
     v128 _r;
-    if constexpr ( micron::is_same_v<T, i128> ) _r.value = _mm_alignr_epi8(value, o.value, IMM);
+    if constexpr ( micron::is_same_v<T, i128> ) {
+#if defined(__micron_x86_ssse3)
+      _r.value = _mm_alignr_epi8(value, o.value, IMM);
+#else
+      if constexpr ( IMM == 0 )
+        _r.value = o.value;
+      else if constexpr ( IMM > 0 && IMM < 16 )
+        _r.value = _mm_or_si128(_mm_srli_si128(o.value, IMM), _mm_slli_si128(value, 16 - IMM));
+      else if constexpr ( IMM >= 16 && IMM < 32 )
+        _r.value = _mm_srli_si128(value, IMM - 16);
+#endif
+    }
     return _r;
   }
 };

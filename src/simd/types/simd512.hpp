@@ -5,7 +5,11 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../namespace.hpp"
+#include "../../__special/initializer_list"
+#include "../bits.hpp"
+#include "../dispatch.hpp"
+#include "../load.hpp"
+#include "../types.hpp"
 
 namespace micron
 {
@@ -52,6 +56,10 @@ public:
   ~v512() = default;
 
   v512(void) { __impl_zero_init(); }
+
+  v512(T raw) noexcept : value(raw) { }
+
+  operator T() const noexcept { return value; }
 
   inline v512 &
   operator=(std::initializer_list<double> lst)
@@ -404,6 +412,13 @@ public:
       if constexpr ( micron::is_same_v<F, __v64> ) return static_cast<i64>(_mm512_cmpeq_epi64_mask(value, o.value));
     }
     return 0x0;
+  }
+
+  constexpr i64
+  operator!=(const v512 &o) const
+  {
+    constexpr unsigned lanes = sizeof(T) / sizeof(F);
+    return static_cast<i64>(~static_cast<u64>(*this == o) & (~u64(0) >> (64 - lanes)));
   }
 
   constexpr i64
@@ -995,20 +1010,14 @@ public:
   constexpr inline v512 &
   operator*=(double x)
   {
-    if constexpr ( micron::is_same_v<T, d512> ) {
-      d512 _r = _mm512_set1_pd(x);
-      value = _mm512_mul_pd(value, _r);
-    }
+    value = __lane_product<F>(value, static_cast<F>(x));
     return *this;
   }
 
   constexpr inline v512 &
   operator*=(float x)
   {
-    if constexpr ( micron::is_same_v<T, f512> ) {
-      f512 _r = _mm512_set1_ps(x);
-      value = _mm512_mul_ps(value, _r);
-    }
+    value = __lane_product<F>(value, static_cast<F>(x));
     return *this;
   }
 
@@ -1017,72 +1026,39 @@ public:
   operator*=(A x)
     requires is_int_flag_type<A>
   {
-    if constexpr ( micron::is_same_v<T, i512> ) {
-      if constexpr ( micron::is_same_v<A, __v8> ) {
-        static_assert(!micron::is_same_v<A, __v8>, "AVX-512 has no epi8 multiply");
-      }
-      if constexpr ( micron::is_same_v<A, __v16> ) {
-        i512 _r = _mm512_set1_epi16(x);
-        value = _mm512_mullo_epi16(value, _r);
-      }
-      if constexpr ( micron::is_same_v<A, __v32> ) {
-        i512 _r = _mm512_set1_epi32(x);
-        value = _mm512_mullo_epi32(value, _r);
-      }
-      if constexpr ( micron::is_same_v<A, __v64> ) {
-        // AVX-512DQ
-        i512 _r = _mm512_set1_epi64(x);
-        value = _mm512_mullo_epi64(value, _r);
-      }
-    }
+    value = __lane_product<F>(value, static_cast<F>(x));
     return *this;
   }
 
   constexpr inline v512
   operator*(double x) const
   {
-    v512 _d;
-    if constexpr ( micron::is_same_v<T, d512> ) {
-      d512 _r = _mm512_set1_pd(x);
-      _d.value = _mm512_mul_pd(value, _r);
-    }
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   constexpr inline v512
   operator*(float x) const
   {
-    v512 _d;
-    if constexpr ( micron::is_same_v<T, f512> ) {
-      f512 _r = _mm512_set1_ps(x);
-      _d.value = _mm512_mul_ps(value, _r);
-    }
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
   }
 
   constexpr inline v512
   operator*(F x)
   {
-    v512 _d;
-    if constexpr ( micron::is_same_v<T, i512> ) {
-      if constexpr ( micron::is_same_v<F, __v8> ) {
-        static_assert(!micron::is_same_v<F, __v8>, "AVX-512 has no epi8 multiply");
-      }
-      if constexpr ( micron::is_same_v<F, __v16> ) {
-        i512 _r = _mm512_set1_epi16(x);
-        _d.value = _mm512_mullo_epi16(value, _r);
-      }
-      if constexpr ( micron::is_same_v<F, __v32> ) {
-        i512 _r = _mm512_set1_epi32(x);
-        _d.value = _mm512_mullo_epi32(value, _r);
-      }
-      if constexpr ( micron::is_same_v<F, __v64> ) {
-        // AVX-512DQ
-        i512 _r = _mm512_set1_epi64(x);
-        _d.value = _mm512_mullo_epi64(value, _r);
-      }
-    }
-    return _d;
+    return __lane_product<F>(value, static_cast<F>(x));
+  }
+
+  constexpr inline v512 &
+  operator*=(const v512 &o)
+  {
+    value = __lane_product<F>(value, o.value);
+    return *this;
+  }
+
+  constexpr inline v512
+  operator*(v512 x) const
+  {
+    return __lane_product<F>(value, x.value);
   }
 
   // end divs and muls

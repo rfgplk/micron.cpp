@@ -6,6 +6,9 @@
 #pragma once
 
 #include "../simd.hpp"
+#if !defined(__micron_x86_sse4_1)
+#include "../__bits/__round_lane.hpp"
+#endif
 
 namespace micron
 {
@@ -24,7 +27,12 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes")
     inline T abs_8(T &o)
 {
   if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
+#if defined(__micron_x86_ssse3)
     return _mm_abs_epi8(o);
+#else
+    const auto sign = _mm_cmpgt_epi8(_mm_setzero_si128(), o);
+    return _mm_sub_epi8(_mm_xor_si128(o, sign), sign);
+#endif
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_abs_epi8(o);
   } else
@@ -36,7 +44,12 @@ inline T
 abs_16(T &o)
 {
   if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
+#if defined(__micron_x86_ssse3)
     return _mm_abs_epi16(o);
+#else
+    const auto sign = _mm_cmpgt_epi16(_mm_setzero_si128(), o);
+    return _mm_sub_epi16(_mm_xor_si128(o, sign), sign);
+#endif
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_abs_epi16(o);
   } else
@@ -48,7 +61,12 @@ inline T
 abs_32(T &o)
 {
   if constexpr ( micron::is_same_v<typename T::bit_width, i128> ) {
+#if defined(__micron_x86_ssse3)
     return _mm_abs_epi32(o);
+#else
+    const auto sign = _mm_cmpgt_epi32(_mm_setzero_si128(), o);
+    return _mm_sub_epi32(_mm_xor_si128(o, sign), sign);
+#endif
   } else if constexpr ( micron::is_same_v<typename T::bit_width, i256> ) {
     return _mm256_abs_epi32(o);
 #if defined(__micron_x86_avx512f)
@@ -1841,14 +1859,99 @@ mask_reduce_min_u8(M k, i256 &o)
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // rounds
 
+// ROUND takes an immediate. When bit 2 is set the direction comes
+// from MXCSR, so bits 0 and 1 are immaterial.
+#if defined(__micron_x86_sse4_1)
+template<typename Op>
+[[gnu::always_inline]] inline auto
+__round_mode(int r, Op op)
+{
+  switch ( (r & 4) ? (r & 12) : (r & 11) ) {
+  case 0: return op.template operator()<0>();
+  case 1: return op.template operator()<1>();
+  case 2: return op.template operator()<2>();
+  case 3: return op.template operator()<3>();
+  case 4: return op.template operator()<4>();
+  case 8: return op.template operator()<8>();
+  case 9: return op.template operator()<9>();
+  case 10: return op.template operator()<10>();
+  case 11: return op.template operator()<11>();
+  default: return op.template operator()<12>();
+  }
+}
+#else
+inline int
+__round_direction(int r)
+{
+  if ( !(r & 4) ) return r & 3;
+  u32 mxcsr;
+  __asm__ volatile ("stmxcsr %0" : "=m"(mxcsr));
+  return (mxcsr >> 13) & 3;
+}
+#endif
+
+template<is_simd_type B>
+inline B
+round(B &o, int rounding)
+{
+#if defined(__micron_x86_sse4_1)
+  return __round_mode(rounding, [&]<int Mode>() -> B {
+    if constexpr ( micron::is_same_v<B, f128> )
+      return _mm_round_ps(o, Mode);
+    else if constexpr ( micron::is_same_v<B, f256> )
+      return _mm256_round_ps(o, Mode);
+    else if constexpr ( micron::is_same_v<B, d128> )
+      return _mm_round_pd(o, Mode);
+    else if constexpr ( micron::is_same_v<B, d256> )
+      return _mm256_round_pd(o, Mode);
+#if defined(__micron_x86_avx512f)
+    else if constexpr ( micron::is_same_v<B, f512> )
+      return _mm512_roundscale_ps(o, Mode);
+    else if constexpr ( micron::is_same_v<B, d512> )
+      return _mm512_roundscale_pd(o, Mode);
+#endif
+    else
+      static_assert(!sizeof(B), "round requires a floating-point vector");
+  });
+#else
+  static_assert(micron::is_same_v<B, f128> || micron::is_same_v<B, d128>);
+  const int mode = __round_direction(rounding);
+  B v;
+  for ( usize i = 0; i < sizeof(B) / sizeof(o[0]); ++i ) v[i] = __bits::__round_lane(o[i], mode);
+  return v;
+#endif
+}
+
+inline f128
+round_ss(f128 a, f128 b, int r)
+{
+#if defined(__micron_x86_sse4_1)
+  return __round_mode(r, [&]<int Mode>() { return _mm_round_ss(a, b, Mode); });
+#else
+  a[0] = __bits::__round_lane(b[0], __round_direction(r));
+  return a;
+#endif
+}
+
+inline d128
+round_sd(d128 a, d128 b, int r)
+{
+#if defined(__micron_x86_sse4_1)
+  return __round_mode(r, [&]<int Mode>() { return _mm_round_sd(a, b, Mode); });
+#else
+  a[0] = __bits::__round_lane(b[0], __round_direction(r));
+  return a;
+#endif
+}
+
 template<is_simd_type B>
 inline B
 ceil(B &o)
 {
   if constexpr ( micron::is_same_v<B, f128> ) {
-    return _mm_ceil_ps(o);
+    return round(o, 2);
   } else if constexpr ( micron::is_same_v<B, d128> ) {
-    return _mm_ceil_pd(o);
+    return round(o, 2);
   } else if constexpr ( micron::is_same_v<B, f256> ) {
     return _mm256_ceil_ps(o);
   } else if constexpr ( micron::is_same_v<B, d256> ) {
@@ -1870,13 +1973,13 @@ ceil(B &o)
 inline f128
 ceil_ss(f128 a, f128 b)
 {
-  return _mm_ceil_ss(a, b);
+  return round_ss(a, b, 2);
 }
 
 inline d128
 ceil_sd(d128 a, d128 b)
 {
-  return _mm_ceil_sd(a, b);
+  return round_sd(a, b, 2);
 }
 
 // masked ceil (_mm512_mask*) + FP16
@@ -1901,9 +2004,9 @@ inline B
 floor(B &o)
 {
   if constexpr ( micron::is_same_v<B, f128> ) {
-    return _mm_floor_ps(o);
+    return round(o, 1);
   } else if constexpr ( micron::is_same_v<B, d128> ) {
-    return _mm_floor_pd(o);
+    return round(o, 1);
   } else if constexpr ( micron::is_same_v<B, f256> ) {
     return _mm256_floor_ps(o);
   } else if constexpr ( micron::is_same_v<B, d256> ) {
@@ -1925,13 +2028,13 @@ floor(B &o)
 inline f128
 floor_ss(f128 a, f128 b)
 {
-  return _mm_floor_ss(a, b);
+  return round_ss(a, b, 1);
 }
 
 inline d128
 floor_sd(d128 a, d128 b)
 {
-  return _mm_floor_sd(a, b);
+  return round_sd(a, b, 1);
 }
 
 // masked floor (_mm512_mask*) + FP16
@@ -1950,35 +2053,6 @@ mask_floor(B src, M k, B &o)
     static_assert(!sizeof(B), "mask_floor<B>: only 512-bit ps/pd/ph are supported");
 }
 #endif      // __micron_simd_svml
-
-// NB: there is no hardware _mm512_round_ps/_pd
-template<is_simd_type B>
-inline B
-round(B &o, int rounding)
-{
-  if constexpr ( micron::is_same_v<B, f128> ) {
-    return _mm_round_ps(o, rounding);
-  } else if constexpr ( micron::is_same_v<B, f256> ) {
-    return _mm256_round_ps(o, rounding);
-  } else if constexpr ( micron::is_same_v<B, d128> ) {
-    return _mm_round_pd(o, rounding);
-  } else if constexpr ( micron::is_same_v<B, d256> ) {
-    return _mm256_round_pd(o, rounding);
-  } else
-    static_assert(!sizeof(B), "round<B>: only 128-bit/256-bit ps/pd are supported (AVX-512 uses roundscale, not provided here)");
-}
-
-inline f128
-round_ss(f128 a, f128 b, int r)
-{
-  return _mm_round_ss(a, b, r);
-}
-
-inline d128
-round_sd(d128 a, d128 b, int r)
-{
-  return _mm_round_sd(a, b, r);
-}
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // everything from here to the end of the namespace is unavailable in micron's freestanding intrin layer
