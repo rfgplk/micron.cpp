@@ -105,12 +105,14 @@ inline u16
 __dirent64_validate(const void *buf, usize pos, usize nread, const __linux_kernel_dirent64 *&out) noexcept
 {
   constexpr usize hdr = __builtin_offsetof(__linux_kernel_dirent64, d_name);
-  if ( pos >= nread || pos + hdr > nread ) return 0;
+  out = nullptr;
+  if ( !buf || pos >= nread || nread - pos < hdr ) return 0;
+  if ( (reinterpret_cast<usize>(buf) + pos) % alignof(__linux_kernel_dirent64) ) return 0;
   out = micron::ptr_cast<const __linux_kernel_dirent64 *>(static_cast<const char *>(buf) + pos);
   const u16 reclen = out->d_reclen;
   if ( reclen <= hdr ) return 0;
-  if ( (reclen % alignof(__linux_kernel_dirent64)) != 0 ) return 0;
-  if ( pos + reclen > nread ) return 0;
+  if ( (reclen % 8) != 0 ) return 0;
+  if ( reclen > nread - pos ) return 0;
   const usize navail = reclen - hdr;
   const usize scan = navail < (name_max + 1) ? navail : (name_max + 1);
   for ( usize i = 0; i < scan; ++i )

@@ -189,35 +189,23 @@ closedir(fd_t &ds)
 inline __impl_dir
 readdir(const fd_t &_f)
 {
-  alignas(__linux_kernel_dirent64) static char __readdir_buf[8192];
-  static usize __readdir_bufpos = 0;
-  static usize __readdir_nread = 0;
-  static i32 __readdir_last_fd = -1;
-
-  if ( _f.fd != __readdir_last_fd ) {
-    __readdir_bufpos = 0;
-    __readdir_nread = 0;
-    __readdir_last_fd = _f.fd;
+  // A descriptor has no owner here to retain a read-ahead buffer. Request
+  // exactly one record, leaving the kernel offset at the next entry.
+  // Records are multiples of eight and the shortest occupies 24 bytes.
+  constexpr usize max_record = (__builtin_offsetof(__linux_kernel_dirent64, d_name) + name_max + 1 + 7) & ~usize(7);
+  alignas(__linux_kernel_dirent64) char buf[max_record];
+  for ( usize size = 40; size <= max_record; size += 24 ) {
+    max_t nr;
+    do {
+      nr = posix::getdents64(_f.fd, buf, static_cast<u32>(size));
+    } while ( nr == -error::interrupted );
+    if ( nr == -error::invalid_arg ) continue;
+    if ( nr <= 0 || static_cast<usize>(nr) > size ) break;
+    const __linux_kernel_dirent64 *p = nullptr;
+    if ( !__dirent64_validate(buf, 0, static_cast<usize>(nr), p) ) break;
+    return { p->d_name, p->d_type, p->d_ino };
   }
-
-  if ( __readdir_bufpos >= __readdir_nread ) {
-    max_t __nr = posix::getdents64(_f.fd, &__readdir_buf, sizeof(__readdir_buf));
-    __readdir_bufpos = 0;
-    if ( __nr <= 0 ) {
-      __readdir_nread = 0;
-      return __impl_dir{ "", dt_end, 0 };
-    }
-    __readdir_nread = static_cast<usize>(__nr);
-  }
-
-  const __linux_kernel_dirent64 *p = nullptr;
-  const u16 reclen = __dirent64_validate(__readdir_buf, __readdir_bufpos, __readdir_nread, p);
-  if ( reclen == 0 ) {      // malformed/hostile record: stop iterating
-    __readdir_bufpos = __readdir_nread;
-    return __impl_dir{ "", dt_end, 0 };
-  }
-  __readdir_bufpos += reclen;
-  return { p->d_name, p->d_type, p->d_ino };
+  return { "", dt_end, 0 };
 }
 
 struct readdir_ctx {
@@ -229,8 +217,12 @@ struct readdir_ctx {
 inline __impl_dir
 readdir_r(const fd_t &_f, readdir_ctx &ctx)
 {
+  if ( ctx.nread > sizeof(ctx.buf) ) return { "", dt_end, 0 };
   if ( ctx.bufpos >= ctx.nread ) {
-    max_t __nr = posix::getdents64(_f.fd, ctx.buf, sizeof(ctx.buf));
+    max_t __nr;
+    do {
+      __nr = posix::getdents64(_f.fd, ctx.buf, sizeof(ctx.buf));
+    } while ( __nr == -error::interrupted );
     ctx.bufpos = 0;
     if ( __nr <= 0 ) {
       ctx.nread = 0;
@@ -265,12 +257,15 @@ mkdir_at(fd_t dirfd, const char *name, u32 mode = mode_dir)
 inline i32
 mkdir_p(const char *path, u32 mode = mode_dir)
 {
+  if ( !path ) return -error::bad_address;
+  if ( !*path ) return -error::no_entry;
   char buf[path_max];
   usize i = 0;
-  while ( path[i] && i < path_max - 1 ) {
+  while ( i < path_max - 1 && path[i] ) {
     buf[i] = path[i];
     ++i;
   }
+  if ( path[i] ) return -error::name_too_long;
   buf[i] = '\0';
 
   for ( usize j = 1; j <= i; ++j ) {
@@ -278,8 +273,13 @@ mkdir_p(const char *path, u32 mode = mode_dir)
       char saved = buf[j];
       buf[j] = '\0';
       i32 r = posix::mkdir(buf, mode);
-      // eexist, not loading in errno
-      if ( r < 0 && static_cast<u32>(-r) != 17u ) return r;
+      if ( r == -error::file_exists ) {
+        stat_t st{};
+        if ( i32 err = posix::stat(buf, st) ) return err;
+        if ( !__impl::stat_is_dir(st) ) return j == i ? r : -error::not_a_dir;
+      } else if ( r < 0 ) {
+        return r;
+      }
       buf[j] = saved;
     }
   }
@@ -290,7 +290,7 @@ inline i32
 remove(const char *path)
 {
   i32 r = posix::unlink(path);
-  if ( r < 0 ) r = (posix::rmdir(path));
+  if ( r == -error::is_a_dir ) r = posix::rmdir(path);
   return r;
 }
 
@@ -324,7 +324,7 @@ inline max_t
 write_all(fd_t fd, const T *buf, usize len)
 {
   usize written = 0;
-  const byte *p = static_cast<const byte *>(buf);
+  const byte *p = reinterpret_cast<const byte *>(buf);
   while ( written < len ) {
     max_t r = posix::write(fd.fd, p + written, len - written);
     if ( r < 0 ) {
@@ -342,7 +342,7 @@ inline max_t
 read_all(fd_t fd, T *buf, usize len)
 {
   usize got = 0;
-  byte *p = static_cast<byte *>(buf);
+  byte *p = reinterpret_cast<byte *>(buf);
   while ( got < len ) {
     max_t r = posix::read(fd.fd, p + got, len - got);
     if ( r < 0 ) {
@@ -416,26 +416,29 @@ copy_fd(fd_t out_fd, fd_t in_fd, usize count)
 inline i32
 copy_file(const char *src, const char *dst, u32 mode = mode_file)
 {
-  fd_t in = open_read(src);
-  if ( !in ) return in.fd;
+  auto_fd in{ open_flags(src, o_rdonly | o_cloexec | o_largefile) };
+  if ( !in ) return in.raw();
+  stat_t from{}, to{};
+  if ( i32 err = posix::fstat(in.fd, from) ) return err;
+  if ( __impl::stat_is_dir(from) ) return -error::is_a_dir;
+  if ( from.st_size < 0 ) return -error::overflow;
 
-  fd_t out = open_write(dst, mode);
-  if ( !out ) {
-    close_fd(in);
-    return out.fd;
+  // Check open file identities before truncating a possible hard link.
+  auto_fd out{ open_flags(dst, o_wronly | o_create | o_cloexec | o_largefile, mode) };
+  if ( !out ) return out.raw();
+  if ( i32 err = posix::fstat(out.fd, to) ) return err;
+  if ( is_same_file(from, to) ) return -error::invalid_arg;
+  if ( __impl::stat_is_reg(to) ) {
+    if ( i32 err = clear_file(out.fd) ) return err;
   }
-
-  posix::off64_t sz = file_size(in);
-  i32 r = 0;
-  if ( sz < 0 ) {
-    r = static_cast<i32>(sz);
-  } else if ( sz > 0 ) {
-    max_t sent = copy_fd(out, in, static_cast<usize>(sz));
-    r = (sent < 0) ? static_cast<i32>(sent) : 0;
+  for ( posix::off64_t left = from.st_size; left > 0; ) {
+    const usize chunk = left > 0x7ffff000 ? 0x7ffff000 : static_cast<usize>(left);
+    const max_t sent = copy_fd(out.fd, in.fd, chunk);
+    if ( sent < 0 ) return static_cast<i32>(sent);
+    if ( static_cast<usize>(sent) != chunk ) return -error::io_error;
+    left -= sent;
   }
-  close_fd(in);
-  close_fd(out);
-  return r;
+  return close_fd(out.fd);
 }
 
 struct dir_handle {
