@@ -5,7 +5,12 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../bits/__arch.hpp"
+#include "../memory/allocation/__internal.hpp"
+#include "../memory/placement_new.hpp"
+#if !defined(__micron_arch_wasm_any)
 #include "../vector/reserved_vector.hpp"
+#endif
 #include "rational.hpp"
 
 namespace micron::math::symbolic
@@ -89,6 +94,108 @@ struct node {
 namespace __impl
 {
 
+// A rewrite knows its exact scratch size. One allocation avoids mapping
+// and committing pages for every intermediate polynomial. On wasm the same
+// fixed allocation preserves the lifetime of views into the arena.
+template<class T> class buffer
+{
+  T *__data = nullptr;
+  usize __size = 0, __limit = 0;
+
+  void
+  release() noexcept
+  {
+    if ( !__data ) return;
+    if constexpr ( !micron::is_trivially_destructible_v<T> )
+      while ( __size ) __data[--__size].~T();
+    micron::__free(__data);
+  }
+
+public:
+  buffer() = default;
+  buffer(const buffer &) = delete;
+  buffer &operator=(const buffer &) = delete;
+
+  buffer(buffer &&other) noexcept { *this = micron::move(other); }
+
+  buffer &
+  operator=(buffer &&other) noexcept
+  {
+    if ( this == &other ) return *this;
+    release();
+    __data = other.__data;
+    __size = other.__size;
+    __limit = other.__limit;
+    other.__data = nullptr;
+    other.__size = other.__limit = 0;
+    return *this;
+  }
+
+  ~buffer() { release(); }
+
+  bool
+  initialize(usize limit) noexcept
+  {
+    static_assert(alignof(T) <= micron::__native_alignment);
+    if ( __data ) return limit == __limit;
+    if ( !limit || limit > ~usize{ 0 } / sizeof(T) ) return false;
+    __data = reinterpret_cast<T *>(micron::__alloc(limit * sizeof(T)));
+    if ( !__data ) return false;
+    __limit = limit;
+    return true;
+  }
+
+  bool
+  try_resize(usize count) noexcept
+  {
+    if ( count > __limit ) return false;
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+    const usize old = __size;
+    try {
+#endif
+      for ( ; __size < count; ++__size ) new (__data + __size) T{};
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+    } catch ( ... ) {
+      while ( __size > old ) __data[--__size].~T();
+      return false;
+    }
+#endif
+    if constexpr ( !micron::is_trivially_destructible_v<T> )
+      while ( __size > count ) __data[--__size].~T();
+    __size = count;
+    return true;
+  }
+
+  bool
+  try_copy(const buffer &other)
+  {
+    if ( !try_resize(other.size()) ) return false;
+#if defined(__micron_eh)
+    try {
+#endif
+      for ( usize i = 0; i < __size; ++i ) __data[i] = other[i];
+#if defined(__micron_eh)
+    } catch ( ... ) {
+      return false;
+    }
+#endif
+    return true;
+  }
+
+  usize size() const noexcept { return __size; }
+  usize max_size() const noexcept { return __limit; }
+  T *data() noexcept { return __data; }
+  const T *data() const noexcept { return __data; }
+  T &operator[](usize i) noexcept { return __data[i]; }
+  const T &operator[](usize i) const noexcept { return __data[i]; }
+};
+
+#if defined(__micron_arch_wasm_any)
+template<class T> using arena_storage = buffer<T>;
+#else
+template<class T> using arena_storage = micron::reserved_vector<T>;
+#endif
+
 constexpr assumptions
 closure(assumptions value) noexcept
 {
@@ -141,16 +248,16 @@ class arena
 
   limits __limits{};
   error __state = error::none;
-  micron::reserved_vector<node> __nodes;
-  micron::reserved_vector<rational> __constants;
-  micron::reserved_vector<symbol_record> __symbols;
-  micron::reserved_vector<char> __text;
-  micron::reserved_vector<node_id> __table;
+  __impl::arena_storage<node> __nodes;
+  __impl::arena_storage<rational> __constants;
+  __impl::arena_storage<symbol_record> __symbols;
+  __impl::arena_storage<char> __text;
+  __impl::arena_storage<node_id> __table;
 
   struct context {
     u64 remaining;
-    micron::reserved_vector<node_id> memo;
-    micron::reserved_vector<i8> dependent;
+    __impl::buffer<node_id> memo;
+    __impl::buffer<i8> dependent;
     error failure = error::none;
 
     context(usize count, u64 budget) : remaining(budget)
@@ -180,7 +287,7 @@ class arena
   };
 
   struct polynomial {
-    micron::reserved_vector<rational> terms;
+    __impl::buffer<rational> terms;
     bool recognized = true;
     error failure = error::none;
   };
@@ -188,7 +295,7 @@ class arena
   struct __text_buffer {
     char *bytes;
     usize capacity;
-    micron::reserved_vector<char> *overflow = nullptr;
+    __impl::arena_storage<char> *overflow = nullptr;
     usize maximum = 0;
 
     bool
@@ -365,7 +472,7 @@ class arena
   result
   intern(node value)
   {
-    if ( __state != error::none ) return fail(__state);
+    if ( status() != error::none ) return fail(status());
     if ( value.depth > __limits.max_depth ) return fail(error::depth_limit);
     const usize mask = __table.size() - 1;
     usize slot = hash(value) & mask;
@@ -428,6 +535,11 @@ class arena
       output = integer(expression == variable ? 1 : 0);
     } else if ( source.type == kind::integral && source.right == variable ) {
       output = { source.left };
+    } else if ( source.type == kind::log && __nodes[source.left].type == kind::abs
+                && has(__nodes[__nodes[source.left].left].proven, assumptions::real) ) {
+      const auto argument = __nodes[source.left].left;
+      const auto numerator = derivative_of(argument, variable, work);
+      output = numerator ? divide(numerator.id, argument) : numerator;
     } else if ( source.type == kind::derivative || source.type == kind::integral ) {
       output = binary(kind::derivative, expression, variable);
     } else {
@@ -515,7 +627,7 @@ class arena
     polynomial output;
     if ( count > static_cast<usize>(__limits.max_polynomial_degree) + 1 )
       output.failure = error::polynomial_limit;
-    else if ( !output.terms.initialize(static_cast<usize>(__limits.max_polynomial_degree) + 1) || !output.terms.try_resize(count) )
+    else if ( !output.terms.initialize(count) || !output.terms.try_resize(count) )
       output.failure = error::allocation;
     return output;
   }
@@ -531,10 +643,15 @@ class arena
           out.failure = work.failure;
           return out;
         }
-        const auto product = rational_multiply(a.terms[i], b.terms[j], __limits.rational);
+        if ( a.terms[i].is_zero() || b.terms[j].is_zero() ) continue;
+        auto product = rational_multiply(a.terms[i], b.terms[j], __limits.rational);
         if ( !product ) {
           out.failure = __impl::convert(product.error);
           return out;
+        }
+        if ( out.terms[i + j].is_zero() ) {
+          out.terms[i + j] = micron::move(product.value);
+          continue;
         }
         auto sum = rational_add(out.terms[i + j], product.value, __limits.rational);
         if ( !sum ) {
@@ -642,6 +759,211 @@ class arena
     return out;
   }
 
+  // Integrate P(x) f(ax + b) by parts. The polynomial for the next
+  // iteration is the negative derivative of the last scaled polynomial.
+  result
+  integrate_product(polynomial &p, node_id variable, node_id argument, kind phase, const rational &slope, context &work)
+  {
+    auto sum = integer(0);
+    if ( !sum ) return sum;
+    for ( usize count = p.terms.size(); count; --count ) {
+      const bool negative = phase == kind::sin;
+      if ( phase != kind::exp ) phase = negative ? kind::cos : kind::sin;
+      const auto wave = function(phase, argument);
+      if ( !wave ) return wave;
+      auto coefficient_sum = integer(0);
+      if ( !coefficient_sum ) return coefficient_sum;
+      for ( usize i = 0; i < count; ++i ) {
+        if ( !work.step() ) return fail(work.failure);
+        if ( p.terms[i].is_zero() ) {
+          if ( i ) p.terms[i - 1] = rational{};
+          continue;
+        }
+        auto scaled = rational_divide(p.terms[i], slope, __limits.rational);
+        if ( !scaled ) return fail(__impl::convert(scaled.error));
+        if ( negative ) scaled = rational_negate(scaled.value, __limits.rational);
+        if ( !scaled ) return fail(__impl::convert(scaled.error));
+        auto term = constant(scaled.value);
+        if ( !term ) return term;
+        if ( i ) {
+          const auto monomial = power(variable, static_cast<i64>(i));
+          if ( !monomial ) return monomial;
+          term = multiply(term.id, monomial.id);
+          if ( !term ) return term;
+          const auto factor = make_rational(-static_cast<i64>(i), 1, __limits.rational);
+          if ( !factor ) return fail(__impl::convert(factor.error));
+          auto next = rational_multiply(scaled.value, factor.value, __limits.rational);
+          if ( !next ) return fail(__impl::convert(next.error));
+          p.terms[i - 1] = micron::move(next.value);
+        }
+        coefficient_sum = add(coefficient_sum.id, term.id);
+        if ( !coefficient_sum ) return coefficient_sum;
+      }
+      const auto term = multiply(coefficient_sum.id, wave.id);
+      if ( !term ) return term;
+      sum = add(sum.id, term.id);
+      if ( !sum ) return sum;
+    }
+    return sum;
+  }
+
+  result
+  elementary_primitive(node_id expression, node_id variable, context &work)
+  {
+    const auto source = __nodes[expression];
+    const auto unknown = [&] { return binary(kind::integral, expression, variable); };
+    if ( source.type == kind::add ) {
+      const auto a = primitive_of(source.left, variable, work);
+      if ( !a ) return a;
+      const auto b = primitive_of(source.right, variable, work);
+      return b ? add(a.id, b.id) : b;
+    }
+    const auto cyclic = [](kind type) { return type == kind::sin || type == kind::cos || type == kind::exp; };
+    auto outer = source;
+    node_id factor = invalid_node;
+    if ( source.type == kind::multiply || source.type == kind::divide ) {
+      const bool left = depends(source.left, variable, work);
+      const bool right = depends(source.right, variable, work);
+      if ( work.failure != error::none ) return fail(work.failure);
+      if ( !right || (!left && source.type == kind::multiply) ) {
+        const auto changing = primitive_of(right ? source.right : source.left, variable, work);
+        if ( !changing ) return changing;
+        if ( source.type == kind::divide ) return divide(changing.id, source.right);
+        return multiply(changing.id, right ? source.left : source.right);
+      }
+      if ( source.type == kind::divide ) {
+        if ( left ) return unknown();
+        factor = source.left;
+        outer.type = kind::power;
+        outer.exponent = -1;
+        outer.left = source.right;
+      } else {
+        const bool first = cyclic(__nodes[source.left].type);
+        outer = __nodes[first ? source.left : source.right];
+        if ( !cyclic(outer.type) ) return unknown();
+        factor = first ? source.right : source.left;
+      }
+    }
+    if ( !cyclic(outer.type) && outer.type != kind::log && outer.type != kind::sqrt && outer.type != kind::abs
+         && !(outer.type == kind::power && outer.exponent < 0) )
+      return unknown();
+    const auto argument = outer.left;
+    const auto line = polynomial_of(argument, variable, work);
+    if ( line.failure != error::none ) return fail(line.failure);
+    if ( !line.recognized || line.terms.size() != 2 || line.terms[1].is_zero() ) return unknown();
+    if ( cyclic(outer.type) && factor != invalid_node ) {
+      auto coefficients = polynomial_of(factor, variable, work);
+      if ( coefficients.failure != error::none ) return fail(coefficients.failure);
+      if ( !coefficients.recognized ) return unknown();
+      return integrate_product(coefficients, variable, argument, outer.type, line.terms[1], work);
+    }
+
+    // Work on the domain of the original expression. Only introduce |u|
+    // into the reciprocal rule if the argument is known to be real.
+    result primitive{ expression };
+    if ( outer.type == kind::sin ) {
+      const auto cosine = function(kind::cos, argument);
+      if ( !cosine ) return cosine;
+      primitive = negate(cosine.id);
+    } else if ( outer.type == kind::cos ) {
+      primitive = function(kind::sin, argument);
+    } else if ( outer.type == kind::power && outer.exponent == -1 ) {
+      if ( !has(__nodes[argument].proven, assumptions::real) ) return unknown();
+      const auto magnitude = function(kind::abs, argument);
+      if ( !magnitude ) return magnitude;
+      primitive = function(kind::log, magnitude.id);
+      if ( primitive && factor != invalid_node ) primitive = multiply(factor, primitive.id);
+    } else if ( outer.type == kind::power ) {
+      const auto raised = power(argument, outer.exponent + 1);
+      if ( !raised ) return raised;
+      const auto scale = rational_node(make_rational(1, outer.exponent + 1, __limits.rational));
+      if ( !scale ) return scale;
+      primitive = multiply(scale.id, raised.id);
+    } else if ( outer.type != kind::exp ) {
+      if ( outer.type == kind::abs && !has(__nodes[argument].proven, assumptions::real) ) return unknown();
+      const auto product = multiply(argument, expression);
+      if ( !product ) return product;
+      if ( outer.type == kind::log ) {
+        primitive = subtract(product.id, argument);
+      } else {
+        const auto scale = rational_node(outer.type == kind::abs ? make_rational(1, 2, __limits.rational)
+                                                                : make_rational(2, 3, __limits.rational));
+        if ( !scale ) return scale;
+        primitive = multiply(scale.id, product.id);
+      }
+    }
+    if ( !primitive ) return primitive;
+    const auto slope = constant(line.terms[1]);
+    return slope ? divide(primitive.id, slope.id) : slope;
+  }
+
+  result
+  primitive_of(node_id expression, node_id variable, context &work)
+  {
+    if ( work.memo[expression] != invalid_node ) return { work.memo[expression] };
+    if ( !work.step() ) return fail(work.failure);
+    const bool changing = depends(expression, variable, work);
+    if ( work.failure != error::none ) return fail(work.failure);
+    result value;
+    if ( changing ) {
+      const auto coefficients = polynomial_of(expression, variable, work);
+      if ( coefficients.failure != error::none ) return fail(coefficients.failure);
+      value = coefficients.recognized ? integrate_polynomial(coefficients, variable, work) : elementary_primitive(expression, variable, work);
+    } else
+      value = multiply(expression, variable);
+    if ( value ) work.memo[expression] = value.id;
+    return value;
+  }
+
+  result
+  integrate_polynomial(const polynomial &coefficients, node_id variable, context &work)
+  {
+    result sum = integer(0);
+    for ( usize i = 0; i < coefficients.terms.size(); ++i ) {
+      if ( coefficients.terms[i].is_zero() ) continue;
+      if ( !work.step() ) return fail(work.failure);
+      const auto denominator = make_rational(static_cast<i64>(i + 1), 1, __limits.rational);
+      if ( !denominator ) return fail(__impl::convert(denominator.error));
+      const auto q = rational_divide(coefficients.terms[i], denominator.value, __limits.rational);
+      if ( !q ) return fail(__impl::convert(q.error));
+      const auto factor = constant(q.value), term_power = power(variable, static_cast<i64>(i + 1));
+      if ( !factor ) return factor;
+      if ( !term_power ) return term_power;
+      const auto term = multiply(factor.id, term_power.id);
+      if ( !term ) return term;
+      if ( !sum ) return sum;
+      sum = add(sum.id, term.id);
+    }
+    return sum;
+  }
+
+  // Before cancelling a common zero, prove that both operands are analytic
+  // on a neighborhood of the point. A zero of sqrt or a cusp of abs must not
+  // be treated as a removable singularity by repeated differentiation.
+  error
+  analytic_at(node_id expression, node_id variable, node_id center, context &work)
+  {
+    if ( work.dependent[expression] == 1 ) return error::none;
+    if ( !work.step() ) return work.failure;
+    const auto source = __nodes[expression];
+    if ( source.type == kind::derivative || source.type == kind::integral || source.type == kind::abs
+         || (source.type == kind::symbol && expression != variable) )
+      return error::domain;
+    if ( source.left != invalid_node )
+      if ( const auto code = analytic_at(source.left, variable, center, work); code != error::none ) return code;
+    if ( source.right != invalid_node )
+      if ( const auto code = analytic_at(source.right, variable, center, work); code != error::none ) return code;
+    const bool positive = source.type == kind::sqrt || source.type == kind::log;
+    if ( positive || source.type == kind::divide || (source.type == kind::power && source.exponent <= 0) ) {
+      const auto input = source.type == kind::divide ? source.right : source.left;
+      const auto point = substitute_in(input, variable, center, work);
+      if ( !point ) return point.code;
+      if ( !has(__nodes[point.id].proven, positive ? assumptions::positive : assumptions::nonzero) ) return error::domain;
+    }
+    work.dependent[expression] = 1;
+    return error::none;
+  }
+
   result
   substitute_in(node_id expression, node_id variable, node_id replacement, context &work)
   {
@@ -709,7 +1031,7 @@ public:
   error
   status() const noexcept
   {
-    return __state;
+    return __state == error::none && !__table.size() ? error::invalid_limits : __state;
   }
 
   usize
@@ -733,7 +1055,7 @@ public:
   error
   clone_to(arena &destination) const
   {
-    if ( __state != error::none ) return __state;
+    if ( status() != error::none ) return status();
     if ( this == &destination ) return error::none;
     arena copied(__limits);
     if ( copied.status() != error::none ) return copied.status();
@@ -751,7 +1073,7 @@ public:
     if ( !get(expression) ) return error::invalid_node;
     if ( __limits.rational.max_limbs > (~usize{ 0 } - 80) / mpn::limb_bits ) return error::limb_limit;
     char local[256];
-    micron::reserved_vector<char> overflow;
+    __impl::arena_storage<char> overflow;
     __text_buffer scratch{ local, sizeof(local), &overflow, __limits.rational.max_limbs * mpn::limb_bits + 80 };
     u64 remaining = __limits.max_rewrites;
     return write_node(expression, sink, scratch, remaining);
@@ -789,7 +1111,7 @@ public:
   result
   constant(const rational &value)
   {
-    if ( __state != error::none ) return fail(__state);
+    if ( status() != error::none ) return fail(status());
     if ( !micron::math::__impl::fits(value, __limits.rational) ) return fail(error::limb_limit);
     const usize mask = __table.size() - 1;
     usize slot = rational_hash(value) & mask;
@@ -819,7 +1141,7 @@ public:
   result
   symbol(text_view name, assumptions properties = assumptions::none)
   {
-    if ( __state != error::none ) return fail(__state);
+    if ( status() != error::none ) return fail(status());
     if ( !name.data || !name.size || static_cast<u8>(properties) > 15 ) return fail(error::invalid_symbol);
     if ( name.size > __limits.max_text_bytes ) return fail(error::text_limit);
     properties = __impl::closure(properties);
@@ -1012,28 +1334,129 @@ public:
     if ( __nodes[variable].type != kind::symbol ) return fail(error::invalid_variable);
     context work(__nodes.size(), __limits.max_rewrites);
     if ( work.failure != error::none ) return fail(work.failure);
-    if ( !depends(expression, variable, work) ) return multiply(expression, variable);
-    if ( work.failure != error::none ) return fail(work.failure);
-    const auto coefficients = polynomial_of(expression, variable, work);
-    if ( coefficients.failure != error::none ) return fail(coefficients.failure);
-    if ( !coefficients.recognized ) return binary(kind::integral, expression, variable);
-    result sum = integer(0);
-    for ( usize i = 0; i < coefficients.terms.size(); ++i ) {
-      if ( coefficients.terms[i].is_zero() ) continue;
-      if ( !work.step() ) return fail(work.failure);
-      const auto denominator = make_rational(static_cast<i64>(i + 1), 1, __limits.rational);
-      if ( !denominator ) return fail(__impl::convert(denominator.error));
-      const auto q = rational_divide(coefficients.terms[i], denominator.value, __limits.rational);
-      if ( !q ) return fail(__impl::convert(q.error));
-      const auto factor = constant(q.value), term_power = power(variable, static_cast<i64>(i + 1));
-      if ( !factor ) return factor;
-      if ( !term_power ) return term_power;
-      const auto term = multiply(factor.id, term_power.id);
-      if ( !term ) return term;
-      if ( !sum ) return sum;
-      sum = add(sum.id, term.id);
+    return primitive_of(expression, variable, work);
+  }
+
+  // Two-sided finite limit at an exact rational point. A quotient of
+  // analytic functions can have a removable singularity only if its
+  // numerator vanishes to at least the denominator's order.
+  result
+  limit(node_id expression, node_id variable, node_id center)
+  {
+    if ( !get(expression) || !get(variable) || !get(center) ) return fail(error::invalid_node);
+    if ( __nodes[variable].type != kind::symbol ) return fail(error::invalid_variable);
+    if ( !coefficient(center) ) return fail(error::domain);
+    if ( !has(__nodes[center].proven, __nodes[variable].proven) ) return fail(error::assumption_conflict);
+    const auto root = __nodes[expression];
+    node_id top = root.type == kind::divide ? root.left : expression;
+    node_id bottom = root.type == kind::divide ? root.right : invalid_node;
+    u64 remaining = __limits.max_rewrites;
+    for ( u32 order = 0;; ++order ) {
+      context work(__nodes.size(), remaining);
+      if ( work.failure != error::none ) return fail(work.failure);
+      if ( !order ) {
+        if ( const auto code = analytic_at(top, variable, center, work); code != error::none ) return fail(code);
+        if ( bottom != invalid_node )
+          if ( const auto code = analytic_at(bottom, variable, center, work); code != error::none ) return fail(code);
+      }
+      const auto a = substitute_in(top, variable, center, work);
+      if ( !a || bottom == invalid_node ) return a;
+      const auto b = substitute_in(bottom, variable, center, work);
+      if ( !b ) return b;
+      if ( has(__nodes[b.id].proven, assumptions::nonzero) ) return divide(a.id, b.id);
+      if ( !literal(a.id, 0) || !literal(b.id, 0) || literal(bottom, 0) ) return fail(error::domain);
+      if ( order >= __limits.max_polynomial_degree ) return fail(error::polynomial_limit);
+      context next(__nodes.size(), work.remaining);
+      if ( next.failure != error::none ) return fail(next.failure);
+      const auto da = derivative_of(top, variable, next);
+      if ( !da ) return da;
+      const auto db = derivative_of(bottom, variable, next);
+      if ( !db ) return db;
+      top = da.id;
+      bottom = db.id;
+      remaining = next.remaining;
     }
-    return sum;
+  }
+
+  // A finite rational-function limit at infinity is identical in both
+  // directions. Ignore cancelled leading coefficients before comparing degree.
+  result
+  limit_at_infinity(node_id expression, node_id variable)
+  {
+    if ( !get(expression) || !get(variable) ) return fail(error::invalid_node);
+    if ( __nodes[variable].type != kind::symbol ) return fail(error::invalid_variable);
+    context work(__nodes.size(), __limits.max_rewrites);
+    if ( work.failure != error::none ) return fail(work.failure);
+    const auto root = __nodes[expression];
+    const auto leading = [](const polynomial &p) {
+      auto size = p.terms.size();
+      while ( size && p.terms[size - 1].is_zero() ) --size;
+      return size;
+    };
+    const auto numerator = polynomial_of(root.type == kind::divide ? root.left : expression, variable, work);
+    if ( numerator.failure != error::none ) return fail(numerator.failure);
+    if ( !numerator.recognized ) return fail(error::domain);
+    const auto n = leading(numerator);
+    if ( root.type != kind::divide ) {
+      if ( n > 1 ) return fail(error::domain);
+      return n ? constant(numerator.terms[0]) : integer(0);
+    }
+    const auto denominator = polynomial_of(root.right, variable, work);
+    if ( denominator.failure != error::none ) return fail(denominator.failure);
+    if ( !denominator.recognized ) return fail(error::domain);
+    const auto d = leading(denominator);
+    if ( !d || n > d ) return fail(error::domain);
+    if ( n < d ) return integer(0);
+    return rational_node(rational_divide(numerator.terms[n - 1], denominator.terms[d - 1], __limits.rational));
+  }
+
+  // Exact Taylor polynomial about a rational point. Use a single rewrite
+  // allowance across all derivatives and evaluations, with separate memo
+  // tables for each transformation of the growing expression DAG.
+  result
+  taylor(node_id expression, node_id variable, node_id center, u32 degree)
+  {
+    if ( !get(expression) || !get(variable) || !get(center) ) return fail(error::invalid_node);
+    if ( __nodes[variable].type != kind::symbol ) return fail(error::invalid_variable);
+    if ( !coefficient(center) ) return fail(error::domain);
+    if ( !has(__nodes[center].proven, __nodes[variable].proven) ) return fail(error::assumption_conflict);
+    if ( degree > __limits.max_polynomial_degree ) return fail(error::polynomial_limit);
+    u64 remaining = __limits.max_rewrites;
+    result sum{}, offset{}, factorial{};
+    for ( u32 i = 0;; ++i ) {
+      context work(__nodes.size(), remaining);
+      if ( !work.step() ) return fail(work.failure);
+      const auto value = substitute_in(expression, variable, center, work);
+      if ( !value ) return value;
+      if ( !i )
+        sum = value;
+      else {
+        const auto factor = integer(i);
+        if ( !factor ) return factor;
+        factorial = i == 1 ? factor : multiply(factorial.id, factor.id);
+        if ( !factorial ) return factorial;
+        if ( !literal(value.id, 0) ) {
+          if ( offset.id == invalid_node ) offset = subtract(variable, center);
+          if ( !offset ) return offset;
+          const auto coefficient = divide(value.id, factorial.id);
+          if ( !coefficient ) return coefficient;
+          const auto monomial = power(offset.id, i);
+          if ( !monomial ) return monomial;
+          const auto term = multiply(coefficient.id, monomial.id);
+          if ( !term ) return term;
+          sum = add(sum.id, term.id);
+          if ( !sum ) return sum;
+        }
+      }
+      if ( i == degree ) return sum;
+      context next(__nodes.size(), work.remaining);
+      if ( next.failure != error::none ) return fail(next.failure);
+      const auto derivative = derivative_of(expression, variable, next);
+      if ( !derivative ) return derivative;
+      if ( literal(derivative.id, 0) ) return sum;
+      expression = derivative.id;
+      remaining = next.remaining;
+    }
   }
 
   result
