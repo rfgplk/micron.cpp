@@ -9,17 +9,17 @@
 
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
-#include "../src/io/echo.hpp"
-#include "../src/io/pecho.hpp"
+#include "../../src/io/echo.hpp"
+#include "../../src/io/pecho.hpp"
 
-#include "../src/memory/pointers/unique.hpp"
-#include "../src/std.hpp"
-#include "../src/string/strings.hpp"
-#include "../src/sync/future.hpp"
-#include "../src/sync/promises.hpp"
-#include "../src/tasks/coroutine/routine.hpp"
-#include "../src/thread/threads.hpp"
-#include "../src/vector/vector.hpp"
+#include "../../src/memory/pointers/unique.hpp"
+#include "../../src/std.hpp"
+#include "../../src/string/strings.hpp"
+#include "../../src/sync/future.hpp"
+#include "../../src/sync/promises.hpp"
+#include "../../src/tasks/coroutine/routine.hpp"
+#include "../../src/thread/threads.hpp"
+#include "../../src/vector/vector.hpp"
 
 namespace mc = micron;
 using namespace micron;

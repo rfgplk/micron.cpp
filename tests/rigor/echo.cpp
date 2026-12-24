@@ -4,15 +4,15 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../src/io/echo.hpp"
-#include "../src/io/console.hpp"
-#include "../src/io/file.hpp"
-#include "../src/io/pipe.hpp"
-#include "../src/list.hpp"
-#include "../src/maps/heap_swiss.hpp"
-#include "../src/std.hpp"
-#include "../src/string/strings.hpp"
-#include "../src/vector/vector.hpp"
+#include "../../src/io/echo.hpp"
+#include "../../src/io/console.hpp"
+#include "../../src/io/file.hpp"
+#include "../../src/io/pipe.hpp"
+#include "../../src/list.hpp"
+#include "../../src/maps/heap_swiss.hpp"
+#include "../../src/std.hpp"
+#include "../../src/string/strings.hpp"
+#include "../../src/vector/vector.hpp"
 
 namespace mc = micron;
 using namespace micron;
@@ -171,7 +171,7 @@ main(void)
 
   if ( fails == 0 ) {
     posix::write(1, "ALL PASS\n", 9);
-    return 0;
+    return 1;
   }
-  return fails;
+  return 6;
 }

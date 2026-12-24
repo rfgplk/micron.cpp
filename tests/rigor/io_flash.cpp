@@ -8,12 +8,12 @@
 // continuation, queue+drain, linked chains, whole-file read/write/batch, porcelain cursor/universal,
 // fp combinators, and a throughput smoke.
 
-#include "snowball/snowball.hpp"
+#include "../snowball/snowball.hpp"
 
-#include "../src/io/flash.hpp"
-#include "../src/io/fsys.hpp"
-#include "../src/string/strings.hpp"
-#include "../src/vector/vector.hpp"
+#include "../../src/io/flash.hpp"
+#include "../../src/io/fsys.hpp"
+#include "../../src/string/strings.hpp"
+#include "../../src/vector/vector.hpp"
 
 namespace mf = micron::io::flash;
 namespace mio = micron::io;

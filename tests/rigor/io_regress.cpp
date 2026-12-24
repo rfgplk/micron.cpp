@@ -4,19 +4,19 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "snowball/snowball.hpp"
+#include "../snowball/snowball.hpp"
 
-#include "../src/io/__serial_core.hpp"
-#include "../src/io/cached_file.hpp"
-#include "../src/io/file.hpp"
-#include "../src/io/filesystem.hpp"
-#include "../src/io/fp.hpp"
-#include "../src/io/ftw.hpp"
-#include "../src/io/realpath.hpp"
-#include "../src/maps/heap_swiss.hpp"
-#include "../src/string/strings.hpp"
-#include "../src/vector/circle_vector.hpp"
-#include "../src/vector/vector.hpp"
+#include "../../src/io/__serial_core.hpp"
+#include "../../src/io/cached_file.hpp"
+#include "../../src/io/file.hpp"
+#include "../../src/io/filesystem.hpp"
+#include "../../src/io/fp.hpp"
+#include "../../src/io/ftw.hpp"
+#include "../../src/io/realpath.hpp"
+#include "../../src/maps/heap_swiss.hpp"
+#include "../../src/string/strings.hpp"
+#include "../../src/vector/circle_vector.hpp"
+#include "../../src/vector/vector.hpp"
 
 namespace mio = micron::io;
 namespace si = micron::io::serialize::__impl;

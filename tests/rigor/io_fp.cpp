@@ -9,17 +9,17 @@
 // functions (with_file/modify/read_lines/_c set), combinator interop, and the
 // functional members on cached_file/dir/ftw/binary/stream/pipes
 
-#include "snowball/snowball.hpp"
+#include "../snowball/snowball.hpp"
 
-#include "../src/function.hpp"
-#include "../src/io/bin.hpp"
-#include "../src/io/cached_file.hpp"
-#include "../src/io/fp.hpp"
-#include "../src/io/ftw.hpp"
-#include "../src/io/os/dir.hpp"
-#include "../src/io/pipe.hpp"
-#include "../src/list.hpp"
-#include "../src/vector/vector.hpp"
+#include "../../src/function.hpp"
+#include "../../src/io/bin.hpp"
+#include "../../src/io/cached_file.hpp"
+#include "../../src/io/fp.hpp"
+#include "../../src/io/ftw.hpp"
+#include "../../src/io/os/dir.hpp"
+#include "../../src/io/pipe.hpp"
+#include "../../src/list.hpp"
+#include "../../src/vector/vector.hpp"
 
 namespace mio = micron::io;
 

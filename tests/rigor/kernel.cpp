@@ -4,15 +4,15 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "snowball/snowball.hpp"
+#include "../snowball/snowball.hpp"
 
-#include "../src/kernel.hpp"
-#include "../src/linux/io/inode.hpp"
-#include "../src/linux/io/sys.hpp"
-#include "../src/linux/sys/clone.hpp"
-#include "../src/linux/sys/poll.hpp"
-#include "../src/linux/sys/system.hpp"
-#include "../src/memory/mman.hpp"
+#include "../../src/kernel.hpp"
+#include "../../src/linux/io/inode.hpp"
+#include "../../src/linux/io/sys.hpp"
+#include "../../src/linux/sys/clone.hpp"
+#include "../../src/linux/sys/poll.hpp"
+#include "../../src/linux/sys/system.hpp"
+#include "../../src/memory/mman.hpp"
 
 namespace kn = micron::kernel;
 namespace ki = micron::kernel::__impl;

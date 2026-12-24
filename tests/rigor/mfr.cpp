@@ -1,9 +1,9 @@
-#include "../src/io/file.hpp"
-#include "../src/io/serial.hpp"
-#include "../src/list.hpp"
-#include "../src/maps/heap_swiss.hpp"
-#include "../src/strings.hpp"
-#include "../src/vector/vector.hpp"
+#include "../../src/io/file.hpp"
+#include "../../src/io/serial.hpp"
+#include "../../src/list.hpp"
+#include "../../src/maps/heap_swiss.hpp"
+#include "../../src/strings.hpp"
+#include "../../src/vector/vector.hpp"
 
 using namespace micron;
 
@@ -113,5 +113,5 @@ main()
   }
   posix::unlink(path);
   if ( fails == 0 ) posix::write(1, "ALL PASS\n", 9);
-  return fails;
+  return fails ? 6 : 1;
 }
