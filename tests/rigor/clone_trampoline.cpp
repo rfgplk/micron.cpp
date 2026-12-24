@@ -61,6 +61,18 @@ main()
   g_stk_lo = stk;
   g_stk_sz = STK;
 
+  sb::test_case("raw clone gives the kernel the child TID address in its architecture's argument slot");
+  {
+    int tid = 0;
+    auto pid = mc::posix::clone_kernel(mc::posix::clone_child_settid | mc::posix::sig_chld, nullptr, nullptr, &tid, 0);
+    if ( !pid ) mc::sys_exit(tid == mc::posix::gettid() ? 42 : 6);
+    sb::require_true(pid > 0);
+    int status = 0;
+    sb::require_true(mc::waitpid(pid, &status, 0) == pid);
+    sb::require_true(mc::wifexited(status) && mc::wexitstatus(status) == 42);
+  }
+  sb::end_test_case();
+
   sb::test_case("c-style clone: child runs on the NEW stack; arg + exit status round-trip");
   {
     auto pid = mc::posix::clone(&child_on_new_stack, reinterpret_cast<void *>(0x5151), 0UL, stk, STK);
@@ -121,6 +133,10 @@ main()
     sb::require_true(mc::posix::clone(&child_on_new_stack, nullptr, 0UL, static_cast<void *>(nullptr), STK) == -EINVAL);
     sb::require_true(mc::posix::clone(&child_on_new_stack, nullptr, 0UL, stk, 0) == -EINVAL);
     sb::require_true(mc::posix::clone(static_cast<int (*)(void *)>(nullptr), nullptr, 0UL, stk, STK) == -EINVAL);
+    sb::require_true(mc::posix::clone(&child_on_new_stack, nullptr, 0UL, stk, 1) == -EINVAL);
+    sb::require_true(mc::posix::clone(&child_on_new_stack, nullptr, 0UL, stk, ~usize(0)) == -EINVAL);
+    sb::require_true((mc::posix::clone<1, &tmpl_void>(reinterpret_cast<addr_t *>(stk), 0, 1) == -EINVAL));
+    sb::require_true(mc::posix::clone3_spawn(&child_on_new_stack, nullptr, stk, 1, 0, nullptr, nullptr) == -EINVAL);
   }
   sb::end_test_case();
 

@@ -118,6 +118,7 @@ asm(".text\n\t"
     "cbz x0, 1f\n\t"      // child -> 1
     "ret\n\t"             // parent -> return pid in x0
     "1:\n\t"
+    "mov x29, xzr\n\t"
     "ldp x1, x0, [sp], #16\n\t"      // x1=fn, x0=arg
     "blr x1\n\t"                     // fn(arg)
     "mov x8, #93\n\t"                // SYS_exit
@@ -230,6 +231,7 @@ asm(".text\n\t"
     "ldp x19, x20, [sp], #16\n\t"      // parent: restore + return tid
     "ret\n\t"
     "1:\n\t"
+    "mov x29, xzr\n\t"
     "mov x0, x20\n\t"      // payload -> a0
     "blr x19\n\t"          // thunk(payload)
     "mov x8, #93\n\t"      // SYS_exit
@@ -312,8 +314,8 @@ __micron_diagnostic_pop namespace micron
   auto
   clone_kernel(unsigned long flags, void *stack, int *parent_tid, int *child_tid, unsigned long tls)
   {
-#if defined(__micron_arch_arm32) || defined(__micron_arch_x86)
-    // WARNING: arm32 (and i386) are CLONE_BACKWARDS; tls and child_tid are swapped vs arm64/x86_64
+#if defined(__micron_arch_arm_any) || defined(__micron_arch_x86)
+    // Both ARM targets and i386 select CONFIG_CLONE_BACKWARDS.
     return micron::syscall(SYS_clone, flags, stack, parent_tid, tls, child_tid);
 #else
     return micron::syscall(SYS_clone, flags, stack, parent_tid, child_tid, tls);
@@ -355,6 +357,23 @@ __micron_diagnostic_pop namespace micron
   // the value the spawner seeds into the CHILD_CLEARTID word
   inline constexpr int __micthread_ctid_alive = 1;
 
+  // The legacy trampoline writes below the aligned top before the kernel checks anything.
+  inline uintptr_t
+  __clone_stack_top(const void *stack, usize size) noexcept
+  {
+    const uintptr_t low = reinterpret_cast<uintptr_t>(stack);
+    if ( !low || size > ~uintptr_t(0) - low ) return 0;
+    const uintptr_t top = (low + size) & ~uintptr_t(15);
+#if defined(__micron_arch_amd64)
+    constexpr usize needed = 8 + 128;      // return address and ABI red zone
+#elif defined(__micron_arch_x86)
+    constexpr usize needed = 16 + 16 + 4;      // seed, outgoing arguments and return address
+#else
+    constexpr usize needed = 16;      // AArch64 seed pair
+#endif
+    return top >= low && top - low >= needed ? top : 0;
+  }
+
   // main clone3 spawn
   // >=5.3 (clone3)
   inline kernel::probe_gate __clone3_gate{};
@@ -363,7 +382,8 @@ __micron_diagnostic_pop namespace micron
   clone3_spawn(int (*thunk)(void *), void *payload, void *stack_low, usize stack_size, unsigned long tls, pid_t *parent_tid, int *child_tid,
                unsigned long flags = micthread_flags)
   {
-    if ( !thunk || !stack_low || stack_size == 0 ) return -EINVAL;
+    const auto top = __clone_stack_top(stack_low, stack_size);
+    if ( !thunk || !top ) return -EINVAL;
     if ( child_tid ) *child_tid = __micthread_ctid_alive;
     unsigned long tls_arg = tls;
 #if defined(__micron_arch_x86)
@@ -379,11 +399,11 @@ __micron_diagnostic_pop namespace micron
 #endif
     long raw;
     if ( __clone3_gate.open(kernel::feature::clone3) ) [[likely]] {
-      clone_args args{};
+      alignas(8) clone_args args{};
       args.flags = flags;
       args.exit_signal = 0;
       args.stack = static_cast<u64>(reinterpret_cast<uintptr_t>(stack_low));
-      args.stack_size = stack_size;
+      args.stack_size = top - reinterpret_cast<uintptr_t>(stack_low);
       args.tls = tls_arg;
       args.parent_tid = static_cast<u64>(reinterpret_cast<uintptr_t>(parent_tid));
       args.child_tid = static_cast<u64>(reinterpret_cast<uintptr_t>(child_tid));
@@ -394,9 +414,8 @@ __micron_diagnostic_pop namespace micron
       }
       __clone3_gate.demote();
     }
-    byte *top = reinterpret_cast<byte *>(stack_low) + stack_size;
-    raw = ::__micron_clone_entry(thunk, top, flags, payload, reinterpret_cast<int *>(parent_tid), reinterpret_cast<void *>(tls_arg),
-                                 child_tid);
+    raw = ::__micron_clone_entry(thunk, reinterpret_cast<void *>(top), flags, payload, reinterpret_cast<int *>(parent_tid),
+                                 reinterpret_cast<void *>(tls_arg), child_tid);
     if ( micron::syscall_failed(raw) && child_tid ) *child_tid = 0;      // no child ran
     return static_cast<pid_t>(raw);
   }
@@ -463,7 +482,8 @@ __micron_diagnostic_pop namespace micron
   pid_t
   clone(addr_t *stack, int flags, Args &&...args)
   {
-    if ( !stack ) return -EINVAL;
+    const auto top = __clone_stack_top(stack, Sz);
+    if ( !top ) return -EINVAL;
 
     using payload_t = __clone_payload<Fn, micron::decay_t<Args>...>;
     auto *payload = new payload_t{ { reinterpret_cast<void *>(new micron::decay_t<Args>(static_cast<Args &&>(args)))... } };
@@ -472,8 +492,6 @@ __micron_diagnostic_pop namespace micron
     int exit_signal = sig_chld;
     if ( (f & clone_parent) or ((f & clone_sighand) and (f & clone_thread)) ) exit_signal = 0;      // kernel constraint otherwise -22
     f = __micron_fold_exit_signal(f, exit_signal);
-
-    uintptr_t top = (reinterpret_cast<uintptr_t>(stack) + Sz) & ~uintptr_t(0xF);
 
     long raw = ::__micron_clone_entry(&payload_t::thunk, reinterpret_cast<void *>(top), f, reinterpret_cast<void *>(payload), nullptr,
                                       nullptr, nullptr);
@@ -515,13 +533,12 @@ __micron_diagnostic_pop namespace micron
   clone(int (*fn)(void *), void *arg, unsigned long flags, void *stack, usize stack_size, int *parent_tid = nullptr,
         int *child_tid = nullptr, unsigned long tls = 0, int exit_signal = sig_chld)
   {
-    if ( !stack or !fn or stack_size == 0 ) return -EINVAL;
+    const auto top = __clone_stack_top(stack, stack_size);
+    if ( !top || !fn ) return -EINVAL;
 
     if ( (flags & clone_parent) or ((flags & clone_sighand) and (flags & clone_thread)) )
       exit_signal = 0;      // kernel constraint otherwise -22
     unsigned long f = __micron_fold_exit_signal(flags, exit_signal);
-
-    uintptr_t top = (reinterpret_cast<uintptr_t>(stack) + stack_size) & ~uintptr_t(0xF);
 
     long raw = ::__micron_clone_entry(fn, reinterpret_cast<void *>(top), f, arg, parent_tid, reinterpret_cast<void *>(tls), child_tid);
     return static_cast<pid_t>(raw);
