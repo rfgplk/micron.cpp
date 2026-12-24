@@ -2467,23 +2467,51 @@ template<> inline constexpr usize gemm_mr_v<f32> = 4;
 template<> inline constexpr usize gemm_nr_v<f32> = 8;
 #endif
 
-inline constexpr usize __pack_a_max_doubles = default_mc * default_kc;      // 72*256 = 18 432 doubles = 144 KiB
-inline constexpr usize __pack_b_max_doubles = default_kc * default_nc;      // 256*1024 = 262 144 doubles = 2 MiB
+// Prepared panels belong to the caller; the thread-local slot only borrows them
+// during a synchronous BLAS call. Large TLS arrays consume hosted worker stacks.
+template<typename T> struct workspace {
+  static constexpr usize a_capacity = ((default_mc + gemm_mr_v<T> - 1) / gemm_mr_v<T>)*gemm_mr_v<T> * default_kc;
+  static constexpr usize b_capacity = ((default_nc + gemm_nr_v<T> - 1) / gemm_nr_v<T>)*gemm_nr_v<T> * default_kc;
+  using buffer = micron::vector<T, micron::allocator_serial<>, false>;
+  buffer a, b;
+
+  workspace() : a(a_capacity), b(b_capacity) { }
+
+  bool
+  ready() const noexcept
+  {
+    return a.size() >= a_capacity && b.size() >= b_capacity;
+  }
+};
+
+template<typename T> inline thread_local workspace<T> *__active_workspace = nullptr;
+
+inline constexpr usize __pack_a_max_doubles = default_mc * default_kc;
+inline constexpr usize __pack_b_max_doubles = default_kc * default_nc;
+
+// An aligned kernel must not enlarge the ELF TLS image of every thread. The two
+// panel allocations are lazy, aligned to 64 bytes and reused by this worker.
+template<typename T>
+[[gnu::noinline]] inline workspace<T> &
+__pack_workspace() noexcept
+{
+  if ( auto *w = __active_workspace<T>; w && w->ready() ) return *w;
+  static thread_local workspace<T> panels;
+  return panels;
+}
 
 template<typename T>
 [[gnu::always_inline]] inline T *
 __tls_pack_a() noexcept
 {
-  alignas(64) static thread_local double buf[__pack_a_max_doubles];
-  return reinterpret_cast<T *>(buf);
+  return __pack_workspace<T>().a.data();
 }
 
 template<typename T>
 [[gnu::always_inline]] inline T *
 __tls_pack_b() noexcept
 {
-  alignas(64) static thread_local double buf[__pack_b_max_doubles];
-  return reinterpret_cast<T *>(buf);
+  return __pack_workspace<T>().b.data();
 }
 
 template<typename T>
@@ -2497,8 +2525,8 @@ gemm_blocked_aligned(usize m, usize n, usize k, T alpha, const T *A, ssize_t a_r
   const usize Kc = (k < default_kc) ? k : default_kc;
   const usize Nc = (n < default_nc) ? n : default_nc;
 
-  T *Ap = __tls_pack_a<T>();
-  T *Bp = __tls_pack_b<T>();
+  auto &panels = __pack_workspace<T>();
+  T *Ap = panels.a.data(), *Bp = panels.b.data();
 
   for ( usize jc = 0; jc < n; jc += Nc ) {
     const usize nc = ((n - jc) < Nc) ? (n - jc) : Nc;
@@ -2558,8 +2586,8 @@ gemm_blocked_aligned_exp_a(usize m, usize n, usize k, T alpha, const T *A, ssize
   const usize Kc = (k < default_kc) ? k : default_kc;
   const usize Nc = (n < default_nc) ? n : default_nc;
 
-  T *Ap = __tls_pack_a<T>();
-  T *Bp = __tls_pack_b<T>();
+  auto &panels = __pack_workspace<T>();
+  T *Ap = panels.a.data(), *Bp = panels.b.data();
 
   for ( usize jc = 0; jc < n; jc += Nc ) {
     const usize nc = ((n - jc) < Nc) ? (n - jc) : Nc;
@@ -2617,8 +2645,8 @@ gemm_blocked_aligned_exp_b(usize m, usize n, usize k, T alpha, const T *A, ssize
     const usize Kc = (k < default_kc) ? k : default_kc;
     const usize Nc = (n < local_nc) ? n : local_nc;
 
-    T *Ap = __tls_pack_a<T>();
-    T *Bp = __tls_pack_b<T>();
+    auto &panels = __pack_workspace<T>();
+    T *Ap = panels.a.data(), *Bp = panels.b.data();
 
     for ( usize jc = 0; jc < n; jc += Nc ) {
       const usize nc = ((n - jc) < Nc) ? (n - jc) : Nc;
@@ -2669,8 +2697,8 @@ gemm_blocked_aligned_exp_c(usize m, usize n, usize k, T alpha, const T *A, ssize
   const usize Kc = (k < default_kc) ? k : default_kc;
   const usize Nc = (n < default_nc) ? n : default_nc;
 
-  T *Ap = __tls_pack_a<T>();
-  T *Bp = __tls_pack_b<T>();
+  auto &panels = __pack_workspace<T>();
+  T *Ap = panels.a.data(), *Bp = panels.b.data();
 
   for ( usize jc = 0; jc < n; jc += Nc ) {
     const usize nc = ((n - jc) < Nc) ? (n - jc) : Nc;
@@ -2712,25 +2740,6 @@ gemm_blocked_aligned_exp_c(usize m, usize n, usize k, T alpha, const T *A, ssize
     }
   }
 }
-
-// Prepared panels belong to the caller; the thread-local slot only borrows them
-// during a synchronous BLAS call. Large TLS arrays consume hosted worker stacks.
-template<typename T> struct workspace {
-  static constexpr usize a_capacity = ((default_mc + gemm_mr_v<T> - 1) / gemm_mr_v<T>)*gemm_mr_v<T> * default_kc;
-  static constexpr usize b_capacity = ((default_nc + gemm_nr_v<T> - 1) / gemm_nr_v<T>)*gemm_nr_v<T> * default_kc;
-  using buffer = micron::vector<T, micron::allocator_serial<>, false>;
-  buffer a, b;
-
-  workspace() : a(a_capacity), b(b_capacity) { }
-
-  bool
-  ready() const noexcept
-  {
-    return a.size() >= a_capacity && b.size() >= b_capacity;
-  }
-};
-
-template<typename T> inline thread_local workspace<T> *__active_workspace = nullptr;
 
 template<typename T> class scoped_workspace
 {
