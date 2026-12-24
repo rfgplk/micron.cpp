@@ -544,6 +544,42 @@ main()
   }
   sb::end_test_case();
 
+  sb::test_case("btree rolls back both shifted columns if insertion throws");
+  {
+    using key_type = mtest::Throwing<mtest::throw_on::copy_ctor, 82>;
+    using value_type = mtest::Throwing<mtest::throw_on::move_ctor, 83>;
+    // Fail while copying the new key, shifting either value or placing the new value.
+    for ( int trip = -1; trip <= 2; ++trip ) {
+      key_type::reset();
+      value_type::reset();
+      {
+        micron::btree_map<key_type, value_type> map(16);
+        key_type a(1), b(2), c(3);
+        map.insert_hash(16, a, value_type(11));
+        map.insert_hash(32, b, value_type(22));
+        if ( trip < 0 )
+          key_type::arm(0);
+        else
+          value_type::arm(trip);
+        bool threw = false;
+        try {
+          map.insert_hash(0, c, value_type(33));
+        } catch ( const micron::runtime & ) {
+          threw = true;
+        }
+        value_type::disarm();
+        key_type::disarm();
+        sb::require(threw && map.size() == 2 && !map.find_hash(0, c));
+        const auto *va = map.find_hash(16, a);
+        const auto *vb = map.find_hash(32, b);
+        sb::require(va && va->v == 11 && vb && vb->v == 22);
+        sb::require(map.insert_hash(0, c, value_type(33))->v == 33 && map.size() == 3);
+      }
+      sb::require(key_type::ctor == key_type::dtor && value_type::ctor == value_type::dtor);
+    }
+  }
+  sb::end_test_case();
+
   sb::test_case("a btree root split returns the value in the current slab");
   {
     micron::btree_map<u64, u64, micron::allocator_serial<>, 4> map(64);

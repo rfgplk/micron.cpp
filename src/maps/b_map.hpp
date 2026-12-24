@@ -183,6 +183,57 @@ typed_shift_right(T *base, usize first, usize last)
   }
 }
 
+// A throwing leaf insertion can leave a different hole in each column.
+// Keep the original hashes in place until both columns are complete.
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+template<typename T> struct shift_guard {
+  T *base;
+  usize gap;
+  const usize last;
+
+  shift_guard(T *p, usize end) noexcept : base(p), gap(end), last(end) { }
+
+  shift_guard(const shift_guard &) = delete;
+  shift_guard &operator=(const shift_guard &) = delete;
+
+  void
+  open(usize first)
+  {
+    if constexpr ( is_byte_relocatable_v<T> || micron::is_nothrow_move_constructible_v<T> ) {
+      typed_shift_right(base, first, last);
+      gap = first;
+    } else {
+      while ( gap > first ) {
+        new (base + gap) T(micron::move(base[gap - 1]));
+        base[--gap].~T();
+      }
+    }
+  }
+
+  void
+  commit() noexcept
+  {
+    gap = last;
+  }
+
+  ~shift_guard()
+  {
+    if ( gap == last ) return;
+    if constexpr ( is_byte_relocatable_v<T> )
+      micron::memmove(base + gap, base + gap + 1, last - gap);
+    else {
+      for ( ; gap < last; ++gap ) {
+        if constexpr ( !micron::is_nothrow_move_constructible_v<T> && micron::is_nothrow_copy_constructible_v<T> )
+          new (base + gap) T(base[gap + 1]);
+        else
+          new (base + gap) T(micron::move(base[gap + 1]));
+        base[gap + 1].~T();
+      }
+    }
+  }
+};
+#endif
+
 template<typename T>
 __attribute__((always_inline)) static inline void
 typed_erase_at(T *base, usize first, usize last)
@@ -846,6 +897,25 @@ private:
     const usize ip = leaf_insert_pos(L, h);
     const usize n_before = static_cast<usize>(L.nkeys);
 
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+    if constexpr ( !micron::is_nothrow_copy_constructible_v<K> || !micron::is_nothrow_move_constructible_v<K>
+                   || !micron::is_nothrow_move_constructible_v<V> ) {
+      if ( ip < n_before ) {
+        __btree_impl::shift_guard<K> keys(L.keys(), n_before);
+        __btree_impl::shift_guard<V> values(L.values(), n_before);
+        keys.open(ip);
+        values.open(ip);
+        construct_pair(L.keys() + ip, L.values() + ip, k, micron::move(v));
+        keys.commit();
+        values.commit();
+        micron::memmove(L.hashes + ip + 1, L.hashes + ip, n_before - ip);
+        L.hashes[ip] = h;
+        ++L.nkeys;
+        *replaced = false;
+        return micron::addr(L.values()[ip]);
+      }
+    }
+#endif
     if ( ip < n_before ) {
       const usize count = n_before - ip;
       micron::memmove(micron::addr(L.hashes[ip + 1]), micron::addr(L.hashes[ip]), count);
