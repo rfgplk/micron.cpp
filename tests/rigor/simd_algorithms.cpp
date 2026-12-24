@@ -383,6 +383,12 @@ main()
   sb::test_case("short aligned strings and masked-off lanes crossing an unreadable page");
   alignas(64) char small[3] = { 'x', 'y', 0 };
   sb::require(s::sse_strlen(small) == 2);
+  alignas(64) char tail[67] = {};
+  for ( usize len = 0; len < sizeof(tail); ++len ) {
+    tail[len] = '\0';
+    for ( usize off = 0; off <= len; ++off ) sb::require(s::sse_strlen(tail + off) == len - off);
+    tail[len] = 'a';
+  }
   masked_page();
   sb::end_test_case();
   return 1;

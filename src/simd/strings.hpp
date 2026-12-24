@@ -18,19 +18,26 @@ namespace simd
 inline usize
 sse_strlen(const char *str)
 {
-#if (defined(__micron_x86_sse2) || defined(__micron_arm_neon)) && !defined(__micron_sanitized)
   const char *p = str;
+#if defined(__micron_x86_sse2) || defined(__micron_arm_neon)
+  // A mapped page can contain several objects. Only load packets within this string's storage.
+  usize remaining = __builtin_dynamic_object_size(str, 1);
+  if ( remaining == static_cast<usize>(-1) ) {
+    while ( *p ) ++p;
+    return static_cast<usize>(p - str);
+  }
 #if defined(__micron_x86_avx2)
   constexpr usize width = 32;
 #else
   constexpr usize width = 16;
 #endif
   // An aligned block cannot cross a page into an inaccessible mapping.
-  while ( reinterpret_cast<uintptr_t>(p) & (width - 1) ) {
+  while ( remaining && (reinterpret_cast<uintptr_t>(p) & (width - 1)) ) {
     if ( *p == '\0' ) return static_cast<usize>(p - str);
     ++p;
+    --remaining;
   }
-  for ( ;; p += width ) {
+  for ( ; remaining >= width; p += width, remaining -= width ) {
 #if defined(__micron_x86_avx2)
     const auto v = _mm256_load_si256(reinterpret_cast<const i256 *>(p));
     const auto mask = _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_setzero_si256()));
@@ -43,11 +50,14 @@ sse_strlen(const char *str)
 #endif
     if ( mask ) return static_cast<usize>((p - str) + __builtin_ctz(static_cast<unsigned>(mask)));
   }
+  while ( remaining && *p ) {
+    ++p;
+    --remaining;
+  }
 #else
-  const char *p = str;
   while ( *p ) ++p;
-  return static_cast<usize>(p - str);
 #endif
+  return static_cast<usize>(p - str);
 }
 
 template<typename T>
