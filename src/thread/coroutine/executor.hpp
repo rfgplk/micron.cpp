@@ -63,9 +63,9 @@ struct any_executor {
   make(E &__ex) noexcept
   {
     any_executor __a;
-    __a.__self = &__ex;
+    __a.__self = const_cast<void *>(static_cast<const void *>(__builtin_addressof(__ex)));
     __a.__submit_fn = [](void *__s, __frame_base *__fb) { static_cast<E *>(__s)->submit(__fb); };
-    __a.__wc_fn = [](void *__s) { return static_cast<E *>(__s)->worker_count(); };
+    __a.__wc_fn = [](void *__s) -> u32 { return static_cast<u32>(static_cast<E *>(__s)->worker_count()); };
     return __a;
   }
 

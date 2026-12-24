@@ -31,28 +31,16 @@ enum class schedulers : u32 {
   none = 0xFFFFFFFFu      // explicit out-of-range sentinel (was implicitly 4 == SCHED_ISO, a real policy)
 };
 
-schedulers
+inline schedulers
 get_scheduler(void)
 {
-  auto r = posix::get_scheduler(posix::getpid());
+  auto r = posix::get_scheduler(0);
   if ( r < 0 ) exc<except::system_error>("micron::scheduling unable to get scheduler");
   return static_cast<schedulers>(r);
 }
 
 class scheduler_t
 {
-  void
-  __set(const pid_t pid)
-  {
-    if ( is_scheduled() ) {
-      posix::sched_param prio = { .sched_priority = 0 };      // must be zero
-      if ( posix::set_scheduler(pid, (int)sched, prio) < 0 ) exc<except::system_error>("micron::scheduler_t set() failed");
-    } else {
-      posix::sched_param prio = { .sched_priority = 99 };
-      if ( posix::set_scheduler(pid, (int)sched, prio) < 0 ) exc<except::system_error>("micron::scheduler_t set() failed");
-    }
-  }
-
   schedulers sched;             // for convenience
   sched_attr properties{};      // zero-init: a swallowed/partial get must never surface indeterminate bytes
 
@@ -84,6 +72,7 @@ public:
   scheduler_t &
   operator=(scheduler_t &&o)
   {
+    if ( this == &o ) return *this;
     sched = o.sched;
     properties = micron::move(o.properties);
     o.sched = schedulers::none;
@@ -111,22 +100,11 @@ public:
   set_scheduler(const schedulers s)
   {
     sched = s;      // keep the cached policy in sync so is_*()/get_priority()/enable_deadline() reflect it
+    properties = {};
     properties.size = sizeof(struct sched_attr);
     properties.sched_policy = static_cast<u32>(s);
     properties.sched_flag = 0x01;
-    if ( is_scheduled(s) ) {
-      properties.sched_nice = 0;
-      properties.sched_priority = 0;
-      properties.sched_runtime = 0x0;
-      properties.sched_deadline = 0x0;
-      properties.sched_period = 0x0;
-    }
     if ( is_realtime(s) ) properties.sched_priority = 99;
-    if ( is_deadline(s) ) {
-      properties.sched_runtime = 0;
-      properties.sched_deadline = 0;
-      properties.sched_period = 0;
-    }
   }
 
   void
@@ -144,7 +122,7 @@ public:
   {
     if ( sched == schedulers::none )
       exc<except::system_error>("micron::scheduler_t::load_scheduler(): no policy set (moved-from / uninitialized)");
-    __set(pid);
+    // sched_setattr applies the whole policy atomically and supports SCHED_DEADLINE.
     if ( posix::set_attrs(pid, properties, 0x00) < 0 ) exc<except::system_error>("micron::scheduling unable to set scheduler");
   }
 

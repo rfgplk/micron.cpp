@@ -5,14 +5,11 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-// technically not needed anymore
-
-// i have no idea why this is here
-
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
 
+#include "../bits/__abc_mt.hpp"
 #include "../io/console.hpp"
 #include "../io/filesystem.hpp"
 #include "../linux/process/system.hpp"
@@ -20,6 +17,7 @@
 #include "../linux/sys/limits.hpp"
 #include "../linux/sys/resource.hpp"
 #include "../linux/sys/sysfs.hpp"
+#include "../memory/mman.hpp"
 #include "../slice.hpp"
 #include "../string/strings.hpp"
 #include "../string/unistring.hpp"
@@ -70,8 +68,7 @@ park_cpu(unsigned c = 0xFFFFFFFF)
     c = posix::getcpu();
   }
   posix::cpu_set_t set(c);
-  posix::sched_setaffinity(0, sizeof(set), set);
-  return c;
+  return c < posix::cpu_setsize && posix::sched_setaffinity(0, sizeof(set), set) == 0 ? c : 0xFFFFFFFFu;
 }
 
 inline unsigned
@@ -81,8 +78,7 @@ park_cpu_pid(pid_t pid, unsigned c = 0xFFFFFFFF)
     c = posix::getcpu();
   }
   posix::cpu_set_t set(c);
-  posix::sched_setaffinity(pid, sizeof(set), set);
-  return c;
+  return c < posix::cpu_setsize && posix::sched_setaffinity(pid, sizeof(set), set) == 0 ? c : 0xFFFFFFFFu;
 }
 
 inline void
@@ -155,11 +151,10 @@ template<bool D = false> class cpu_t: public scheduler_t
   unsigned count;
 
 public:
-  cpu_t(void) : scheduler_t(posix::getpid()), pid(posix::getpid()), procs(), count(cpu_count())
+  cpu_t(void) : scheduler_t(0), pid(posix::gettid()), procs(), count(cpu_count())
   {
-    if constexpr ( D ) {
-      for ( usize i = 0; i < count && i < 1024; i++ ) procs.cpu_set(i);      // clamp to the 1024-bit cpu_set_t mask
-    }      // default to all threads
+    if ( count > posix::cpu_setsize ) count = posix::cpu_setsize;
+    if constexpr ( D ) set_all();
   }
 
   bool
@@ -210,7 +205,6 @@ public:
   void
   update(void)
   {
-    enable_all_cores(pid);
     load_scheduler(pid);
     posix::set_affinity(pid, procs);
   }
@@ -244,9 +238,10 @@ public:
   pin(unsigned c = 0xFFFFFFFF)
   {
     if ( c == 0xFFFFFFFF ) c = posix::getcpu();
-    procs.cpu_zero();
-    procs.cpu_set(c);
-    posix::sched_setaffinity(pid, sizeof(procs), procs);
+    if ( c >= posix::cpu_setsize ) return 0xFFFFFFFFu;
+    posix::cpu_set_t next(c);
+    if ( posix::sched_setaffinity(pid, sizeof(next), next) < 0 ) return 0xFFFFFFFFu;
+    procs = next;
     return c;
   }
 
@@ -808,19 +803,19 @@ class proc_t
     core_info_t cores[256];
   };
 
-  __data *data_;
-  cpu_features_t features_;
-  cpu_vendor vendor_;
+  mutable __data *data_;
+  mutable cpu_features_t features_;
+  mutable cpu_vendor vendor_;
   unsigned count_;
-  int arch_level_;
-  atomic_token<u8> probed_;
-  atomic_token<u8> probed_full_;
+  mutable int arch_level_;
+  mutable atomic_token<u8> probed_;
+  mutable atomic_token<u8> probed_full_;
 
 public:
   ~proc_t()
   {
     if ( data_ ) {
-      micron::syscall(SYS_munmap, data_, sizeof(__data));
+      micron::try_unmap(data_, sizeof(__data));
       data_ = nullptr;
     }
   }
@@ -845,17 +840,13 @@ public:
   void
   __ensure_data()
   {
-    if ( !data_ ) {
-      // don't include mman due to spaghetti
-#if defined(__micron_arch_width_32)
-      max_t __m = micron::syscall(SYS_mmap2, nullptr, sizeof(__data), 0x3, 0x22, -1, 0);
-#else
-      max_t __m = micron::syscall(SYS_mmap, nullptr, sizeof(__data), 0x3, 0x22, -1, 0);
-#endif
-      if ( micron::syscall_failed(static_cast<long>(__m)) ) return;
-      data_ = reinterpret_cast<__data *>(__m);
-      micron::memset(data_, 0, sizeof(__data));
-    }
+    if ( __atomic_load_n(&data_, __ATOMIC_ACQUIRE) ) return;
+    auto *mapping = micron::addrmap(sizeof(__data));
+    if ( !mapping || micron::mmap_failed(mapping) ) return;
+    auto *candidate = new (static_cast<void *>(mapping)) __data{};
+    __data *expected = nullptr;
+    if ( !__atomic_compare_exchange_n(&data_, &expected, candidate, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) )
+      micron::try_unmap(mapping, sizeof(__data));
   }
 
   void
@@ -961,9 +952,10 @@ public:
   const core_info_t &
   core(unsigned n) const
   {
-    __ensure_probed_full();
     static const core_info_t __empty_core{};
-    if ( !data_ || n >= 256 ) return __empty_core;
+    if ( n >= count_ || n >= 256 ) return __empty_core;
+    __ensure_probed_full();
+    if ( !data_ ) return __empty_core;
     return data_->cores[n];
   }
 
@@ -1079,54 +1071,63 @@ public:
   u8
   family() const
   {
+    __ensure_probed();
     return data_ ? data_->raw.family : 0;
   }
 
   u8
   model() const
   {
+    __ensure_probed();
     return data_ ? data_->raw.model : 0;
   }
 
   u8
   stepping() const
   {
+    __ensure_probed();
     return data_ ? data_->raw.stepping : 0;
   }
 
   u8
   efamily() const
   {
+    __ensure_probed();
     return data_ ? data_->raw.efamily : 0;
   }
 
   u8
   emodel() const
   {
+    __ensure_probed();
     return data_ ? data_->raw.emodel : 0;
   }
 #elif defined(__micron_arch_arm_any)
   u8
   implementer() const
   {
+    __ensure_probed();
     return data_ ? data_->raw.implementer : 0;
   }
 
   u16
   part() const
   {
+    __ensure_probed();
     return data_ ? data_->raw.part : 0;
   }
 
   u8
   variant() const
   {
+    __ensure_probed();
     return data_ ? data_->raw.variant : 0;
   }
 
   u8
   revision() const
   {
+    __ensure_probed();
     return data_ ? data_->raw.revision : 0;
   }
 #endif
@@ -1134,7 +1135,7 @@ public:
   const cache_info_t *
   l1d(unsigned core_id = 0) const
   {
-    if ( probed_full_.get(memory_order_acquire) != 2 || !data_ ) return nullptr;
+    if ( core_id >= count_ || core_id >= 256 || probed_full_.get(memory_order_acquire) != 2 || !data_ ) return nullptr;
     for ( int i = 0; i < 5; i++ )
       if ( data_->cores[core_id].caches[i].level == 1 && data_->cores[core_id].caches[i].type == DATA_CACHE )
         return &data_->cores[core_id].caches[i];
@@ -1144,7 +1145,7 @@ public:
   const cache_info_t *
   l1i(unsigned core_id = 0) const
   {
-    if ( probed_full_.get(memory_order_acquire) != 2 || !data_ ) return nullptr;
+    if ( core_id >= count_ || core_id >= 256 || probed_full_.get(memory_order_acquire) != 2 || !data_ ) return nullptr;
     for ( int i = 0; i < 5; i++ )
       if ( data_->cores[core_id].caches[i].level == 1 && data_->cores[core_id].caches[i].type == INSTRUCTION_CACHE )
         return &data_->cores[core_id].caches[i];
@@ -1154,7 +1155,7 @@ public:
   const cache_info_t *
   l2(unsigned core_id = 0) const
   {
-    if ( probed_full_.get(memory_order_acquire) != 2 || !data_ ) return nullptr;
+    if ( core_id >= count_ || core_id >= 256 || probed_full_.get(memory_order_acquire) != 2 || !data_ ) return nullptr;
     for ( int i = 0; i < 5; i++ )
       if ( data_->cores[core_id].caches[i].level == 2 ) return &data_->cores[core_id].caches[i];
     return nullptr;
@@ -1163,7 +1164,7 @@ public:
   const cache_info_t *
   l3(unsigned core_id = 0) const
   {
-    if ( probed_full_.get(memory_order_acquire) != 2 || !data_ ) return nullptr;
+    if ( core_id >= count_ || core_id >= 256 || probed_full_.get(memory_order_acquire) != 2 || !data_ ) return nullptr;
     for ( int i = 0; i < 5; i++ )
       if ( data_->cores[core_id].caches[i].level == 3 ) return &data_->cores[core_id].caches[i];
     return nullptr;
@@ -1203,6 +1204,7 @@ public:
   const processor_t *
   raw() const
   {
+    __ensure_probed();
     return data_ ? &data_->raw : nullptr;
   }
 
