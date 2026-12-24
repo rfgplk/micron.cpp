@@ -48,6 +48,8 @@ struct sysinfo {
 #endif
 };
 
+static_assert(sizeof(sysinfo) == (sizeof(kernel_ulong_t) == 4 ? 64 : 112));
+
 constexpr const static int __max_cpus = 65535;
 constexpr const static int __bits_size = posix::cpu_bits_size(65535);
 
@@ -61,9 +63,9 @@ inline usize
 getpagesizelive(void) noexcept
 {
   static usize cached = 0;
-  if ( cached ) return cached;
+  if ( usize size = __atomic_load_n(&cached, __ATOMIC_RELAXED) ) return size;
   usize ps = static_cast<usize>(getpagesize());      // fallback if the probe fails
-  long fd = micron::syscall(SYS_openat, -100 /* AT_FDCWD */, "/proc/self/auxv", 0 /* O_RDONLY */, 0);
+  long fd = micron::syscall(SYS_openat, -100 /* AT_FDCWD */, "/proc/self/auxv", 02000000 /* O_CLOEXEC */, 0);
   if ( !micron::syscall_failed(fd) ) {
     unsigned long e[2];      // each auxv entry is { a_type, a_val }, both unsigned long
     for ( ;; ) {
@@ -77,7 +79,7 @@ getpagesizelive(void) noexcept
     }
     micron::syscall(SYS_close, fd);
   }
-  cached = ps;
+  __atomic_store_n(&cached, ps, __ATOMIC_RELAXED);
   return ps;
 }
 
@@ -85,17 +87,10 @@ inline long int
 get_phys_pages(void)
 {
   sysinfo sys;
-  unsigned long int _page_size = getpagesizelive();
-  while ( sys.mem_unit > 1 && _page_size > 1 ) {
-    sys.mem_unit >>= 1;
-    _page_size >>= 1;
-  }
-  sys.totalram *= sys.mem_unit;
-  while ( _page_size > 1 ) {
-    _page_size >>= 1;
-    sys.totalram >>= 1;
-  }
-  return static_cast<long int>(sys.totalram);
+  const u64 unit = sys.mem_unit;
+  if ( !unit || sys.totalram > ~u64(0) / unit ) return -1;
+  const u64 pages = (static_cast<u64>(sys.totalram) * unit) / getpagesizelive();
+  return pages <= static_cast<u64>(__LONG_MAX__) ? static_cast<long>(pages) : -1;
 }
 
 // this is a wrapper around Linux spec. fcalls providing necessary system info

@@ -17,11 +17,17 @@ namespace micron
 namespace posix
 {
 
+#if defined(__micron_arch_width_32)
+inline constexpr auto __fcntl_nr = SYS_fcntl64;      // flock_t carries two off64_t fields
+#else
+inline constexpr auto __fcntl_nr = SYS_fcntl;
+#endif
+
 template<typename... Args>
 auto
 fcntl(i32 fd, i32 cmd, Args &&...args) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_fcntl, fd, cmd, args...));
+  return static_cast<i32>(micron::syscall(__fcntl_nr, fd, cmd, args...));
 }
 
 inline auto
@@ -56,7 +62,7 @@ template<typename... Args>
 auto
 fcntl(fd_t fd, i32 cmd, Args &&...args)
 {
-  return micron::syscall(SYS_fcntl, fd.fd, cmd, args...);
+  return micron::syscall(__fcntl_nr, fd.fd, cmd, args...);
 }
 
 struct flock_t {
@@ -149,9 +155,9 @@ constexpr i32 f_setown = 8;
 constexpr i32 f_getown = 9;
 constexpr i32 f_setsig = 10;
 constexpr i32 f_getsig = 11;
-constexpr i32 f_getlk64 = 12;
-constexpr i32 f_setlk64 = 13;
-constexpr i32 f_setlkw64 = 14;
+constexpr i32 f_getlk64 = f_getlk;
+constexpr i32 f_setlk64 = f_setlk;
+constexpr i32 f_setlkw64 = f_setlkw;
 constexpr i32 f_setown_ex = 15;
 constexpr i32 f_getown_ex = 16;
 
