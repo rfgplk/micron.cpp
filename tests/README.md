@@ -34,6 +34,7 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `math`, `math_portable`, `graph` | Numerical, portable math and graph tests. |
 | `memory_checks` | Checked operations, ownership, alignment, allocator boundaries and mapping offsets on four targets. |
 | `memory`, `simd` | Native and target-specific memory and vector checks. Some rows use QEMU. |
+| `simd_intrinsics` | Compile the SIMD umbrella and packet operations with GCC and Clang on all four targets. Use `scripts/check_simd_intrinsics.sh --arch i386` for one target. |
 | `simd_matrix`, `simd_regressions` | GCC and Clang packet, scan and boundary checks. AVX-512 rows build without running. |
 | `simd_bench` | Build native amd64 and i386 counter runs plus ARM CPU-time runs. |
 | `sanitize` | Hosted Clang and GCC AddressSanitizer and UndefinedBehaviorSanitizer runs. |
