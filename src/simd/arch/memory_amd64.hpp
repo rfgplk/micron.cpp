@@ -869,7 +869,7 @@ amemcmp128(const T *__restrict src, const T *__restrict dest, const u64 count) n
 }
 
 template<typename T>
-__attribute__((nonnull)) i64
+__attribute__((nonnull, always_inline)) inline i64
 amemcmp256(const T *__restrict src, const T *__restrict dest, const u64 count) noexcept
 {
   return memcmp256(static_cast<const T *>(__builtin_assume_aligned(src, 32)), static_cast<const T *>(__builtin_assume_aligned(dest, 32)),
