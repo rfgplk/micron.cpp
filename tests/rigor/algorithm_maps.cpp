@@ -8,6 +8,8 @@
 #include "../../src/algorithm/algorithm.hpp"
 #include "../../src/algorithm/find.hpp"
 #include "../../src/algorithm/fold.hpp"
+#include "../../src/algorithm/map.hpp"
+#include "../../src/algorithm/tree.hpp"
 #include "../../src/io/console.hpp"
 #include "../../src/io/stdout.hpp"
 #include "../../src/maps/rb_map.hpp"
@@ -15,16 +17,16 @@
 #include "../../src/maps/swiss.hpp"
 #include "../../src/std.hpp"
 #include "../../src/string/string.hpp"
+#include "../../src/trees/b.hpp"
+#include "../../src/trees/rb.hpp"
 
 #include "../snowball/snowball.hpp"
-
-#include <cstdio>
 
 static micron::hstring<char>
 make_key(int i)
 {
-  char buf[32];
-  std::snprintf(buf, sizeof(buf), "key_%04d", i);
+  char buf[] = "key_0000";
+  for ( int j = 7; j >= 4; --j, i /= 10 ) buf[j] += i % 10;
   return buf;
 }
 
@@ -274,6 +276,38 @@ main(void)
     sb::require(micron::all_of(m, [](const auto &, const int &) { return false; }));
     sb::require(!micron::any_of(m, [](const auto &, const int &) { return true; }));
     sb::require(micron::accumulate(m, 42) == 42);
+  }
+  sb::end_test_case();
+
+  sb::test_case("map partition visits entries once and predicates short circuit");
+  {
+    micron::robin_map<micron::hstring<char>, int> m(64);
+    seed(m, 8);
+    int visits = 0;
+    auto parts = micron::partition([&](const auto &, int v) { ++visits; return v <= 3; }, m);
+    sb::require(visits == 8 && parts.a.size() == 3 && parts.b.size() == 5);
+    sb::require(micron::accumulate(parts.a, 0) == 6);
+    sb::require(micron::accumulate(parts.b, 0) == 30);
+    visits = 0;
+    sb::require(micron::any_of(m, [&](const auto &, int) { ++visits; return true; }));
+    sb::require(visits == 1);
+    sb::require(!micron::all_of(m, [&](const auto &, int) { ++visits; return false; }));
+    sb::require(visits == 2);
+    micron::transform(m, [](const auto &, int v) { return -v; });
+    sb::require(micron::mean(m) == -4.5);
+  }
+  sb::end_test_case();
+
+  sb::test_case("signed set and tree map means");
+  {
+    micron::rb_tree<int> tree;
+    tree.insert(-4);
+    tree.insert(-2);
+    sb::require(micron::mean(tree) == -3.);
+    micron::b_tree<int, int> map;
+    map.insert(1, -8);
+    map.insert(2, 3);
+    sb::require(micron::mean(map) == -2.5);
   }
   sb::end_test_case();
 

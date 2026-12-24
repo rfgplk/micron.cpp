@@ -12,6 +12,7 @@
 #include "../tuple.hpp"
 #include "../type_traits.hpp"
 #include "../vector/fvector.hpp"
+#include "__mean.hpp"
 
 namespace micron
 {
@@ -597,14 +598,28 @@ template<typename R = f64, is_set_tree Tree>
 R
 mean(const Tree &t)
 {
-  return static_cast<R>(sum(t)) / static_cast<R>(t.size());
+  if ( !t.size() ) return R{};
+  if constexpr ( micron::is_integral_v<typename micron::remove_cvref_t<Tree>::value_type> ) {
+    __impl::__integer_total total;
+    t.for_each([&](const auto &v) { total.add(v); });
+    return total.mean<R>(t.size());
+  } else {
+    return static_cast<R>(sum(t) / static_cast<f128>(t.size()));
+  }
 }
 
 template<typename R = f64, is_tree_map Tree>
 R
 mean(const Tree &t)
 {
-  return static_cast<R>(sum(t)) / static_cast<R>(t.size());
+  if ( !t.size() ) return R{};
+  if constexpr ( micron::is_integral_v<typename micron::remove_cvref_t<Tree>::mapped_type> ) {
+    __impl::__integer_total total;
+    t.for_each([&](const auto &, const auto &v) { total.add(v); });
+    return total.mean<R>(t.size());
+  } else {
+    return static_cast<R>(sum(t) / static_cast<f128>(t.size()));
+  }
 }
 
 // product fold (accumulate is sum-only)

@@ -15,6 +15,7 @@
 
 #include "../bits/__map_build.hpp"
 #include "../bits/__visit_kv.hpp"
+#include "__mean.hpp"
 
 namespace micron
 {
@@ -103,8 +104,21 @@ micron::pair<micron::remove_cvref_t<M>, micron::remove_cvref_t<M>>
 partition(Fn fn, const M &m)
 {
   using MM = micron::remove_cvref_t<M>;
-  MM yes = __impl::rebuild_map<MM>(m, [&](const auto &k, const auto &v) { return fn(k, v); }, __impl::__kv_value);
-  MM no = __impl::rebuild_map<MM>(m, [&](const auto &k, const auto &v) { return !fn(k, v); }, __impl::__kv_value);
+  auto make_out = [&] {
+    if constexpr ( is_persistent_map<MM> )
+      return MM{};
+    else
+      return __impl::make_empty_like<MM>(m.size());
+  };
+  MM yes = make_out();
+  MM no = make_out();
+  __impl::visit_kv(m, [&](const auto &k, const auto &v) {
+    auto &dst = fn(k, v) ? yes : no;
+    if constexpr ( is_persistent_map<MM> )
+      dst = dst.insert(k, v);
+    else
+      dst.insert(k, v);
+  });
   return micron::pair<MM, MM>(micron::move(yes), micron::move(no));
 }
 
@@ -223,13 +237,21 @@ template<typename R = f64, is_map_class M>
 R
 mean(const M &m) noexcept
 {
-  return static_cast<R>(sum(m)) / static_cast<R>(m.size());
+  if ( !m.size() ) return R{};
+  if constexpr ( micron::is_integral_v<typename M::mapped_type> ) {
+    __impl::__integer_total total;
+    __impl::visit_kv(m, [&](const auto &, const auto &v) { total.add(v); });
+    return total.mean<R>(m.size());
+  } else {
+    return static_cast<R>(sum(m) / static_cast<f128>(m.size()));
+  }
 }
 
 template<typename R = flong, is_map_class M>
 R
 geomean(const M &m) noexcept
 {
+  if ( !m.size() ) return R{};
   R prod = 1;
   bool first = true;
   __impl::visit_kv(m, [&](const auto &, const auto &v) {
@@ -246,6 +268,7 @@ template<typename R = flong, is_map_class M>
 R
 harmonicmean(const M &m) noexcept
 {
+  if ( !m.size() ) return R{};
   R recsum = 0;
   __impl::visit_kv(m, [&](const auto &, const auto &v) { recsum += (R(1) / static_cast<R>(v)); });
   return static_cast<R>(m.size()) / recsum;
