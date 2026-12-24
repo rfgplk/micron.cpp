@@ -110,6 +110,18 @@ enable_fast_fp() noexcept
 {
 }
 #endif
+
+namespace
+{
+inline void
+__run_initializers(void (**first)(), void (**last)()) noexcept
+{
+  if ( !first || !last ) return;
+  for ( auto p = first; p < last; ++p )
+    if ( *p ) (*p)();
+}
+}      // namespace
+
 #if !defined(MICRON_MX_START)
 
 extern "C" __attribute__((used, visibility("default"), noreturn)) int
@@ -137,8 +149,8 @@ __micron_startc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) 
   __boot_io_sigpipe();      // SIG_IGN installed before any user write()
 
   // user / third-party global constructors
-  for ( void (**p)(void) = __preinit_array_start; p < __preinit_array_end; ++p ) (*p)();
-  for ( void (**p)(void) = __init_array_start; p < __init_array_end; ++p ) (*p)();
+  __run_initializers(__preinit_array_start, __preinit_array_end);
+  __run_initializers(__init_array_start, __init_array_end);
 
   // io buffer init MUST fire AFTER .init_array
   if ( __boot_io_buffers ) __boot_io_buffers();
@@ -197,8 +209,8 @@ __micron_mxc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) noe
   __boot_threadpool();
   __boot_io_sigpipe();
 
-  for ( void (**p)(void) = __preinit_array_start; p < __preinit_array_end; ++p ) (*p)();
-  for ( void (**p)(void) = __init_array_start; p < __init_array_end; ++p ) (*p)();
+  __run_initializers(__preinit_array_start, __preinit_array_end);
+  __run_initializers(__init_array_start, __init_array_end);
 
   if ( __boot_io_buffers ) __boot_io_buffers();
 
@@ -457,26 +469,26 @@ __attribute__((naked, used)) void
 __aeabi_idivmod() noexcept
 {
   __asm__ volatile(".syntax unified\n"
-                   "push   {r4, r5, lr}\n"
+                   "push   {r4, r5, r6, lr}\n"
                    "mov    r4, r0\n"      // num
                    "mov    r5, r1\n"      // den
                    "bl     __aeabi_idiv\n"
                    "mul    r1, r0, r5\n"      // r1 = quot * den (truncated)
                    "sub    r1, r4, r1\n"      // r1 = num - quot*den = remainder
-                   "pop    {r4, r5, pc}\n");
+                   "pop    {r4, r5, r6, pc}\n");
 }
 
 __attribute__((naked, used)) void
 __aeabi_uidivmod() noexcept
 {
   __asm__ volatile(".syntax unified\n"
-                   "push   {r4, r5, lr}\n"
+                   "push   {r4, r5, r6, lr}\n"
                    "mov    r4, r0\n"
                    "mov    r5, r1\n"
                    "bl     __aeabi_uidiv\n"
                    "mul    r1, r0, r5\n"
                    "sub    r1, r4, r1\n"
-                   "pop    {r4, r5, pc}\n");
+                   "pop    {r4, r5, r6, pc}\n");
 }
 
 __attribute__((used, pcs("aapcs"))) double

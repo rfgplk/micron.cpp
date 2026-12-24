@@ -15,7 +15,7 @@
 namespace micron
 {
 
-// get the main thread stack region
+// Estimate the main stack's growth range. RLIMIT_STACK is a limit, not a mapped length.
 inline void
 __stack_init([[maybe_unused]] const auxv_t *auxv) noexcept
 {
@@ -25,14 +25,20 @@ __stack_init([[maybe_unused]] const auxv_t *auxv) noexcept
   constexpr int __rlimit_stack = 3;
   constexpr u64 __rlim64_infinity = ~static_cast<u64>(0);
 
-  unsigned long page_sz = __auxv_lookup(auxv, at_pagesz);
-  if ( page_sz == 0 ) page_sz = 4096;
-  const uintptr_t pg = static_cast<uintptr_t>(page_sz);
+  if ( !auxv ) return;
+  uintptr_t pg = __auxv_lookup(auxv, at_pagesz);
+  if ( !pg || (pg & (pg - 1)) ) pg = 4096;
 
-  uintptr_t top = static_cast<uintptr_t>(__auxv_lookup(auxv, at_execfn));
-  if ( top == 0 ) top = static_cast<uintptr_t>(__auxv_lookup(auxv, at_random));
+  // AT_EXECFN can straddle two pages. Include the page holding its terminator,
+  // including when the final byte is exactly on a page boundary.
+  const char *name = __auxv_lookup_ptr<const char>(auxv, at_execfn);
+  if ( name )
+    while ( *name ) ++name;
+  uintptr_t top = reinterpret_cast<uintptr_t>(name);
+  if ( !top ) top = __auxv_lookup(auxv, at_random);
   if ( top == 0 ) top = reinterpret_cast<uintptr_t>(auxv);
-  const uintptr_t hi = (top + (pg - 1)) & ~(pg - 1);
+  const uintptr_t hi = (top & ~(pg - 1)) + pg;
+  if ( !hi ) return;
 
   struct __rl64 {
     u64 cur;
@@ -43,8 +49,9 @@ __stack_init([[maybe_unused]] const auxv_t *auxv) noexcept
   const long pr = micron::syscall(SYS_prlimit64, static_cast<pid_t>(0), __rlimit_stack, nullptr, &rl);
   if ( !micron::syscall_failed(pr) ) {
     const u64 cur = rl.cur;
-    if ( cur != __rlim64_infinity && cur >= (64ull * 1024ull) && cur <= (1024ull * 1024ull * 1024ull) ) size = static_cast<usize>(cur);
+    if ( cur != __rlim64_infinity && cur && cur < hi ) size = static_cast<usize>(cur);
   }
+  if ( size > hi ) return;
   size = (size + (static_cast<usize>(pg) - 1)) & ~(static_cast<usize>(pg) - 1);
   const uintptr_t lo = hi - static_cast<uintptr_t>(size);
 

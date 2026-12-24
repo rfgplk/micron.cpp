@@ -17,21 +17,13 @@
 #include "../../elf/auxv.hpp"
 
 #include "../../io/sys.hpp"
+#include "__tls_frame.hpp"
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // thread local storage
 
 namespace micron
 {
-
-// main thread TLS block
-// (tp -> clone_args.tls) installed via CLONE_SETTLS before thread execs
-struct __tls_frame {
-  byte *base = nullptr;      // page-aligned
-  usize size = 0;            // page-rounded in bytes
-  byte *tp = nullptr;        // thread pointer (TCB start) [%fs/%gs/TPIDR]
-  u64 image_size = 0;        // PT_TLS memsz rounded to p_align
-};
 
 struct __tls_template_t {
   const byte *image = nullptr;      // .tdata source
@@ -42,27 +34,16 @@ struct __tls_template_t {
   bool valid = false;
 };
 
-inline __tls_template_t __micron_tls_template{};
+inline constinit __tls_template_t __micron_tls_template{};
 
-inline atomic_token<u32> __micron_tls_template_state{ 0 };
+inline constinit atomic_token<u32> __micron_tls_template_state{ 0 };
 inline constexpr u32 __tls_tmpl_uninit = 0;
 inline constexpr u32 __tls_tmpl_capturing = 1;
 inline constexpr u32 __tls_tmpl_ready = 2;
 
-inline constexpr usize __micron_tls_min_align = 16;      // sysv-amd64 baseline
-inline constexpr usize __micron_tcb_sz = 64;             // variant II TCB: self-ptr@0x00, canary@0x28, pguard@0x30
-inline constexpr usize __arm_tcbhead_sz = 8;             // arm32 tcbhead (dtv + priv)
-inline constexpr usize __arm64_tcbhead_sz = 16;          // arm64 tcbhead
-
 #if defined(__micron_arch_amd64)
 inline constexpr int __micron_arch_set_fs = 0x1002;
 #endif
-
-inline __attribute__((always_inline)) constexpr u64
-__tls_round_up(u64 v, u64 a) noexcept
-{
-  return (v + (a - 1)) & ~(a - 1);
-}
 
 inline byte *
 __tls_raw_mmap(usize bytes) noexcept
@@ -77,7 +58,6 @@ __tls_capture_from_proc_auxv() noexcept
 #if defined(MICRON_TLS_NO_PROC)
   return false;
 #else
-  // WARNING: auxv is usually small, but this _might_ overflow, be careful!
   alignas(16) unsigned long buf[512];
   i32 fd = micron::posix::open("/proc/self/auxv", micron::posix::o_rdonly);
   if ( fd < 0 ) return false;
@@ -104,9 +84,9 @@ __tls_capture_from_proc_auxv() noexcept
     else if ( t == at_pagesz )
       pagesz = v;
   }
-  if ( phdr_addr == 0 || phent == 0 || phnum == 0 ) return false;
-
-  const tls_image img = find_tls_in_phdrs(phdr_addr, phent, phnum);
+  tls_image img{};
+  if ( !__tls_from_phdrs(phdr_addr, phent, phnum, img) || !__tls_frame_layout(img.image, img.filesz, img.memsz, img.align, pagesz).alloc )
+    return false;
   __micron_tls_template
       = __tls_template_t{ img.image, img.filesz, img.memsz, img.align ? img.align : __micron_tls_min_align, pagesz ? pagesz : 4096, true };
   return true;
@@ -117,7 +97,11 @@ inline bool
 __tls_capture_from_ehdr() noexcept
 {
   if ( !__ehdr_usable() ) return false;
-  const tls_image img = find_tls_from_ehdr();
+  const auto *eh = micron::ptr_cast<const ehdr_t *>(__ehdr_start);
+  tls_image img{};
+  if ( !__tls_from_phdrs(reinterpret_cast<uintptr_t>(eh) + eh->e_phoff, eh->e_phentsize, eh->e_phnum, img)
+       || !__tls_frame_layout(img.image, img.filesz, img.memsz, img.align, 4096).alloc )
+    return false;
   __micron_tls_template = __tls_template_t{ img.image, img.filesz, img.memsz, img.align ? img.align : __micron_tls_min_align, 4096, true };
   return true;
 }
@@ -126,6 +110,7 @@ __tls_capture_from_ehdr() noexcept
 inline void
 __tls_capture_template(const byte *image, u64 filesz, u64 memsz, u64 align, usize pagesz) noexcept
 {
+  if ( !__tls_frame_layout(image, filesz, memsz, align, pagesz).alloc ) return;
   __micron_tls_template = __tls_template_t{ image, filesz, memsz, align ? align : __micron_tls_min_align, pagesz ? pagesz : 4096, true };
   atom::store(__micron_tls_template_state.ptr(), __tls_tmpl_ready, static_cast<int>(memory_order_release));
 }
@@ -160,49 +145,33 @@ __attach_host_tls_init() noexcept
     if ( !__tls_ensure_template() ) return false;
     byte *tp = __attach_read_tp();
     if ( tp == nullptr ) return false;
-    const i64 surplus_tpoff = static_cast<i64>(&__micron_attach_surplus[0] - tp);
+    const i64 surplus_tpoff = __attach_surplus_offset(tp);
     const __tls_template_t &t = __micron_tls_template;
-    const u64 p_align = t.align ? t.align : __micron_tls_min_align;
-    return __attach_host_tls_record(surplus_tpoff, __tls_round_up(t.memsz, p_align));
+    const auto layout = __tls_frame_layout(t.image, t.filesz, t.memsz, t.align, t.pagesz);
+    if ( !layout.alloc ) return false;
+    const i64 first = static_cast<i64>(layout.image_offset) - static_cast<i64>(layout.tp_offset);
+    if ( surplus_tpoff < first || layout.block < __micron_tls_surplus
+         || static_cast<u64>(surplus_tpoff - first) > layout.block - __micron_tls_surplus )
+      return false;
+    return __attach_host_tls_record(surplus_tpoff, layout.block);
   }
 }
+
+#if !defined(__micron_freestanding)
+// pthread owns the mapping. Only the guest slots participate in the host registry.
+inline byte *
+__attach_pthread_base() noexcept
+{
+  return reinterpret_cast<byte *>(reinterpret_cast<uintptr_t>(__attach_current_surplus_base()) - __attach_surplus_base_off());
+}
+#endif
 #endif
 
 // this doesnt install the TP (CLONE_SETTLS in clone3 will)
 inline __tls_frame
 __tls_make_frame(const byte *image, u64 filesz, u64 memsz, u64 align, usize page_sz) noexcept
 {
-  __tls_frame f{};
-  if ( page_sz == 0 ) page_sz = 4096;
-  const u64 p_align = align ? align : __micron_tls_min_align;
-  if ( p_align > page_sz ) return f;      // bad align
-  const u64 block = __tls_round_up(memsz, p_align);
-
-  // NOTE: no surplus region
-#if defined(__micron_arch_amd64) || defined(__micron_arch_x86)
-  // Variant II: [ image_block | TCB ], tp = base + block
-  const u64 alloc = __tls_round_up(block + __micron_tcb_sz, page_sz);
-  byte *base = __tls_raw_mmap(static_cast<usize>(alloc));
-  if ( !base ) return f;
-  byte *tp = base + block;
-  byte *image_dst = base;
-  for ( u64 i = 0; i < filesz; ++i ) image_dst[i] = image[i];
-  *reinterpret_cast<void **>(tp) = tp;      // TCB self-pointer (%fs:0 == tp)
-  f = __tls_frame{ base, static_cast<usize>(alloc), tp, block };
-#elif defined(__micron_arch_arm64) || defined(__micron_arch_arm32)
-  // Variant I: [ TCB | pad | image_block ], tp = base; no self-pointer
-  // WARNING: armv7/armv8+ exec model resolves a thread_local at PT_TLS offset to read_tp + round_up(tcbhead, p_align) + o,
-  // the image __MUST__ start at p_align past the TCB, not at tcbhead
-  const u64 head = (sizeof(void *) == 8) ? __arm64_tcbhead_sz : __arm_tcbhead_sz;
-  const u64 head_aligned = __tls_round_up(head, p_align);
-  const u64 alloc = __tls_round_up(head_aligned + block, page_sz);
-  byte *base = __tls_raw_mmap(static_cast<usize>(alloc));
-  if ( !base ) return f;
-  byte *image_dst = base + head_aligned;
-  for ( u64 i = 0; i < filesz; ++i ) image_dst[i] = image[i];
-  f = __tls_frame{ base, static_cast<usize>(alloc), base, block };
-#endif
-  return f;
+  return __tls_build_frame<__tls_raw_mmap>(image, filesz, memsz, align, page_sz);
 }
 
 inline __tls_frame
@@ -239,12 +208,18 @@ inline __tls_frame
 __tls_make_child_frame() noexcept
 {
 #if defined(MICRON_ENABLE_ATTACH)
-  (void)__attach_host_tls_init();
+  if constexpr ( __micron_tls_surplus != 0 )
+    if ( !__attach_host_tls_init() ) return {};
 #endif
   __tls_frame f = __tls_make_frame_cached();
   if ( f.base ) {
     __tls_seed_tcb_from_current(f);
 #if defined(__micron_attach_capable)
+    if ( __attach_host_tls_ready() &&
+         (f.size < __micron_tls_surplus || __attach_surplus_base_off() > f.size - __micron_tls_surplus) ) {
+      micron::munmap(micron::ptr_cast<addr_t *>(f.base), f.size);
+      return {};
+    }
     // WARNING: join the registry before seeding, never after
     __attach_frame_register(f.base);
     // seed every attached guest's thread_locals into this frame's surplus
@@ -269,6 +244,7 @@ __tls_free_frame(const __tls_frame &f) noexcept
 inline int
 __attach_make_child_frame(__tls_frame *out) noexcept
 {
+  if ( !out ) return -1;
   __tls_frame frame = __tls_make_child_frame();
   if ( frame.base == nullptr ) return -1;
   *out = frame;

@@ -37,12 +37,21 @@ inline constexpr usize __micron_tls_surplus = 0;
 // used+retain; prevent the compiler/linker from culling this
 #if defined(MICRON_ENABLE_ATTACH)
 alignas(__micron_tls_surplus_align) inline thread_local byte __micron_attach_surplus[__micron_tls_surplus] __attribute__((used, retain));
+
+inline i64
+__attach_surplus_offset(const byte *tp) noexcept
+{
+  const auto dst = reinterpret_cast<uintptr_t>(__micron_attach_surplus);
+  const auto src = reinterpret_cast<uintptr_t>(tp);
+  return dst >= src ? static_cast<i64>(dst - src) : -static_cast<i64>(src - dst);
+}
 #endif
 
 inline i64 __micron_surplus_tpoff = 0;
 
 inline u64 __micron_host_image_block = 0;
 inline bool __micron_tls_inited = false;
+inline unsigned char __micron_tls_init_lock = 0;
 
 inline bool
 __attach_host_tls_record(i64 surplus_tpoff, u64 image_block) noexcept
@@ -50,10 +59,20 @@ __attach_host_tls_record(i64 surplus_tpoff, u64 image_block) noexcept
   if constexpr ( __micron_tls_surplus == 0 ) {
     return false;
   } else {
-    if ( __micron_tls_inited ) return true;
-    __micron_surplus_tpoff = surplus_tpoff;
-    __micron_host_image_block = image_block;
-    __micron_tls_inited = true;
+    if ( image_block < __micron_tls_surplus || image_block > __INT64_MAX__ ) return false;
+#if defined(__micron_arch_x86_any)
+    if ( surplus_tpoff < -static_cast<i64>(image_block) || surplus_tpoff > -static_cast<i64>(__micron_tls_surplus) ) return false;
+#else
+    if ( surplus_tpoff < static_cast<i64>(2 * sizeof(void *)) ) return false;
+#endif
+    // Hosted callers can race on first use. Both offsets must become visible together.
+    while ( __atomic_exchange_n(&__micron_tls_init_lock, 1, __ATOMIC_ACQUIRE) ) __cpu_pause();
+    if ( !__atomic_load_n(&__micron_tls_inited, __ATOMIC_RELAXED) ) {
+      __micron_surplus_tpoff = surplus_tpoff;
+      __micron_host_image_block = image_block;
+      __atomic_store_n(&__micron_tls_inited, true, __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(&__micron_tls_init_lock, 0, __ATOMIC_RELEASE);
     return true;
   }
 }
@@ -62,7 +81,7 @@ inline __attribute__((always_inline)) bool
 __attach_host_tls_ready() noexcept
 {
   // whether the landlord can seat guests yet
-  return __micron_tls_inited && __micron_tls_surplus != 0;
+  return __atomic_load_n(&__micron_tls_inited, __ATOMIC_ACQUIRE) && __micron_tls_surplus != 0;
 }
 
 inline __attribute__((always_inline)) constexpr u64
