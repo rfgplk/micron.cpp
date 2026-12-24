@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-// algo_fuzz.hpp — the shared kit behind tests/rigor/fuzz_algo_*.cpp.
+// algo_fuzz.hpp — the shared kit behind tests/fuzz/fuzz_algo_*.cpp.
 //
 // algo_rigor.hpp already supplies naive oracles, 13 pattern generators and the
 // adversarial size table. This adds the three things a FUZZ suite needs on top of that:
@@ -20,7 +20,7 @@
 //     side of every SIMD width under every distribution.
 //   * oracles for the fp:: tier and the few eager entry points ref:: does not cover.
 //
-// Failure convention matches tests/rigor/rigor_snowball_fuzz.cpp: throw a const char*.
+// Failure convention matches tests/fuzz/rigor_snowball_fuzz.cpp: throw a const char*.
 // snowball::fuzzing::check_property catches it and prints the seed and iteration, which is
 // what makes a fuzz failure reproducible. FUZZ_FAIL_IF adds the entry point's own name.
 

@@ -1,0 +1,15 @@
+# Native fixed-seed tests. Only the aggregate generator needs GCC reflection.
+test tests/fuzz/allocator_fuzz.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/fuzz_algo_core.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/fuzz_algo_data.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/fuzz_algo_fp.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/fuzz_algo_search.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/fuzz_lz.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/fuzz_queue_concurrent.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/fuzz_queue_lifetime.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/fuzz_queues.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/math_splines_extensions_fuzz.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/math_statistics_fuzz.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/regex_fuzz.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/rigor_snowball_fuzz.cpp --std c++26 -freflection -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native
+test tests/fuzz/rigor_snowball_fuzz_stateful.cpp --std c++26 -O2 --no-lto -i . -i src -i tests --timeout 600 -o bin/fuzz/native

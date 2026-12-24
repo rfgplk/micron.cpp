@@ -10,8 +10,8 @@
 
 #include "../snowball/snowball.hpp"
 
-#include "regex_corpus.hpp"      // for the regex_case typedef
-#include "regex_fuzz.hpp"
+#include "../rigor/regex_corpus.hpp"      // for the regex_case typedef
+#include "../rigor/regex_fuzz.hpp"
 
 using sb::print;
 using sb::require_true;

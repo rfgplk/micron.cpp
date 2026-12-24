@@ -16,7 +16,7 @@ test tests/rigor/meta.cpp -freflection --isa base -O2 -o bin/reflect/base --time
 test tests/comparison/reflect_stl.cpp -freflection -O2 -o bin/reflect/stl --timeout 300
 test tests/comparison/reflect_stl.cpp -freflection -Ofast -o bin/reflect/stl_Ofast --timeout 300
 
-test tests/rigor/rigor_snowball_fuzz.cpp -freflection -O2 -o bin/reflect/fuzz --timeout 300
+test tests/fuzz/rigor_snowball_fuzz.cpp -freflection -O2 -o bin/reflect/fuzz --timeout 300
 
 # the include ORDER gate: strings.hpp before reflect.hpp must leave micron's <meta> self-hosted.
 # fixed_string.hpp pulls compare.hpp, which in a hosted build pulls the real <compare>, which
