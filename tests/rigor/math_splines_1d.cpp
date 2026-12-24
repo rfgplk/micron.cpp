@@ -37,6 +37,60 @@ main()
   print("=== MATH::SPLINES 1-D TESTS ===");
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+  test_case("two clamped knots reproduce a cubic including endpoint derivatives and narrow integrals");
+  {
+    const f64 x[]{ 0, 2 }, y[]{ 0, 8 };
+    const auto curve = make_cubic<f64>({ x, 2 }, { y, 2 }, bc_kind::clamped, 0, 12);
+    require_true(curve.seg.size() == 1);
+    require_true(near(derivative<f64>(curve, 0., 1), 0, 1e-15) && near(derivative<f64>(curve, 2., 1), 12, 2e-15));
+    require_true(derivative<f64>(curve, 0., 3) == 6 && derivative<f64>(curve, 2., 3) == 6);
+    require_true(derivative<f64>(curve, -1., 3) == 0 && derivative<f64>(curve, 3., 3) == 0);
+    require_true(near(evaluate<f64>(curve, 1.5), 3.375, 1e-15) && near(splines::integral<f64>(curve, 2., 0.), -4., 1e-15));
+    const f64 width = 0x1p-52;
+    require_true(near(splines::integral<f64>(curve, 1.5, 1.5 + width) / width, 3.375, 2e-15));
+    u32 seed = 0x459703cf;
+    for ( usize i = 0; i < 512; ++i ) {
+      seed = seed * 1664525u + 1013904223u;
+      const f64 a = f64(seed & 0x7fff) / 16384, b = f64(seed >> 17) / 16384;
+      const f64 expected = (b - a) * (a + b) * (a * a + b * b) * 0.25;
+      require_true(near(splines::integral<f64>(curve, a, b), expected, 4e-15));
+      require_true(near(derivative<f64>(curve, a), 3 * a * a, 2e-15));
+    }
+  }
+  end_test_case();
+
+  test_case("interior cubic derivatives use the right interval independently of recent lookups");
+  {
+    const f64 x[]{ 0, 1, 2 }, y[]{ 0, 1, 0 };
+    const auto curve = make_cubic<f64>({ x, 3 }, { y, 3 });
+    require_true(derivative<f64>(curve, 0., 3) == -3 && derivative<f64>(curve, 2., 3) == 3);
+    const f64 query[]{ 0.75, 1, 1.25, 1, 0.75, 1 };
+    f64 out[6]{};
+    derivative<f64>(curve, query, out, 6, 3);
+    require_true(out[0] == -3 && out[1] == 3 && out[2] == 3 && out[3] == 3 && out[4] == -3 && out[5] == 3);
+    require_true(near(splines::integral<f64>(curve, -1., 4.), 1.25));
+  }
+  end_test_case();
+
+  test_case("nearest queries choose by distance near the binary64 limit and resolve exact ties upward");
+  {
+    const f64 x[]{ 0x1.2p1023, 0x1.ap1023 }, y[]{ -3, 7 };
+    const auto nearest = make_nearest<f64>({ x, 2 }, { y, 2 });
+    const auto constant = make_constant<f64>({ x, 2 }, { y, 2 });
+    const f64 q[]{ 0x1.3p1023, 0x1.6p1023, 0x1.7p1023 };
+    f64 out[3]{}, sorted[3]{};
+    evaluate<f64>(nearest, q, out, 3);
+    evaluate_sorted<f64>(nearest, q, sorted, 3);
+    spline_cursor cursor;
+    for ( usize i = 0; i < 3; ++i ) {
+      const auto expected = i ? 7. : -3.;
+      require_true(out[i] == expected && sorted[i] == expected && evaluate<f64>(nearest, q[i]) == expected);
+      require_true(evaluate<f64>(nearest, q[i], cursor) == expected && evaluate<f64>(constant, q[i]) == expected);
+      require_true(evaluate<f64>(constant, q[i], cursor) == expected);
+    }
+  }
+  end_test_case();
+
   test_case("linear_1d: exact recovery of linear data");
   {
     f64 xs[5] = { 0.0, 1.0, 2.0, 3.0, 4.0 };
@@ -199,12 +253,12 @@ main()
     auto s = make_cubic<f64>(raw_slice<const f64>(xs, n), raw_slice<const f64>(ys, n), bc_kind::not_a_knot);
     const f64 a = -1.0, b = 2.0;
     const f64 sb_minus_sa = evaluate<f64>(s, b) - evaluate<f64>(s, a);
-    const f64 integral_deriv_ratio = sb_minus_sa - integral<f64>(s, a, b);
+    const f64 integral_deriv_ratio = sb_minus_sa - splines::integral<f64>(s, a, b);
     // integral<s> integrates S itself, not S'.  Sanity check that integral
     // of constant-1 spline returns (b - a) — exercise integral path only.
     // Instead: verify ∫_a^b S(x) dx ≈ ∫_a^b sin(x) dx = cos(a) - cos(b).
     const f64 truth = mk::trig::cos<f64>(a) - mk::trig::cos<f64>(b);
-    require_true(fabs64(integral<f64>(s, a, b) - truth) < 1e-3);
+    require_true(fabs64(splines::integral<f64>(s, a, b) - truth) < 1e-3);
     // sb_minus_sa unused as a residual — touch it to silence unused warnings.
     require_true(fabs64(integral_deriv_ratio - sb_minus_sa) < 1e9);
   }

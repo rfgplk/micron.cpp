@@ -187,7 +187,7 @@ evaluate(const constant_1d<F> &s, F x) noexcept
   if ( x == xs[i + 1] ) return ys[i + 1];
   if ( s.side == constant_side::previous ) return ys[i];
   if ( s.side == constant_side::next ) return ys[i + 1];
-  return ((x + x) < (xs[i] + xs[i + 1])) ? ys[i] : ys[i + 1];
+  return (x - xs[i] < xs[i + 1] - x) ? ys[i] : ys[i + 1];
 }
 
 template<ieee754_floating F>
@@ -206,7 +206,7 @@ evaluate(const constant_1d<F> &s, F x, spline_cursor &cursor) noexcept
   if ( x == xs[segment + 1] ) return s.ys[segment + 1];
   if ( s.side == constant_side::previous ) return s.ys[segment];
   if ( s.side == constant_side::next ) return s.ys[segment + 1];
-  return ((x + x) < (xs[segment] + xs[segment + 1])) ? s.ys[segment] : s.ys[segment + 1];
+  return (x - xs[segment] < xs[segment + 1] - x) ? s.ys[segment] : s.ys[segment + 1];
 }
 
 template<ieee754_floating F>

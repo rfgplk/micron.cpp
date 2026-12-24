@@ -13,8 +13,11 @@
 #include "../ieee.hpp"
 #include "../linalg/ops.hpp"
 #include "../quants/vec.hpp"
-#include "../sqrt.hpp"
+#include "direction.hpp"
 
+#if defined(__FAST_MATH__)
+__micron_math_precise_begin
+#endif
 namespace micron
 {
 namespace math
@@ -27,6 +30,16 @@ template<ieee754_floating F, usize Dim>
 struct hyperplane {
   vec<F, Dim> normal;
   F offset;
+
+  // Normalize both sides of the plane equation. A zero normal stays zero.
+  [[nodiscard]] constexpr hyperplane
+  normalized() const noexcept
+  {
+    [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+    auto result = *this;
+    result.normal = detail::unit_direction(normal, &result.offset);
+    return result;
+  }
 
   // plane through point p with unit normal n
   [[nodiscard]] static constexpr hyperplane
@@ -44,19 +57,8 @@ struct hyperplane {
   through3(const vec<F, 3> &a, const vec<F, 3> &b, const vec<F, 3> &c) noexcept
     requires(Dim == 3)
   {
-    vec<F, 3> ab{};
-    vec<F, 3> ac{};
-    for ( usize i = 0; i < 3; ++i ) {
-      ab.data[i] = b.data[i] - a.data[i];
-      ac.data[i] = c.data[i] - a.data[i];
-    }
-    auto n = linalg::ops::cross<F>(ab, ac);
-    F nrm = math::fsqrt(n.data[0] * n.data[0] + n.data[1] * n.data[1] + n.data[2] * n.data[2]);
-    if ( nrm > F(0) ) {
-      F inv = F(1) / nrm;
-      for ( usize i = 0; i < 3; ++i ) n.data[i] *= inv;
-    }
-    return through(a, n);
+    [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+    return through(a, detail::unit_cross(detail::edge_direction(a, b), detail::edge_direction(a, c)));
   }
 
   [[nodiscard, gnu::always_inline]] constexpr F
@@ -80,3 +82,6 @@ struct hyperplane {
 };      // namespace geometry
 };      // namespace math
 };      // namespace micron
+#if defined(__FAST_MATH__)
+__micron_math_precise_end
+#endif

@@ -13,8 +13,9 @@
 #include "../ieee.hpp"
 #include "../linalg/ops.hpp"
 #include "../quants/vec.hpp"
-#include "../sqrt.hpp"
+#include "direction.hpp"
 
+__micron_math_precise_begin
 namespace micron
 {
 namespace math
@@ -22,14 +23,13 @@ namespace math
 namespace geometry
 {
 
-// TODO: skeleton, expand later
-
 // unit vector perpendicular to v
 template<ieee754_floating F, usize N>
   requires(N >= 2 && N <= 16)
 [[nodiscard]] inline constexpr vec<F, N>
 unit_orthogonal(const vec<F, N> &v) noexcept
 {
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
   if constexpr ( N == 3 ) {
     F ax = math::fabs(v.data[0]);
     F ay = math::fabs(v.data[1]);
@@ -43,12 +43,7 @@ unit_orthogonal(const vec<F, N> &v) noexcept
       axis.data[2] = F(1);
     }
     auto c = linalg::ops::cross<F>(v, axis);
-    F nrm = math::fsqrt(c.data[0] * c.data[0] + c.data[1] * c.data[1] + c.data[2] * c.data[2]);
-    if ( nrm > F(0) ) {
-      F inv = F(1) / nrm;
-      for ( usize i = 0; i < 3; ++i ) c.data[i] *= inv;
-    }
-    return c;
+    return detail::unit_direction(c);
   } else {
     usize idx_max = 0;
     F amax = math::fabs(v.data[0]);
@@ -65,16 +60,11 @@ unit_orthogonal(const vec<F, N> &v) noexcept
     for ( usize i = 0; i < N; ++i ) u.data[i] = F(0);
     u.data[idx_a] = -v.data[idx_b];
     u.data[idx_b] = v.data[idx_a];
-    F nrm_sq = u.data[idx_a] * u.data[idx_a] + u.data[idx_b] * u.data[idx_b];
-    F nrm = math::fsqrt(nrm_sq);
-    if ( nrm > F(0) ) {
-      F inv = F(1) / nrm;
-      for ( usize i = 0; i < N; ++i ) u.data[i] *= inv;
-    }
-    return u;
+    return detail::unit_direction(u);
   }
 }
 
 };      // namespace geometry
 };      // namespace math
 };      // namespace micron
+__micron_math_precise_end

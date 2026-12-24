@@ -80,7 +80,7 @@ evaluate(const nearest_1d<F> &s, F x) noexcept
   }
 
   const usize i = __impl_splines_bits::locate_segment<F>(xs, n, x, s.last_hit);
-  return ((x + x) < (xs[i] + xs[i + 1])) ? ys[i] : ys[i + 1];
+  return (x - xs[i] < xs[i + 1] - x) ? ys[i] : ys[i + 1];
 }
 
 template<ieee754_floating F>
@@ -107,7 +107,7 @@ evaluate(const nearest_1d<F> &s, const F *__restrict__ xq, F *__restrict__ out, 
       continue;
     }
     while ( segment + 1 < ns - 1 && x > xs[segment + 1] ) ++segment;
-    out[i] = ((x + x) < (xs[segment] + xs[segment + 1])) ? ys[segment] : ys[segment + 1];
+    out[i] = (x - xs[segment] < xs[segment + 1] - x) ? ys[segment] : ys[segment + 1];
   }
   if ( n ) s.last_hit = segment;
 }

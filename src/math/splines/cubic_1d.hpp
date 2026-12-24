@@ -38,6 +38,23 @@ template<ieee754_floating F> struct cubic_spline_1d {
 namespace __impl_cubic_1d
 {
 
+// A single clamped interval is a cubic Hermite polynomial. Its two
+// endpoint curvatures depend on both slopes even without interior knots.
+template<ieee754_floating F>
+inline void
+single_interval(const F *xs, const F *ys, bc_kind bc, F left, F right, F *moments) noexcept
+{
+  if ( bc != bc_kind::clamped ) {
+    moments[0] = moments[1] = F(0);
+    return;
+  }
+  const F h = xs[1] - xs[0];
+  const F secant = (ys[1] - ys[0]) / h;
+  const F a = (secant - left) / h, b = (right - secant) / h;
+  moments[0] = F(4) * a - F(2) * b;
+  moments[1] = F(4) * b - F(2) * a;
+}
+
 template<ieee754_floating F>
 [[nodiscard]] inline bool
 solve_cubic_M(const F *xs, const F *ys, usize n, bc_kind bc, F left_slope, F right_slope, F *M_out) noexcept
@@ -45,9 +62,7 @@ solve_cubic_M(const F *xs, const F *ys, usize n, bc_kind bc, F left_slope, F rig
   if ( n < 2 ) return false;
 
   if ( n == 2 ) {
-
-    M_out[0] = F(0);
-    M_out[1] = F(0);
+    single_interval(xs, ys, bc, left_slope, right_slope, M_out);
     return true;
   }
 
@@ -284,7 +299,7 @@ solve_cubic_factored(const cubic_system_factor<F> &factor, const F *xs, const F 
                      F *moments) noexcept
 {
   if ( n == 2 ) {
-    moments[0] = moments[1] = F(0);
+    single_interval(xs, ys, factor.bc, left_slope, right_slope, moments);
     return;
   }
   if ( factor.quadratic_case ) {
@@ -499,6 +514,7 @@ derivative(const cubic_spline_1d<F> &s, F x, u32 order = 1) noexcept
   if ( x <= xs[0] ) {
     if ( order == 1 ) return seg[0].data[1];
     if ( order == 2 ) return F(2) * seg[0].data[2];
+    if ( order == 3 ) return F(6) * seg[0].data[3];
     return F(0);
   }
   if ( x >= xs[n - 1] ) {
@@ -506,9 +522,13 @@ derivative(const cubic_spline_1d<F> &s, F x, u32 order = 1) noexcept
     const F t = xs[n - 1] - xs[n - 2];
     if ( order == 1 ) return __impl_splines_bits::eval_cubic_deriv1_local<F>(p, t);
     if ( order == 2 ) return __impl_splines_bits::eval_cubic_deriv2_local<F>(p, t);
+    if ( order == 3 ) return F(6) * p.data[3];
     return F(0);
   }
-  const usize i = __impl_splines_bits::locate_segment<F>(xs, n, x, s.last_hit);
+  // At interior knots take the derivative from the right, independently
+  // of the most recently evaluated segment. PCHIP is only C1 there.
+  usize i = __impl_splines_bits::locate_segment<F>(xs, n, x, s.last_hit);
+  if ( x == xs[i + 1] ) ++i;
   const F t = x - xs[i];
   if ( order == 1 ) return __impl_splines_bits::eval_cubic_deriv1_local<F>(seg[i], t);
   if ( order == 2 ) return __impl_splines_bits::eval_cubic_deriv2_local<F>(seg[i], t);
@@ -533,41 +553,29 @@ integral(const cubic_spline_1d<F> &s, F a, F b) noexcept
   const F *__restrict__ xs = s.xs.data();
   const auto *__restrict__ seg = s.seg.data();
 
-  usize ia = 0, ib = 0;
-  ia = __impl_splines_bits::locate_segment<F>(xs, n, a < xs[0] ? xs[0] : a, s.last_hit);
-  ib = __impl_splines_bits::locate_segment<F>(xs, n, b > xs[n - 1] ? xs[n - 1] : b, s.last_hit);
-
+  if ( b <= xs[0] || a >= xs[n - 1] ) return F(0);
   if ( a < xs[0] ) a = xs[0];
-  if ( a > xs[n - 1] ) a = xs[n - 1];
-  if ( b < xs[0] ) b = xs[0];
   if ( b > xs[n - 1] ) b = xs[n - 1];
+  const usize ia = __impl_splines_bits::locate_segment<F>(xs, n, a, s.last_hit);
+  const usize ib = b <= xs[ia + 1] ? ia : __impl_splines_bits::locate_segment<F>(xs, n, b, s.last_hit);
 
-  F sum = F(0);
-  if ( ia == ib ) {
-    const auto &p = seg[ia];
-    const F lo = a - xs[ia];
-    const F hi = b - xs[ia];
-    sum = __impl_splines_bits::eval_cubic_antideriv_local<F>(p, hi) - __impl_splines_bits::eval_cubic_antideriv_local<F>(p, lo);
-  } else {
-
-    {
-      const auto &p = seg[ia];
-      const F lo = a - xs[ia];
-      const F hi = xs[ia + 1] - xs[ia];
-      sum += __impl_splines_bits::eval_cubic_antideriv_local<F>(p, hi) - __impl_splines_bits::eval_cubic_antideriv_local<F>(p, lo);
-    }
-
-    for ( usize i = ia + 1; i < ib; ++i ) {
-      const auto &p = seg[i];
-      const F hi = xs[i + 1] - xs[i];
-      sum += __impl_splines_bits::eval_cubic_antideriv_local<F>(p, hi);
-    }
-
-    {
-      const auto &p = seg[ib];
-      const F hi = b - xs[ib];
-      sum += __impl_splines_bits::eval_cubic_antideriv_local<F>(p, hi);
-    }
+  // Integrate in powers of the distance from each lower bound. Subtracting
+  // two antiderivatives loses significant digits on very short intervals.
+  F sum = F(0), residual = F(0);
+  for ( usize i = ia; i <= ib; ++i ) {
+    const F lo = i == ia ? a : xs[i];
+    const F hi = i == ib ? b : xs[i + 1];
+    if ( lo == hi ) continue;
+    const auto &p = seg[i];
+    const F t = lo - xs[i], width = hi - lo;
+    const F value = __impl_splines_bits::eval_cubic_local<F>(p, t);
+    const F slope = __impl_splines_bits::eval_cubic_deriv1_local<F>(p, t) / F(2);
+    const F curvature = math::fma<F>(p.data[3], t, p.data[2] / F(3));
+    const F mean = math::fma<F>(width, math::fma<F>(width, math::fma<F>(width, p.data[3] / F(4), curvature), slope), value);
+    const F term = width * mean - residual;
+    const F next = sum + term;
+    residual = (next - sum) - term;
+    sum = next;
   }
   return sign * sum;
 }

@@ -167,7 +167,7 @@ main()
     auto solved = solve<f64>(polynomial, f64(6));
     require_true(solved.size() == 1);
     require_true(near(evaluate<f64>(polynomial, solved[0]), f64(6), f64(2e-10)));
-    require_true(near(integral<f64>(polynomial, f64(0), f64(2)), f64(2), f64(2e-12)));
+    require_true(near(splines::integral<f64>(polynomial, f64(0), f64(2)), f64(2), f64(2e-12)));
   }
   end_test_case();
 

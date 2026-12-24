@@ -4,6 +4,7 @@
 // look_at. Seeded fuzz against f64/scalar oracles; the SIMD fast paths must
 // agree with the scalar contract on every arch.
 
+#include "../../src/math/geometry/aligned_box.hpp"
 #include "../../src/math/geometry/projection.hpp"
 #include "../../src/math/linalg.hpp"
 #include "../../src/math/quants/vecs.hpp"
@@ -67,34 +68,34 @@ near_abs(f64 a, f64 b, f64 eps)
 static bool
 is_nan_f(f64 v)
 {
-  return micron::math::isnan(v);
+  return micron::math::ieee::is_nan(v);
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // IEEE references for the __vsimd exact tier.
 //
-// these MUST stay noinline: gnu::optimize is discarded the moment a body is
-// inlined into an -Ofast caller, which is exactly how the exact tier itself
-// came to answer a reciprocal estimate (gcc's RECIP_MASK_DEFAULT rewrote
-// divps into rcpps + newton). noinline is what keeps the attribute live.
-[[gnu::noinline, gnu::optimize("no-fast-math", "no-reciprocal-math")]] static float
+// Keep the reference operations independent of the fast-math caller.
+__micron_math_precise_begin
+[[gnu::noinline]] static float
 ieee_inv_sqrt_f(float n2)
 {
   const float s = __builtin_sqrtf(n2);
   return float(1.0 / f64(s));
 }
 
-[[gnu::noinline, gnu::optimize("no-fast-math", "no-reciprocal-math")]] static f64
+[[gnu::noinline]] static f64
 ieee_inv_sqrt_d(f64 n2)
 {
   return 1.0 / __builtin_sqrt(n2);
 }
 
-[[gnu::noinline, gnu::optimize("no-fast-math", "no-reciprocal-math")]] static float
+[[gnu::noinline]] static float
 ieee_recip_f(float d)
 {
   return 1.0f / d;
 }
+
+__micron_math_precise_end
 
 static u32
 ulp_gap_f(float a, float b)
@@ -108,6 +109,38 @@ ulp_gap_f(float a, float b)
 int
 main(void)
 {
+  test_case("box centers and volumes retain the full finite exponent range");
+  {
+    constexpr f64 peak = 0x1.fffffffffffffp1023;
+    constexpr f64 tiny = 0x1p-1074;
+    const geo::aligned_box<f64, 2> point{ { peak, tiny }, { peak, tiny } };
+    require_true(point.center().data[0] == peak && point.center().data[1] == tiny && point.volume() == 0);
+    const geo::aligned_box<f64, 2> wide{ { -peak, 0 }, { peak, .25 } };
+    require_true(wide.volume() == peak * .5 && wide.center().data[0] == 0 && wide.center().data[1] == .125);
+    const geo::aligned_box<f64, 2> flat{ { -peak, 0 }, { peak, 0 } };
+    require_true(flat.volume() == 0);
+    const geo::aligned_box<f64, 4> very_thin{ {}, { tiny, tiny, 0x1p1023, 0x1p1023 } };
+    const geo::aligned_box<f64, 4> very_wide{ {}, { 0x1p1023, 0x1p1023, tiny, tiny } };
+    require_true(very_thin.volume() == 0x1p-102 && very_wide.volume() == 0x1p-102);
+    const geo::aligned_box<f32, 3> single{ {}, { 0x1p100f, 0x1p120f, 0x1p-149f } };
+    require_true(single.volume() == 0x1p71f);
+    u32 seed = 0x3157c12au;
+    for ( usize trial = 0; trial < 1024; ++trial ) {
+      geo::aligned_box<f64, 16> box{};
+      int balance = 0;
+      for ( usize axis = 0; axis < 8; ++axis ) {
+        seed = seed * 1664525u + 1013904223u;
+        const int e = int(seed % 951) + 32;
+        const int offset = int((seed >> 10) % 31) - 15;
+        box.max_corner.data[axis] = math::mkbits::manip::scalbn(1., e);
+        box.min_corner.data[axis + 8] = -math::mkbits::manip::scalbn(1., offset - e);
+        balance += offset;
+      }
+      require_true(box.volume() == math::mkbits::manip::scalbn(1., balance));
+    }
+  }
+  sb::end_test_case();
+
   test_case("normalize vec<f32,3/4> -- fuzz vs f64 oracle");
   {
     for ( int it = 0; it < 20000; ++it ) {
@@ -139,9 +172,9 @@ main(void)
     const auto rz = lops::normalize<f32, 3>(z3);
     require_true(rz.data[0] == 0.0f && rz.data[1] == 0.0f && rz.data[2] == 0.0f);
     // NaN propagates
-    const math::vec<f32, 3> nv{ __builtin_nanf(""), 1.0f, 2.0f };
+    const math::vec<f32, 3> nv{ math::ieee::qnan_v<f32>(), 1.0f, 2.0f };
     const auto rn = lops::normalize<f32, 3>(nv);
-    require_true(is_nan_f(f64(rn.data[0])));
+    require_true(math::ieee::is_nan(rn.data[0]));
   }
 
   test_case("normalize vec<f64,3/4> -- guard-free exact tier");
