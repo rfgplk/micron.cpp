@@ -23,7 +23,10 @@ mmap(addr_t *__restrict addr, usize len, int prot, int flags, int fd, posix::off
 {
 #if defined(__micron_arch_width_32)
   // NOTE: 32-bit ABIs take the file offset in 4096-byte page units via mmap2 (__always__ 4096, independent of PAGE_SIZE)
-  return reinterpret_cast<addr_t *>(micron::syscall(SYS_mmap2, addr, len, prot, flags, fd, static_cast<unsigned long>(offset) >> 12));
+  if ( (offset & 4095) != 0 ) return reinterpret_cast<addr_t *>(-22);      // -EINVAL
+  const u64 pages = static_cast<u64>(offset) >> 12;
+  if ( pages > micron::numeric_limits<unsigned long>::max() ) return reinterpret_cast<addr_t *>(-75);      // -EOVERFLOW
+  return reinterpret_cast<addr_t *>(micron::syscall(SYS_mmap2, addr, len, prot, flags, fd, static_cast<unsigned long>(pages)));
 #else
   return reinterpret_cast<addr_t *>(micron::syscall(SYS_mmap, addr, len, prot, flags, fd, offset));
 #endif
@@ -78,7 +81,8 @@ memfd_create(const char *name, unsigned int flags)
 inline int
 memfd_secret(const char *name, unsigned int flags)
 {
-  return (int)micron::syscall(SYS_memfd_secret, name, flags);
+  (void)name;      // Kept for callers. Linux memfd_secret takes only flags.
+  return (int)micron::syscall(SYS_memfd_secret, flags);
 }
 #endif
 
@@ -141,14 +145,15 @@ brk(nullptr_t t [[maybe_unused]])
 inline addr_t *
 sbrk(intptr_t increment)
 {
-  addr_t *__program_break = nullptr;
-  __program_break = brk(nullptr);
+  addr_t *const previous = brk(nullptr);
+  if ( increment == 0 ) return previous;
 
-  if ( increment == 0 ) [[likely]]
-    return __program_break;
-
-  brk(micron::ptr_cast<addr_t *>(reinterpret_cast<char *>(__program_break) + increment));
-  return __program_break;
+  const uintptr_t current = reinterpret_cast<uintptr_t>(previous);
+  const uintptr_t requested = current + static_cast<uintptr_t>(increment);
+  if ( (increment > 0 && requested < current) || (increment < 0 && requested > current)
+       || static_cast<uintptr_t>(brk(reinterpret_cast<addr_t *>(requested))) != requested )
+    return reinterpret_cast<addr_t *>(-1);
+  return previous;
 }
 
 // Helper functions
