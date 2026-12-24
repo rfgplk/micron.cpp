@@ -7,3 +7,4 @@ test tests/rigor/simd_bitwise.cpp -i . -i src -i tests -o bin/simd/arm64 --arm64
 test tests/rigor/gcc_int_syms.cpp -i . -i src -i tests -o bin/simd/native            --timeout 180 -f
 test tests/rigor/gcc_int_syms.cpp -i . -i src -i tests -o bin/simd/o0    -O0         --timeout 180 -f
 test tests/rigor/gcc_int_syms.cpp -i . -i src -i tests -o bin/simd/arm64 --arm64     --timeout 300
+batch duckfiles/simd_matrix.duck
