@@ -1854,7 +1854,7 @@ public:
   __arena &operator=(const __arena &) = delete;
   __arena &operator=(__arena &&) = delete;
 
-  hot_fn(micron::__chunk<byte>) push(const usize sz)
+  ABC_PUSH_FN(micron::__chunk<byte>) push(const usize sz)
   {
     auto owner = __owner_guard();
     return __push_locked(sz);
@@ -2521,3 +2521,5 @@ public:
   static constexpr usize __ins_off_node_nd = __builtin_offsetof(node<tlsf_sheet<__class_precise>>, nd);
 };
 };      // namespace abc
+
+#undef ABC_PUSH_FN
