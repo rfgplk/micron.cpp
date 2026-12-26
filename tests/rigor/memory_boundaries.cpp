@@ -161,7 +161,7 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("mmap offsets use 64-bit byte units before mmap2 page conversion");
+  sb::test_case("FreeBSD mmap accepts unaligned byte offsets beyond 4 GiB");
   {
     const int fd = micron::memfd_create("micron-mapping-test", 0);
     sb::require_true(fd >= 0);
@@ -172,11 +172,13 @@ main()
     sb::require_false(micron::mmap_failed(page));
     sb::require(*reinterpret_cast<byte *>(page), value);
     sb::require(micron::munmap(page, micron::page_size), 0);
-    sb::require_true(micron::mmap_failed(micron::mmap(nullptr, micron::page_size, micron::prot_read, micron::map_private, fd, 1)));
-#if defined(__micron_arch_width_32)
-    sb::require_true(
-        micron::mmap_failed(micron::mmap(nullptr, micron::page_size, micron::prot_read, micron::map_private, fd, i64{ 1 } << 44)));
-#endif
+    byte next = 0x37;
+    sb::require_true(micron::posix::pwrite(fd, &next, 1, offset + 1) == 1);
+    auto *unaligned = micron::mmap(nullptr, 1, micron::prot_read, micron::map_private, fd, offset + 1);
+    sb::require_false(micron::mmap_failed(unaligned));
+    sb::require(*reinterpret_cast<byte *>(unaligned), next);
+    sb::require(micron::munmap(unaligned, 1), 0);
+    sb::require_true(micron::mmap_failed(micron::mmap(nullptr, 0, micron::prot_read, micron::map_private, fd, 0)));
     sb::require(micron::posix::close(fd), 0);
   }
   sb::end_test_case();

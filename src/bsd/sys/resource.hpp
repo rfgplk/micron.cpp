@@ -17,7 +17,6 @@ namespace posix
 {
 constexpr static const i32 rusage_self = 0;
 constexpr static const i32 rusage_children = -1;
-constexpr static const i32 rusage_both = -2;
 constexpr static const i32 rusage_thread = 1;
 
 struct rusage_t {

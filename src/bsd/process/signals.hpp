@@ -51,7 +51,6 @@ enum class signal : i32 {
   usr1 = posix::sig_usr1,
   usr2 = posix::sig_usr2,
   // real-time signal extensions for true per-thread suspend/resume
-  // kernel SIGRTMIN is 32; 32..34 are reserved by glibc, so we start our own RT usage at +6/+7
   thread_suspend = posix::sig_rtmin + 6,      // SIGRTMIN+6
   thread_resume = posix::sig_rtmin + 7        // SIGRTMIN+7
 };

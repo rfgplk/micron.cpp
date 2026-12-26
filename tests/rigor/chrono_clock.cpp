@@ -24,6 +24,8 @@
 
 #include "../snowball/snowball.hpp"
 
+static_assert(micron::system_clocks::__end != micron::system_clocks::cputime);
+
 using sb::end_test_case;
 using sb::require;
 using sb::require_false;

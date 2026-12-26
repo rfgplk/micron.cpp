@@ -184,7 +184,7 @@ public:
     return static_cast<max_t>(got);
   }
 
-  // growth loop for virtual (/proc, /sys) files that fstat to size 0
+  // growth loop for virtual files that fstat to size 0
   max_t
   load_kernel(void)
   {

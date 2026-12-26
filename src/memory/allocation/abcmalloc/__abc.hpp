@@ -32,8 +32,8 @@
 
 #if defined(__micron_sanitizer_owns_heap)
 // sanitizer build
-extern "C" __attribute__((malloc, alloc_size(1))) void *malloc(usize size) noexcept;
-extern "C" void free(void *ptr) noexcept;
+extern "C" __attribute__((malloc, alloc_size(1))) void *malloc(usize size) __micron_c_alloc_spec;
+extern "C" void free(void *ptr) __micron_c_alloc_spec;
 #endif
 
 namespace abc

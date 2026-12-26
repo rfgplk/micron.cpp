@@ -147,11 +147,6 @@ inline constexpr i32 o_largefile = 0;
 inline constexpr i32 o_ndelay = o_nonblock;
 constexpr i32 fd_cloexec = 1;      // FD_CLOEXEC
 
-constexpr u32 splice_f_move = 1;          // SPLICE_F_MOVE
-constexpr u32 splice_f_nonblock = 2;      // SPLICE_F_NONBLOCK
-constexpr u32 splice_f_more = 4;          // SPLICE_F_MORE
-constexpr u32 splice_f_gift = 8;          // SPLICE_F_GIFT
-
 inline constexpr i32 fadv_normal = 0;          // no specific advice
 inline constexpr i32 fadv_random = 1;          // expect random access
 inline constexpr i32 fadv_sequential = 2;      // expect sequential access

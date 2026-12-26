@@ -8,7 +8,7 @@
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // allocator_huge
 //
-// use for large, hot regions that benefit from explicitly reserved hugetlb pages
+// MAP_ALIGNED controls virtual alignment. Superpage promotion remains a VM decision.
 
 namespace micron
 {
@@ -19,7 +19,7 @@ template<i32 HugePageFlag = map_huge_2mb, is_policy P = huge_allocation_policy> 
   __huge_size() noexcept
   {
     constexpr u32 shift = static_cast<u32>(HugePageFlag >> map_huge_shift) & static_cast<u32>(map_huge_mask);
-    static_assert(shift != 0, "allocator_huge: an explicit MAP_HUGE_* flag is required");
+    static_assert(shift != 0, "allocator_huge: an explicit MAP_ALIGNED size is required");
     static_assert(shift < sizeof(usize) * 8, "allocator_huge: huge-page size is not representable on this target");
     return static_cast<usize>(1) << shift;
   }
@@ -58,7 +58,7 @@ public:
     if ( capacity == 0 ) return { nullptr, 0 };
     addr_t *memory
         = micron::mmap(nullptr, capacity, prot_read | prot_write, map_private | map_anonymous | HugePageFlag, -1, 0);
-    if ( micron::mmap_failed(memory) ) exc<except::memory_error>("allocator_huge: strict huge-page mapping failed");
+    if ( micron::mmap_failed(memory) ) exc<except::memory_error>("allocator_huge: aligned mapping failed");
     if ( !abc::register_external(reinterpret_cast<byte *>(memory), capacity, abc::external_provenance::huge) ) {
       micron::munmap(memory, capacity);
       exc<except::memory_error>("allocator_huge: provenance registration failed");

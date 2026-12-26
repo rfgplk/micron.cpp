@@ -308,12 +308,12 @@ this_process(void)
 };
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// /proc interface
+// process information
 
 struct proc_info_t {
   proc_stat_t stat;
   proc_status_t status;
-  proc_resource_t resources;      // limits (prlimit64) + rusage approximation
+  proc_resource_t resources;      // limits and usage
   runtime_t runtime;
   // Process identity
   pid_t pid;

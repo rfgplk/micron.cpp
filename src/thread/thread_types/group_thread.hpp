@@ -67,7 +67,7 @@ template<usize Stack_Size = thread_stack_size> class group_thread
            if ( !s ) micron::yield();
            return s;
          }) ) {
-      // WARNING: child was created (clone3 succeeded) but never published in time: scheduler-starved
+      // WARNING: child was created (thr_new succeeded) but never published in time: scheduler-starved
       // or wedged; NEVER throw and unwind out from under it, the live child WILL write &payload
       // and the kernel still clears &attributes.ctid, so reclaiming this object's
       // storage would be a use-after-free / cross-object corruption

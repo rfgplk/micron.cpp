@@ -125,20 +125,5 @@ __flush_io_buffer(void)
   __shutdown_io_buffers();
 }
 
-#ifdef __COMPILED_WITH_GLIBC
-inline void
-__closeall_default(void)
-{
-  posix::close(fileno(stdout));
-  posix::close(fileno(stdin));
-  posix::close(fileno(stderr));
-}
-#else
-inline void
-__closeall_default(void)
-{
-}
-#endif
-
 };      // namespace io
 };      // namespace micron

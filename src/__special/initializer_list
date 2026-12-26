@@ -1,7 +1,8 @@
 #include "../types.hpp"
 
-#ifndef _INITIALIZER_LIST
+#if !defined(_INITIALIZER_LIST) && !defined(_LIBCPP_INITIALIZER_LIST)
 #define _INITIALIZER_LIST
+#define _LIBCPP_INITIALIZER_LIST
 
 #pragma GCC system_header
 

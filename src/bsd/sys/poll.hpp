@@ -12,7 +12,7 @@ namespace micron
 namespace posix
 {
 
-using nfds_t = unsigned long int;
+using nfds_t = unsigned int;
 
 constexpr i32 poll_in = 0x001;
 constexpr i32 poll_pri = 0x002;
@@ -24,8 +24,7 @@ constexpr i32 poll_read_normal = 0x040;
 constexpr i32 poll_read_prio = 0x080;
 constexpr i32 poll_write_normal = 4;
 constexpr i32 poll_write_prio = 0x100;
-constexpr i32 poll_msg = 0x400;
-constexpr i32 poll_remove = 0x1000;
+constexpr i32 poll_ignore_eof = 0x2000;
 constexpr i32 poll_read_hangup = 0x4000;
 
 struct pollfd {
@@ -37,7 +36,6 @@ struct pollfd {
 inline int
 __poll_array(pollfd *pfd, nfds_t nfds, int timeout)
 {
-  if ( nfds > static_cast<u32>(-1) ) return -EINVAL;
   return static_cast<int>(micron::syscall(SYS_poll, pfd, nfds, timeout));
 }
 
@@ -50,7 +48,6 @@ poll(pollfd &pfd, nfds_t nfds, int timeout)
 inline int
 ppoll(pollfd &pfd, nfds_t nfds, int timeout, sigset_t &ss)
 {
-  if ( nfds > static_cast<u32>(-1) ) return -EINVAL;
   constexpr auto __nr_ppoll = SYS_ppoll;
   if ( timeout < 0 ) return static_cast<int>(micron::syscall(__nr_ppoll, &pfd, nfds, nullptr, &ss));
   timespec_t __ts{};

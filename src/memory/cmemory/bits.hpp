@@ -478,14 +478,14 @@ __is_aligned_to_r(const F &ref, const u64 alignment) noexcept
 
 template<typename F>
 constexpr bool
-__is_aligned(const F *ptr) noexcept
+(__is_aligned)(const F *ptr) noexcept
 {
   return (reinterpret_cast<uintptr_t>(ptr) % alignof(F)) == 0;
 };
 
 template<typename F>
 constexpr bool
-__is_aligned(const F &ref) noexcept
+(__is_aligned)(const F &ref) noexcept
 {
   return (reinterpret_cast<uintptr_t>(__builtin_addressof(ref)) % alignof(F)) == 0;
 };

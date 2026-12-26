@@ -166,8 +166,7 @@ get_devices()
 }
 
 // start reading from device
-// WARNING: need either CAP_SYS_ADMIN or CAP_SYS_RAWIO to be able to read raw character devices.
-// WILL FAIL OTHERWISE
+// Opening an input device requires read permission on its devfs node.
 inline int
 nonblock_bind_device(device_t &dev)
 {

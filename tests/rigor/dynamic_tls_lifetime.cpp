@@ -114,9 +114,6 @@ check_main(void *count)
 int
 main()
 {
-#if defined(__micron_freestanding) && defined(MICRON_TEST_LEGACY_CLONE)
-  micron::posix::__clone3_gate.demote();
-#endif
   module_id = micron::elf::tls_register(reinterpret_cast<const u8 *>(&initial), sizeof(initial), sizeof(initial), alignof(int));
   sb::require(module_id != 0);
   u32 expected = 0;

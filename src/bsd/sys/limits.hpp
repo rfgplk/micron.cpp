@@ -79,23 +79,16 @@ inline constexpr rlim_t rlimit_pipebuf = 15;
 constexpr static const rlim_t rlimit_nlimits = 16;
 
 constexpr static const rlim_t rlim_infinity = 0x7fffffffffffffffULL;
-constexpr static const u64 rlim64_infinity = 0x7fffffffffffffffULL;
-constexpr static const unsigned long long rlim_saved_max = ~static_cast<unsigned long long>(0);
-constexpr static const unsigned long long rlim_saved_cur = ~static_cast<unsigned long long>(0);
+constexpr static const rlim_t rlim64_infinity = rlim_infinity;
+constexpr static const rlim_t rlim_saved_max = rlim_infinity;
+constexpr static const rlim_t rlim_saved_cur = rlim_infinity;
 
 struct rlimit_t {
   rlim_t rlim_cur;
   rlim_t rlim_max;
 };
 
-// prlimit64 ALWAYS uses 64-bit fields regardless of arch
-struct rlimit64_t {
-  u64 rlim_cur;
-  u64 rlim_max;
-};
-
-// Micron's rlim_t is 64-bit even where the legacy syscalls take two 32-bit longs.
-static_assert(sizeof(rlimit_t) == sizeof(rlimit64_t));
+using rlimit64_t = rlimit_t;
 
 inline auto
 getrlimit(limits lm, rlimit_t &rl)

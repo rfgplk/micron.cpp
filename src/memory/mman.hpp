@@ -5,8 +5,10 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../bsd/sys/ioctl.hpp"
 #include "../bsd/sys/types.hpp"
 #include "../numerics.hpp"
+#include "../errno.hpp"
 #include "../syscall.hpp"
 #include "../types.hpp"
 
@@ -65,9 +67,38 @@ munlock(const addr_t *addr, usize len)
 inline int
 memfd_create(const char *name, unsigned int flags)
 {
-  if ( flags & ~(mfd_cloexec | mfd_allow_sealing) ) return -22;
+  if ( !name || (flags & mfd_unused_mask) || ((flags & mfd_huge_mask) && !(flags & mfd_hugetlb)) ) return -error::invalid_arg;
+  char label[256] = "memfd:";
+  usize len = 6;
+  while ( *name ) {
+    if ( len == sizeof(label) - 1 ) return -error::invalid_arg;
+    label[len++] = *name++;
+  }
   const int oflags = 2 | ((flags & mfd_cloexec) ? 0x100000 : 0);
-  return static_cast<int>(micron::syscall(SYS_shm_open2, 1 /* SHM_ANON */, oflags, 0600, (flags & mfd_allow_sealing) ? 1 : 0, name));
+  const unsigned sealing = (flags & mfd_allow_sealing) ? shm_allow_sealing : 0;
+  if ( !(flags & mfd_hugetlb) )
+    return static_cast<int>(micron::syscall(SYS_shm_open2, 1 /* SHM_ANON */, oflags, 0, shm_grow_on_write | sealing, label));
+
+  // FreeBSD takes a page-size index. The same size can have a different index on each machine.
+  usize sizes[8]{}, bytes = sizeof(sizes);
+  constexpr char key[] = "hw.pagesizes";
+  const auto rc = micron::syscall(SYS___sysctlbyname, key, sizeof(key) - 1, sizes, &bytes, nullptr, 0);
+  if ( rc < 0 ) return static_cast<int>(rc);
+  const unsigned shift = (flags & mfd_huge_mask) >> mfd_huge_shift;
+  posix::shm_largepage_conf conf{};
+  for ( usize i = 1; i < bytes / sizeof(usize); ++i ) {
+    if ( sizes[i] && (!shift || sizes[i] == (usize{ 1 } << shift)) ) {
+      conf.psind = static_cast<int>(i);
+      break;
+    }
+  }
+  if ( !conf.psind ) return -error::op_not_supported;
+  const int fd = static_cast<int>(micron::syscall(SYS_shm_open2, 1, oflags, 0, shm_largepage | sealing, label));
+  if ( fd < 0 ) return fd;
+  const int result = posix::ioctl(fd, posix::fiosshmlpgcnf, &conf);
+  if ( result >= 0 ) return fd;
+  micron::syscall(SYS_close, fd);
+  return result;
 }
 
 inline int
@@ -134,9 +165,7 @@ template<typename T>
 inline bool
 mmap_failed(T *addr)
 {
-  // the kernel signals mmap failure by returning -errno in [-4095, -1]
-  // this way we catch the whole range
-  return (reinterpret_cast<uintptr_t>(addr) >= static_cast<uintptr_t>(-4095));
+  return syscall_failed(reinterpret_cast<long>(addr));
 }
 
 class __default_map

@@ -24,7 +24,6 @@ try_fork() noexcept
   return micron::syscall(SYS_fork);
 }
 
-// standard fork function, emulating ::fork() behavior, calls specializied fork_clone
 inline int
 __base_fork()
 {

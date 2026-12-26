@@ -53,10 +53,13 @@ syscall(long int __n, Args... __args) noexcept
   return __do_syscall(__n, __impl::__coerce(__args)...);
 }
 
-inline __attribute__((always_inline)) bool
+// The assembly converts kernel errors to negative FreeBSD errno values.
+inline constexpr long __syscall_errno_max = 97;
+
+inline constexpr bool
 syscall_failed(long int __r) noexcept
 {
-  return static_cast<unsigned long int>(__r) >= static_cast<unsigned long int>(-4095L);
+  return static_cast<unsigned long int>(__r) >= static_cast<unsigned long int>(-__syscall_errno_max);
 }
 
 inline __attribute__((always_inline)) int

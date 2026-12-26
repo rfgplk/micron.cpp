@@ -113,7 +113,7 @@ thread_kill(pid_t tgid, tid_t tid, int sig) noexcept
 }
 
 struct stack_region {
-  addr_t *low;       // lowest usable byte -> clone_args.stack
+  addr_t *low;       // lowest usable byte -> thr_param.stack_base
   usize usable;      // bytes the kernel may use (it computes the top)
 };
 

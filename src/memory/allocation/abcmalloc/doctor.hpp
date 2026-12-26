@@ -2354,13 +2354,8 @@ leak_report(void)
 
 inline micron::atomic_token<u32> __leak_reported{ 0 };
 
-// A .fini_array entry, NOT a static destructor. glibc registers _dl_fini first, so it runs last, and
-// _dl_fini walks the executable's .fini_array after every __cxa_atexit handler -- so this sees the
-// blocks that ordinary static destructors free, which an inline-object destructor in the executable
-// could not (its registration is the most recent, so LIFO fires it first). Freestanding matches:
-// __run_exit_sequence() settles exit callbacks and TLS destructors before walking __fini_array_* in reverse.
-// What still cannot be seen is DSO teardown, which _dl_fini reaches after us -- hence the pre-exe
-// bucket in leaks(), and the note below.
+// Report at .fini_array teardown. Freestanding __run_exit_sequence settles exit
+// callbacks and TLS destructors first. Hosted DSO teardown may still follow.
 [[maybe_unused]] __attribute__((destructor(101))) static void
 __doctor_leak_report_fini(void) noexcept
 {

@@ -23,7 +23,7 @@ constexpr static const int wnowait = 8;
 constexpr int
 wexitstatus(int status) noexcept
 {
-  return (status & 0xff00) >> 8;
+  return status >> 8;
 }
 
 constexpr int
@@ -53,7 +53,7 @@ wifsignaled(int status) noexcept
 constexpr bool
 wifstopped(int status) noexcept
 {
-  return (status & 0xff) == 0x7f;
+  return wtermsig(status) == 0x7f;
 }
 
 constexpr bool
@@ -96,7 +96,7 @@ struct status_t {
 constexpr int
 wexitstatus(status_t status) noexcept
 {
-  return (status.status & 0xff00) >> 8;
+  return wexitstatus(status.status);
 }
 
 constexpr int
@@ -126,7 +126,7 @@ wifsignaled(status_t status) noexcept
 constexpr bool
 wifstopped(status_t status) noexcept
 {
-  return (status.status & 0xff) == 0x7f;
+  return wifstopped(status.status);
 }
 
 constexpr bool

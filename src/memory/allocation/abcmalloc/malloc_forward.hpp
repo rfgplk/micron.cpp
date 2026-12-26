@@ -75,10 +75,10 @@ void *aligned_alloc(usize alignment, usize size);
 };      // namespace abc
 #ifdef ABCMALLOC_DISABLE
 
-extern "C" __attribute__((malloc, alloc_size(1))) void *malloc(usize size) noexcept;
-extern "C" void *calloc(usize num, usize size) noexcept;
-extern "C" void *realloc(void *ptr, usize size) noexcept;
+extern "C" __attribute__((malloc, alloc_size(1))) void *malloc(usize size) __micron_c_alloc_spec;
+extern "C" void *calloc(usize num, usize size) __micron_c_alloc_spec;
+extern "C" void *realloc(void *ptr, usize size) __micron_c_alloc_spec;
 
-extern "C" void free(void *ptr) noexcept;
-extern "C" void *aligned_alloc(usize alignment, usize size) noexcept;
+extern "C" void free(void *ptr) __micron_c_alloc_spec;
+extern "C" void *aligned_alloc(usize alignment, usize size) __micron_c_alloc_spec;
 #endif

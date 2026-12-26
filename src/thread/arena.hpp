@@ -186,7 +186,7 @@ class __default_arena
       if ( pin ) posix::sched_setaffinity(tid, sizeof(mask.get()), mask.get());
       if ( priority ) {
         posix::sched_param sp{ .sched_priority = static_cast<int>(priority) };
-        posix::sched_setscheduler(tid, posix::sched_fifo, sp);      // best effort, requires CAP_SYS_NICE
+        posix::sched_setscheduler(tid, posix::sched_fifo, sp);      // best effort, subject to scheduling privileges
       }
     }
     return entry;
@@ -370,7 +370,7 @@ public:
     micron::lock_guard l(mtx);
     if ( !__verify_domain(&rf) ) micron::exc<except::thread_error>("micron arena::increase_priority(): invalid thread");
     __adjust_priority(rf.thread.thread_id(), -static_cast<i64>(n));
-    // NOTE: can't go below 0 without root or CAP_SYS_NICE
+    // NOTE: can't go below 0 without scheduling privileges
   }
 
   void
@@ -687,7 +687,7 @@ public:
     micron::lock_guard l(mtx);
     if ( !__verify_domain(&rf) ) micron::exc<except::thread_error>("micron arena::increase_priority(): invalid thread");
     __adjust_priority(rf.thread.thread_id(), -static_cast<i64>(n));
-    // NOTE: can't go below 0 without root or CAP_SYS_NICE
+    // NOTE: can't go below 0 without scheduling privileges
   }
 
   // check if arena controls thread

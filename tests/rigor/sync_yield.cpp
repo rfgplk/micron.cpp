@@ -93,6 +93,8 @@ main(void)
   // also only runs when sigwait actually succeeds, and carries the real signal number.
   test_case("pause(callback, arg) blocks+waits for SIGCONT, then invokes callback with the signal");
   {
+    posix::sigaction_t before{}, after{};
+    require(posix::__sigaction(posix::sig_cont, nullptr, &before) == 0);
     atomic_token<int> got_sig(-1);
     atomic_token<int> armed(0);
     PauseSigArgs sa{ posix::gettid(), &armed };
@@ -109,6 +111,28 @@ main(void)
           marker);
     }
     require(got_sig.get(memory_order::acquire) == posix::sig_cont);
+    require(posix::__sigaction(posix::sig_cont, nullptr, &after) == 0);
+    require(after.sigaction_handler.sa_handler == before.sigaction_handler.sa_handler);
+    require(after.sa_flags == before.sa_flags);
+  }
+  end_test_case();
+
+  test_case("waiting for SIGCONT retains an installed handler");
+  {
+    posix::sigaction_t action{}, saved{}, after{};
+    action.sigaction_handler.sa_handler = +[](int) { };
+    action.sa_flags = posix::sa_restart;
+    require(posix::sigaction(posix::sig_cont, action, &saved) == 0);
+    posix::sigset_t set{}, old{};
+    posix::sigaddset(set, posix::sig_cont);
+    require(posix::sigprocmask(posix::sig_block, set, &old) == 0);
+    require(posix::tgkill(posix::getpid(), posix::gettid(), posix::sig_cont) == 0);
+    int sig = 0;
+    require(posix::sigwait(set, sig) == 0 && sig == posix::sig_cont);
+    require(posix::sigprocmask(posix::sig_setmask, old, nullptr) == 0);
+    require(posix::sigaction(posix::sig_cont, saved, &after) == 0);
+    require(after.sigaction_handler.sa_handler == action.sigaction_handler.sa_handler);
+    require(after.sa_flags == action.sa_flags);
   }
   end_test_case();
 

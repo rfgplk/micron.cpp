@@ -20,16 +20,16 @@ namespace micron
 {
 
 enum class system_clocks : clockid_t {
-  realtime = clock_realtime,                      //  0 – wall-clock time (POSIX epoch)
-  realtime_coarse = clock_realtime_coarse,        //  5 – faster, lower-resolution wall clock
-  taitime = clock_tai,                            // 11 – International Atomic Time
-  monotonic = clock_monotonic,                    //  1 – monotonic, unaffected by NTP steps
-  monotonic_coarse = clock_monotonic_coarse,      //  6 – faster, lower-resolution monotonic
-  monotonic_raw = clock_monotonic_raw,            //  4 – monotonic, unaffected by frequency scaling
-  since_boot = clock_boottime,                    //  7 – monotonic + time spent suspended
-  cputime = clock_process_cputime_id,             //  2 – per-process CPU time
-  cputime_this = clock_thread_cputime_id,         //  3 – per-thread  CPU time
-  __end
+  realtime = clock_realtime,
+  realtime_coarse = clock_realtime_coarse,
+  taitime = clock_tai,
+  monotonic = clock_monotonic,
+  monotonic_coarse = clock_monotonic_coarse,
+  monotonic_raw = clock_monotonic_raw,
+  since_boot = clock_boottime,
+  cputime = clock_process_cputime_id,
+  cputime_this = clock_thread_cputime_id,
+  __end = -1
 };
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

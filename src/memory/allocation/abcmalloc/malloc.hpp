@@ -236,7 +236,7 @@ dealloc(byte *ptr)
   if ( !ptr ) [[unlikely]]
     return;
 
-  // WARNING:: due to poor interop with missing the STL and micron, there are edge cases where global objects constructed by glibc might
+  // WARNING:: due to poor interop with missing the STL and micron, there are edge cases where global objects constructed by libc might
   // be invoked through *this* dealloc, instead of the libc free() one
   if ( !__route_dealloc(ptr, 0) ) [[unlikely]] {
     // REGARDING FOREIGN POINTERS

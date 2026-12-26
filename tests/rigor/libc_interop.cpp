@@ -45,12 +45,21 @@ test_names_coexist(void)
 {
   test_case("a.1: micron's and libc's time types are both visible and independent");
   {
-    // ::time_t is glibc's -- micron must not have claimed the name
+    // ::time_t is FreeBSD libc's -- micron must not have claimed the name
     static_assert(micron::is_same_v<::time_t, ::time_t>, "::time_t must name a type");
     micron::time_t mt = 1;
     ::time_t gt = 1;
     require_true(mt == 1);
     require_true(gt == 1);
+  }
+  end_test_case();
+
+  test_case("FreeBSD device identifiers agree with sys/types.h");
+  {
+    const auto dev = makedev(0x12345678, 0x7bcdef01);
+    require_true((micron::posix::makedev)(0x12345678, 0x7bcdef01) == dev);
+    require_true((micron::posix::major)(dev) == static_cast<unsigned>(major(dev)));
+    require_true((micron::posix::minor)(dev) == static_cast<unsigned>(minor(dev)));
   }
   end_test_case();
 
@@ -76,11 +85,9 @@ test_widths(void)
   }
   end_test_case();
 
-  test_case("b.2: glibc's time_t is untouched -- we yielded the name, we did not poison its guard");
+  test_case("b.2: FreeBSD libc's time_t is untouched -- we yielded the name, we did not poison its guard");
   {
-    // glibc's own width, whatever the target says it is. On ILP32 this is 4 and micron's is 8;
-    // that difference is the whole point and must survive.
-    static_assert(sizeof(::time_t) == sizeof(long), "::time_t must still be glibc's native type");
+    static_assert(sizeof(::time_t) == sizeof(long), "::time_t must still be FreeBSD libc's native type");
     require(sizeof(::time_t), sizeof(long));
 #if __micron_arch_width_32
     // the case that used to be a hard compile error
@@ -91,7 +98,7 @@ test_widths(void)
   }
   end_test_case();
 
-  test_case("b.3: micron's timespec_t is time64 and is NOT glibc's struct timespec");
+  test_case("b.3: micron's timespec_t is time64 and is NOT FreeBSD libc's struct timespec");
   {
     micron::timespec_t ts{};
     ts.tv_sec = static_cast<decltype(ts.tv_sec)>(1);
@@ -175,7 +182,7 @@ test_size_types(void)
   }
   end_test_case();
 
-  test_case("d.2: glibc's size types are untouched -- we agreed with them, we did not move them");
+  test_case("d.2: FreeBSD libc's size types are untouched -- we agreed with them, we did not move them");
   {
 
     static_assert(micron::is_same_v<std::size_t, decltype(sizeof(0))>, "std::size_t must still be the type of sizeof");
@@ -262,7 +269,7 @@ __interop_gen(void)
 static void
 test_names_and_coroutine(void)
 {
-  test_case("e.1: pid_t/uid_t/gid_t are glibc's at global scope and micron's under micron::");
+  test_case("e.1: pid_t/uid_t/gid_t are FreeBSD libc's at global scope and micron's under micron::");
   {
     ::pid_t libc_pid = 0;
     micron::pid_t mc_pid = 0;
@@ -305,11 +312,11 @@ test_names_and_coroutine(void)
 int
 main(void)
 {
-  sb::print("micron <-> libstdc++ interop suite");
+  sb::print("micron <-> libc++ interop suite");
 #if defined(MICRON_INTEROP_STD_FIRST)
-  sb::print("include order: libstdc++ FIRST, micron second");
+  sb::print("include order: libc++ FIRST, micron second");
 #else
-  sb::print("include order: micron FIRST, libstdc++ second");
+  sb::print("include order: micron FIRST, libc++ second");
 #endif
   sb::print("==================================");
   test_names_coexist();

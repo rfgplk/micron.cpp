@@ -478,7 +478,7 @@ isxdigit(const T c)
 template<typename T>
   requires micron::is_fundamental_v<T>
 constexpr inline bool
-isascii(const T c)
+(isascii)(const T c)
 {
   if constexpr ( micron::is_same_v<T, char> ) {
     return c >= 0x00 && c <= 0x7F;
@@ -593,7 +593,7 @@ isxdigit(typename T::iterator t)
 
 template<typename T>
 inline bool
-isascii(typename T::iterator t)
+(isascii)(typename T::iterator t)
 {
   return isascii<typename T::value_type>(*t);
 }

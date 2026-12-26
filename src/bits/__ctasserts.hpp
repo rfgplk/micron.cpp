@@ -187,13 +187,9 @@ struct __ct_type_checker {
     static_assert(sizeof(__gid_t_type) == 4, "__gid_t_type must be 4 bytes");
     static_assert(sizeof(__ino_t_type) == sizeof(__uquad_type), "__ino_t_type must be 64-bit (LFS) == __uquad_type");
     static_assert(sizeof(__ino64_t_type) == sizeof(__uquad_type), "__ino64_t_type must match __uquad_type");
-    static_assert(sizeof(__mode_t_type) == 4, "__mode_t_type must be 4 bytes");
+    static_assert(sizeof(__mode_t_type) == 2, "incorrect mode_t width");
 
-#ifdef __micron_arch_amd64
-    static_assert(sizeof(__nlink_t_type) == sizeof(__syscall_ulong_type), "amd64 kernel st_nlink is __kernel_ulong_t (8)");
-#else
-    static_assert(sizeof(__nlink_t_type) == 4, "arm64/arm32/i386: asm-generic st_nlink is unsigned int (4)");
-#endif
+    static_assert(sizeof(__nlink_t_type) == 8, "nlink_t must be 8 bytes");
     static_assert(sizeof(__fsword_t_type) == sizeof(__syscall_slong_type), "__fsword_t_type must match __syscall_slong_type");
 
     static_assert(sizeof(__off_t_type) == sizeof(__squad_type), "__off_t_type must be 64-bit (LFS) == __squad_type");
@@ -212,9 +208,9 @@ struct __ct_type_checker {
     static_assert(sizeof(__fsfilcnt_t_type) == sizeof(__uquad_type), "__fsfilcnt_t_type must be 64-bit (LFS) == __uquad_type");
     static_assert(sizeof(__fsfilcnt64_t_type) == sizeof(__uquad_type), "__fsfilcnt64_t_type must match __uquad_type");
 
-    static_assert(sizeof(__id_t_type) == 4, "__id_t_type must be 4 bytes");
+    static_assert(sizeof(__id_t_type) == 8, "incorrect id_t width");
 
-    static_assert(sizeof(__clock_t_type) == sizeof(__syscall_slong_type), "__clock_t_type must match __syscall_slong_type");
+    static_assert(sizeof(__clock_t_type) == 4, "incorrect clock_t width");
     static_assert(sizeof(__clockid_t_type) == 4, "__clockid_t_type must be 4 bytes");
     static_assert(sizeof(__time_t_type) == sizeof(__squad_type), "__time_t_type must be 64-bit (time64) == __squad_type");
 
@@ -224,9 +220,9 @@ struct __ct_type_checker {
     static_assert(sizeof(__suseconds_t_type) == sizeof(__squad_type), "__suseconds_t_type must be 64-bit (time64) == __squad_type");
     static_assert(sizeof(__suseconds64_t_type) == sizeof(__squad_type), "__suseconds64_t_type must match __squad_type");
 
-    static_assert(sizeof(__daddr_t_type) == 4, "__daddr_t_type must be 4 bytes");
-    static_assert(sizeof(__key_t_type) == 4, "__key_t_type must be 4 bytes");
-    static_assert(sizeof(__blksize_t_type) == sizeof(__syscall_slong_type), "__blksize_t_type must match __syscall_slong_type");
+    static_assert(sizeof(__daddr_t_type) == 8, "incorrect daddr_t width");
+    static_assert(sizeof(__key_t_type) == sizeof(long), "incorrect key_t width");
+    static_assert(sizeof(__blksize_t_type) == 4, "incorrect blksize_t width");
     static_assert(sizeof(__ssize_t_type) == sizeof(__sword_type), "__ssize_t_type must match __sword_type");
     static_assert(sizeof(__cpu_mask_type) == sizeof(__syscall_ulong_type), "__cpu_mask_type must match __syscall_ulong_type");
 

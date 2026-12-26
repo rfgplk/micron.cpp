@@ -34,6 +34,16 @@ inline constexpr u32 f_seal_write = 0x0008;
 inline constexpr u32 f_add_seals = 19;
 inline constexpr u32 f_get_seals = 20;
 
+namespace __impl
+{
+constexpr bool
+__copy_needs_buffer(max_t result) noexcept
+{
+  return result == -error::cross_device_link || result == -error::bad_syscall || result == -error::invalid_arg
+         || result == -error::op_not_supported;
+}
+}      // namespace __impl
+
 class volatile_t
 {
   inline bool
@@ -74,8 +84,7 @@ class volatile_t
         usize want = remaining < chunk ? remaining : chunk;
         max_t n = micron::copy_file_range(src_fd, &src_off, __handle.fd, &dst_off, want, 0u);
         if ( n < 0 ) {
-          // cross-fs copy_file_range needs >=5.3
-          if ( -n == 18 /*EXDEV*/ || -n == 38 /*ENOSYS*/ || -n == 22 /*EINVAL*/ ) {
+          if ( __impl::__copy_needs_buffer(n) ) {
             byte __buf[16384];
             while ( remaining > 0 ) {
               usize __want = remaining < sizeof(__buf) ? remaining : sizeof(__buf);

@@ -41,6 +41,8 @@ fstatfs(i32 fd, statfs_t &buf) -> i32
   return static_cast<i32>(micron::syscall(SYS_fstatfs, fd, &buf));
 }
 
+inline constexpr int mnt_nowait = 2;
+
 inline constexpr u64 st_rdonly = 0x0000000000000001;
 inline constexpr u64 st_synchronous = 0x0000000000000002;
 inline constexpr u64 st_noexec = 0x0000000000000004;

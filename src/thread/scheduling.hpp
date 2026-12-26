@@ -7,9 +7,6 @@
 
 #include "../bits/__abc_mt.hpp"
 
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE
-#endif
 #include "../except.hpp"
 #include "../bsd/process/sched.hpp"
 #include "../bsd/process/system.hpp"
@@ -25,7 +22,7 @@ enum class schedulers : u32 {
   fifo = posix::sched_fifo,
   roundrobin = posix::sched_rr,
   normal = posix::sched_other,
-  none = 0xFFFFFFFFu      // explicit out-of-range sentinel (was implicitly 4 == SCHED_ISO, a real policy)
+  none = 0xFFFFFFFFu      // explicit out-of-range sentinel
 };
 
 inline schedulers

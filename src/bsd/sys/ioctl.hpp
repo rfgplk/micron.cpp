@@ -141,6 +141,12 @@ constexpr static const u64 ioc_inout = ((__ioc_write | __ioc_read) << __ioc_dirs
 constexpr static const u64 iocsize_mask = (__ioc_sizemask << __ioc_sizeshift);
 constexpr static const u64 iocsize_shift = (__ioc_sizeshift);
 
+struct shm_largepage_conf {
+  int psind, alloc_policy, pad[10];
+};
+inline constexpr u64 fiosshmlpgcnf = io_write_command<shm_largepage_conf>('f', 100);
+inline constexpr u64 fiogshmlpgcnf = io_read_command<shm_largepage_conf>('f', 101);
+
 inline constexpr u64 tiocexcl = io_request(__ioc_none, 't', 13, 0);
 inline constexpr u64 tiocnxcl = io_request(__ioc_none, 't', 14, 0);
 inline constexpr u64 tiocgptn = io_request(__ioc_read, 't', 15, 4);

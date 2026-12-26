@@ -571,10 +571,9 @@ eventfd(unsigned int initval, i32 flags)
   return static_cast<i32>(micron::syscall(SYS___specialfd, 1, &request, sizeof(request)));
 }
 
-constexpr unsigned int close_range_unshare = (1U << 1);
+constexpr unsigned int close_range_clofork = (1U << 3);
 constexpr unsigned int close_range_cloexec = (1U << 2);
 
-// >=5.9
 inline i32
 close_range(unsigned int first, unsigned int last, unsigned int flags)
 {
@@ -594,7 +593,6 @@ constexpr u64 resolve_beneath = 0x08;
 constexpr u64 resolve_in_root = 0x10;
 constexpr u64 resolve_cached = 0x20;
 
-// >=5.6
 inline i32
 openat2(i32 dirfd, const char *path, open_how &how)
 {
@@ -777,7 +775,6 @@ access(const char *path, i32 mode)
   return static_cast<i32>(micron::syscall(SYS_access, path, mode));
 }
 
-// >=5.8 for nonzero flags
 inline i32
 faccessat(i32 dirfd, const char *name, i32 mode, i32 flags)
 {
@@ -883,7 +880,6 @@ sendfile(fd_t out_fd, fd_t in_fd, posix::off64_t *offset, usize count)
   return sendfile(out_fd.fd, in_fd.fd, offset, count);
 }
 
-// cross-fs copies need >=5.3
 inline max_t
 copy_file_range(i32 fd_in, posix::off64_t *off_in, i32 fd_out, posix::off64_t *off_out, usize len, u32 flags)
 {

@@ -6,7 +6,9 @@
 #pragma once
 
 #include "../../concepts.hpp"
+#include "../../memory/mman.hpp"
 #include "../sys/stat.hpp"
+#include "../sys/statfs.hpp"
 #include "io_structs.hpp"
 
 constexpr static const usize __max_name_length = 256;
@@ -16,23 +18,25 @@ namespace micron
 namespace posix
 {
 
-inline posix::dev_t
-makedev(u32 major, u32 minor)
+// FreeBSD keeps the low major byte at bits 8..15 and moves the displaced
+// minor byte to bits 32..39. Parentheses keep sys/types.h macros intact.
+inline constexpr posix::dev_t
+(makedev)(u32 major, u32 minor)
 {
-  return (static_cast<posix::dev_t>(minor & 0xffu)) | (static_cast<posix::dev_t>(major & 0xfffu) << 8)
-         | (static_cast<posix::dev_t>(minor & ~0xffu) << 12) | (static_cast<posix::dev_t>(major & ~0xfffu) << 32);
+  return (static_cast<dev_t>(major & 0xffffff00u) << 32) | ((major & 0xffu) << 8)
+         | (static_cast<dev_t>(minor & 0xff00u) << 24) | (minor & 0xffff00ffu);
 }
 
-inline u32
-major(posix::dev_t dev)
+inline constexpr u32
+(major)(posix::dev_t dev)
 {
-  return static_cast<u32>(((dev >> 8) & 0xfffu) | ((dev >> 32) & ~static_cast<posix::dev_t>(0xfffu)));
+  return static_cast<u32>(((dev >> 32) & 0xffffff00u) | ((dev >> 8) & 0xffu));
 }
 
-inline u32
-minor(posix::dev_t dev)
+inline constexpr u32
+(minor)(posix::dev_t dev)
 {
-  return static_cast<u32>((dev & 0xffu) | ((dev >> 12) & ~static_cast<posix::dev_t>(0xffu)));
+  return static_cast<u32>(((dev >> 24) & 0xff00u) | (dev & 0xffff00ffu));
 }
 
 enum class node_types : i32 {
@@ -552,16 +556,52 @@ get_type_at(i32 dirfd, const T &path)
   return get_type_at(posix::fd_t{ dirfd }, path.c_str());
 }
 
+namespace __impl
+{
+inline bool
+virtual_fs(const statfs_t &fs)
+{
+  auto named = [&fs](const char *name) {
+    for ( usize i = 0; i < sizeof(fs.f_fstypename); ++i ) {
+      if ( fs.f_fstypename[i] != name[i] ) return false;
+      if ( !name[i] ) return true;
+    }
+    return false;
+  };
+  return named("procfs") || named("linprocfs") || named("linsysfs") || named("devfs") || named("fdescfs");
+}
+}      // namespace __impl
+
+// st_dev identifies a mount. Only the stat-only overload needs to look it up.
 inline bool
 is_virtual_file(const stat_t &buf)
 {
-  return __impl::stat_is_reg(buf) && micron::posix::major(buf.st_dev) == 0;
+  if ( !__impl::stat_is_reg(buf) ) return false;
+  const long count = micron::syscall(SYS_getfsstat, nullptr, 0, mnt_nowait);
+  if ( count <= 0 ) return false;
+  const usize size = static_cast<usize>(count) * sizeof(statfs_t);
+  auto *mem = micron::mmap(nullptr, size, prot_read | prot_write, map_private | map_anonymous, -1, 0);
+  if ( mmap_failed(mem) ) return false;
+  auto *mounts = reinterpret_cast<statfs_t *>(mem);
+  const long n = micron::syscall(SYS_getfsstat, mounts, size, mnt_nowait);
+  bool found = false;
+  for ( long i = 0; i < n && i < count; ++i ) {
+    if ( !__impl::virtual_fs(mounts[i]) ) continue;
+    stat_t root;
+    if ( __impl::__stat(mounts[i].f_mntonname, root) && root.st_dev == buf.st_dev ) {
+      found = true;
+      break;
+    }
+  }
+  micron::munmap(mem, size);
+  return found;
 }
 
 inline bool
 is_virtual_file(posix::fd_t fd, stat_t &buf)
 {
-  return __impl::__fstat(fd, buf) && is_virtual_file(buf);
+  statfs_t fs;
+  return __impl::__fstat(fd, buf) && __impl::stat_is_reg(buf) && !fstatfs(fd.fd, fs) && __impl::virtual_fs(fs);
 }
 
 inline bool
@@ -580,7 +620,8 @@ is_virtual_file(i32 fd)
 inline bool
 is_virtual_file(const char *path, stat_t &buf)
 {
-  return __impl::__stat(path, buf) && is_virtual_file(buf);
+  statfs_t fs;
+  return __impl::__stat(path, buf) && __impl::stat_is_reg(buf) && !statfs(path, fs) && __impl::virtual_fs(fs);
 }
 
 inline bool

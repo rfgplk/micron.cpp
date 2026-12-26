@@ -41,10 +41,6 @@ inline constexpr u32 __tls_tmpl_uninit = 0;
 inline constexpr u32 __tls_tmpl_capturing = 1;
 inline constexpr u32 __tls_tmpl_ready = 2;
 
-#if defined(__micron_arch_amd64)
-inline constexpr int __micron_arch_set_fs = 0x1002;
-#endif
-
 inline byte *
 __tls_raw_mmap(usize bytes) noexcept
 {
@@ -143,7 +139,7 @@ __attach_pthread_base() noexcept
 #endif
 #endif
 
-// this doesnt install the TP (CLONE_SETTLS in clone3 will)
+// thr_new installs the thread pointer from thr_param::tls_base.
 inline __tls_frame
 __tls_make_frame(const byte *image, u64 filesz, u64 memsz, u64 align, usize page_sz) noexcept
 {
@@ -158,28 +154,6 @@ __tls_make_frame_cached() noexcept
   return __tls_make_frame(t.image, t.filesz, t.memsz, t.align, t.pagesz);
 }
 
-// NOTE: if under -fstack-protector-strong the child needs a valid stack canary at %fs:0x28
-// (and pointer guard at 0x30) or it faults on the first guarded epilogue
-inline void
-__tls_seed_tcb_from_current([[maybe_unused]] const __tls_frame &f) noexcept
-{
-#if defined(__micron_arch_amd64)
-  if ( !f.tp ) return;
-  unsigned long guard = 0, pguard = 0;
-  asm volatile("movq %%fs:0x28, %0" : "=r"(guard));
-  asm volatile("movq %%fs:0x30, %0" : "=r"(pguard));
-  *reinterpret_cast<unsigned long *>(f.tp + 0x28) = guard;
-  *reinterpret_cast<unsigned long *>(f.tp + 0x30) = pguard;
-#elif defined(__micron_arch_x86)
-  if ( !f.tp ) return;
-  unsigned long guard = 0, pguard = 0;
-  asm volatile("movl %%gs:0x14, %0" : "=r"(guard));      // i386 glibc stack guard
-  asm volatile("movl %%gs:0x18, %0" : "=r"(pguard));
-  *reinterpret_cast<unsigned long *>(f.tp + 0x14) = guard;
-  *reinterpret_cast<unsigned long *>(f.tp + 0x18) = pguard;
-#endif
-}
-
 inline __tls_frame
 __tls_make_child_frame() noexcept
 {
@@ -188,9 +162,8 @@ __tls_make_child_frame() noexcept
     if ( !__attach_host_tls_init() ) return {};
 #endif
   __tls_frame f = __tls_make_frame_cached();
-  if ( f.base ) {
-    __tls_seed_tcb_from_current(f);
 #if defined(__micron_attach_capable)
+  if ( f.base ) {
     if ( __attach_host_tls_ready() && (f.size < __micron_tls_surplus || __attach_surplus_base_off() > f.size - __micron_tls_surplus) ) {
       micron::munmap(micron::ptr_cast<addr_t *>(f.base), f.size);
       return {};
@@ -199,8 +172,8 @@ __tls_make_child_frame() noexcept
     __attach_frame_register(f.base);
     // seed every attached guest's thread_locals into this frame's surplus
     __attach_copy_registered_tdata(f.base);
-#endif
   }
+#endif
   return f;
 }
 

@@ -34,10 +34,6 @@ using int64_t = __INT64_TYPE__;
 // using uint128_t = __uint128_t;
 // #endif
 
-// NOTE: uintptr_t and size_t must be defined off sizeof(), NEVER __UINTPTR_TYPE__;
-// arm uapi header asm/types.h does #undef __UINTPTR_TYPE__ / #define __UINTPTR_TYPE__ unsigned long,
-// while gcc's arm32-glibc builtin is unsigned int; any TU that saw a kernel header before a
-// micron one therefore got a size_t that conflicted with glibc's, and stopped compiling
 using ptrdiff_t = __PTRDIFF_TYPE__;
 using intptr_t = __INTPTR_TYPE__;
 using uintptr_t = decltype(sizeof(0));
@@ -83,7 +79,7 @@ using uquad_t = uint64_t;
 using kernel_long_t = long;
 using kernel_ulong_t = unsigned long;
 using kernel_ino_t = kernel_ulong_t;
-using kernel_mode_t = unsigned int;
+using kernel_mode_t = __mode_t_type;
 using kernel_pid_t = int;
 using kernel_ipc_pid_t = int;
 using kernel_uid32_t = unsigned int;
@@ -93,25 +89,24 @@ using kernel_gid_t = unsigned int;
 using kernel_old_uid_t = unsigned int;
 using kernel_old_gid_t = unsigned int;
 using kernel_suseconds_t = kernel_long_t;
-using kernel_daddr_t = int;
+using kernel_daddr_t = __daddr_t_type;
 using kernel_old_dev_t = unsigned int;
 
 using kernel_size_t = kernel_ulong_t;
 using kernel_ssize_t = kernel_long_t;
 using kernel_ptrdiff_t = kernel_long_t;
 
-// __kernel_off_t / __kernel_time_t are WORD-SIZE in the kernel UAPI
 using kernel_off_t = kernel_long_t;
 using kernel_loff_t = __off64_t_type;      // long long
 using kernel_old_time_t = kernel_long_t;
 using kernel_time_t = kernel_long_t;
 using kernel_time64_t = __suseconds64_t_type;      // long long
-using kernel_clock_t = __clock_t_type;             // kernel_long_t
+using kernel_clock_t = __clock_t_type;
 using kernel_timer_t = int;                        // int
 using kernel_clockid_t = int;                      // int
 using kernel_caddr_t = char *;                     // char*
-using kernel_uid16_t = __uid_t_type;               // unsigned short
-using kernel_gid16_t = __gid_t_type;               // unsigned short
+using kernel_uid16_t = __u16_type;               // unsigned short
+using kernel_gid16_t = __u16_type;               // unsigned short
 
 // using complex = _Complex;
 // using imaginary = _Imaginary;

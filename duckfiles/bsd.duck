@@ -1,5 +1,6 @@
 # Run from the checkout root on FreeBSD.
 test tests/rigor/freebsd.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/bsd_abi.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/kernel.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/bsd_system.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/bsd_io_bounds.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
@@ -9,6 +10,7 @@ test tests/rigor/chrono_posix.cpp --std c++23 --clang -O2 --no-lto -k -s --start
 test tests/rigor/io_flash.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/thread_native.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/sync_futex.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/sync_yield.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/mutex_futex.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/tls_template.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/tls_no_proc.cpp --std c++23 --clang -O2 --no-lto -k --def MICRON_TLS_NO_PROC -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd

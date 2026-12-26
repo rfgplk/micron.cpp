@@ -21,7 +21,7 @@ namespace posix
 using sig_t = void (*)(int);
 
 // the only type an object may portably have if it is written by a handler and read outside one
-using sig_atomic_t = int;
+using sig_atomic_t = long;
 
 // children exit codes
 constexpr static const int cld_exited = 1;
@@ -243,6 +243,46 @@ sigaction(int sig, const sigaction_t &action, sigaction_t *old)
   return __sigaction(sig, &action, old);
 }
 
+// With the default disposition FreeBSD can discard SIGCONT while the
+// receiving thread sleeps in sigtimedwait. Share one temporary disposition
+// across waiters. Never hold the lock over a blocking call.
+namespace __cont_wait
+{
+inline unsigned waiters;
+inline bool locked;
+inline sigaction_t saved;
+
+inline void
+catch_cont(int)
+{
+}
+
+inline int
+update(bool enter)
+{
+  while ( __atomic_test_and_set(&locked, __ATOMIC_ACQUIRE) ) { }
+  int rc = 0;
+  if ( enter ) {
+    if ( !waiters ) {
+      rc = __sigaction(sig_cont, nullptr, &saved);
+      if ( !rc && !saved.sigaction_handler.sa_handler ) {
+        sigaction_t action{};
+        action.sigaction_handler.sa_handler = catch_cont;
+        action.sa_flags = sa_restart;
+        rc = __sigaction(sig_cont, &action, nullptr);
+      }
+    }
+    if ( !rc ) ++waiters;
+  } else if ( !--waiters && !saved.sigaction_handler.sa_handler ) {
+    sigaction_t current{};
+    rc = __sigaction(sig_cont, nullptr, &current);
+    if ( !rc && current.sigaction_handler.sa_handler == catch_cont ) rc = __sigaction(sig_cont, &saved, nullptr);
+  }
+  __atomic_clear(&locked, __ATOMIC_RELEASE);
+  return rc;
+}
+}      // namespace __cont_wait
+
 inline int
 sigwait(const posix::sigset_t &set, int &sig)
 {
@@ -250,11 +290,20 @@ sigwait(const posix::sigset_t &set, int &sig)
   sigdelset(waitable, sig_kill);
   sigdelset(waitable, sig_stop);
   if ( sigisemptyset(waitable) ) return error::invalid_arg;
+  const bool cont = sigismember(waitable, sig_cont);
+  if ( cont ) {
+    const int rc = __cont_wait::update(true);
+    if ( rc < 0 ) return -rc;
+  }
   siginfo_t info = {};
   long ret = 0;
   do {
-    ret = micron::syscall(SYS_sigtimedwait, &set, &info, nullptr);
+    ret = micron::syscall(SYS_sigtimedwait, &waitable, &info, nullptr);
   } while ( micron::syscall_failed(ret) && micron::syscall_errno(ret) == EINTR );
+  if ( cont ) {
+    const int rc = __cont_wait::update(false);
+    if ( rc < 0 ) return -rc;
+  }
   if ( micron::syscall_failed(ret) ) return micron::syscall_errno(ret);      // POSIX sigwait: positive errno
   sig = info.si_signo;
   return 0;
@@ -267,8 +316,7 @@ struct stack_t {
 };
 
 constexpr int ss_onstack = 1;
-constexpr int ss_disable = 2;
-constexpr int ss_autodisarm = static_cast<int>(1u << 31);      // SS_AUTODISARM; build the bit unsigned, then convert
+constexpr int ss_disable = 4;
 
 inline int
 sigaltstack(const stack_t *ss, stack_t *old_ss)

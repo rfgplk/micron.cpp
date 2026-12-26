@@ -10,19 +10,6 @@
 #include "../../syscall.hpp"
 #include "../../types.hpp"
 
-// WARNING: nasty workaround, but we need this here since the attr setting functions in pthread need cpu_set_t in global
-// ns and we'll run into conflicting declarations with bits/cpu-set otherwise
-
-#ifndef _BITS_CPU_SET_H
-#define _BITS_CPU_SET_H 1
-
-typedef struct {
-  __syscall_ulong_type __bits[1024 / (8 * sizeof(__syscall_ulong_type))];
-} cpu_set_t;
-#endif
-
-#include "../../array/constexprarray.hpp"
-
 namespace micron
 {
 
@@ -61,7 +48,8 @@ cpu_bits_size(usize count)
 }
 
 template<usize N> struct __cpu_set_t {
-  micron::constexpr_array<unsigned long, (N + __ncpubits - 1) / __ncpubits> __bits{};
+  static constexpr usize words = (N + __ncpubits - 1) / __ncpubits;
+  unsigned long __bits[words]{};
 
   constexpr __cpu_set_t(void) { cpu_zero(); }
 
@@ -108,25 +96,25 @@ template<usize N> struct __cpu_set_t {
   constexpr void
   cpu_and(const __cpu_set_t &other)
   {
-    for ( usize i = 0; i < __bits.size(); ++i ) __bits[i] &= other.__bits[i];
+    for ( usize i = 0; i < words; ++i ) __bits[i] &= other.__bits[i];
   }
 
   constexpr void
   cpu_or(const __cpu_set_t &other)
   {
-    for ( usize i = 0; i < __bits.size(); ++i ) __bits[i] |= other.__bits[i];
+    for ( usize i = 0; i < words; ++i ) __bits[i] |= other.__bits[i];
   }
 
   constexpr void
   cpu_xor(const __cpu_set_t &other)
   {
-    for ( usize i = 0; i < __bits.size(); ++i ) __bits[i] ^= other.__bits[i];
+    for ( usize i = 0; i < words; ++i ) __bits[i] ^= other.__bits[i];
   }
 
   constexpr bool
   cpu_equal(const __cpu_set_t &other) const
   {
-    for ( usize i = 0; i < __bits.size(); ++i )
+    for ( usize i = 0; i < words; ++i )
       if ( __bits[i] != other.__bits[i] ) return false;
     return true;
   }
@@ -139,26 +127,27 @@ template<usize N> struct __cpu_set_t {
 };
 
 template<usize N> struct __cpu_set_s_t {
-  micron::constexpr_array<unsigned long, N> __bits{};
+  static constexpr usize words = N;
+  unsigned long __bits[words]{};
 
   constexpr void
   cpu_set_s(usize cpu)
   {
-    if ( cpu / __ncpubits >= __bits.size() ) return;      // bound: __bits[] is unchecked
+    if ( cpu / __ncpubits >= words ) return;      // bound: __bits[] is unchecked
     __bits[cpu / __ncpubits] |= 1UL << (cpu % __ncpubits);
   }
 
   constexpr void
   cpu_clr_s(usize cpu)
   {
-    if ( cpu / __ncpubits >= __bits.size() ) return;
+    if ( cpu / __ncpubits >= words ) return;
     __bits[cpu / __ncpubits] &= ~(1UL << (cpu % __ncpubits));
   }
 
   constexpr bool
   cpu_isset_s(usize cpu) const
   {
-    if ( cpu / __ncpubits >= __bits.size() ) return false;
+    if ( cpu / __ncpubits >= words ) return false;
     return (__bits[cpu / __ncpubits] & (1UL << (cpu % __ncpubits))) != 0;
   }
 
@@ -182,25 +171,25 @@ template<usize N> struct __cpu_set_s_t {
   constexpr void
   cpu_and_s(const __cpu_set_s_t &other)
   {
-    for ( usize i = 0; i < __bits.size(); ++i ) __bits[i] &= other.__bits[i];
+    for ( usize i = 0; i < words; ++i ) __bits[i] &= other.__bits[i];
   }
 
   constexpr void
   cpu_or_s(const __cpu_set_s_t &other)
   {
-    for ( usize i = 0; i < __bits.size(); ++i ) __bits[i] |= other.__bits[i];
+    for ( usize i = 0; i < words; ++i ) __bits[i] |= other.__bits[i];
   }
 
   constexpr void
   cpu_xor_s(const __cpu_set_s_t &other)
   {
-    for ( usize i = 0; i < __bits.size(); ++i ) __bits[i] ^= other.__bits[i];
+    for ( usize i = 0; i < words; ++i ) __bits[i] ^= other.__bits[i];
   }
 
   constexpr bool
   cpu_equal_s(const __cpu_set_s_t &other) const
   {
-    for ( usize i = 0; i < __bits.size(); ++i )
+    for ( usize i = 0; i < words; ++i )
       if ( __bits[i] != other.__bits[i] ) return false;
     return true;
   }

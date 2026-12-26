@@ -33,13 +33,13 @@
 #define __MICRON_C_ALLOC_INTERPOSE __attribute__((weak, used, retain))
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE __attribute__((malloc, alloc_size(1))) void *
-malloc(usize size) noexcept      // alloc memory of size 'size', prefer using alloc
+malloc(usize size) __micron_c_alloc_spec      // alloc memory of size 'size', prefer using alloc
 {
   return reinterpret_cast<void *>(abc::alloc(size));
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-calloc(usize num, usize size) noexcept      // alloc's zero'd out memory, prefer using salloc()
+calloc(usize num, usize size) __micron_c_alloc_spec      // alloc's zero'd out memory, prefer using salloc()
 {
   if ( size != 0 && (size * num) / size != num ) return nullptr;
 
@@ -50,7 +50,7 @@ calloc(usize num, usize size) noexcept      // alloc's zero'd out memory, prefer
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-realloc(void *ptr, usize size) noexcept      // reallocates memory
+realloc(void *ptr, usize size) __micron_c_alloc_spec      // reallocates memory
 {
   if ( !ptr ) return reinterpret_cast<void *>(abc::alloc(size));
   if ( size == 0 ) {
@@ -82,7 +82,7 @@ realloc(void *ptr, usize size) noexcept      // reallocates memory
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void
-free(void *ptr) noexcept      // frees memory, prefer abc::dealloc always
+free(void *ptr) __micron_c_alloc_spec      // frees memory, prefer abc::dealloc always
 {
   abc::free(ptr);
 }
@@ -97,13 +97,13 @@ free(void *ptr) noexcept      // frees memory, prefer abc::dealloc always
 // NOTE: abc::aligned_balloc is used rather than abc::aligned_alloc
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-aligned_alloc(usize alignment, usize size) noexcept
+aligned_alloc(usize alignment, usize size) __micron_c_alloc_spec
 {
   return reinterpret_cast<void *>(abc::aligned_balloc(alignment, size).ptr);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE int
-posix_memalign(void **out, usize alignment, usize size) noexcept
+posix_memalign(void **out, usize alignment, usize size) __micron_c_alloc_spec
 {
   if ( out == nullptr ) return 22;      // EINVAL
   // POSIX: alignment is a power of two AND a multiple of sizeof(void *)

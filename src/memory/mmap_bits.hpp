@@ -60,20 +60,25 @@ constexpr static const i32 posix_madv_dontneed = 4;   /* don't need these pages.
 constexpr static const i32 mcl_current = 1; /* lock all currently mapped pages.  */
 constexpr static const i32 mcl_future = 2;  /* lock all additions to address
                           space.  */
-constexpr static const i32 mcl_onfault = 4;
+
+inline constexpr unsigned shm_allow_sealing = 1;
+inline constexpr unsigned shm_grow_on_write = 2;
+inline constexpr unsigned shm_largepage = 4;
+inline constexpr unsigned mfd_huge_shift = 26;
+inline constexpr unsigned mfd_huge_mask = 0xfc000000u;
 
 constexpr static const i32 mfd_cloexec = 0x0001;       /* set FD_CLOEXEC on the new FD */
 constexpr static const i32 mfd_allow_sealing = 0x0002; /* allow sealing operations */
-constexpr static const i32 mfd_hugetlb = 0x0004;       /* create in hugetlbfs */
-constexpr static const i32 mfd_huge_2mb = (21 << 26);
-constexpr static const i32 mfd_huge_1gb = (30 << 26);
+constexpr static const i32 mfd_hugetlb = 0x0004;       /* large-page shared memory */
+constexpr static const i32 mfd_huge_2mb = (21 << mfd_huge_shift);
+constexpr static const i32 mfd_huge_1gb = (30 << mfd_huge_shift);
 constexpr static const i32 seal_shrink = 0x0002;
 constexpr static const i32 seal_grow = 0x0004;
 constexpr static const i32 seal_write = 0x0008;
 constexpr static const i32 add_seals = 19;
 
 /* helper for unknown/unused bits */
-constexpr static const i32 mfd_unused_mask = ~(mfd_cloexec | mfd_allow_sealing | mfd_hugetlb);
+constexpr static const unsigned mfd_unused_mask = ~(mfd_cloexec | mfd_allow_sealing | mfd_hugetlb | mfd_huge_mask);
 
 enum class mem_prots : i32 { read = 1, write = 2, exec = 4, none = 0, __end };
 enum class map_types : i32 { shared = 1, mmap_private = 2, fixed = map_fixed, file = 0, anonymous = map_anon, anon = map_anon, __end };

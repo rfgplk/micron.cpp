@@ -19,11 +19,11 @@ namespace micron
 {
 constexpr static const int posix_spawn_resetids = 0x01;
 constexpr static const int posix_spawn_setpgroup = 0x02;
-constexpr static const int posix_spawn_setsigdef = 0x04;
-constexpr static const int posix_spawn_setsigmask = 0x08;
-constexpr static const int posix_spawn_setschedparam = 0x10;
-constexpr static const int posix_spawn_setscheduler = 0x20;
-constexpr static const int posix_spawn_usevfork = 0x40;
+constexpr static const int posix_spawn_setschedparam = 0x04;
+constexpr static const int posix_spawn_setscheduler = 0x08;
+constexpr static const int posix_spawn_setsigdef = 0x10;
+constexpr static const int posix_spawn_setsigmask = 0x20;
+// Micron extension implemented with setsid() before exec.
 constexpr static const int posix_spawn_setsid = 0x80;
 
 namespace posix
@@ -131,7 +131,9 @@ __apply_file_actions(const spawn_file_actions_t &fa)
 inline int
 __apply_spawnattr(const spawnattr_t &attr)
 {
-  if ( attr.__flags & ~0xff ) return -error::invalid_arg;
+  constexpr int supported = posix_spawn_resetids | posix_spawn_setpgroup | posix_spawn_setschedparam | posix_spawn_setscheduler
+                            | posix_spawn_setsigdef | posix_spawn_setsigmask | posix_spawn_setsid;
+  if ( attr.__flags & ~supported ) return -error::invalid_arg;
   if ( attr.__flags & posix_spawn_setsid ) {
     long r = micron::syscall(SYS_setsid);      // new session + process group leader; do this before setpgid
     if ( micron::syscall_failed(r) ) return static_cast<int>(r);

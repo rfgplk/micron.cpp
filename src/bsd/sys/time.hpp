@@ -19,7 +19,7 @@ constexpr static const i32 stopped = 2;                                /* Report
 constexpr static const i32 exited = 16;                                 /* Report dead child.  */
 constexpr static const i32 continued = 4;                              /* Report continued child.  */
 constexpr static const i32 nowait = 8;                        /* Don't reap, just poll status.  */
-constexpr static const clock_t clocks_per_sec = static_cast<i32>(1000000u);
+constexpr static const clock_t clocks_per_sec = 128;
 constexpr static const i32 clock_realtime = 0;
 /* Monotonic system-wide clock.  */
 inline constexpr i32 clock_uptime = 5;
@@ -28,8 +28,9 @@ constexpr static const i32 clock_monotonic = 4;
 constexpr static const i32 clock_process_cputime_id = 15;
 /* Thread-specific CPU-time clock.  */
 constexpr static const i32 clock_thread_cputime_id = 14;
-/* Monotonic system-wide clock, not adjusted for frequency scaling.  */
-constexpr static const i32 clock_monotonic_raw = 11;
+inline constexpr i32 clock_monotonic_precise = 11;
+// Compatibility spelling. FreeBSD offers a precise monotonic clock.
+inline constexpr i32 clock_monotonic_raw = clock_monotonic_precise;
 /* Identifier for system-wide realtime clock, updated only on ticks.  */
 constexpr static const i32 clock_realtime_coarse = 10;
 /* Monotonic system-wide clock, updated only on ticks.  */
@@ -155,8 +156,6 @@ clock(void)
 {
   timespec_t tm;
   if ( clock_gettime(clock_process_cputime_id, tm) != 0 ) return -1;
-  // clock_t is width-32 on a width-32 target, so this wraps at ~36 min of cpu time -- the same
-  // contract every libc has here; the cast says the narrowing is meant
   return static_cast<clock_t>(tm.tv_sec * clocks_per_sec + tm.tv_nsec / (1000000000 / clocks_per_sec));
 }
 
@@ -314,7 +313,7 @@ inline clock_t
 times(tms_t &buf)
 {
   struct { timeval_t user, system; long counters[14]; } usage{};
-  auto ticks = [](timeval_t t) { return static_cast<clock_t>(t.tv_sec * 128 + t.tv_usec * 128 / 1000000); };
+  auto ticks = [](timeval_t t) { return static_cast<clock_t>(t.tv_sec * clocks_per_sec + t.tv_usec * clocks_per_sec / 1000000); };
   if ( micron::syscall(SYS_getrusage, 0, &usage) < 0 ) return -1;
   buf.tms_utime = ticks(usage.user);
   buf.tms_stime = ticks(usage.system);

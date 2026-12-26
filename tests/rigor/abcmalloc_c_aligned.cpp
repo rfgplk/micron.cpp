@@ -7,8 +7,8 @@
 #include "../snowball/snowball.hpp"
 
 extern "C" {
-void *aligned_alloc(usize, usize) noexcept;
-int posix_memalign(void **, usize, usize) noexcept;
+void *aligned_alloc(usize, usize) __micron_c_alloc_spec;
+int posix_memalign(void **, usize, usize) __micron_c_alloc_spec;
 void *memalign(usize, usize) noexcept;
 void *valloc(usize) noexcept;
 void *pvalloc(usize) noexcept;

@@ -431,7 +431,7 @@ struct watchdog {
 // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 // simultaneous start
 //
-// USE THIS IN EVERY CONTENTION CASE. mtest::parallel spawns serially and a clone3 costs tens of
+// USE THIS IN EVERY CONTENTION CASE. mtest::parallel spawns serially and thread creation costs tens of
 // microseconds, so a short loop can run to completion in the time it takes to spawn the next
 // thread -- a "contended" case then never contends at all. measured: 8 threads x 4000 contended
 // atomic_ptr increments recorded ZERO CAS failures without a gate, which was enough to make a

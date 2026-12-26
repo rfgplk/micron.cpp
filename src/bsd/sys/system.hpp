@@ -31,7 +31,6 @@ setpgid(posix::pid_t pid, posix::pid_t gpid)
   return static_cast<posix::pid_t>(micron::syscall(SYS_setpgid, pid, gpid));
 }
 
-// NOTE: on i386/arm32 the bare setuid/getuid/setgid/getgid/geteuid/getegid syscalls are the legacy 16-bit-UID forms
 inline constexpr auto __sys_setuid = SYS_setuid;
 inline constexpr auto __sys_setgid = SYS_setgid;
 inline constexpr auto __sys_getuid = SYS_getuid;
@@ -194,24 +193,19 @@ exit(int r) -> i32
 }
 
 struct utsname_t {
-  char sysname[65];
-  char nodename[65];
-  char release[65];
-  char version[65];
-  char machine[65];
-  char domainname[65];
+  char sysname[256], nodename[256], release[256], version[256], machine[256];
 };
 
 inline auto
 uname(utsname_t &buf) -> i32
 {
   buf = {};
-  auto read = [](const char *key, char (&field)[65]) -> long {
+  auto read = [](const char *key, char (&field)[256]) -> long {
     char value[1024]{};
     usize n = sizeof(value);
     const long r = sysctlbyname(key, value, &n);
     if ( r < 0 ) return r;
-    for ( usize i = 0; i < 64 && value[i]; ++i ) field[i] = value[i];
+    for ( usize i = 0; i + 1 < sizeof(field) && value[i]; ++i ) field[i] = value[i];
     return 0;
   };
   long r;
@@ -243,14 +237,12 @@ reboot(unsigned int cmd) -> i32
   return static_cast<i32>(micron::syscall(SYS_reboot, cmd));
 }
 
-// >=5.3
 inline auto
 pidfd_open(posix::pid_t pid, unsigned int flags) -> i32
 {
   return static_cast<i32>(micron::syscall(SYS_pdopenpid, pid, flags | 3 /* PD_DAEMON | PD_CLOEXEC */));
 }
 
-// >=5.1
 inline auto
 pidfd_send_signal(int pidfd, int sig, void *info, unsigned int flags) -> i32
 {

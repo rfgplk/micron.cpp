@@ -663,9 +663,7 @@ public:
   inline auto
   is_system_virtual(void)
   {
-    if ( stat() != 0 ) [[unlikely]]
-      return false;
-    return (posix::major(sd.st_dev) == 0);
+    return posix::is_virtual_file(__handle, sd);
   }
 
   inline auto
@@ -2217,13 +2215,13 @@ struct device_file: public os_file {
   u32
   major_num(void)
   {
-    return posix::major(rdev());
+    return (posix::major)(rdev());
   }
 
   u32
   minor_num(void)
   {
-    return posix::minor(rdev());
+    return (posix::minor)(rdev());
   }
 
   bool
@@ -2254,7 +2252,7 @@ struct device_file: public os_file {
   static i32
   create_node(const char *path, bool block, u32 major_n, u32 minor_n, const bsd_permissions &p = bsd_permissions::from_mode(0600))
   {
-    posix::dev_t dev = posix::makedev(major_n, minor_n);
+    posix::dev_t dev = (posix::makedev)(major_n, minor_n);
     u32 type = block ? static_cast<u32>(posix::inode_blck) : static_cast<u32>(posix::inode_char);
     return (micron::mknod(path, p.to_mode() | type, dev));
   }

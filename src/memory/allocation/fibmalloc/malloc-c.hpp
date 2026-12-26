@@ -30,7 +30,7 @@
 
 #if !defined(__micron_freestanding)
 // micron's errno macro may refer to a different TLS slot from the C caller's
-extern "C" int *__error(void) noexcept;
+extern "C" int *__error(void);
 #endif
 
 namespace abc
@@ -71,12 +71,11 @@ __c_aligned(usize alignment, usize size) noexcept
 }
 }      // namespace abc
 
-// keep noexcept in sync with the libc declarations
 // weak definitions let all translation units share the same entry points
 #define __MICRON_C_ALLOC_INTERPOSE __attribute__((weak, used, retain))
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE __attribute__((malloc, alloc_size(1))) void *
-malloc(usize size) noexcept
+malloc(usize size) __micron_c_alloc_spec
 {
   if ( !size ) [[unlikely]]
     return abc::__c_empty();
@@ -84,14 +83,14 @@ malloc(usize size) noexcept
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-calloc(usize num, usize size) noexcept
+calloc(usize num, usize size) __micron_c_alloc_spec
 {
   if ( !num || !size ) return abc::__c_empty();
   return abc::__c_result(abc::calloc(num, size));
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-realloc(void *ptr, usize size) noexcept
+realloc(void *ptr, usize size) __micron_c_alloc_spec
 {
   if ( !ptr ) return abc::__c_result(abc::alloc(abc::__c_size(size)));
   if ( size == 0 ) {
@@ -124,7 +123,7 @@ realloc(void *ptr, usize size) noexcept
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void
-free(void *ptr) noexcept
+free(void *ptr) __micron_c_alloc_spec
 {
   abc::free(ptr);
 }
@@ -134,13 +133,13 @@ free(void *ptr) noexcept
 // aligned_balloc also handles sizes that are not multiples of the alignment
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-aligned_alloc(usize alignment, usize size) noexcept
+aligned_alloc(usize alignment, usize size) __micron_c_alloc_spec
 {
   return abc::__c_aligned(alignment, size);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE int
-posix_memalign(void **out, usize alignment, usize size) noexcept
+posix_memalign(void **out, usize alignment, usize size) __micron_c_alloc_spec
 {
   if ( out == nullptr ) return 22;      // invalid argument
   // posix requires a power of two and a multiple of the pointer size

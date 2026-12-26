@@ -31,7 +31,7 @@ inline void *
 __eh_raw_map(usize sz) noexcept
 {
   const long r = micron::syscall(SYS_mmap, 0, sz, __eh_prot_rw, __eh_map_priv_anon, -1, 0);
-  if ( static_cast<unsigned long>(r) >= static_cast<unsigned long>(-4095) ) return nullptr;
+  if ( micron::syscall_failed(r) ) return nullptr;
   return reinterpret_cast<void *>(r);
 }
 

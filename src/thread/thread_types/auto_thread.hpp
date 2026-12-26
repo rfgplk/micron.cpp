@@ -176,7 +176,7 @@ public:
   {
     if ( __thread_owns(&payload) ) return error::deadlock;
     if ( !__link_valid(pid, __pth) ) return 1;
-    __link_join(pid, &__ctid, __pth);      // futex-wait on the CHILD_CLEARTID word
+    __link_join(pid, &__ctid, __pth);      // wait for thread exit
     __release();
     return 0;
   }

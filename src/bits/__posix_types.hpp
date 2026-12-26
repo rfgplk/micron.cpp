@@ -12,7 +12,7 @@ namespace micron
 namespace posix
 {
 using idtype_t = __u32_type;
-using id_t = __u32_type;
+using id_t = __id_t_type;
 using pid_t = __pid_t_type;
 using key_t = __key_t_type;
 using uid_t = __uid_t_type;
@@ -20,15 +20,15 @@ using gid_t = __gid_t_type;
 using suseconds_t = __suseconds_t_type;
 using suseconds64_t = __suseconds64_t_type;
 using rlim_t = __rlim_t_type;
-using mode_t = __u16_type;
+using mode_t = __mode_t_type;
 using off_t = __off_t_type;
 using off64_t = __off64_t_type;
 
 using syscall_long_t = __syscall_slong_type;
 using syscall_ulong_t = __syscall_ulong_type;
-using blksize_t = __s32_type;
+using blksize_t = __blksize_t_type;
 using blkcnt_t = __blkcnt_t_type;
-using nlink_t = __u64_type;
+using nlink_t = __nlink_t_type;
 using clock_t = __clock_t_type;
 using clockid_t = __clockid_t_type;
 using timer_t = __timer_t_type;
@@ -39,7 +39,7 @@ using time_t = __time_t_type;
 using ino_t = __ino_t_type;
 using ino64_t = __ino64_t_type;
 
-using daddr_t = __s32_type;
+using daddr_t = __daddr_t_type;
 };      // namespace posix
 
 // REEXPORT INTO micron:: -- NOT into the global namespace
