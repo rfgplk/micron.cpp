@@ -138,8 +138,11 @@ public:
       if ( dif == 0 ) {
         if ( __head.compare_exchange_weak(pos, pos + 1u, memory_order_relaxed, memory_order_relaxed) ) {
           out = c.v;
-          if constexpr ( __capacity == 1 ) c.state.store(0, memory_order_release);
-          c.seq.store(pos + __capacity, memory_order_release);      // reopens the cell
+          // NOTE: a single cell already carries the next producer ticket
+          if constexpr ( __capacity == 1 )
+            c.state.store(0, memory_order_release);
+          else
+            c.seq.store(pos + __capacity, memory_order_release);
           return true;
         }
         backoff = __spin_backoff(backoff);
@@ -177,8 +180,14 @@ public:
   inline void
   clear() noexcept
   {
-    T v{};
-    while ( pop(v) );
+    const usize end = __tail.get(memory_order_relaxed);
+    usize pos = __head.get(memory_order_relaxed);
+    if constexpr ( __capacity == 1 ) {
+      __cells[0].state.store(0, memory_order_relaxed);
+    } else {
+      for ( ; pos != end; ++pos ) __cells[pos & __mask].seq.store(pos + __capacity, memory_order_relaxed);
+    }
+    __head.store(end, memory_order_relaxed);
   }
 };
 

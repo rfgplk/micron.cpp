@@ -325,6 +325,16 @@ main()
   }
   snowball::end_test_case();
 
+  snowball::test_case("capacity one concurrent publication and reuse");
+  {
+    auto encode = [](usize id, u64 salt) { return id ^ static_cast<usize>(salt); };
+    micron::crossbeam<usize, 1> dynamic;
+    micron::static_mpmc<usize, 1> fixed;
+    run_mpmc<decltype(dynamic), usize>(0xDB86394AF67C918FULL, dynamic, encode, encode);
+    run_mpmc<decltype(fixed), usize>(0x350E4D78D5A76F12ULL, fixed, encode, encode);
+  }
+  snowball::end_test_case();
+
   sbf::check_property("lambda_queue 2P2C exact callable execution", run_lambda, { .seed = 0x1A4BDA0000000005ULL, .count = 2 },
                       sbf::spec<u64>{});
   sbf::check_property("conqueue copy/swap versus concurrent mutation", run_conqueue_copy_swap,

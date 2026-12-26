@@ -76,8 +76,7 @@ class conqueue: public __mutable_memory_resource<T, Alloc>
     const usize count = __mem::length;
     const usize requested = n < count ? count : n;
     const usize elements = __checked_elements(requested ? requested : 1);
-    chunk<byte> block = __allocator_create<Alloc, alignof(T)>(allocation_multiply_or_throw(elements, sizeof(T)));
-    __mem replacement(micron::move(block));
+    __mem replacement(elements);
     T *fresh = replacement.memory;
 
     if constexpr ( micron::is_trivially_copyable_v<T> ) {
@@ -95,11 +94,11 @@ class conqueue: public __mutable_memory_resource<T, Alloc>
         }
 #if !defined(__micron_freestanding) || defined(__micron_eh)
       } catch ( ... ) {
-        __impl_container::destroy(fresh, made);
+        __impl_container::destroy_fast(fresh, made);
         throw;
       }
 #endif
-      if ( count ) __impl_container::destroy(micron::addr(__mem::memory[head]), count);
+      if ( count ) __impl_container::destroy_fast(__mem::memory + head, count);
     }
 
     __mem::swap(replacement);
@@ -107,23 +106,24 @@ class conqueue: public __mutable_memory_resource<T, Alloc>
     head = 0;
   }
 
-  [[gnu::always_inline]] inline void
-  __ensure_one_unsafe()
+  template<typename U>
+  [[gnu::always_inline]] inline U *
+  __make_tail_space_unsafe(U *items, usize count)
   {
-    if ( head <= __mem::capacity && __mem::length < __mem::capacity - head ) return;
-    if constexpr ( micron::is_trivially_copyable_v<T> ) {
-      if ( head ) {
-        micron::memmove(__mem::memory, micron::addressof(__mem::memory[head]), __mem::length);
-        head = 0;
-        return;
-      }
-    }
-    const usize max_elements = static_cast<usize>(-1) / sizeof(T);
-    if ( __mem::length == __mem::capacity && __mem::capacity == max_elements ) [[unlikely]]
+    if ( count > static_cast<usize>(-1) / sizeof(T) - __mem::length ) [[unlikely]]
       exc<except::library_error>("micron::conqueue capacity overflow");
-    const usize wanted
-        = __mem::length < __mem::capacity ? __mem::capacity : __mem::recommended_capacity(__mem::capacity, __mem::capacity + 1);
-    __reserve_unsafe(wanted);
+    const usize needed = __mem::length + count;
+    const usize offset = reinterpret_cast<uintptr_t>(items) - reinterpret_cast<uintptr_t>(__mem::memory) - head * sizeof(T);
+    if ( needed > __mem::capacity ) {
+      __reserve_unsafe(__mem::recommended_capacity(__mem::capacity, needed));
+    } else if constexpr ( micron::is_trivially_copyable_v<T> ) {
+      micron::memmove(__mem::memory, __mem::memory + head, __mem::length);
+      head = 0;
+    } else {
+      __reserve_unsafe(__mem::capacity);
+    }
+    if ( offset < __mem::length * sizeof(T) ) return __mem::memory + offset / sizeof(T);
+    return items;
   }
 
   inline void
@@ -138,12 +138,18 @@ class conqueue: public __mutable_memory_resource<T, Alloc>
   inline void
   __push_unsafe(U &&val)
   {
-    __ensure_one_unsafe();
-    if constexpr ( micron::is_trivially_copyable_v<T> )
-      __mem::memory[head + __mem::length] = micron::forward<U>(val);
-    else
-      new (micron::addr(__mem::memory[head + __mem::length])) T(micron::forward<U>(val));
-    ++__mem::length;
+    if constexpr ( micron::is_scalar_v<T> ) {
+      const T copy = val;
+      if ( head > __mem::capacity || __mem::length >= __mem::capacity - head ) __make_tail_space_unsafe<const T>(nullptr, 1);
+      __mem::memory[head + __mem::length] = copy;
+      ++__mem::length;
+    } else {
+      auto *item = micron::addressof(val);
+      if ( head + __mem::length == __mem::capacity ) [[unlikely]]
+        item = __make_tail_space_unsafe(item, 1);
+      new (__mem::memory + head + __mem::length) T(micron::forward<U>(*item));
+      ++__mem::length;
+    }
   }
 
   inline bool
@@ -269,18 +275,8 @@ public:
     __defer la(__mtx), lb(o.__mtx);
     __lock_ordered(__mtx, la, o.__mtx, lb);
 
-    chunk<byte> block = __allocator_create<Alloc, alignof(T)>(allocation_multiply_or_throw(o.length ? o.length : 1, sizeof(T)));
-    __mem replacement(micron::move(block));
-    T *fresh = replacement.memory;
-#if !defined(__micron_freestanding) || defined(__micron_eh)
-    try {
-#endif
-      if ( o.length ) __impl_container::copy(fresh, micron::addressof(o.memory[o.head]), o.length);
-#if !defined(__micron_freestanding) || defined(__micron_eh)
-    } catch ( ... ) {
-      throw;
-    }
-#endif
+    __mem replacement(o.length ? o.length : 1);
+    if ( o.length ) __impl_container::copy(replacement.memory, o.memory + o.head, o.length);
 
     __clear_unsafe();
     __mem::swap(replacement);
@@ -296,7 +292,6 @@ public:
     __defer la(__mtx), lb(o.__mtx);
     __lock_ordered(__mtx, la, o.__mtx, lb);
     __clear_unsafe();
-    if ( __mem::memory ) __mem::free();
     __mem::operator=(micron::move(o));
     head = o.head;
     o.head = 0;
@@ -427,11 +422,9 @@ public:
   push(void)
   {
     __hold __lock(__mtx);
-    __ensure_one_unsafe();
-    if constexpr ( micron::is_trivially_copyable_v<T> )
-      __mem::memory[head + __mem::length] = T{};
-    else
-      new (micron::addr(__mem::memory[head + __mem::length])) T{};
+    if ( head + __mem::length == __mem::capacity ) [[unlikely]]
+      __make_tail_space_unsafe<const T>(nullptr, 1);
+    new (__mem::memory + head + __mem::length) T{};
     ++__mem::length;
     return *this;
   }
@@ -457,21 +450,8 @@ public:
   {
     __hold __lock(__mtx);
     if ( count == 0 ) return 0;
-    if ( count > static_cast<usize>(-1) - __mem::length ) [[unlikely]]
-      exc<except::library_error>("micron::conqueue capacity overflow");
-    const usize needed = __mem::length + count;
-    if ( head > __mem::capacity || needed > __mem::capacity - head ) {
-      if constexpr ( micron::is_trivially_copyable_v<T> ) {
-        if ( needed <= __mem::capacity ) {
-          micron::memmove(__mem::memory, micron::addressof(__mem::memory[head]), __mem::length);
-          head = 0;
-        } else {
-          __reserve_unsafe(__mem::recommended_capacity(__mem::capacity, needed));
-        }
-      } else {
-        __reserve_unsafe(needed <= __mem::capacity ? __mem::capacity : __mem::recommended_capacity(__mem::capacity, needed));
-      }
-    }
+    if ( count > __mem::capacity - head - __mem::length ) [[unlikely]]
+      items = __make_tail_space_unsafe(items, count);
     if constexpr ( micron::is_trivially_copyable_v<T> ) {
       micron::memcpy(micron::addressof(__mem::memory[head + __mem::length]), items, count);
       __mem::length += count;
@@ -491,9 +471,15 @@ public:
   {
     __hold __lock(__mtx);
     const usize n = count < __mem::length ? count : __mem::length;
-    usize popped = 0;
-    for ( ; popped < n; ++popped ) __pop_unsafe(micron::addressof(items[popped]));
-    return popped;
+    if ( n == 0 ) return 0;
+    if constexpr ( micron::is_trivially_copyable_v<T> ) {
+      micron::memmove(items, __mem::memory + head, n);
+      __mem::length -= n;
+      head = __mem::length ? head + n : 0;
+    } else {
+      for ( usize i = 0; i < n; ++i ) __pop_unsafe(items + i);
+    }
+    return n;
   }
 
   template<typename Fn>

@@ -16,6 +16,15 @@ namespace sbf = snowball::fuzzing;
 namespace
 {
 
+using tickets = micron::__lambda_tickets<5>;
+static_assert(tickets::period % 5 == 0);
+static_assert(tickets::advance(tickets::period - 1) == 0);
+static_assert(tickets::advance(tickets::period - 5, 5) == 0);
+static_assert(tickets::advance(tickets::period - 1, 5) == 4);
+static_assert(tickets::distance(2, tickets::period - 3) == 5);
+static_assert(micron::__lambda_tickets<6>::advance(micron::__lambda_tickets<6>::period - 1, 6) == 5);
+static_assert(micron::__lambda_tickets<8>::advance(static_cast<usize>(-1)) == 0);
+
 inline u64
 next(u64 &state) noexcept
 {
@@ -106,6 +115,22 @@ struct throwing_callable {
 int
 main()
 {
+  snowball::test_case("irregular lambda capacity preserves tickets across clear and reuse");
+  {
+    micron::lambda_queue<5> queue;
+    int total = 0;
+    for ( int block = 0; block < 500; ++block ) {
+      for ( int i = 1; i <= 5; ++i ) queue.push([&, i] { total += i; });
+      if ( queue.size() != 5 ) throw "irregular lambda capacity";
+      queue.execute();
+      queue.execute();
+      if ( queue.size() != 3 || total != 3 * (block + 1) ) throw "irregular lambda order";
+      queue.clear();
+      if ( !queue.empty() ) throw "irregular lambda reuse";
+    }
+  }
+  snowball::end_test_case();
+
   sbf::check_property(
       "lambda queue heterogeneous FIFO fuzz",
       [](u64 seed) {
@@ -204,6 +229,34 @@ main()
   snowball::end_test_case();
 
 #if defined(__cpp_exceptions)
+  snowball::test_case("lambda cancellation behind a live ticket is reusable after pop and clear");
+  {
+    micron::lambda_queue<3> queue;
+    throwing_callable callable;
+    throwing_callable::throw_move = true;
+    int calls = 0;
+    for ( int block = 0; block < 20; ++block ) {
+      queue.push([&] { ++calls; });
+      bool caught = false;
+      try {
+        queue.push(micron::move(callable));
+      } catch ( int value ) {
+        caught = value == 7;
+      }
+      if ( !caught ) throw "lambda cancellation was not propagated";
+      queue.push([&] { ++calls; });
+      if ( block % 2 ) {
+        queue.execute();
+        queue.execute();
+      } else {
+        queue.clear();
+      }
+      if ( !queue.empty() ) throw "lambda cancellation was not retired";
+    }
+    if ( calls != 20 ) throw "lambda cancelled ticket executed";
+  }
+  snowball::end_test_case();
+
   snowball::test_case("lambda throwing construction and invocation preserve progress");
   {
     micron::lambda_queue<1> queue;

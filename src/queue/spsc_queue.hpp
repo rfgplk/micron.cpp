@@ -74,6 +74,29 @@ class spsc_queue: public __mutable_memory_resource_move_only<T, Alloc>
       out = value;
   }
 
+  [[gnu::always_inline]] inline bool
+  __can_publish(usize pos) noexcept
+  {
+    const usize full = pos - __spsc_capacity;
+    if ( __producer.cached_head != full ) [[likely]]
+      return true;
+    const usize observed = __consumer.head.get(memory_order_acquire);
+    if ( observed == full ) return false;
+    __producer.cached_head = observed;
+    return true;
+  }
+
+  [[gnu::always_inline]] inline bool
+  __can_consume(usize pos) noexcept
+  {
+    if ( pos != __consumer.cached_tail ) [[likely]]
+      return true;
+    const usize observed = __producer.tail.get(memory_order_acquire);
+    if ( pos == observed ) return false;
+    __consumer.cached_tail = observed;
+    return true;
+  }
+
 public:
   using category_type = buffer_tag;
   using mutability_type = mutable_tag;
@@ -159,17 +182,7 @@ public:
   push(void)
   {
     const usize t = __producer.tail.get(memory_order_relaxed);
-    const usize __next = t + 1;
-
-    usize avail = __spsc_capacity - (t - __producer.cached_head);
-
-    if ( avail == 0 ) [[unlikely]] {
-      __producer.cached_head = __consumer.head.get(memory_order_acquire);
-      avail = __spsc_capacity - (t - __producer.cached_head);
-
-      if ( avail == 0 ) return false;
-    }
-
+    if ( !__can_publish(t) ) return false;
     const usize idx = t & __mask;
 
     if constexpr ( micron::is_class_v<T> or !micron::is_trivially_constructible_v<T> ) {
@@ -178,7 +191,7 @@ public:
       __mem::memory[idx] = T{};
     }
 
-    __producer.tail.store(__next, memory_order_release);
+    __producer.tail.store(t + 1u, memory_order_release);
     return true;
   }
 
@@ -186,17 +199,7 @@ public:
   push(T &&val)
   {
     const usize t = __producer.tail.get(memory_order_relaxed);
-    const usize __next = t + 1;
-
-    usize avail = __spsc_capacity - (t - __producer.cached_head);
-
-    if ( avail == 0 ) [[unlikely]] {
-      __producer.cached_head = __consumer.head.get(memory_order_acquire);
-      avail = __spsc_capacity - (t - __producer.cached_head);
-
-      if ( avail == 0 ) return false;
-    }
-
+    if ( !__can_publish(t) ) return false;
     const usize idx = t & __mask;
 
     if constexpr ( micron::is_class_v<T> or !micron::is_trivially_constructible_v<T> ) {
@@ -205,7 +208,7 @@ public:
       __mem::memory[idx] = micron::move(val);
     }
 
-    __producer.tail.store(__next, memory_order_release);
+    __producer.tail.store(t + 1u, memory_order_release);
     return true;
   }
 
@@ -213,17 +216,7 @@ public:
   push(const T &val)
   {
     const usize t = __producer.tail.get(memory_order_relaxed);
-    const usize __next = t + 1;
-
-    usize avail = __spsc_capacity - (t - __producer.cached_head);
-
-    if ( avail == 0 ) [[unlikely]] {
-      __producer.cached_head = __consumer.head.get(memory_order_acquire);
-      avail = __spsc_capacity - (t - __producer.cached_head);
-
-      if ( avail == 0 ) return false;
-    }
-
+    if ( !__can_publish(t) ) return false;
     const usize idx = t & __mask;
 
     if constexpr ( micron::is_class_v<T> or !micron::is_trivially_constructible_v<T> ) {
@@ -232,7 +225,7 @@ public:
       __mem::memory[idx] = val;
     }
 
-    __producer.tail.store(__next, memory_order_release);
+    __producer.tail.store(t + 1u, memory_order_release);
     return true;
   }
 
@@ -241,22 +234,12 @@ public:
   emplace(Args &&...args)
   {
     const usize t = __producer.tail.get(memory_order_relaxed);
-    const usize __next = t + 1;
-
-    usize avail = __spsc_capacity - (t - __producer.cached_head);
-
-    if ( avail == 0 ) [[unlikely]] {
-      __producer.cached_head = __consumer.head.get(memory_order_acquire);
-      avail = __spsc_capacity - (t - __producer.cached_head);
-
-      if ( avail == 0 ) return false;
-    }
-
+    if ( !__can_publish(t) ) return false;
     const usize idx = t & __mask;
 
     new (micron::addr(__mem::memory[idx])) T{ micron::forward<Args>(args)... };
 
-    __producer.tail.store(__next, memory_order_release);
+    __producer.tail.store(t + 1u, memory_order_release);
     return true;
   }
 
@@ -264,16 +247,7 @@ public:
   pop(T &out)
   {
     const usize h = __consumer.head.get(memory_order_relaxed);
-
-    usize avail = __consumer.cached_tail - h;
-
-    if ( avail == 0 ) [[unlikely]] {
-      __consumer.cached_tail = __producer.tail.get(memory_order_acquire);
-      avail = __consumer.cached_tail - h;
-
-      if ( avail == 0 ) return false;
-    }
-
+    if ( !__can_consume(h) ) return false;
     const usize idx = h & __mask;
 
     if constexpr ( micron::is_class_v<T> or !micron::is_trivially_copyable_v<T> ) {
@@ -291,16 +265,7 @@ public:
   pop(void)
   {
     const usize h = __consumer.head.get(memory_order_relaxed);
-
-    usize avail = __consumer.cached_tail - h;
-
-    if ( avail == 0 ) [[unlikely]] {
-      __consumer.cached_tail = __producer.tail.get(memory_order_acquire);
-      avail = __consumer.cached_tail - h;
-
-      if ( avail == 0 ) return false;
-    }
-
+    if ( !__can_consume(h) ) return false;
     const usize idx = h & __mask;
 
     if constexpr ( micron::is_class_v<T> or !micron::is_trivially_destructible_v<T> ) {
@@ -327,25 +292,27 @@ public:
   __attribute__((always_inline)) inline T &
   front()
   {
+    (void)__producer.tail.get(memory_order_acquire);
     return __mem::memory[__consumer.head.get(memory_order_relaxed) & __mask];
   }
 
   __attribute__((always_inline)) inline const T &
   front() const
   {
+    (void)__producer.tail.get(memory_order_acquire);
     return __mem::memory[__consumer.head.get(memory_order_relaxed) & __mask];
   }
 
   __attribute__((always_inline)) inline T &
   last()
   {
-    return __mem::memory[(__producer.tail.get(memory_order_relaxed) - 1) & __mask];
+    return __mem::memory[(__producer.tail.get(memory_order_acquire) - 1) & __mask];
   }
 
   __attribute__((always_inline)) inline const T &
   last() const
   {
-    return __mem::memory[(__producer.tail.get(memory_order_relaxed) - 1) & __mask];
+    return __mem::memory[(__producer.tail.get(memory_order_acquire) - 1) & __mask];
   }
 
   __attribute__((always_inline)) inline usize
@@ -355,8 +322,10 @@ public:
     usize avail = __spsc_capacity - (t - __producer.cached_head);
 
     if ( avail < count ) [[unlikely]] {
-      __producer.cached_head = __consumer.head.get(memory_order_acquire);
-      avail = __spsc_capacity - (t - __producer.cached_head);
+      const usize observed = __consumer.head.get(memory_order_acquire);
+      avail = __spsc_capacity - (t - observed);
+      if ( !avail ) return 0;
+      __producer.cached_head = observed;
     }
 
     const usize to_push = (avail < count) ? avail : count;
@@ -392,8 +361,10 @@ public:
     usize avail = __consumer.cached_tail - h;
 
     if ( avail < count ) [[unlikely]] {
-      __consumer.cached_tail = __producer.tail.get(memory_order_acquire);
-      avail = __consumer.cached_tail - h;
+      const usize observed = __producer.tail.get(memory_order_acquire);
+      avail = observed - h;
+      if ( !avail ) return 0;
+      __consumer.cached_tail = observed;
     }
 
     const usize to_pop = (avail < count) ? avail : count;

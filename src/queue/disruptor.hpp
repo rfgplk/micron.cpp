@@ -73,6 +73,29 @@ class disruptor: public __mutable_memory_resource_move_only<T, Alloc>
       out = value;
   }
 
+  [[gnu::always_inline]] inline bool
+  __can_publish(usize pos) noexcept
+  {
+    const usize full = pos - __capacity;
+    if ( __producer.cached_consumer != full ) [[likely]]
+      return true;
+    const usize observed = __consumer.consumed.get(memory_order_acquire);
+    if ( observed == full ) return false;
+    __producer.cached_consumer = observed;
+    return true;
+  }
+
+  [[gnu::always_inline]] inline bool
+  __can_consume(usize pos) noexcept
+  {
+    if ( pos != __consumer.cached_published ) [[likely]]
+      return true;
+    const usize observed = __producer.published.get(memory_order_acquire);
+    if ( pos == observed ) return false;
+    __consumer.cached_published = observed;
+    return true;
+  }
+
 public:
   using category_type = buffer_tag;
   using mutability_type = mutable_tag;
@@ -138,12 +161,7 @@ public:
   publish(const T &val)
   {
     const usize p = __producer.published.get(memory_order_relaxed);
-    usize avail = __capacity - (p - __producer.cached_consumer);
-    if ( avail == 0 ) [[unlikely]] {
-      __producer.cached_consumer = __consumer.consumed.get(memory_order_acquire);
-      avail = __capacity - (p - __producer.cached_consumer);
-      if ( avail == 0 ) return false;
-    }
+    if ( !__can_publish(p) ) return false;
     const usize idx = p & __mask;
     if constexpr ( micron::is_class_v<T> or !micron::is_trivially_constructible_v<T> ) {
       new (micron::addr(__mem::memory[idx])) T{ val };
@@ -158,12 +176,7 @@ public:
   publish(T &&val)
   {
     const usize p = __producer.published.get(memory_order_relaxed);
-    usize avail = __capacity - (p - __producer.cached_consumer);
-    if ( avail == 0 ) [[unlikely]] {
-      __producer.cached_consumer = __consumer.consumed.get(memory_order_acquire);
-      avail = __capacity - (p - __producer.cached_consumer);
-      if ( avail == 0 ) return false;
-    }
+    if ( !__can_publish(p) ) return false;
     const usize idx = p & __mask;
     if constexpr ( micron::is_class_v<T> or !micron::is_trivially_constructible_v<T> ) {
       new (micron::addr(__mem::memory[idx])) T{ micron::move(val) };
@@ -180,8 +193,10 @@ public:
     const usize p = __producer.published.get(memory_order_relaxed);
     usize avail = __capacity - (p - __producer.cached_consumer);
     if ( avail < count ) [[unlikely]] {
-      __producer.cached_consumer = __consumer.consumed.get(memory_order_acquire);
-      avail = __capacity - (p - __producer.cached_consumer);
+      const usize observed = __consumer.consumed.get(memory_order_acquire);
+      avail = __capacity - (p - observed);
+      if ( !avail ) return 0;
+      __producer.cached_consumer = observed;
     }
     const usize n = avail < count ? avail : count;
     if ( n == 0 ) return 0;
@@ -211,10 +226,7 @@ public:
   consume(T &out)
   {
     const usize c = __consumer.consumed.get(memory_order_relaxed);
-    if ( c == __consumer.cached_published ) {
-      __consumer.cached_published = __producer.published.get(memory_order_acquire);
-      if ( c == __consumer.cached_published ) return false;
-    }
+    if ( !__can_consume(c) ) return false;
     const usize idx = c & __mask;
     if constexpr ( micron::is_class_v<T> or !micron::is_trivially_copyable_v<T> ) {
       __assign(out, __mem::memory[idx]);
@@ -232,8 +244,10 @@ public:
     const usize c = __consumer.consumed.get(memory_order_relaxed);
     usize avail = __consumer.cached_published - c;
     if ( avail < count ) {
-      __consumer.cached_published = __producer.published.get(memory_order_acquire);
-      avail = __consumer.cached_published - c;
+      const usize observed = __producer.published.get(memory_order_acquire);
+      avail = observed - c;
+      if ( !avail ) return 0;
+      __consumer.cached_published = observed;
     }
     const usize n = avail < count ? avail : count;
     if ( n == 0 ) return 0;
@@ -306,12 +320,7 @@ public:
   emplace(Args &&...args)
   {
     const usize p = __producer.published.get(memory_order_relaxed);
-    usize avail = __capacity - (p - __producer.cached_consumer);
-    if ( avail == 0 ) [[unlikely]] {
-      __producer.cached_consumer = __consumer.consumed.get(memory_order_acquire);
-      avail = __capacity - (p - __producer.cached_consumer);
-      if ( avail == 0 ) return false;
-    }
+    if ( !__can_publish(p) ) return false;
     const usize idx = p & __mask;
     new (micron::addr(__mem::memory[idx])) T{ micron::forward<Args>(args)... };
     __producer.published.store(p + 1u, memory_order_release);
@@ -321,25 +330,27 @@ public:
   __attribute__((always_inline)) inline T &
   front()
   {
+    (void)__producer.published.get(memory_order_acquire);
     return __mem::memory[__consumer.consumed.get(memory_order_relaxed) & __mask];
   }
 
   __attribute__((always_inline)) inline const T &
   front() const
   {
+    (void)__producer.published.get(memory_order_acquire);
     return __mem::memory[__consumer.consumed.get(memory_order_relaxed) & __mask];
   }
 
   __attribute__((always_inline)) inline T &
   last()
   {
-    return __mem::memory[(__producer.published.get(memory_order_relaxed) - 1u) & __mask];
+    return __mem::memory[(__producer.published.get(memory_order_acquire) - 1u) & __mask];
   }
 
   __attribute__((always_inline)) inline const T &
   last() const
   {
-    return __mem::memory[(__producer.published.get(memory_order_relaxed) - 1u) & __mask];
+    return __mem::memory[(__producer.published.get(memory_order_acquire) - 1u) & __mask];
   }
 };
 

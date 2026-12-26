@@ -296,6 +296,24 @@ main()
       if ( !caught ) throw "crossbeam construction exception not propagated";
       if ( queue.pop(output) ) throw "crossbeam cancellation became a value";
       if ( !queue.push(construct_t(8)) || !queue.pop(output) || output.v != 8 ) throw "crossbeam wedged after cancellation";
+
+      micron::crossbeam<construct_t, 2> ring;
+      for ( int block = 0; block < 20; ++block ) {
+        construct_t::arm(0);
+        caught = false;
+        try {
+          ring.push(micron::move(input));
+        } catch ( ... ) {
+          caught = true;
+        }
+        construct_t::disarm();
+        if ( !caught || !ring.push(construct_t(20)) ) throw "crossbeam cancellation setup";
+        if ( block % 2 )
+          ring.clear();
+        else if ( !ring.pop(output) || output.v != 20 )
+          throw "crossbeam cancellation skipped the next value";
+        if ( !ring.push(construct_t(21)) || !ring.pop(output) || output.v != 21 ) throw "crossbeam cancelled slot was not recycled";
+      }
     }
     require_balanced<construct_t>("crossbeam cancellation lifetime imbalance");
 

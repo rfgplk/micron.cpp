@@ -16,6 +16,26 @@
 namespace micron
 {
 
+// NOTE: wrapping at a multiple of capacity keeps each ticket on its slot
+template<usize N> struct __lambda_tickets {
+  static constexpr bool natural = (N & (N - 1)) == 0;
+  static constexpr usize period = natural ? 0 : (static_cast<usize>(-1) / N) * N;
+
+  static constexpr usize
+  advance(usize pos, usize step = 1) noexcept
+  {
+    if constexpr ( natural ) return pos + step;
+    return pos >= period - step ? pos - (period - step) : pos + step;
+  }
+
+  static constexpr usize
+  distance(usize tail, usize head) noexcept
+  {
+    if constexpr ( natural ) return tail - head;
+    return tail < head ? period - head + tail : tail - head;
+  }
+};
+
 template<usize N>
   requires(N > 0 and N <= (static_cast<usize>(-1) / 2 + 1))
 struct lambda_queue {
@@ -55,7 +75,9 @@ struct lambda_queue {
 private:
   static constexpr usize __cache_line = cache_line_size();
 
-  enum __slot_state : u8 { __free = 0, __claimed = 1, __ready = 2, __running = 3, __cancelled = 4 };
+  using __tickets = __lambda_tickets<N>;
+
+  enum __slot_state : u8 { __free, __ready, __cancelled };
 
   struct alignas(__cache_line) __slot {
     union {
@@ -67,7 +89,7 @@ private:
     usize ticket;
     alignas(__cache_line) byte storage[slot_bytes];
 
-    __slot() noexcept : sequence(0), state(__free), ticket(0) { }
+    __slot() noexcept : sequence(0), state(N == 1 ? __free : __ready), ticket(0) { }
 
     ~__slot() noexcept { }
   };
@@ -81,6 +103,31 @@ private:
   struct alignas(__cache_line) __consumer_state {
     micron::atomic_token<usize> head;
   } __consumer{ 0 };
+
+  [[gnu::always_inline]] inline usize
+  __reserve_ticket() noexcept
+  {
+    if constexpr ( __tickets::natural ) {
+      return __producer.tail.fetch_add(1, memory_order_acq_rel);
+    } else {
+      usize ticket = __producer.tail.get(memory_order_relaxed);
+      while ( !__producer.tail.compare_exchange_weak(ticket, __tickets::advance(ticket), memory_order_acq_rel, memory_order_relaxed) )
+        ::__cpu_pause();
+      return ticket;
+    }
+  }
+
+  [[gnu::always_inline]] static inline void
+  __reopen(__slot &slot, bool cancelled) noexcept
+  {
+    if constexpr ( N == 1 ) {
+      slot.state.store(__free, memory_order_release);
+    } else {
+      if ( cancelled ) [[unlikely]]
+        slot.state.store(__ready, memory_order_relaxed);
+      slot.sequence.store(__tickets::advance(slot.ticket, N), memory_order_release);
+    }
+  }
 
   template<typename Fn>
   [[gnu::always_inline]] static inline Fn *
@@ -102,10 +149,8 @@ private:
   __finish_node(node_base_t *node) noexcept
   {
     __slot &slot = *micron::ptr_cast<__slot *>(node);
-    const usize ticket = slot.ticket;
     __callable<Fn>(slot)->~Fn();
-    slot.sequence.store(ticket + N, memory_order_release);
-    slot.state.store(__free, memory_order_release);
+    __reopen(slot, false);
   }
 
   template<typename Fn>
@@ -114,17 +159,6 @@ private:
   {
     __slot &slot = *micron::ptr_cast<__slot *>(node);
     destination.push(micron::move(*__callable<Fn>(slot)));
-  }
-
-  inline void
-  __reset_empty() noexcept
-  {
-    __consumer.head.store(0, memory_order_relaxed);
-    __producer.tail.store(0, memory_order_relaxed);
-    for ( usize i = 0; i < N; ++i ) {
-      __slots[i].state.store(__free, memory_order_relaxed);
-      __slots[i].sequence.store(i, memory_order_relaxed);
-    }
   }
 
   inline void
@@ -143,16 +177,12 @@ private:
 #endif
       task->~node_base_t();
     }
-    source.__reset_empty();
   }
 
 public:
   lambda_queue()
   {
-    for ( usize i = 0; i < N; ++i ) {
-      __slots[i].sequence.store(i, memory_order_relaxed);
-      __slots[i].state.store(__free, memory_order_relaxed);
-    }
+    for ( usize i = 0; i < N; ++i ) __slots[i].sequence.store(i, memory_order_relaxed);
   }
 
   ~lambda_queue() { clear(); }
@@ -191,12 +221,14 @@ public:
     static_assert(sizeof(callable_t) <= slot_bytes, "lambda_queue: captured callable too large for the 64-byte slot");
     static_assert(alignof(callable_t) <= __cache_line, "lambda_queue: captured callable is over-aligned for the slot");
 
-    const usize ticket = __producer.tail.fetch_add(1, memory_order_acq_rel);
+    const usize ticket = __reserve_ticket();
     __slot &slot = __slots[ticket % N];
-    while ( slot.sequence.get(memory_order_acquire) != ticket || slot.state.get(memory_order_acquire) != __free ) ::__cpu_pause();
+    while ( slot.sequence.get(memory_order_acquire) != ticket ) ::__cpu_pause();
+    if constexpr ( N == 1 ) {
+      while ( slot.state.get(memory_order_acquire) != __free ) ::__cpu_pause();
+    }
 
     slot.ticket = ticket;
-    slot.state.store(__claimed, memory_order_relaxed);
 #if !defined(__micron_freestanding) || defined(__micron_eh)
     try {
 #endif
@@ -204,39 +236,36 @@ public:
 #if !defined(__micron_freestanding) || defined(__micron_eh)
     } catch ( ... ) {
       slot.state.store(__cancelled, memory_order_relaxed);
-      slot.sequence.store(ticket + 1, memory_order_release);
+      slot.sequence.store(__tickets::advance(ticket), memory_order_release);
       usize expected = ticket;
-      if ( __consumer.head.compare_exchange_strong(expected, ticket + 1, memory_order_acq_rel, memory_order_relaxed) ) {
-        slot.sequence.store(ticket + N, memory_order_release);
-        slot.state.store(__free, memory_order_release);
-      }
+      if ( __consumer.head.compare_exchange_strong(expected, __tickets::advance(ticket), memory_order_acq_rel, memory_order_relaxed) )
+        __reopen(slot, true);
       throw;
     }
 #endif
-    new (reinterpret_cast<node_base_t *>(micron::addr(slot)))
-        node_base_t(&__invoke_node<callable_t>, &__finish_node<callable_t>, &__transfer_node<callable_t>);
-    slot.state.store(__ready, memory_order_relaxed);
-    slot.sequence.store(ticket + 1, memory_order_release);
+    new (micron::addressof(slot.node)) node_base_t(&__invoke_node<callable_t>, &__finish_node<callable_t>, &__transfer_node<callable_t>);
+    if constexpr ( N == 1 ) slot.state.store(__ready, memory_order_relaxed);
+    slot.sequence.store(__tickets::advance(ticket), memory_order_release);
   }
 
   inline node_base_t *
   pop()
   {
-    usize ticket = __consumer.head.get(memory_order_relaxed);
+    // NOTE: observe the previous consumer ticket before checking for producers
+    usize ticket = __consumer.head.get(memory_order_acquire);
     for ( ;; ) {
       if ( ticket == __producer.tail.get(memory_order_acquire) ) return nullptr;
-      if ( !__consumer.head.compare_exchange_weak(ticket, ticket + 1, memory_order_acq_rel, memory_order_relaxed) ) continue;
+      if ( !__consumer.head.compare_exchange_weak(ticket, __tickets::advance(ticket), memory_order_acq_rel, memory_order_acquire) )
+        continue;
       __slot &slot = __slots[ticket % N];
-      while ( slot.sequence.get(memory_order_acquire) != ticket + 1 ) ::__cpu_pause();
+      while ( slot.sequence.get(memory_order_acquire) != __tickets::advance(ticket) ) ::__cpu_pause();
 
-      const u8 state = slot.state.get(memory_order_relaxed);
-      if ( state == __cancelled ) {
-        slot.sequence.store(ticket + N, memory_order_release);
-        slot.state.store(__free, memory_order_release);
+      if ( slot.state.get(memory_order_relaxed) == __cancelled ) [[unlikely]] {
+        __reopen(slot, true);
+        ticket = __consumer.head.get(memory_order_acquire);
         continue;
       }
-      slot.state.store(__running, memory_order_relaxed);
-      return reinterpret_cast<node_base_t *>(micron::addr(slot));
+      return micron::addressof(slot.node);
     }
   }
 
@@ -262,8 +291,17 @@ public:
   inline void
   clear()
   {
-    while ( node_base_t *task = pop() ) task->~node_base_t();
-    __reset_empty();
+    const usize tail = __producer.tail.get(memory_order_relaxed);
+    usize ticket = __consumer.head.get(memory_order_relaxed);
+    while ( ticket != tail ) {
+      __slot &slot = __slots[ticket % N];
+      ticket = __tickets::advance(ticket);
+      __consumer.head.store(ticket, memory_order_relaxed);
+      if ( slot.state.get(memory_order_relaxed) == __cancelled ) [[unlikely]]
+        __reopen(slot, true);
+      else
+        slot.node.~node_base_t();
+    }
   }
 
   inline bool
@@ -278,7 +316,7 @@ public:
   {
     const usize h = __consumer.head.get(memory_order_acquire);
     const usize t = __producer.tail.get(memory_order_acquire);
-    const usize n = t - h;
+    const usize n = __tickets::distance(t, h);
     return n < N ? n : N;
   }
 
