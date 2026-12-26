@@ -6,14 +6,14 @@
 
 #### a core library implementation (& redesign) of libc and the C++ Standard Library
 
-**micron** is a header-only C++23 implementation of containers, algorithms and system interfaces.
-The `bsd` branch targets FreeBSD 15.2 on amd64 and AArch64. Freestanding programs use native kernel calls
-and micron's own startup, allocator and thread runtime. Browser WebAssembly has a separate host interface.
+**micron** is a header-only C++23 core library providing algorithms, containers, iterators, functions, and OS interfaces. Native programs built from this branch (`bsd`) run on **FreeBSD only**.
+*micron* aims to replace the STL entirely, down to the allocator, threading primitives and startup code.
 
 </div>
 
-[![FreeBSD](https://img.shields.io/badge/FreeBSD-15.2-darkred)](docs/FREEBSD.md)
-![Version](https://img.shields.io/badge/version-1.11.0.0-green)
+[![FreeBSD](https://img.shields.io/badge/FreeBSD-15.2-AB2B28?logo=freebsd&logoColor=white)](docs/FREEBSD.md)
+[![bsd branch](https://img.shields.io/badge/branch-bsd-blue)](https://github.com/rfgplk/micron.cpp/tree/bsd)
+![Version](https://img.shields.io/badge/version-1.11.1.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 
@@ -25,13 +25,17 @@ and micron's own startup, allocator and thread runtime. Browser WebAssembly has 
 <br/>
 
 > [!NOTE]
+> the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd) targets FreeBSD 15.2 on **amd64** and **AArch64**.
+>
 > the baremetal micron implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
 
 #### Features
-- C++23 containers, algorithms, math, strings and concurrency primitives
-- A freestanding CRT, heap and thread implementation
-- Compile-time SIMD selection for amd64 and AArch64
-- Native files, process management, kernel events and coroutine I/O
+  - a templated C++ standard library implementation, designed from the **ground up** in C++23
+  - a self-contained, freestanding runtime with its own startup code, allocator and threads
+  - direct access to the FreeBSD syscall API on **amd64** and **AArch64**
+  - algorithmic functions designed around pure functional semantics where applicable
+  - cache-aware algorithms and compile-time SIMD selection
+  - asynchronous file I/O with FreeBSD AIO and coroutine scheduling with `kqueue`
 
 > [!IMPORTANT]
 > For this branch, start with the [FreeBSD guide](docs/FREEBSD.md).
@@ -39,23 +43,36 @@ and micron's own startup, allocator and thread runtime. Browser WebAssembly has 
 
 ##### Using the Library
 
-Use a full checkout. Include `<micron/...>` with the checkout root on the include path. Keep
-the `micron` symlink, `src/`, `start/` and the provisioned `external/` tree together.
+Include the headers you need from `src/`. Keep `external/` alongside it for the CPU and SIMD dispatch headers. On FreeBSD, multithreaded code can use the **hosted** default that links the system `pthread` library or micron's freestanding backend. See *Threading & Concurrency* below. For examples, check out the `examples/` directory.
 
 ##### Installation
 
-On FreeBSD, use the base Clang toolchain, Git and Python 3.10 or later. Run from the checkout root.
+Clone the `bsd` branch via SSH or HTTPS.
 
 ```sh
-python3 scripts/provision_externals.py
+git clone --branch bsd git@github.com:rfgplk/micron.cpp.git
+# or
+git clone --branch bsd https://github.com/rfgplk/micron.cpp.git
+```
+
+On FreeBSD, use the base Clang toolchain, Git and Python 3.10 or later. Run `python3 scripts/provision_externals.py` from the repository root to restore the matching architecture headers and tools from Git history.
+
+###### the Duck build tool
+
+Duck reads the build and test commands in [duckfiles/](duckfiles/). From the repository root, build Duck and run the local checks.
+
+```sh
 sh scripts/bootstap_duck.sh
 bin/duck batch duckfiles/build.duck
 bin/duck batch duckfiles/test.duck
 bin/duck batch duckfiles/bsd.duck
 ```
 
-[INSTALL](INSTALL) covers system installation and cross builds. The [test guide](tests/README.md)
-lists additional suites and fixture requirements.
+The default tests run the short smoke suite. The [FreeBSD suite](duckfiles/bsd.duck) exercises native syscalls, threads, process control and I/O. Use `bin/duck splat duckfiles/build.duck` to see the compiler commands.
+
+###### amd64 / x86_64 and AArch64 / arm64
+
+For either architecture, add the checkout root to the include path and use `#include <micron/...>` through the `micron` symlink. To install the headers system-wide under `/usr/local/include/`, run `python3 scripts/install_local.py` as root. See [INSTALL](INSTALL) for the full procedure.
 
 ###### WebAssembly (`wasm32`)
 
@@ -69,13 +86,18 @@ For browser integration and build profiles, see the [WebAssembly reference](docs
 
 ###### Freestanding builds
 
-Duck defaults to Clang. Use `-k` for the freestanding runtime, `-ke` to include exception handling,
+Duck defaults to Clang. Use `-k` for freestanding FreeBSD, `-ke` to include exception handling,
 and `-s` for a static executable. Duck looks for the CRT in `--start`, then `$MICRON_START`,
 then `/usr/local/libexec/micron`.
 
 ```sh
 bin/duck build examples/array.cpp --std c++23 -k -s --start ./start -i . -i src
+bin/duck batch duckfiles/freestanding.duck
 ```
+
+###### GCC and Clang
+
+Duck has separate GCC and Clang flag profiles. Select GCC with `--gcc`. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers both architectures. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
 
 To cross-link static FreeBSD executables with Clang and LLD, run the following from the
 provisioned checkout. Run each binary on the corresponding FreeBSD machine or full-system guest.
@@ -122,14 +144,22 @@ Hosted builds use the system startup and pthread runtime. Duck is a separate bui
 
 ###### Architecture Support
 
-The native ABI targets are FreeBSD 15.2 amd64 and AArch64. OS-independent SIMD and math headers
-also contain code for other architectures. The native syscall dispatcher rejects unsupported targets.
+| Support | Architectures | Status |
+|------|---------------|--------|
+| 🟢 **Full** | `amd64` / `x86_64` | Fully supported and tested on FreeBSD 15.2. |
+| 🟢 **Full** | `arm64` / `aarch64` | Fully supported and tested on FreeBSD 15.2. |
+
+> [!IMPORTANT]
+> Native OS support on `bsd` is specific to **FreeBSD** and uses its syscall ABI and kernel conventions. The separate WebAssembly backend runs through micron's JavaScript host.
 
 ##### Threading & Concurrency
 
-Duck defines `__micron_freestanding` for the native thread backend. It creates workers with
-`thr_new`, sets up a TLS image per worker and waits for kernel exit before recycling mappings.
-Hosted workers use FreeBSD libthr. The synchronization layer implements word waits with `_umtx_op`.
+On FreeBSD, the `__micron_freestanding` macro selects between two threading backends for the *same source API*.
+
+- **Hosted (default)** Threads use the system POSIX `pthread` implementation, FreeBSD's `libthr`.
+- **Freestanding** *micron* creates workers with `thr_new`, sets up thread-local storage and waits for the kernel to confirm thread exit before reusing a worker's stack.
+
+The synchronization layer uses `_umtx_op` to put threads to sleep and wake them when a shared value changes.
 
 ##### Reflection (C++26)
 
