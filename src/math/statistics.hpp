@@ -20,6 +20,16 @@ __micron_math_precise_begin namespace micron::math::statistics
 
   namespace detail
   {
+  template<typename T> struct sortable_slice: raw_slice<T> {
+    using size_type = usize;
+
+    T *
+    data() noexcept
+    {
+      return this->ptr;
+    }
+  };
+
   template<ieee754_floating F> struct compensated_sum {
     F sum = 0, correction = 0;
 
@@ -110,16 +120,7 @@ __micron_math_precise_begin namespace micron::math::statistics
       if ( !ieee::is_finite(data[i]) ) return false;
 
     if ( !ordered ) {
-      struct table: raw_slice<frequency_edge<F>> {
-        using size_type [[maybe_unused]] = usize;
-
-        frequency_edge<F> *
-        data() noexcept
-        {
-          return this->ptr;
-        }
-      } edges{ { scratch.ptr, upper.len } };
-
+      detail::sortable_slice<frequency_edge<F>> edges{ { scratch.ptr, upper.len } };
       for ( usize i = 0; i < upper.len; ++i ) edges[i] = { upper[i], i };
       micron::sort::sort(edges);
     }
@@ -213,16 +214,7 @@ __micron_math_precise_begin namespace micron::math::statistics
     for ( const F item : values )
       if ( !ieee::is_finite(item) ) return ieee::qnan_v<F>();
 
-    struct sample: raw_slice<F> {
-      using size_type = usize;
-
-      F *
-      data() noexcept
-      {
-        return this->ptr;
-      }
-    } scratch{ values };
-
+    detail::sortable_slice<F> scratch{ values };
     micron::sort::sort(scratch);
     usize best = 1;
     F result = ieee::qnan_v<F>();
