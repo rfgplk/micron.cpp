@@ -120,11 +120,11 @@ struct [[nodiscard]] __wave_awaitable {
       return false;
     }
     for ( u32 __i = 0; __i < __k; ++__i ) {
-      if ( reinterpret_cast<u64>(&__nodes[__i]) >> __io_ud_tag_shift != 0 ) [[unlikely]]
+      if ( micron::uring::__ptr64(&__nodes[__i]) >> __io_ud_tag_shift != 0 ) [[unlikely]]
         __builtin_trap();
       __nodes[__i].__w = __wv;
       __nodes[__i].__res = 0;
-      __q[__i].user_data = __io_ud_make(__io_ud_wop, reinterpret_cast<u64>(&__nodes[__i]));
+      __q[__i].user_data = __io_ud_make(__io_ud_wop, micron::uring::__ptr64(&__nodes[__i]));
     }
 
     __r->__pending.fetch_add(1, micron::memory_order_acq_rel);
@@ -190,7 +190,7 @@ __wave_drain_cancel(__io_wave &__wv, __io_wop *__nodes, u32 __k, i32 __rid) noex
     __wv.__left.store(0, micron::memory_order_release);      // never reached a real ring
     return;
   }
-  for ( u32 __i = 0; __i < __k; ++__i ) __io_sync_cancel_ud(__r->__r.fd, __io_ud_make(__io_ud_wop, reinterpret_cast<u64>(&__nodes[__i])));
+  for ( u32 __i = 0; __i < __k; ++__i ) __io_sync_cancel_ud(__r->__r.fd, __io_ud_make(__io_ud_wop, micron::uring::__ptr64(&__nodes[__i])));
   while ( __wv.__left.get(micron::memory_order_acquire) != 0 ) {
     if ( __io_cq_acquire(*__r) ) {
       micron::uring::cqe __c{};

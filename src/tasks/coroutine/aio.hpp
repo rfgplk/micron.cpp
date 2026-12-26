@@ -50,7 +50,7 @@ struct [[nodiscard]] __uring_awaitable {
   {
     __frame_base *__f = &__h.promise();
     __op.__f = __f;
-    if ( reinterpret_cast<u64>(&__op) >> __io_ud_tag_shift != 0 ) [[unlikely]]
+    if ( micron::uring::__ptr64(&__op) >> __io_ud_tag_shift != 0 ) [[unlikely]]
       __builtin_trap();      // non-canonical op address would alias a user_data tag
     __wring *__r = __io_own_ring();
     const bool __own = (__r != nullptr);
@@ -72,12 +72,12 @@ struct [[nodiscard]] __uring_awaitable {
         return false;
       }
       __cxl.__flag = __cxf;
-      __cxl.__ud = reinterpret_cast<u64>(&__op);
+      __cxl.__ud = micron::uring::__ptr64(&__op);
       __cxl.__ring_fd = __r->__r.fd;
       __io_cxl_push(&__cxl);
     }
     __r->__pending.fetch_add(1, micron::memory_order_acq_rel);
-    bool __ok = __own ? __io_submit_own(*__r, __sqe, reinterpret_cast<u64>(&__op)) : __io_submit_fb(__sqe, reinterpret_cast<u64>(&__op));
+    bool __ok = __own ? __io_submit_own(*__r, __sqe, micron::uring::__ptr64(&__op)) : __io_submit_fb(__sqe, micron::uring::__ptr64(&__op));
     if ( !__ok ) [[unlikely]] {
       // kernel refused our enter (CQ overflow backpressure)
       if ( __io_cq_acquire(*__r) ) {
@@ -85,7 +85,7 @@ struct [[nodiscard]] __uring_awaitable {
         while ( __r->__r.peek_cqe(&__c) ) __global_engine->__dispatch_cqe(*__r, __c);
         __io_unlock(__r->__cq_lk);
       }
-      __ok = __own ? __io_submit_own(*__r, __sqe, reinterpret_cast<u64>(&__op)) : __io_submit_fb(__sqe, reinterpret_cast<u64>(&__op));
+      __ok = __own ? __io_submit_own(*__r, __sqe, micron::uring::__ptr64(&__op)) : __io_submit_fb(__sqe, micron::uring::__ptr64(&__op));
     }
     if ( !__ok ) {
       __r->__pending.sub_fetch(1, micron::memory_order_acq_rel);
@@ -94,7 +94,7 @@ struct [[nodiscard]] __uring_awaitable {
       return false;
     }
     if ( __cxf != nullptr && __cxf->get(micron::memory_order_acquire) != 0 )
-      __io_sync_cancel_ud(__r->__r.fd, reinterpret_cast<u64>(&__op));      // cancel raced the submit
+      __io_sync_cancel_ud(__r->__r.fd, micron::uring::__ptr64(&__op));      // cancel raced the submit
     if ( __io_cq_acquire(*__r) ) {
       micron::uring::cqe __c{};
       u32 __budget = 8;
@@ -177,7 +177,7 @@ struct [[nodiscard]] __uring_timed_awaitable {
   {
     __frame_base *__f = &__h.promise();
     __op.__f = __f;
-    if ( reinterpret_cast<u64>(&__op) >> __io_ud_tag_shift != 0 ) [[unlikely]]
+    if ( micron::uring::__ptr64(&__op) >> __io_ud_tag_shift != 0 ) [[unlikely]]
       __builtin_trap();
     __wring *__r = __io_own_ring();
     const bool __own = (__r != nullptr);
@@ -199,15 +199,15 @@ struct [[nodiscard]] __uring_timed_awaitable {
         return false;
       }
       __cxl.__flag = __cxf;
-      __cxl.__ud = reinterpret_cast<u64>(&__op);
+      __cxl.__ud = micron::uring::__ptr64(&__op);
       __cxl.__ring_fd = __r->__r.fd;
       __io_cxl_push(&__cxl);
     }
     micron::uring::sqe __lt;
     micron::uring::prep_link_timeout(&__lt, &__kts);      // kernel copies the timespec at prep
     __r->__pending.fetch_add(1, micron::memory_order_acq_rel);
-    bool __ok = __own ? __io_submit_own2(*__r, __sqe, reinterpret_cast<u64>(&__op), __lt, __io_ud_make(__io_ud_ltimer, 0))
-                      : __io_submit_fb2(__sqe, reinterpret_cast<u64>(&__op), __lt, __io_ud_make(__io_ud_ltimer, 0));
+    bool __ok = __own ? __io_submit_own2(*__r, __sqe, micron::uring::__ptr64(&__op), __lt, __io_ud_make(__io_ud_ltimer, 0))
+                      : __io_submit_fb2(__sqe, micron::uring::__ptr64(&__op), __lt, __io_ud_make(__io_ud_ltimer, 0));
     if ( !__ok ) [[unlikely]] {
       // reap then retry
       if ( __io_cq_acquire(*__r) ) {
@@ -215,15 +215,15 @@ struct [[nodiscard]] __uring_timed_awaitable {
         while ( __r->__r.peek_cqe(&__c) ) __global_engine->__dispatch_cqe(*__r, __c);
         __io_unlock(__r->__cq_lk);
       }
-      __ok = __own ? __io_submit_own2(*__r, __sqe, reinterpret_cast<u64>(&__op), __lt, __io_ud_make(__io_ud_ltimer, 0))
-                   : __io_submit_fb2(__sqe, reinterpret_cast<u64>(&__op), __lt, __io_ud_make(__io_ud_ltimer, 0));
+      __ok = __own ? __io_submit_own2(*__r, __sqe, micron::uring::__ptr64(&__op), __lt, __io_ud_make(__io_ud_ltimer, 0))
+                   : __io_submit_fb2(__sqe, micron::uring::__ptr64(&__op), __lt, __io_ud_make(__io_ud_ltimer, 0));
     }
     if ( !__ok ) {
       __r->__pending.sub_fetch(1, micron::memory_order_acq_rel);
       __op.__res = -105;      // ENOBUFS
       return false;
     }
-    if ( __cxf != nullptr && __cxf->get(micron::memory_order_acquire) != 0 ) __io_sync_cancel_ud(__r->__r.fd, reinterpret_cast<u64>(&__op));
+    if ( __cxf != nullptr && __cxf->get(micron::memory_order_acquire) != 0 ) __io_sync_cancel_ud(__r->__r.fd, micron::uring::__ptr64(&__op));
     if ( __io_cq_acquire(*__r) ) {
       micron::uring::cqe __c{};
       u32 __budget = 8;
@@ -549,7 +549,7 @@ mrecv_arm(mrecv_t &__mr, i32 __fd, u32 __msg_flags = 0) noexcept
   if ( __io_pb_init(*__r) != 0 ) return -95;
   __io_mop &__m = __mr.__op;
   if ( __m.__live.get(micron::memory_order_acquire) != 0 ) return -114;      // EALREADY armed
-  if ( reinterpret_cast<u64>(&__m) >> __io_ud_tag_shift != 0 ) [[unlikely]]
+  if ( micron::uring::__ptr64(&__m) >> __io_ud_tag_shift != 0 ) [[unlikely]]
     __builtin_trap();      // non-canonical address would alias the user_data tag
   __m.__f = nullptr;
   __m.__st.store(__io_mop_idle, micron::memory_order_relaxed);
@@ -557,7 +557,7 @@ mrecv_arm(mrecv_t &__mr, i32 __fd, u32 __msg_flags = 0) noexcept
   __m.__live.store(1u, micron::memory_order_release);
   micron::uring::sqe __q;
   micron::uring::prep_recv_multishot(&__q, __fd, __io_pb_bgid, __msg_flags);
-  const u64 __ud = __io_ud_make(__io_ud_mop, reinterpret_cast<u64>(&__m));
+  const u64 __ud = __io_ud_make(__io_ud_mop, micron::uring::__ptr64(&__m));
   __r->__pending.fetch_add(1, micron::memory_order_acq_rel);
   bool __ok = __io_submit_own(*__r, __q, __ud);
   if ( !__ok ) [[unlikely]] {
@@ -661,7 +661,7 @@ mrecv_cancel(mrecv_t &__mr) noexcept
     const u8 __rid = __m.__ring;
     if ( __rid < __io_ring_cap && __global_engine != nullptr ) {
       __wring &__wr = __io_rings[__rid];
-      const u64 __ud = __io_ud_make(__io_ud_mop, reinterpret_cast<u64>(&__m));
+      const u64 __ud = __io_ud_make(__io_ud_mop, micron::uring::__ptr64(&__m));
       __io_sync_cancel_ud(__wr.__r.fd, __ud);
       for ( u32 __spin = 0; __m.__live.get(micron::memory_order_acquire) != 0; ++__spin ) {
         if ( __io_cq_acquire(__wr) ) {

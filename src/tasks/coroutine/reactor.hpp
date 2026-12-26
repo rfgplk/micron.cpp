@@ -335,7 +335,7 @@ __io_pb_init(__wring &__wr) noexcept
     return -95;
   }
   micron::uring::buf_reg __reg{};
-  __reg.ring_addr = reinterpret_cast<u64>(__br);
+  __reg.ring_addr = micron::uring::__ptr64(__br);
   __reg.ring_entries = __io_pb_entries;
   __reg.bgid = __io_pb_bgid;
   if ( __wr.__r.register_pbuf_ring(__reg) < 0 ) {
@@ -346,7 +346,7 @@ __io_pb_init(__wring &__wr) noexcept
   }
   for ( u32 __i = 0; __i < __io_pb_entries; ++__i ) {
     micron::uring::buf *__b = &__br->bufs()[__i];
-    __b->addr = reinterpret_cast<u64>(__ar + static_cast<usize>(__i) * __io_pb_sz);
+    __b->addr = micron::uring::__ptr64(__ar + static_cast<usize>(__i) * __io_pb_sz);
     __b->len = __io_pb_sz;
     __b->bid = static_cast<u16>(__i);
   }
@@ -383,7 +383,7 @@ __io_pb_recycle(u8 __ring, u16 __bid) noexcept
     return;
   }
   micron::uring::buf *__b = &__wr.__pb.__br->bufs()[__wr.__pb.__tail_shadow & (__io_pb_entries - 1u)];
-  __b->addr = reinterpret_cast<u64>(__wr.__pb.__arena + static_cast<usize>(__bid) * __io_pb_sz);
+  __b->addr = micron::uring::__ptr64(__wr.__pb.__arena + static_cast<usize>(__bid) * __io_pb_sz);
   __b->len = __io_pb_sz;
   __b->bid = __bid;
   ++__wr.__pb.__tail_shadow;

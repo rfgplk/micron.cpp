@@ -22,6 +22,14 @@ namespace micron
 namespace uring
 {
 
+// A direct pointer-to-u64 cast can sign-extend addresses above 2 GiB
+// on ILP32. The kernel expects a zero-extended address in every __u64.
+[[gnu::always_inline]] inline u64
+__ptr64(const volatile void *p) noexcept
+{
+  return static_cast<u64>(reinterpret_cast<usize>(p));
+}
+
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // opcodes (IORING_OP_*)
 
@@ -939,40 +947,40 @@ prep_nop(sqe *s) noexcept
 [[gnu::always_inline]] inline void
 prep_read(sqe *s, i32 fd, void *buf, u32 n, u64 off = static_cast<u64>(-1)) noexcept
 {
-  __prep(s, op_read, fd, reinterpret_cast<u64>(buf), n, off);      // off==-1: use the file position
+  __prep(s, op_read, fd, __ptr64(buf), n, off);      // off==-1: use the file position
 }
 
 [[gnu::always_inline]] inline void
 prep_write(sqe *s, i32 fd, const void *buf, u32 n, u64 off = static_cast<u64>(-1)) noexcept
 {
-  __prep(s, op_write, fd, reinterpret_cast<u64>(buf), n, off);
+  __prep(s, op_write, fd, __ptr64(buf), n, off);
 }
 
 [[gnu::always_inline]] inline void
 prep_readv(sqe *s, i32 fd, const iovec *iov, u32 nr, u64 off = static_cast<u64>(-1), u32 rw_flags = 0) noexcept
 {
-  __prep(s, op_readv, fd, reinterpret_cast<u64>(iov), nr, off);
+  __prep(s, op_readv, fd, __ptr64(iov), nr, off);
   s->rw_flags = rw_flags;      // RWF_* flags
 }
 
 [[gnu::always_inline]] inline void
 prep_writev(sqe *s, i32 fd, const iovec *iov, u32 nr, u64 off = static_cast<u64>(-1), u32 rw_flags = 0) noexcept
 {
-  __prep(s, op_writev, fd, reinterpret_cast<u64>(iov), nr, off);
+  __prep(s, op_writev, fd, __ptr64(iov), nr, off);
   s->rw_flags = rw_flags;
 }
 
 [[gnu::always_inline]] inline void
 prep_read_fixed(sqe *s, i32 fd, void *buf, u32 n, u64 off, u16 buf_index) noexcept
 {
-  __prep(s, op_read_fixed, fd, reinterpret_cast<u64>(buf), n, off);
+  __prep(s, op_read_fixed, fd, __ptr64(buf), n, off);
   s->buf_index = buf_index;
 }
 
 [[gnu::always_inline]] inline void
 prep_write_fixed(sqe *s, i32 fd, const void *buf, u32 n, u64 off, u16 buf_index) noexcept
 {
-  __prep(s, op_write_fixed, fd, reinterpret_cast<u64>(buf), n, off);
+  __prep(s, op_write_fixed, fd, __ptr64(buf), n, off);
   s->buf_index = buf_index;
 }
 
@@ -980,7 +988,7 @@ prep_write_fixed(sqe *s, i32 fd, const void *buf, u32 n, u64 off, u16 buf_index)
 [[gnu::always_inline]] inline void
 prep_readv_fixed(sqe *s, i32 fd, const iovec *iov, u32 nr, u64 off, u16 buf_index, u32 rw_flags = 0) noexcept
 {
-  __prep(s, op_readv_fixed, fd, reinterpret_cast<u64>(iov), nr, off);
+  __prep(s, op_readv_fixed, fd, __ptr64(iov), nr, off);
   s->buf_index = buf_index;
   s->rw_flags = rw_flags;
 }
@@ -989,7 +997,7 @@ prep_readv_fixed(sqe *s, i32 fd, const iovec *iov, u32 nr, u64 off, u16 buf_inde
 [[gnu::always_inline]] inline void
 prep_writev_fixed(sqe *s, i32 fd, const iovec *iov, u32 nr, u64 off, u16 buf_index, u32 rw_flags = 0) noexcept
 {
-  __prep(s, op_writev_fixed, fd, reinterpret_cast<u64>(iov), nr, off);
+  __prep(s, op_writev_fixed, fd, __ptr64(iov), nr, off);
   s->buf_index = buf_index;
   s->rw_flags = rw_flags;
 }
@@ -1042,7 +1050,7 @@ prep_fadvise(sqe *s, i32 fd, u64 off, u32 len, i32 advice) noexcept
 [[gnu::always_inline]] inline void
 prep_madvise(sqe *s, void *addr, u32 len, i32 advice) noexcept
 {
-  __prep(s, op_madvise, -1, reinterpret_cast<u64>(addr), len, 0);
+  __prep(s, op_madvise, -1, __ptr64(addr), len, 0);
   s->fadvise_advice = static_cast<u32>(advice);
 }
 
@@ -1050,14 +1058,14 @@ prep_madvise(sqe *s, void *addr, u32 len, i32 advice) noexcept
 [[gnu::always_inline]] inline void
 prep_statx(sqe *s, i32 dirfd, const char *path, u32 statx_flags, u32 mask, void *statx_buf) noexcept
 {
-  __prep(s, op_statx, dirfd, reinterpret_cast<u64>(path), mask, reinterpret_cast<u64>(statx_buf));
+  __prep(s, op_statx, dirfd, __ptr64(path), mask, __ptr64(statx_buf));
   s->statx_flags = statx_flags;      // AT_* flags
 }
 
 [[gnu::always_inline]] inline void
 prep_openat(sqe *s, i32 dirfd, const char *path, u32 open_flags, u32 mode) noexcept
 {
-  __prep(s, op_openat, dirfd, reinterpret_cast<u64>(path), mode, 0);
+  __prep(s, op_openat, dirfd, __ptr64(path), mode, 0);
   s->open_flags = open_flags;
 }
 
@@ -1073,7 +1081,7 @@ prep_openat_direct(sqe *s, i32 dirfd, const char *path, u32 open_flags, u32 mode
 [[gnu::always_inline]] inline void
 prep_openat2(sqe *s, i32 dirfd, const char *path, const void *how, u32 how_len = 24) noexcept
 {
-  __prep(s, op_openat2, dirfd, reinterpret_cast<u64>(path), how_len, reinterpret_cast<u64>(how));
+  __prep(s, op_openat2, dirfd, __ptr64(path), how_len, __ptr64(how));
 }
 
 [[gnu::always_inline]] inline void
@@ -1110,14 +1118,14 @@ prep_fixed_fd_install(sqe *s, u32 slot, u32 install_flags = 0) noexcept
 [[gnu::always_inline]] inline void
 prep_files_update(sqe *s, const i32 *fds, u32 nr, u32 offset) noexcept
 {
-  __prep(s, op_files_update, -1, reinterpret_cast<u64>(fds), nr, offset);
+  __prep(s, op_files_update, -1, __ptr64(fds), nr, offset);
 }
 
 // >=5.11
 [[gnu::always_inline]] inline void
 prep_renameat(sqe *s, i32 olddirfd, const char *oldpath, i32 newdirfd, const char *newpath, u32 rename_flags = 0) noexcept
 {
-  __prep(s, op_renameat, olddirfd, reinterpret_cast<u64>(oldpath), static_cast<u32>(newdirfd), reinterpret_cast<u64>(newpath));
+  __prep(s, op_renameat, olddirfd, __ptr64(oldpath), static_cast<u32>(newdirfd), __ptr64(newpath));
   s->rename_flags = rename_flags;
 }
 
@@ -1125,7 +1133,7 @@ prep_renameat(sqe *s, i32 olddirfd, const char *oldpath, i32 newdirfd, const cha
 [[gnu::always_inline]] inline void
 prep_unlinkat(sqe *s, i32 dirfd, const char *path, u32 unlink_flags = 0) noexcept
 {
-  __prep(s, op_unlinkat, dirfd, reinterpret_cast<u64>(path), 0, 0);
+  __prep(s, op_unlinkat, dirfd, __ptr64(path), 0, 0);
   s->unlink_flags = unlink_flags;      // at_removedir
 }
 
@@ -1133,49 +1141,49 @@ prep_unlinkat(sqe *s, i32 dirfd, const char *path, u32 unlink_flags = 0) noexcep
 [[gnu::always_inline]] inline void
 prep_mkdirat(sqe *s, i32 dirfd, const char *path, u32 mode) noexcept
 {
-  __prep(s, op_mkdirat, dirfd, reinterpret_cast<u64>(path), mode, 0);
+  __prep(s, op_mkdirat, dirfd, __ptr64(path), mode, 0);
 }
 
 // >=5.15
 [[gnu::always_inline]] inline void
 prep_symlinkat(sqe *s, const char *target, i32 newdirfd, const char *linkpath) noexcept
 {
-  __prep(s, op_symlinkat, newdirfd, reinterpret_cast<u64>(target), 0, reinterpret_cast<u64>(linkpath));
+  __prep(s, op_symlinkat, newdirfd, __ptr64(target), 0, __ptr64(linkpath));
 }
 
 // >=5.15
 [[gnu::always_inline]] inline void
 prep_linkat(sqe *s, i32 olddirfd, const char *oldpath, i32 newdirfd, const char *newpath, u32 hardlink_flags = 0) noexcept
 {
-  __prep(s, op_linkat, olddirfd, reinterpret_cast<u64>(oldpath), static_cast<u32>(newdirfd), reinterpret_cast<u64>(newpath));
+  __prep(s, op_linkat, olddirfd, __ptr64(oldpath), static_cast<u32>(newdirfd), __ptr64(newpath));
   s->hardlink_flags = hardlink_flags;
 }
 
 [[gnu::always_inline]] inline void
 prep_getxattr(sqe *s, const char *name, void *value, const char *path, u32 len) noexcept
 {
-  __prep(s, op_getxattr, 0, reinterpret_cast<u64>(name), len, reinterpret_cast<u64>(value));
-  s->addr3 = reinterpret_cast<u64>(path);
+  __prep(s, op_getxattr, 0, __ptr64(name), len, __ptr64(value));
+  s->addr3 = __ptr64(path);
 }
 
 [[gnu::always_inline]] inline void
 prep_setxattr(sqe *s, const char *name, const void *value, const char *path, u32 len, u32 xattr_flags = 0) noexcept
 {
-  __prep(s, op_setxattr, 0, reinterpret_cast<u64>(name), len, reinterpret_cast<u64>(value));
-  s->addr3 = reinterpret_cast<u64>(path);
+  __prep(s, op_setxattr, 0, __ptr64(name), len, __ptr64(value));
+  s->addr3 = __ptr64(path);
   s->xattr_flags = xattr_flags;
 }
 
 [[gnu::always_inline]] inline void
 prep_fgetxattr(sqe *s, i32 fd, const char *name, void *value, u32 len) noexcept
 {
-  __prep(s, op_fgetxattr, fd, reinterpret_cast<u64>(name), len, reinterpret_cast<u64>(value));
+  __prep(s, op_fgetxattr, fd, __ptr64(name), len, __ptr64(value));
 }
 
 [[gnu::always_inline]] inline void
 prep_fsetxattr(sqe *s, i32 fd, const char *name, const void *value, u32 len, u32 xattr_flags = 0) noexcept
 {
-  __prep(s, op_fsetxattr, fd, reinterpret_cast<u64>(name), len, reinterpret_cast<u64>(value));
+  __prep(s, op_fsetxattr, fd, __ptr64(name), len, __ptr64(value));
   s->xattr_flags = xattr_flags;
 }
 
@@ -1203,7 +1211,7 @@ prep_tee(sqe *s, i32 fd_in, i32 fd_out, u32 nbytes, u32 splice_flags = 0) noexce
 [[gnu::always_inline]] inline void
 prep_pipe(sqe *s, i32 *fds, u32 pipe_flags = 0) noexcept
 {
-  __prep(s, op_pipe, -1, reinterpret_cast<u64>(fds), 0, 0);
+  __prep(s, op_pipe, -1, __ptr64(fds), 0, 0);
   s->pipe_flags = pipe_flags;      // O_* pipe2 flags
 }
 
@@ -1212,7 +1220,7 @@ prep_pipe(sqe *s, i32 *fds, u32 pipe_flags = 0) noexcept
 [[gnu::always_inline]] inline void
 prep_provide_buffers(sqe *s, void *addr, u32 buf_len, u32 nbufs, u16 bgid, u32 bid) noexcept
 {
-  __prep(s, op_provide_buffers, static_cast<i32>(nbufs), reinterpret_cast<u64>(addr), buf_len, bid);
+  __prep(s, op_provide_buffers, static_cast<i32>(nbufs), __ptr64(addr), buf_len, bid);
   s->buf_group = bgid;
 }
 
@@ -1226,7 +1234,7 @@ prep_remove_buffers(sqe *s, u32 nbufs, u16 bgid) noexcept
 [[gnu::always_inline]] inline void
 prep_accept(sqe *s, i32 fd, void *addr, u32 *addrlen, u32 accept_flags = 0) noexcept
 {
-  __prep(s, op_accept, fd, reinterpret_cast<u64>(addr), 0, reinterpret_cast<u64>(addrlen));
+  __prep(s, op_accept, fd, __ptr64(addr), 0, __ptr64(addrlen));
   s->accept_flags = accept_flags;      // SOCK_* flags
 }
 
@@ -1249,14 +1257,14 @@ prep_accept_direct(sqe *s, i32 fd, void *addr, u32 *addrlen, u32 accept_flags = 
 [[gnu::always_inline]] inline void
 prep_connect(sqe *s, i32 fd, const void *addr, u32 addrlen) noexcept
 {
-  __prep(s, op_connect, fd, reinterpret_cast<u64>(addr), 0, addrlen);
+  __prep(s, op_connect, fd, __ptr64(addr), 0, addrlen);
 }
 
 // >=6.11
 [[gnu::always_inline]] inline void
 prep_bind(sqe *s, i32 fd, const void *addr, u32 addrlen) noexcept
 {
-  __prep(s, op_bind, fd, reinterpret_cast<u64>(addr), 0, addrlen);
+  __prep(s, op_bind, fd, __ptr64(addr), 0, addrlen);
 }
 
 // >=6.11
@@ -1285,14 +1293,14 @@ prep_socket_direct(sqe *s, i32 domain, i32 type, i32 protocol, u32 sock_flags = 
 [[gnu::always_inline]] inline void
 prep_send(sqe *s, i32 fd, const void *buf, u32 n, u32 msg_flags = 0) noexcept
 {
-  __prep(s, op_send, fd, reinterpret_cast<u64>(buf), n, 0);
+  __prep(s, op_send, fd, __ptr64(buf), n, 0);
   s->msg_flags = msg_flags;
 }
 
 [[gnu::always_inline]] inline void
 prep_recv(sqe *s, i32 fd, void *buf, u32 n, u32 msg_flags = 0) noexcept
 {
-  __prep(s, op_recv, fd, reinterpret_cast<u64>(buf), n, 0);
+  __prep(s, op_recv, fd, __ptr64(buf), n, 0);
   s->msg_flags = msg_flags;
 }
 
@@ -1309,14 +1317,14 @@ prep_recv_multishot(sqe *s, i32 fd, u16 bgid, u32 msg_flags = 0) noexcept
 [[gnu::always_inline]] inline void
 prep_sendmsg(sqe *s, i32 fd, const void *msg, u32 msg_flags = 0) noexcept
 {
-  __prep(s, op_sendmsg, fd, reinterpret_cast<u64>(msg), 1, 0);
+  __prep(s, op_sendmsg, fd, __ptr64(msg), 1, 0);
   s->msg_flags = msg_flags;
 }
 
 [[gnu::always_inline]] inline void
 prep_recvmsg(sqe *s, i32 fd, void *msg, u32 msg_flags = 0) noexcept
 {
-  __prep(s, op_recvmsg, fd, reinterpret_cast<u64>(msg), 1, 0);
+  __prep(s, op_recvmsg, fd, __ptr64(msg), 1, 0);
   s->msg_flags = msg_flags;
 }
 
@@ -1333,7 +1341,7 @@ prep_recvmsg_multishot(sqe *s, i32 fd, void *msg, u16 bgid, u32 msg_flags = 0) n
 [[gnu::always_inline]] inline void
 prep_send_zc(sqe *s, i32 fd, const void *buf, u32 n, u32 msg_flags = 0, u16 zc_flags = 0) noexcept
 {
-  __prep(s, op_send_zc, fd, reinterpret_cast<u64>(buf), n, 0);
+  __prep(s, op_send_zc, fd, __ptr64(buf), n, 0);
   s->msg_flags = msg_flags;
   s->ioprio = zc_flags;      // recvsend_* bits
 }
@@ -1364,14 +1372,14 @@ prep_shutdown(sqe *s, i32 fd, i32 how) noexcept
 [[gnu::always_inline]] inline void
 prep_epoll_ctl(sqe *s, i32 epfd, i32 fd, i32 op, void *ev) noexcept
 {
-  __prep(s, op_epoll_ctl, epfd, reinterpret_cast<u64>(ev), static_cast<u32>(op), static_cast<u64>(static_cast<u32>(fd)));
+  __prep(s, op_epoll_ctl, epfd, __ptr64(ev), static_cast<u32>(op), static_cast<u64>(static_cast<u32>(fd)));
 }
 
 // >=6.15
 [[gnu::always_inline]] inline void
 prep_epoll_wait(sqe *s, i32 epfd, void *events, u32 maxevents, u32 wait_flags = 0) noexcept
 {
-  __prep(s, op_epoll_wait, epfd, reinterpret_cast<u64>(events), maxevents, 0);
+  __prep(s, op_epoll_wait, epfd, __ptr64(events), maxevents, 0);
   s->rw_flags = wait_flags;
 }
 
@@ -1409,7 +1417,7 @@ prep_poll_update(sqe *s, u64 old_user_data, u64 new_user_data, u32 poll_mask, u3
 [[gnu::always_inline]] inline void
 prep_timeout(sqe *s, const ktimespec *ts, u32 timeout_flags = 0, u32 wait_nr = 0) noexcept
 {
-  __prep(s, op_timeout, -1, reinterpret_cast<u64>(ts), 1, wait_nr);      // off = completion count trigger
+  __prep(s, op_timeout, -1, __ptr64(ts), 1, wait_nr);      // off = completion count trigger
   s->timeout_flags = timeout_flags;                                      // timeout_abs -> ts is a CLOCK_MONOTONIC deadline
 }
 
@@ -1423,7 +1431,7 @@ prep_timeout_remove(sqe *s, u64 target_user_data) noexcept
 [[gnu::always_inline]] inline void
 prep_timeout_update(sqe *s, const ktimespec *ts, u64 target_user_data, u32 timeout_flags = 0) noexcept
 {
-  __prep(s, op_timeout_remove, -1, target_user_data, 0, reinterpret_cast<u64>(ts));
+  __prep(s, op_timeout_remove, -1, target_user_data, 0, __ptr64(ts));
   s->timeout_flags = timeout_flags | timeout_update;
 }
 
@@ -1431,7 +1439,7 @@ prep_timeout_update(sqe *s, const ktimespec *ts, u64 target_user_data, u32 timeo
 [[gnu::always_inline]] inline void
 prep_link_timeout(sqe *s, const ktimespec *ts, u32 timeout_flags = 0) noexcept
 {
-  __prep(s, op_link_timeout, -1, reinterpret_cast<u64>(ts), 1, 0);
+  __prep(s, op_link_timeout, -1, __ptr64(ts), 1, 0);
   s->timeout_flags = timeout_flags;
 }
 
@@ -1492,7 +1500,7 @@ prep_cmd_sock(sqe *s, u32 sock_op, i32 fd, u32 level, u32 optname, void *optval,
 {
   prep_uring_cmd(s, fd, sock_op);
   __sockopt(s, level, optname);
-  s->optval = reinterpret_cast<u64>(optval);
+  s->optval = __ptr64(optval);
   s->optlen = optlen;
 }
 
@@ -1503,20 +1511,20 @@ prep_waitid(sqe *s, i32 idtype, i32 id, void *infop, u32 options, u32 waitid_fla
   __prep(s, op_waitid, id, 0, static_cast<u32>(idtype), 0);
   s->waitid_flags = waitid_flags;
   s->file_index = options;      // WEXITED etc.
-  s->addr2 = reinterpret_cast<u64>(infop);
+  s->addr2 = __ptr64(infop);
 }
 
 [[gnu::always_inline]] inline void
 prep_futex_wait(sqe *s, u32 *word, u32 expected, u64 mask = futex_match_any) noexcept
 {
-  __prep(s, op_futex_wait, static_cast<i32>(futex2_size_u32 | futex2_private), reinterpret_cast<u64>(word), 0, expected);
+  __prep(s, op_futex_wait, static_cast<i32>(futex2_size_u32 | futex2_private), __ptr64(word), 0, expected);
   s->addr3 = mask;
 }
 
 [[gnu::always_inline]] inline void
 prep_futex_wake(sqe *s, u32 *word, u32 nwake, u64 mask = futex_match_any) noexcept
 {
-  __prep(s, op_futex_wake, static_cast<i32>(futex2_size_u32 | futex2_private), reinterpret_cast<u64>(word), 0, nwake);
+  __prep(s, op_futex_wake, static_cast<i32>(futex2_size_u32 | futex2_private), __ptr64(word), 0, nwake);
   s->addr3 = mask;
 }
 
@@ -1524,7 +1532,7 @@ prep_futex_wake(sqe *s, u32 *word, u32 nwake, u64 mask = futex_match_any) noexce
 [[gnu::always_inline]] inline void
 prep_futex_waitv(sqe *s, void *futexv, u32 nr_futex, u32 futex_flags = 0) noexcept
 {
-  __prep(s, op_futex_waitv, 0, reinterpret_cast<u64>(futexv), nr_futex, 0);
+  __prep(s, op_futex_waitv, 0, __ptr64(futexv), nr_futex, 0);
   s->futex_flags = futex_flags;
 }
 
@@ -1557,7 +1565,7 @@ struct bufring {
   add(void *a, u32 len, u16 bid, u32 offset = 0) noexcept
   {
     buf *b = &br->bufs()[(br->tail + offset) & mask()];
-    b->addr = reinterpret_cast<u64>(a);
+    b->addr = __ptr64(a);
     b->len = len;
     b->bid = bid;
   }
@@ -1879,7 +1887,7 @@ struct ring {
     __a.sigmask = sigmask;
     __a.sigmask_sz = 8;      // _NSIG / 8
     __a.min_wait_usec = (features & feat_min_timeout) != 0 ? min_wait_usec : 0;
-    __a.ts = reinterpret_cast<u64>(ts);
+    __a.ts = __ptr64(ts);
     const u32 __n = atom::exchange(&to_submit, 0u, __ATOMIC_ACQ_REL);
     long r = enter2(__n, wait_nr, enter_getevents | enter_ext_arg | (abs ? enter_abs_timer : 0u), &__a, sizeof(__a));
     if ( r >= 0 ) {
@@ -1995,8 +2003,8 @@ struct ring {
   {
     rsrc_register rr{};
     rr.nr = n;
-    rr.data = reinterpret_cast<u64>(iov);
-    rr.tags = reinterpret_cast<u64>(tags);
+    rr.data = __ptr64(iov);
+    rr.tags = __ptr64(tags);
     return __register(reg_register_buffers2, &rr, sizeof(rr));
   }
 
@@ -2014,8 +2022,8 @@ struct ring {
   {
     rsrc_update2 up{};
     up.offset = off;
-    up.data = reinterpret_cast<u64>(iov);
-    up.tags = reinterpret_cast<u64>(tags);
+    up.data = __ptr64(iov);
+    up.tags = __ptr64(tags);
     up.nr = n;
     return __register(reg_register_buffers_update, &up, sizeof(up));
   }
@@ -2037,8 +2045,8 @@ struct ring {
   {
     rsrc_register rr{};
     rr.nr = n;
-    rr.data = reinterpret_cast<u64>(fds);
-    rr.tags = reinterpret_cast<u64>(tags);
+    rr.data = __ptr64(fds);
+    rr.tags = __ptr64(tags);
     return __register(reg_register_files2, &rr, sizeof(rr));
   }
 
@@ -2056,7 +2064,7 @@ struct ring {
   {
     rsrc_update up{};
     up.offset = off;
-    up.data = reinterpret_cast<u64>(fds);
+    up.data = __ptr64(fds);
     return __register(reg_register_files_update, &up, n);
   }
 

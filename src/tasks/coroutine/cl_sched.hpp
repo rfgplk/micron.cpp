@@ -1361,11 +1361,11 @@ struct [[nodiscard]] __sleep_awaiter {
       bool __ok = false;
       if ( __r != nullptr ) {
         __r->__pending.fetch_add(1, micron::memory_order_acq_rel);
-        __ok = __io_submit_own(*__r, __q, reinterpret_cast<u64>(&__op));
+        __ok = __io_submit_own(*__r, __q, micron::uring::__ptr64(&__op));
       } else if ( __io_fb.__live.get(micron::memory_order_acquire) != 0 ) {
         __r = &__io_fb;
         __r->__pending.fetch_add(1, micron::memory_order_acq_rel);
-        __ok = __io_submit_fb(__q, reinterpret_cast<u64>(&__op));
+        __ok = __io_submit_fb(__q, micron::uring::__ptr64(&__op));
       }
       if ( __ok ) {
         u32 __exp = __io_st_submitted;
