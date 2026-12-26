@@ -838,14 +838,16 @@ public:
   inline void
   __remove(const T &val)
   {
-    if ( !__mem::length ) return;
     size_type w = 0;
-    for ( size_type r = 0; r < __mem::length; ++r ) {
+    for ( ; w < __mem::length; ++w )
+      if ( __mem::memory[w] == val ) break;
+    if ( w == __mem::length ) return;
+
+    for ( size_type r = w + 1; r < __mem::length; ++r ) {
       if ( __mem::memory[r] == val ) continue;
-      if ( w != r ) __mem::memory[w] = micron::move(__mem::memory[r]);
+      __mem::memory[w] = micron::move(__mem::memory[r]);
       ++w;
     }
-    if ( w == __mem::length ) return;
     if constexpr ( !micron::is_trivially_destructible_v<T> ) {
       for ( size_type i = w; i < __mem::length; ++i ) __mem::memory[i].~T();
     }
@@ -1605,14 +1607,16 @@ public:
   inline void
   __remove(const T &val)
   {
-    if ( !__mem::length ) return;
     size_type w = 0;
-    for ( size_type r = 0; r < __mem::length; ++r ) {
+    for ( ; w < __mem::length; ++w )
+      if ( __mem::memory[w] == val ) break;
+    if ( w == __mem::length ) return;
+
+    for ( size_type r = w + 1; r < __mem::length; ++r ) {
       if ( __mem::memory[r] == val ) continue;
-      if ( w != r ) __mem::memory[w] = micron::move(__mem::memory[r]);
+      __mem::memory[w] = micron::move(__mem::memory[r]);
       ++w;
     }
-    if ( w == __mem::length ) return;
     if constexpr ( !micron::is_trivially_destructible_v<T> ) {
       for ( size_type i = w; i < __mem::length; ++i ) __mem::memory[i].~T();
     }

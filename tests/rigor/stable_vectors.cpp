@@ -25,7 +25,7 @@ verify(Container &values)
     random ^= random >> 7;
     random ^= random << 17;
     if ( size < 65536 ) {
-      const usize next = micron::min(size + (random & 31) + 1, usize{ 65536 });
+      const usize next = micron::min(size + static_cast<usize>(random & 31) + 1, usize{ 65536 });
       sb::require_true(values.try_resize(next));
       for ( usize i = size; i < next; ++i ) {
         sb::require_true(values[i].value == 42 && values[i].other == 17);
@@ -56,9 +56,30 @@ struct counted {
   ~counted() { --live; }
 };
 
+template<usize Chunk>
+void
+verify_chunk_edges()
+{
+  micron::segmented_vector<u32, Chunk> values;
+  constexpr usize limit = 3 * Chunk + 2;
+  sb::require_true(values.try_resize(limit));
+  auto *const first = &values[0];
+  const usize capacity = values.capacity();
+  for ( usize prefix = 0; prefix <= limit; ++prefix ) {
+    for ( usize i = 0; i < limit; ++i ) values[i] = i + 1;
+    sb::require_true(values.try_resize(prefix) && values.try_resize(limit));
+    sb::require_true(&values[0] == first && values.size() == limit && values.capacity() == capacity);
+    for ( usize i = 0; i < limit; ++i ) sb::require_true(values[i] == (i < prefix ? i + 1 : 0));
+  }
+}
+
 int
 main()
 {
+  verify_chunk_edges<1>();
+  verify_chunk_edges<4>();
+  verify_chunk_edges<64>();
+
   {
     micron::reserved_vector<counted> values;
     sb::require_true(values.initialize(32) && values.try_resize(3));
@@ -84,11 +105,17 @@ main()
     micron::segmented_vector<counted, 4> values;
     sb::require_true(values.try_resize(3));
     counted *first = &values[0];
-    counted::fail_at = 5;
-    sb::require_true(!values.try_resize(9) && values.size() == 3 && counted::live == 3);
+    counted::fail_at = counted::attempts;
+    sb::require_true(!values.try_resize(4) && values.size() == 3 && counted::live == 3);
+    for ( int next = 0; next < 6; ++next ) {
+      counted::fail_at = counted::attempts + next;
+      sb::require_true(!values.try_resize(9) && values.size() == 3 && counted::live == 3);
+      sb::require_true(&values[0] == first && first->value == 17);
+    }
     counted::fail_at = -1;
     sb::require_true(values.try_resize(9) && counted::live == 9 && &values[0] == first);
     sb::require_true(values.try_resize(1) && counted::live == 1);
+    sb::require_true(values.try_resize(2) && counted::live == 2 && &values[0] == first);
     values.release();
     sb::require_true(counted::live == 0 && values.try_resize(2));
   }

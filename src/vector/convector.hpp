@@ -1059,14 +1059,16 @@ public:
   __remove(const T &val)
   {
     __hold __lock(__mtx);
-    if ( !__mem::length ) return;
     usize w = 0;
-    for ( usize r = 0; r < __mem::length; ++r ) {
+    for ( ; w < __mem::length; ++w )
+      if ( __mem::memory[w] == val ) break;
+    if ( w == __mem::length ) return;
+
+    for ( usize r = w + 1; r < __mem::length; ++r ) {
       if ( __mem::memory[r] == val ) continue;
-      if ( w != r ) __mem::memory[w] = micron::move(__mem::memory[r]);
+      __mem::memory[w] = micron::move(__mem::memory[r]);
       ++w;
     }
-    if ( w == __mem::length ) return;
     if constexpr ( !micron::is_trivially_destructible_v<T> ) {
       for ( usize i = w; i < __mem::length; ++i ) __mem::memory[i].~T();
     }

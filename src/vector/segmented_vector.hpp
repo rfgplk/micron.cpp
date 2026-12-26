@@ -37,6 +37,13 @@ public:
 #if !defined(__micron_freestanding) || defined(__micron_eh)
     try {
 #endif
+      if constexpr ( micron::is_trivially_constructible_v<T> ) {
+        if ( count && __size == count - 1 && needed <= __chunks.size() ) {
+          new (&(*this)[__size]) T{};
+          __size = count;
+          return true;
+        }
+      }
       __chunks.reserve(needed);
       while ( __chunks.size() < needed ) {
         T *chunk = __arena.template allocate_objects<T>(ChunkSize);
@@ -51,6 +58,15 @@ public:
 #if !defined(__micron_freestanding) || defined(__micron_eh)
     try {
 #endif
+      if constexpr ( micron::is_trivially_constructible_v<T> ) {
+        if ( built < count && count - built >= ChunkSize ) {
+          for ( ; built & (ChunkSize - 1); ++built ) new (&(*this)[built]) T{};
+          while ( count - built >= ChunkSize ) {
+            T *const chunk = __chunks.data()[built / ChunkSize];
+            for ( usize i = 0; i < ChunkSize; ++i, ++built ) new (&chunk[i]) T{};
+          }
+        }
+      }
       for ( ; built < count; ++built ) new (&(*this)[built]) T{};
 #if !defined(__micron_freestanding) || defined(__micron_eh)
     } catch ( ... ) {
