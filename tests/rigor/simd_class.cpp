@@ -184,6 +184,11 @@ test_v256(void)
   f.load(g_f);
   require_true(f[0] == 1.0f && f[7] == 8.0f);
 
+  const ms::wdouble factors(0.5, -2.0, 3.0, -4.0);
+  double squares[4];
+  (factors * factors).get(squares);
+  require_true(squares[0] == 0.25 && squares[1] == 4.0 && squares[2] == 9.0 && squares[3] == 16.0);
+
   int out[8] = {};
   ms::w32 g;
   g.load(g_a);

@@ -997,7 +997,7 @@ public:
   }
 
   constexpr inline v256
-  operator*(v256 x)
+  operator*(v256 x) const
   {
     return __lane_product<F>(value, x.value);
   }
