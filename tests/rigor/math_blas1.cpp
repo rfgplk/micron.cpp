@@ -23,6 +23,37 @@ near(f64 a, f64 b, f64 eps = 1e-10)
   return (d < 0 ? -d : d) < eps;
 }
 
+template<typename F>
+static void
+check_reductions()
+{
+  // independent integer oracle for signed strides and every vector tail
+  F a[3 * 193 + 4], b[3 * 193 + 4];
+  u32 state = 0x7d36c109u;
+  auto sample = [&] {
+    state = state * 1664525u + 1013904223u;
+    return F(int(state >> 28) - 8);
+  };
+  for ( auto &v : a ) v = sample();
+  for ( auto &v : b ) v = sample();
+  for ( const int ix : { -3, 0, 1, 2 } )
+    for ( const int iy : { -2, 1, 2 } ) {
+      const auto *x = a + 1 + (ix < 0 ? 3 * 192 : 0);
+      const auto *y = b + 3 + (iy < 0 ? 2 * 192 : 0);
+      i64 dot = 0, squares = 0;
+      for ( int n = 0; n <= 193; ++n ) {
+        require_true(blas::level1::dot<F>(n, x, ix, y, iy) == F(dot));
+        const double norm = double(blas::level1::nrm2<F>(n, x, ix));
+        require_true(near(norm * norm, double(squares), sizeof(F) == 4 ? 0.001 : 1e-10));
+        if ( n < 193 ) {
+          const i64 xv = i64(x[n * ix]);
+          dot += xv * i64(y[n * iy]);
+          squares += xv * xv;
+        }
+      }
+    }
+}
+
 int
 main()
 {
@@ -59,6 +90,56 @@ main()
     require_true(near(x[0], 0.5));
     require_true(near(x[1], 1.0));
     require_true(near(x[2], 1.5));
+  }
+  end_test_case();
+
+  test_case("dot and norm signed strides and tails");
+  check_reductions<f32>();
+  check_reductions<f64>();
+  end_test_case();
+
+  test_case("single precision reductions across long blocks");
+  {
+    constexpr usize n = 1u << 22;
+    static f32 x[n];
+    u32 state = 0x7d36c109u;
+    i64 squares = 0;
+    for ( usize i = 0; i < n; ++i ) {
+      state = state * 1664525u + 1013904223u;
+      const i64 v = int(state >> 22) - 512;
+      squares += v * v;
+      x[i] = f32(v) / 1024;
+    }
+    const double norm = double(blas::level1::nrm2<f32>(x, x + n));
+    require_true(near(norm * norm, double(squares) / 0x1p20, 0.05));
+    for ( usize i = 0; i < 8300; ++i ) x[i] = f32(int(i % 7) - 3);
+    int expected = 0;
+    for ( usize i = 0; i < 8299; ++i ) {
+      expected += int(x[i]) * int(x[i + 1]);
+      if ( i >= 4088 && (i < 4170 || i > 8180) ) require_true(blas::level1::dot<f32>(x, x + i + 1, x + 1) == f32(expected));
+    }
+  }
+  end_test_case();
+
+  test_case("norm preserves range and handles exceptional values");
+  {
+    f64 v[1031]{};
+    v[1025] = 3 * 0x1p900;
+    v[1028] = -4 * 0x1p900;
+    require_true(blas::level1::nrm2<f64>(v, v + 1031) == 5 * 0x1p900);
+    require_true(blas::level1::nrm2<f64>(2, v + 1028, -3) == 5 * 0x1p900);
+    v[1025] = 3 * 0x1p-900;
+    v[1028] = -4 * 0x1p-900;
+    require_true(blas::level1::nrm2<f64>(v, v + 1031) == 5 * 0x1p-900);
+    v[1025] = v[1028] = f64(__builtin_inf());
+    require_true(ieee::is_inf(blas::level1::nrm2<f64>(v, v + 1031)));
+    v[1028] = ieee::qnan_v<f64>();
+    require_true(ieee::is_nan(blas::level1::nrm2<f64>(v, v + 1031)));
+    for ( const f32 scale : { f32(0x1p-120f), f32(0x1p120f) } ) {
+      const f32 a[] = { 3 * scale, 0, -4 * scale };
+      require_true(blas::level1::nrm2<f32>(a, a + 3) == 5 * scale);
+      require_true(blas::level1::nrm2<f32>(2, a, 2) == 5 * scale);
+    }
   }
   end_test_case();
 
