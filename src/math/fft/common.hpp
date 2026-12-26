@@ -102,7 +102,11 @@ __root(usize k, usize n) noexcept
   usize reduced = reflect ? n - residue : residue;
   F x = (F(reduced) / F(n)) * F(1.570796326794896619231321691639751442098584699687552910487L);
   F xx = x * x, s = x, c = 1, st = x, ct = 1;
-  for ( unsigned j = 1; j <= 20; ++j ) {
+  // On [0, pi/4] the first omitted cosine term is below 1.2e-10
+  // for binary32 and 3.3e-21 for binary64. The relative bound for
+  // sine is smaller still. Preserve the order of the retained terms.
+  constexpr unsigned terms = sizeof(F) == 4 ? 5 : sizeof(F) == 8 ? 9 : 20;
+  for ( unsigned j = 1; j <= terms; ++j ) {
     st *= -xx / F((2 * j) * (2 * j + 1));
     s += st;
     ct *= -xx / F((2 * j - 1) * (2 * j));
@@ -122,6 +126,30 @@ __root(usize k, usize n) noexcept
     return { -c, s };
   default:
     return { s, c };
+  }
+}
+
+// Fill a consecutive prefix of exp(-2*pi*i*k/n). With exact quarter
+// turns only the first octant needs a series. Rotate at the axes to
+// preserve the direct evaluation's signs of zero.
+template<fft_scalar F>
+void
+root_prefix(complex<F> *out, usize count, usize n) noexcept
+{
+  usize k = 0;
+  if ( n % 4 ) {
+    for ( ; k < count; ++k ) out[k] = __root<F>(k, n);
+    return;
+  }
+  const usize quarter = n / 4;
+  for ( ; k < count && k <= quarter / 2; ++k ) out[k] = __root<F>(k, n);
+  for ( ; k < count && k < quarter; ++k ) {
+    const auto z = out[quarter - k];
+    out[k] = { -z.imag, -z.real };
+  }
+  for ( ; k < count; ++k ) {
+    const auto z = out[k - quarter];
+    out[k] = { z.imag, -z.real };
   }
 }
 

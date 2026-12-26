@@ -142,13 +142,28 @@ public:
     }
     __sizes.push_back(1);
     __twiddles.resize(offset);
+    // The first radix-four row already contains a complete quadrant.
+    // Reuse it for all subsequent rows and stages without extra storage.
+    const usize quarter = __m > 1 && __radices[0] == 4 ? __m / 4 : 0;
+    if ( quarter ) root_prefix(__twiddles.data(), quarter, __m);
     for ( usize stage = 0; stage < __radices.size(); ++stage ) {
       usize r = __radices[stage], m = __sizes[stage + 1], step = __m / __sizes[stage];
       auto *tw = __twiddles.data() + __twiddle_offsets[stage];
-      for ( usize j = 1; j < r; ++j )
+      for ( usize j = !stage && quarter ? 2 : 1; j < r; ++j )
         for ( usize k = 0; k < m; ++k ) {
-          auto w = __root<F>(j * k * step, __m);
-          tw[(j - 1) * m + k] = w;
+          const usize phase = j * k * step;
+          auto &w = tw[(j - 1) * m + k];
+          if ( !quarter )
+            w = __root<F>(phase, __m);
+          else {
+            const auto z = __twiddles[phase % quarter];
+            switch ( phase / quarter ) {
+            case 0: w = z; break;
+            case 1: w = { z.imag, -z.real }; break;
+            case 2: w = -z; break;
+            default: w = { -z.imag, z.real }; break;
+            }
+          }
         }
     }
     if ( __m == __n ) return;
@@ -156,13 +171,15 @@ public:
     __kernel.resize(__m);
     buffer<complex<F>> time(__m);
     usize square = 0, delta = 1, modulus = 2 * n;
-    for ( usize k = 0; k < n; ++k ) {
+    // (n-k)^2 and k^2 differ by n^2 modulo 2n.
+    for ( usize k = 0; k <= n / 2; ++k ) {
       __chirp[k] = __root<F>(square, modulus);
-      time[k] = conj(__chirp[k]);
-      if ( k ) time[__m - k] = time[k];
+      if ( k && k != n - k ) __chirp[n - k] = n % 2 ? -__chirp[k] : __chirp[k];
       square = (square + delta) % modulus;
       delta = (delta + 2) % modulus;
     }
+    time[0] = conj(__chirp[0]);
+    for ( usize k = 1; k < n; ++k ) time[__m - k] = time[k] = conj(__chirp[k]);
     __smooth(time.data(), __kernel.data(), __m, 1, false);
   }
 

@@ -52,7 +52,6 @@ individual suite on the current checkout before relying on an old verdict.
 ## Bugs / Limitations you should know
 - **`micron::print` does not special-case wide strings.**
 - **`external/bbench` can only be built against the working tree with `-i .`.**
-- **`io::printk` cannot print a pointer-to-volatile.**
 - **`micron::hashes::z64` and `zz64` are weak. Neither is a default.**
 - **`hopscotch_map::begin()`/`end()` iterate the raw slot array**
 - **`micron::list` / `micron::doublelist` `begin()`/`end()` are not an iteration pair.**

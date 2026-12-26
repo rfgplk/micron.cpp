@@ -138,7 +138,7 @@ public:
       __engines.push_back(__impl::__engine<F>(half ? n / 2 : n));
       if ( half ) {
         __real_twiddles.resize(n / 2 + 1);
-        for ( usize k = 0; k <= n / 2; ++k ) __real_twiddles[k] = __impl::__root<F>(k, n);
+        __impl::root_prefix(__real_twiddles.data(), n / 2 + 1, n);
       }
       if ( n > __line_size ) __line_size = n;
       usize scratch = __engines[i].scratch_size();

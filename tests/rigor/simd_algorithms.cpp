@@ -87,8 +87,8 @@ aligned_bytes()
 {
   i8 lo[16], hi[16], actual[16];
   for ( int i = 0; i < 16; ++i ) {
-    lo[i] = i + 1;
-    hi[i] = i + 17;
+    lo[i] = static_cast<i8>(i + 1);
+    hi[i] = static_cast<i8>(i + 17);
   }
   s::v8 x(__builtin_bit_cast(s::i128, hi)), y(__builtin_bit_cast(s::i128, lo));
   x.alignr<Offset>(y).get(actual);
@@ -97,8 +97,8 @@ aligned_bytes()
 #if defined(__micron_x86_avx2)
   i8 lo2[32], hi2[32], actual2[32];
   for ( int i = 0; i < 32; ++i ) {
-    lo2[i] = i + 1;
-    hi2[i] = i + 33;
+    lo2[i] = static_cast<i8>(i + 1);
+    hi2[i] = static_cast<i8>(i + 33);
   }
   s::w8 a(__builtin_bit_cast(s::i256, hi2)), b(__builtin_bit_cast(s::i256, lo2));
   a.alignr<Offset>(b).get(actual2);

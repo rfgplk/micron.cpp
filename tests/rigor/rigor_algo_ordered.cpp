@@ -24,8 +24,8 @@ ordered_trial(mtest::prng &rng, unsigned trial)
   bool subset = true;
   for ( int i = 0; i < 9; ++i ) {
     const int key = desc ? 4 - i : i - 4;
-    const int x = trial % 13 ? rng.next() % 5 : 0;
-    const int y = trial % 17 ? rng.next() % 5 : 0;
+    const int x = trial % 13 ? static_cast<int>(rng.next() % 5) : 0;
+    const int y = trial % 17 ? static_cast<int>(rng.next() % 5) : 0;
     for ( int k = 0; k < x; ++k ) a[na++] = key;
     for ( int k = 0; k < y; ++k ) b[nb++] = key;
     if ( x < y ) subset = false;
@@ -77,7 +77,7 @@ partition_trial(mtest::prng &rng, int n)
   int a[129], yes[130], no[130];
   int ny = 0, nn = 0, calls = 0, counts[17]{};
   const int limit = static_cast<int>(rng.next() % 19) - 1;
-  for ( int i = 0; i < n; ++i ) a[i] = rng.next() % 17;
+  for ( int i = 0; i < n; ++i ) a[i] = static_cast<int>(rng.next() % 17);
   auto pred = [&](int x) {
     ++calls;
     return x < limit;

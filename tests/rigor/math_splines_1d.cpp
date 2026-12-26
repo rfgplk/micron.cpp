@@ -31,10 +31,65 @@ fabs64(f64 x)
   return x < 0 ? -x : x;
 }
 
+template<typename F>
+static void
+check_integral_batches()
+{
+  F x[17], y[17];
+  for ( usize i = 0; i < 17; ++i ) {
+    x[i] = F(i) / F(8);
+    y[i] = F(i32(i * i % 23) - 11) / F(7);
+  }
+  const auto s = make_cubic<F>({ x, 17 }, { y, 17 }, bc_kind::clamped, F(-2), F(5));
+  require_true(s.seg.size() == 16);
+  constexpr usize size = 2049;
+  F bounds[size], out[size + 2], inplace[size + 2];
+  for ( usize i = 0; i < size; ++i ) bounds[i] = F(i) / F(1024);
+  const auto check = [&](F a, usize count) {
+    out[0] = inplace[0] = F(-17);
+    out[count + 1] = inplace[count + 1] = F(19);
+    for ( usize i = 0; i < count; ++i ) inplace[i + 1] = bounds[i];
+    s.last_hit = 0;
+    splines::integral<F>(s, a, bounds, out + 1, count);
+    s.last_hit = 15;
+    splines::integral<F>(s, a, raw_slice<F>{ inplace + 1, count });
+    for ( usize i = 0; i < count; ++i ) {
+      const auto expected = ieee::to_bits(splines::integral<F>(s, a, bounds[i]));
+      require_true(ieee::to_bits(out[i + 1]) == expected && ieee::to_bits(inplace[i + 1]) == expected);
+    }
+    require_true(out[0] == -17 && inplace[0] == -17 && out[count + 1] == 19 && inplace[count + 1] == 19);
+  };
+  splines::integral<F>(s, F(0), nullptr, nullptr, 0);
+  for ( usize n : { 0u, 1u, 2u, 3u, 63u, 64u, 65u, 128u, 129u, 257u, 513u, 2049u } ) check(F(0), n);
+  check(F(1) / F(7), size);
+  check(F(1), size);
+  check(F(2), 17);
+  check(F(-1), 129);
+  bounds[0] = F(1);
+  bounds[1] = F(1) + (sizeof(F) == 4 ? F(0x1p-23) : F(0x1p-52));
+  bounds[2] = bounds[3] = F(1.875);
+  bounds[4] = F(2);
+  check(F(1), 5);
+  bounds[4] = F(3);
+  check(F(1), 5);
+  bounds[1] = F(0.125);
+  check(F(0.5), 4);
+  const cubic_spline_1d<F> empty;
+  splines::integral<F>(empty, F(0), bounds, out, 5);
+  for ( usize i = 0; i < 5; ++i ) require_true(out[i] == 0);
+}
+
 int
 main()
 {
   print("=== MATH::SPLINES 1-D TESTS ===");
+
+  test_case("batched cubic integrals preserve scalar compensation, endpoints and reversed bounds in both layouts");
+  {
+    check_integral_batches<f32>();
+    check_integral_batches<f64>();
+  }
+  end_test_case();
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   test_case("two clamped knots reproduce a cubic including endpoint derivatives and narrow integrals");

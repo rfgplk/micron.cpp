@@ -65,7 +65,7 @@ ce_sum()
 
 static_assert(ce_sum() == 10, "constexpr_array iteration must work in constant evaluation");
 
-extern "C" int
+int
 main(int, char **, char **)
 {
 

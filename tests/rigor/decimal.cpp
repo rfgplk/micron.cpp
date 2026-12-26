@@ -120,10 +120,10 @@ main()
       const auto result = micron::math::binary64_to_shortest(buffer, sizeof(buffer), input);
       sb::require(result && result.size == N - 1);
       for ( usize i = 0; i < result.size; ++i ) sb::require(buffer[i], expected[i]);
-      for ( auto &byte : buffer ) byte = '!';
+      for ( auto &ch : buffer ) ch = '!';
       const auto refused = micron::math::binary64_to_shortest(buffer, N - 2, input);
       sb::require(refused.error == micron::math::decimal_error::short_output && !refused.size);
-      for ( const auto byte : buffer ) sb::require(byte, '!');
+      for ( const auto ch : buffer ) sb::require(ch, '!');
     };
     spelling_short(.1, "0.1");
     spelling_short(.4795, "0.4795");
@@ -179,17 +179,17 @@ main()
     spelling(1.7976931348623157e308, 17, "1.7976931348623157e308");
     spelling(1.7976931348623157e308, 15, "1.79769313486232e308");
     char output[32]{};
-    for ( char &byte : output ) byte = 'x';
+    for ( char &ch : output ) ch = 'x';
     for ( u32 digits : { u32{ 0 }, u32{ 18 }, ~u32{ 0 } } ) {
       sb::require(micron::math::binary64_to_decimal(output, sizeof(output), 1.25, digits).error,
                   micron::math::decimal_error::invalid_precision);
-      for ( const auto byte : output ) sb::require(byte, 'x');
+      for ( const auto ch : output ) sb::require(ch, 'x');
     }
     sb::require(micron::math::binary64_to_decimal(output, 2, 1.25, 2).error, micron::math::decimal_error::short_output);
     sb::require(micron::math::binary64_to_decimal(nullptr, sizeof(output), 1.25, 2).error, micron::math::decimal_error::short_output);
     sb::require(micron::math::binary64_to_decimal(output, sizeof(output), __builtin_bit_cast(f64, u64{ 0x7ff0000000000000ull }), 17).error,
                 micron::math::decimal_error::nonfinite);
-    for ( const auto byte : output ) sb::require(byte, 'x');
+    for ( const auto ch : output ) sb::require(ch, 'x');
   }
   sb::end_test_case();
 

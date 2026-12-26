@@ -50,31 +50,32 @@ report(const char *what, const mc::string &got, const char *want)
   io::error("FAIL ", what, ": got \"", got, "\" want \"", want, "\"\n");
 }
 
-template<typename Fn>
-static mc::string
-capture(Fn &&fn)
-{
-  i32 fds[2]{};
-  posix::pipe2(fds, 0);
-  fd_t w{ fds[1] };
-  fn(w);
-  posix::close(fds[1]);
+struct capture_sink {
   mc::string out;
-  char buf[8192];
-  for ( ;; ) {
-    max_t r = posix::read(fds[0], buf, sizeof(buf));
-    if ( r <= 0 ) break;
-    for ( max_t i = 0; i < r; ++i ) out.push_back(buf[i]);
+  max_t
+  put(const char *p, usize n)
+  {
+    for ( usize i = 0; i < n; ++i ) out.push_back(p[i]);
+    return static_cast<max_t>(n);
   }
-  posix::close(fds[0]);
-  return out;
+  max_t put(char c) { return put(&c, 1); }
+  max_t flush() { return 0; }
+};
+
+template<typename T>
+static mc::string
+capture(const T &v)
+{
+  capture_sink sink;
+  if ( io::printkn(sink, v) != static_cast<max_t>(sink.out.size()) ) ++fails;
+  return mc::move(sink.out);
 }
 
 template<typename T>
 static void
 shows(const char *what, const T &v, const char *want)
 {
-  auto got = capture([&](fd_t w) { io::echo(w, v); });
+  auto got = capture(v);
   mc::string expect(want);
   expect.push_back('\n');
   if ( !(got == expect) ) report(what, got, want);
@@ -91,6 +92,27 @@ static_assert(micron::__print::printable<mc::hopscotch_set<i32>>, "hopscotch_set
 int
 main(void)
 {
+  {
+    volatile i32 value = 42;
+    capture_sink sink;
+    if ( io::printk(sink, &value) <= 0 ) ++fails;
+    const wchar_t wide[] = L"AZ";
+    if ( io::printk(sink, wide) != 2 * sizeof(wchar_t) ) ++fails;
+    mc::string binary;
+    binary.push_back('a');
+    binary.push_back('\0');
+    binary.push_back('b');
+    if ( io::printk(sink, binary) != 3 ) ++fails;
+  }
+  {
+    struct failing_sink {
+      int calls = 0;
+      max_t put(const char *, usize) { ++calls; return -7; }
+      max_t put(char) { ++calls; return -7; }
+      max_t flush() { return 0; }
+    } sink;
+    if ( io::printkn(sink, mc::pair<i32, i32>{ 1, 2 }) != -7 || sink.calls != 1 ) ++fails;
+  }
 
   {
     mc::vector<i32> v;
@@ -158,7 +180,7 @@ main(void)
 
     mc::b_tree<i32, f32> t;
     t.insert(1, 1.5f);
-    auto got = capture([&](fd_t w) { io::echo(w, t); });
+    auto got = capture(t);
     if ( got.size() < 3 || got[0] != '{' ) report("b_tree", got, "{ 1: ... }");
   }
   {
@@ -229,7 +251,7 @@ main(void)
   }
   {
     mc::spsc_queue<i32, 64> q;
-    auto got = capture([&](fd_t w) { io::echo(w, q); });
+    auto got = capture(q);
     if ( !(got == mc::string("{ ~0 }\n")) ) report("lock-free queue summarises", got, "{ ~0 }");
   }
   {
@@ -277,8 +299,10 @@ main(void)
     mc::vector<u32> v;
     v.push_back(10);
     v.push_back(255);
-    auto got = capture([&](fd_t w) { io::echof(w, "{:x}", v); });
-    if ( !(got == mc::string("{ a, ff }\n")) ) report("echof spec applies per element", got, "{ a, ff }");
+    capture_sink sink;
+    io::format_to(sink, "{:x}\n", v);
+    const auto &got = sink.out;
+    if ( !(got == mc::string("{ a, ff }\n")) ) report("format_to spec applies per element", got, "{ a, ff }");
 
     auto s = mc::format::format("v = {}", v);
     if ( !(s == mc::hstring<schar>("v = { 10, 255 }")) ) report("format() container", mc::string(s.c_str()), "v = { 10, 255 }");
@@ -291,7 +315,7 @@ main(void)
   }
 
   if ( fails == 0 ) {
-    posix::write(1, "ALL PASS\n", 9);
+    mc::println("ALL PASS");
     return 1;
   }
   return 6;

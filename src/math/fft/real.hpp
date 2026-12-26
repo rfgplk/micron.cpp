@@ -59,7 +59,7 @@ public:
       : __n(n), __logical(__logical_size(n, kind)), __length(__embedding_size(n, kind)), __kind(kind), __fft(__length), __phase(n + 1)
   {
     if ( unsigned(kind) > unsigned(r2r_kind::dst_iv) ) exc<except::invalid_argument>("fft: invalid real transform kind");
-    for ( usize k = 0; k <= n; ++k ) __phase[k] = __root<F>(k, 4 * n);
+    root_prefix(__phase.data(), n + 1, 4 * n);
   }
 
   usize

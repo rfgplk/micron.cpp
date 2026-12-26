@@ -78,16 +78,16 @@ __binary64_digits(micron::__impl::__dec::__decimal &decimal, u64 mantissa, i32 e
     carry /= 1000000000;
   }
   const auto multiply = [&](u32 factor) constexpr {
-    u64 carry = 0;
+    u64 factor_carry = 0;
     for ( u32 i = 0; i < used; ++i ) {
-      const u64 product = static_cast<u64>(limbs[i]) * factor + carry;
+      const u64 product = static_cast<u64>(limbs[i]) * factor + factor_carry;
       const u64 quotient = product / 1000000000;
       limbs[i] = static_cast<u32>(product - quotient * 1000000000);
-      carry = quotient;
+      factor_carry = quotient;
     }
-    while ( carry ) {
-      limbs[used++] = static_cast<u32>(carry % 1000000000);
-      carry /= 1000000000;
+    while ( factor_carry ) {
+      limbs[used++] = static_cast<u32>(factor_carry % 1000000000);
+      factor_carry /= 1000000000;
     }
   };
   const i32 scale = exponent < 0 ? -exponent : 0;

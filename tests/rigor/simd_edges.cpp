@@ -53,9 +53,9 @@ quake(u32 *end)
   for ( usize n = 0; n <= 97; ++n ) {
     auto *p = end - n;
     for ( const auto &r : ratios ) {
-      for ( usize i = 0; i < n; ++i ) p[i] = ~0u - i;
+      for ( u32 i = 0; i < n; ++i ) p[i] = ~0u - i;
       if ( !check_quake(p, n, r[0], r[1]) ) return false;
-      for ( usize i = 0; i < n; ++i ) p[i] = 1000 + (i * 37) % 410;
+      for ( u32 i = 0; i < n; ++i ) p[i] = 1000 + (i * 37) % 410;
       if ( !check_quake(p, n, r[0], r[1]) ) return false;
       for ( usize i = 0; i < n; ++i ) p[i] = 0;
       if ( !check_quake(p, n, r[0], r[1]) ) return false;
@@ -81,7 +81,7 @@ ascii()
   alignas(64) T a[352], b[352];
   for ( usize off = 1; off <= 32 / sizeof(T); ++off ) {
     for ( usize n = 0; n <= 288; ++n ) {
-      for ( usize i = 0; i < n; ++i ) {
+      for ( u32 i = 0; i < n; ++i ) {
         const u32 v = i < 256 ? i : (next() | 0x80008000u);
         a[off + i] = b[off + i] = static_cast<T>(v);
       }
