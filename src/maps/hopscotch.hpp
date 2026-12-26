@@ -297,21 +297,41 @@ class hopscotch_map
     return false;
   }
 
+  static constexpr bool __direct_probe = micron::is_same_v<Nd, hopscotch_node<K, V>> && MH < static_cast<usize>(-1) && requires(Nd &node) {
+    { node.key } -> micron::same_as<hash64_t &>;
+  };
+
   __attribute__((always_inline)) Nd *
-  __find_slot(hash64_t hsh)
+  __probe_slot(hash64_t &hsh, usize home)
   {
-    if ( !hsh || !__bmask ) return nullptr;
-    const usize home = __hop_impl::mix(hsh) & __bmask;
-    // Deletion leaves holes, so an empty slot cannot terminate the scan.
+    usize first = 0;
+    if constexpr ( __direct_probe ) {
+      Nd *slots = entries.data() + home;
+      if ( slots->key == hsh ) return slots;
+      // NOTE: Deletion leaves holes so probe the entire window on a miss
+      if ( MH <= __bmask - home ) {
+        __micron_gcc_unroll_8
+        for ( usize i = 1; i <= MH; ++i )
+          if ( slots[i].key == hsh ) return slots + i;
+        return nullptr;
+      }
+      first = 1;
+    }
 #if defined(__micron_compiler_gcc_compat)
     __micron_gcc_unroll_4
 #endif
-        for ( usize i = 0; i < MH + 1; ++i )
-    {
+    for ( usize i = first; i < MH + 1; ++i ) {
       Nd *slot = entries.data() + ((home + i) & __bmask);
       if ( slot->key == hsh ) return slot;
     }
     return nullptr;
+  }
+
+  __attribute__((always_inline)) Nd *
+  __find_slot(hash64_t hsh)
+  {
+    if ( !hsh || !__bmask ) return nullptr;
+    return __probe_slot(hsh, __hop_impl::mix(hsh) & __bmask);
   }
 
   template<typename VV>
@@ -322,9 +342,13 @@ class hopscotch_map
     if ( __bmask == 0 ) exc<except::library_error>("Hopscotch map not initialized");
 
     usize home = static_cast<usize>(__hop_impl::mix(hsh) & __bmask);
-    for ( usize i = 0; i <= MH; ++i ) {
-      usize probe = (home + i) & __bmask;
-      if ( entries[probe].key == hsh ) return micron::addressof(entries[probe].value);
+    if constexpr ( __direct_probe ) {
+      if ( Nd *slot = __probe_slot(hsh, home) ) return micron::addressof(slot->value);
+    } else {
+      for ( usize i = 0; i <= MH; ++i ) {
+        usize probe = (home + i) & __bmask;
+        if ( entries[probe].key == hsh ) return micron::addressof(entries[probe].value);
+      }
     }
 
     // Displacement as well as growth can invalidate a borrowed value.
