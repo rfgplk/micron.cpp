@@ -43,6 +43,10 @@ build(const recipes::gnu::config_t &conf)
   };
   if constexpr ( Wait == mc::exec_continue ) return status;
   auto end = mc::now();
+  if ( int rc = recipes::gnu::verdict_of(status); rc != 0 ) {
+    mc::set_color(mc::color::red);
+    mc::console("[ FAILED ", conf.target, " exit: ", rc, " ]");
+  }
   mc::set_color(mc::color::yellow);
   if ( end - start > 1000 )
     mc::console("Compilation took: ", (end - start) / 1000, " seconds");
@@ -85,11 +89,15 @@ build_debug(recipes::gnu::config_t &conf)
     status = recipes::gnu::execute_batch<mc::exec_wait>(conf, command);
   };
   auto end = mc::now();
+  if ( int rc = recipes::gnu::verdict_of(status); rc != 0 ) {
+    mc::set_color(mc::color::red);
+    mc::console("[ FAILED ", conf.target, " exit: ", rc, " ]");
+  }
   mc::set_color(mc::color::yellow);
   if ( end - start > 1000 )
     mc::console("Compilation took: ", (end - start) / 1000, " seconds");
   else
     mc::console("Compilation took: ", (end - start), " milliseconds");
   mc::set_color(mc::color::reset);
-  return mc::wexitstatus(status);
+  return recipes::gnu::verdict_of(status);
 }

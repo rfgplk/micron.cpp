@@ -51,14 +51,20 @@ run_parallel(usize count, u32 jobs, F &&spawn_at)
   while ( running > 0 ) {
     int wstat = 0;
     auto pid = mc::wait(&wstat);
-    if ( pid <= 0 ) break;      // ECHILD: nothing left to reap
+    if ( pid <= 0 ) {
+      // a missing wait status must fail even when grading snowball tests
+      stats.resize(count);
+      for ( auto &s : stats )
+        if ( s.pid >= 0 ) s.status = mc::w_exitcode(127, 0);
+      break;
+    }
     for ( auto &s : stats )
       if ( s.pid == pid ) {
         s.status = wstat;
         s.pid = -pid;      // mark reaped so a recycled pid can't double-match
+        --running;
         break;
       }
-    --running;
     fill();
   }
   return stats;
@@ -89,7 +95,7 @@ build_parallel(auto &cfs)
   auto end = mc::now();
   int failed = 0;
   for ( usize i = 0; i < cfs.size(); i++ ) {
-    if ( int r = mc::wexitstatus(stats[i].status); r != 0 ) {
+    if ( int r = recipes::gnu::verdict_of(stats[i].status); r != 0 ) {
       ++failed;
       mc::set_color(mc::color::red);
       mc::console("[ FAILED ", cfs[i].target, " exit: ", r, " ]");
@@ -141,9 +147,9 @@ cicd_test_parallel(const auto &cfs)
   int failed = 0;
   mc::vector<usize> runnable;
   for ( usize i = 0; i < cfs.size(); i++ ) {
-    if ( mc::wexitstatus(built[i].status) != 0 ) {
+    if ( int r = verdict_of(built[i]); r != 0 ) {
       mc::set_color(mc::color::red);
-      mc::console("[ ", cfs[i].target, " failed to compile ]");
+      mc::console("[ ", cfs[i].target, " failed to compile, exit: ", r, " ]");
       mc::set_color(mc::color::reset);
       ++failed;
     } else
@@ -173,5 +179,5 @@ cicd_test_parallel(const auto &cfs)
     mc::console(failed, " of ", cfs.size(), " test(s) FAILED");
     mc::set_color(mc::color::reset);
   }
-  return failed;
+  return failed > 255 ? 255 : failed;
 }

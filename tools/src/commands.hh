@@ -169,7 +169,7 @@ parse_main(int argc, char **argv)
     auto confs = parse_argv_build(argc - 2, argv + 2);
     int rc = 0;
     for ( auto &conf : confs )
-      if ( int r = mc::wexitstatus(build<mc::exec_wait>(conf)); r != 0 ) rc = r;
+      if ( int r = recipes::gnu::verdict_of(build<mc::exec_wait>(conf)); r != 0 ) rc = r;
     return rc;
   }
   case __modes::batch: {
@@ -246,10 +246,10 @@ parse_main(int argc, char **argv)
     stats.reserve(confs.size());
     for ( auto &conf : confs ) stats.push_back(build<mc::exec_continue>(conf));
     // reap before exiting: don't orphan compilers, and surface their failures
-    for ( auto &s : stats ) mc::waitpid(s);
+    for ( auto &s : stats ) recipes::gnu::collect(s);
     int failed = 0;
     for ( usize i = 0; i < confs.size(); i++ )
-      if ( int r = mc::wexitstatus(stats[i].status); r != 0 ) {
+      if ( int r = recipes::gnu::verdict_of(stats[i].status); r != 0 ) {
         ++failed;
         mc::console("[ ", confs[i].target, " failed, exit: ", r, " ]");
       }
@@ -262,10 +262,10 @@ parse_main(int argc, char **argv)
     mc::vector<mc::status_t> stats;
     stats.reserve(confs.size());
     for ( auto &conf : confs ) stats.push_back(build<mc::exec_continue>(conf));
-    for ( auto &s : stats ) mc::waitpid(s);
+    for ( auto &s : stats ) recipes::gnu::collect(s);
     int failed = 0;
     for ( usize i = 0; i < confs.size(); i++ )
-      if ( int r = mc::wexitstatus(stats[i].status); r != 0 ) {
+      if ( int r = recipes::gnu::verdict_of(stats[i].status); r != 0 ) {
         ++failed;
         mc::console("[ ", confs[i].target, " failed, exit: ", r, " ]");
       }

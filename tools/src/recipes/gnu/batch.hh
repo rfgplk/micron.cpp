@@ -20,6 +20,7 @@
 #include "flags.hh"
 
 #include "config.hh"
+#include "status.hh"
 
 namespace recipes
 {
@@ -780,12 +781,11 @@ execute_batch(const config_t &conf, string_type &command)
   mc::status_t status{};
   status.pid = mc::fork();
   if ( status.pid == 0 ) {
-    auto checked_exit = [](const mc::status_t &s) { return mc::wifsignaled(s.status) ? 128 + mc::wtermsig(s.status) : mc::wexitstatus(s); };
-    const int first = checked_exit(mc::execute<mc::exec_wait>(conf.compiler_path, prerequisite));
+    const int first = verdict_of(mc::execute<mc::exec_wait>(conf.compiler_path, prerequisite));
     if ( first ) mc::proc_exit(first);
-    mc::proc_exit(checked_exit(mc::execute<mc::exec_wait>(conf.compiler_path, command)));
+    mc::proc_exit(verdict_of(mc::execute<mc::exec_wait>(conf.compiler_path, command)));
   }
-  if constexpr ( Wait ) mc::waitpid(status);
+  if constexpr ( Wait ) collect(status);
   return status;
 }
 

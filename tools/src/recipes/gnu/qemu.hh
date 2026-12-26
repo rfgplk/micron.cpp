@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.hh"
+#include "status.hh"
 
 #include "chrono.hpp"
 #include "io/io.hpp"
@@ -226,13 +227,6 @@ run_target_timed(const config_t &conf)
 
   st.status = mc::w_exitcode(__snowball_timeout, 0);
   return st;
-}
-
-inline int
-verdict_of(int wait_status)
-{
-  if ( mc::wifsignaled(wait_status) ) return 128 + mc::wtermsig(wait_status);
-  return mc::wexitstatus(wait_status);
 }
 
 inline const char *

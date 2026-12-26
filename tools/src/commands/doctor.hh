@@ -16,7 +16,7 @@ int
 doctor(recipes::gnu::config_t &conf)
 {
   recipe_doctor(conf);
-  return mc::wexitstatus(build(conf));
+  return recipes::gnu::verdict_of(build(conf));
 }
 
 template <bool Wait = mc::exec_wait>

@@ -52,9 +52,9 @@ cicd_test(const auto &cfs)
 
     {
       auto command = recipes::gnu::batch(conf);
-      if ( int r = mc::wexitstatus(recipes::gnu::execute_batch<mc::exec_wait>(conf, command)); r != 0 ) {
+      if ( int r = recipes::gnu::verdict_of(recipes::gnu::execute_batch<mc::exec_wait>(conf, command)); r != 0 ) {
         mc::set_color(mc::color::red);
-        mc::console("[ ", conf.target, " failed to compile ]");
+        mc::console("[ ", conf.target, " failed to compile, exit: ", r, " ]");
         mc::set_color(mc::color::reset);
         ++failed;
         continue;
@@ -84,5 +84,5 @@ cicd_test(const auto &cfs)
     mc::console(failed, " of ", cfs.size(), " test(s) FAILED");
     mc::set_color(mc::color::reset);
   }
-  return failed;
+  return failed > 255 ? 255 : failed;
 }
