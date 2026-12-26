@@ -53,7 +53,10 @@ main()
       __builtin_memcpy(words, shader, sizeof(shader));
       if ( p.prepare(j, words, sizeof(shader) / 4, { 1, u32(-1), { 4096 } }) ) return 2;
       p.reset();
+      if ( p.prepare_with_readback(j, words, sizeof(shader) / 4, grid, 2) ) return 2;
       if ( p.run() || !p.prepare(j, words, sizeof(shader) / 4, grid) || !check(p, "vulkan", a.name) ) return 2;
+      p.reset();
+      if ( !p.prepare_with_readback(j, words, sizeof(shader) / 4, grid, 1) || !check(p, "vulkan cached", a.name) ) return 2;
     } else if ( !j )
       return 2;
     if ( opencl::compute_device(j, a) ) {
