@@ -118,10 +118,27 @@ run(void (*e)(fb::fiber *))
   fb::destroy_fiber(f);
 }
 
+static void
+entry_alignment(fb::fiber *)
+{
+  // Exercise both the initial frame and a nested frame following an odd-sized payload.
+  void *a = fb::__frame_alloc(97);
+  void *b = fb::__frame_alloc(65);
+  sb::check(a && reinterpret_cast<usize>(a) % 64 == 0);
+  sb::check(b && reinterpret_cast<usize>(b) % 64 == 0);
+  fb::__frame_free(b, 65);
+  fb::__frame_free(a, 97);
+}
+
 int
 main()
 {
   sb::check_callback([]() { ++FAILS; });
+
+  sb::test_case("heap and fiber frames preserve 64-byte alignment");
+  entry_alignment(nullptr);
+  run(entry_alignment);
+  sb::end_test_case();
 
   sb::test_case("frame arena: out-of-order free does not rewind over a live frame");
   run(entry_ooo);
