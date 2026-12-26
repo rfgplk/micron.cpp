@@ -78,6 +78,16 @@ progress watchdog and allows 1,200 seconds overall on oversubscribed hosts. Canc
 
 ## FreeBSD checks
 
+Run the regression batch on a FreeBSD guest. It includes the default, BSD and process
+batches, then exercises both libc++ include orders, the base-system ELF corpus,
+memory mappings, threads and asynchronous I/O. Run the independent Clang header
+comparison on the same guest or point it at a matching sysroot on a cross host.
+
+```sh
+bin/duck batch duckfiles/bsd_audit.duck
+python3 scripts/check_freebsd_abi.py
+```
+
 Compare the syscall constants to the guest headers and build the freestanding ABI smoke test.
 The cross compiler needs Clang with the selected backend and LLD. Transfer the resulting
 `bin/aarch64.freebsd` to FreeBSD on AArch64 for execution. A passing test exits with 1.

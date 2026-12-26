@@ -1,0 +1,40 @@
+# FreeBSD ABI regression run from the checkout root.
+batch duckfiles/test.duck
+batch duckfiles/bsd.duck
+batch duckfiles/process.duck
+
+# Hosted libc, libc++ and base-system ELF fixtures.
+test tests/rigor/libc_interop.cpp --std c++23 --clang -O2 --no-lto -f -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/libc_interop.cpp --std c++23 --clang -O2 --no-lto -f --def MICRON_INTEROP_STD_FIRST -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/abcmalloc_c_aligned.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/memory_boundaries.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/elf_corpus.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 900 -o bin/bsd
+test tests/rigor/elf_basic.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/elf_high_level.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/elf_read32.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/elf_malformed.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/dl_secure.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/thread_adapters.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/thread_group.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+
+# Freestanding TLS, thread lifetime, file I/O and synchronization.
+test tests/rigor/dynamic_tls_lifetime.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/dynamic_tls_keys.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/thread_stack_launch.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/thread_stack_lifetime.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/thread_stack_sizes.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/tls_bounds.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/io_regress.cpp --std c++23 --clang -O2 --no-lto -ke -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/chrono_tz.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/sync_latch.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/sync_semaphore.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/sync_barrier.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/exit_tls_late.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/tls_dtor_flash.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/coro/t_aio_regress.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/coro/t_aio_nonblock.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/coro/t_aio_fsys.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/coro/t_aio_splice.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/coro/t_aio_reactor.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/coro/t_aio_file.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/coro/t_aio_stress.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd

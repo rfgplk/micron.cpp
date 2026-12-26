@@ -43,6 +43,19 @@ headers. Compare against both target copies when updating the ABI.
 python3 scripts/check_syscall_tables.py /usr/include/sys/syscall.h
 ```
 
+The [ABI checker](../scripts/check_freebsd_abi.py) compares independent C and
+freestanding C++ translation units. It reads constants from Clang's target IR,
+so neither a guest executable nor a link step is needed. It checks the widths,
+signedness and alignment of native types, selected field offsets and sizes,
+matching macro values, ioctl encodings and wait-status decoding. The C probe
+needs the full FreeBSD include tree. On a FreeBSD host omit the target and
+sysroot options to check the native headers.
+
+```sh
+python3 scripts/check_freebsd_abi.py --target amd64 --sysroot "$AMD64_SYSROOT"
+python3 scripts/check_freebsd_abi.py --target aarch64 --sysroot "$AARCH64_SYSROOT"
+```
+
 ## Interfaces
 
 | Area | FreeBSD implementation |
@@ -57,7 +70,29 @@ python3 scripts/check_syscall_tables.py /usr/include/sys/syscall.h
 | Security | `<micron/sec.hpp>` exposes Capsicum capability mode and descriptor rights. Applications choose their own rights and pre-open resources. |
 | ELF | [Host and module loading](DYNAMIC_HOST.md) includes non-PIE load bias, the VM map and auxiliary library filters. |
 
+## Signal waits and clocks
+
+When a wait includes `SIGCONT` with the default disposition, micron installs a
+temporary process-wide handler so that FreeBSD queues the signal for the waiting
+thread. Waiters share the handler. The last waiter restores the original action
+if the temporary handler is still installed. Coordinate concurrent calls to
+`sigaction` for this signal with the waits.
+
+`clock_t` counts 128 ticks per second. The `monotonic_raw` compatibility name
+uses FreeBSD's `CLOCK_MONOTONIC_PRECISE`. It offers no guarantee of an
+unadjusted hardware frequency.
+
 ## File I/O
+
+Use the path or descriptor overload of `is_virtual_file` when possible. Those
+overloads query the filesystem directly. A `stat_t` alone requires a mount
+lookup, which can fail in a restricted environment. The helper treats regular
+files on procfs and other pseudo-filesystems as virtual.
+
+Anonymous memory files support growth on write and optional seals. For
+`MFD_HUGETLB`, micron selects the FreeBSD shared-memory page index from
+`hw.pagesizes`. The `allocator_huge` mapping uses `MAP_ALIGNED` for virtual
+address alignment. The VM controls physical superpage promotion.
 
 The `io::flash` queue stores stable FreeBSD AIO control blocks until
 `aio_return` reaps them. Keep buffers and descriptors alive through completion.
