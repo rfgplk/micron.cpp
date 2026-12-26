@@ -4,14 +4,13 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#define MICRON_CORO_URING
 #define MICRON_CORO_STATS
 
 #include "../../src/tasks/tasks.hpp"
 
 #include "../snowball/snowball.hpp"
 
-// per-worker ring reactor mechanics: lifecycle, parking, cross-worker
+// scheduler kqueue mechanics: lifecycle, parking, cross-worker
 // completion, off-engine fallback, stats seam
 
 namespace coro = micron::coro;
@@ -66,10 +65,10 @@ struct tid_pair {
 static micron::task<i32>
 read_u32_tids(i32 rfd, u32 expect, tid_pair *out)
 {
-  out->before = micron::syscall(SYS_gettid);
+  out->before = micron::__thread_id();
   u32 v = 0;
   i32 r = co_await coro::io::read(rfd, &v, sizeof(v));
-  out->after = micron::syscall(SYS_gettid);
+  out->after = micron::__thread_id();
   if ( r != static_cast<i32>(sizeof(v)) ) co_return -1;
   co_return v == expect ? 0 : -2;
 }
@@ -86,13 +85,6 @@ main()
 {
   sb::check_callback([]() { ++FAILS; });
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      sb::print("io_uring unavailable (rc=", rc, "); reactor tests SKIPPED");
-      return 1;
-    }
-  }
 
   sb::test_case("start/stop x20 cycles: no fd leak, pending drains");
   {
@@ -143,30 +135,13 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("stats seam: submits track ops, no inline completions in R1");
+  sb::test_case("parked worker wakes on descriptor readiness");
   {
     coro::start_coroutine_runtime(1);
-    coro::__io_stats_reset();
-    sb::check(coro::sync_wait(nop_burst(100)) == 0);
-    coro::io_stats_t st = coro::io_stats();
-    sb::print("stats: submits=", st.submits, " enters=", st.enters, " parks=", st.parks, " sqe_full=", st.sqe_full_flushes);
-    sb::check(st.submits >= 100);
-    sb::check(st.enters >= 100);
-    sb::check(coro::io_pending() == 0);
-    coro::stop_coroutine_runtime();
-  }
-  sb::end_test_case();
-
-  sb::test_case("parked worker wakes on its own ring's cqe");
-  {
-    coro::start_coroutine_runtime(1);
-    coro::__io_stats_reset();
     int pfd[2];
     sb::require(micron::syscall(SYS_pipe2, pfd, 0) == 0);
     micron::futex_future<i32> fut = coro::schedule(read_u32(pfd[0], 77u));
-    msleep(50);      // worker must have submitted the read and parked in its ring
-    coro::io_stats_t st = coro::io_stats();
-    sb::check(st.parks >= 1);
+    msleep(50);      // allow the read to park on the scheduler queue
     u32 v = 77;
     sb::require(micron::syscall(SYS_write, pfd[1], &v, sizeof(v)) == static_cast<long>(sizeof(v)));
     sb::check(fut.get() == 0);
@@ -205,13 +180,13 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("off-engine co_await routes through the fallback ring");
+  sb::test_case("off-engine co_await resumes outside a worker");
   {
     coro::start_coroutine_runtime(2);
     micron::atomic_token<u32> flag{ 0 };
     {
       micron::task<void> t = offengine_probe(&flag);
-      t.handle().resume();      // main thread: current_worker()==nullptr -> fallback ring
+      t.handle().resume();      // main thread: current_worker()==nullptr
       u32 spins = 0;
       while ( flag.get(micron::memory_order_acquire) == 0 && spins < 4000 ) {
         msleep(1);
@@ -224,18 +199,15 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("sleep_for rides the submitter's ring");
+  sb::test_case("sleep_for uses the scheduler timer");
   {
     coro::start_coroutine_runtime(1);
-    coro::__io_stats_reset();
     micron::timespec_t t0{}, t1{};
     micron::clock_gettime(micron::clock_monotonic, t0);
     coro::sync_wait([]() -> micron::task<void> { co_await coro::sleep_for_ms(30); }());
     micron::clock_gettime(micron::clock_monotonic, t1);
     const i64 dt_ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
     sb::check(dt_ms >= 25 && dt_ms < 1000);
-    coro::io_stats_t st = coro::io_stats();
-    sb::check(st.submits >= 1);      // the timeout sqe went through a ring
     coro::stop_coroutine_runtime();
   }
   sb::end_test_case();

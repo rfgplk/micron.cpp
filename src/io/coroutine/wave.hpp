@@ -44,7 +44,7 @@ class wave
   byte *__slab = nullptr;
   i32 __dirfd = -1;
   u32 __n = 0;             // items pushed
-  u32 __staged = 0;        // items that reached the ring
+  u32 __staged = 0;        // completed items in the current group
   u32 __seen = 0;          // items completed since construction
   u32 __missed = 0;        // which overflowed the slab
   bool __inert = false;

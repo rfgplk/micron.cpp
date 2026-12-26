@@ -8,8 +8,6 @@
 // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 // micron::io::coro
 // coroutine-native io porcelain
-//
-// opt-in: compile with -DMICRON_CORO_URING
 
 #include "__acore.hpp"
 

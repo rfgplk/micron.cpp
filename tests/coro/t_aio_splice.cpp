@@ -85,9 +85,7 @@ splice_into_full_sink(i32 src_r, i32 dst_r, i32 dst_w)
   co_return static_cast<i32>(moved);
 }
 
-// __retry_after must SURRENDER on a blocking fd rather than reschedule forever. Calling it directly
-// is the only way to pin that: the ring rarely produces -EAGAIN for a blocking fd on a modern
-// kernel, which is exactly why the unbounded branch went unnoticed.
+// A blocking descriptor can still return EAGAIN. Limit retries after repeated wakeups.
 static micron::task<i32>
 retry_after_is_bounded(i32 blocking_fd)
 {
@@ -133,16 +131,16 @@ main()
   sb::check_callback([]() { ++FAILS; });
   sb::print("=== CORO SPLICE RETRY ===");
 
-  bool have_ring = false;
-  coro::start_coroutine_runtime(2);
-  have_ring = coro::sync_wait([]() -> micron::task<bool> { co_return cio::available(); }());
-  coro::stop_coroutine_runtime();
-
   sb::test_case("__retry_after gives up on a blocking fd instead of rescheduling forever");
   {
     i32 r = -1, w = -1;
     sb::require(mkpipe(r, w, 0));      // blocking
     coro::start_coroutine_runtime(2);
+    i32 mode = cio::__impl::__nb_unknown;
+    u32 retries = 0, turn = 0;
+    constexpr i32 failed = -micron::error::no_buffer_space;
+    sb::check(coro::sync_wait(cio::__impl::__retry_after(failed, w, posix::poll_out, mode, retries)) == failed);
+    sb::check(coro::sync_wait(cio::__impl::__retry_after2(failed, r, w, retries, turn)) == failed);
     const i32 round = coro::sync_wait(retry_after_is_bounded(w));
     coro::stop_coroutine_runtime();
     sb::check(round >= 0);
@@ -171,13 +169,6 @@ main()
     micron::syscall(SYS_close, bw);
   }
   sb::end_test_case();
-
-  if ( !have_ring ) {
-    sb::print("coroutine I/O unavailable - skipping the end-to-end splice case");
-    sb::require(FAILS == 0);
-    sb::print("=== CORO SPLICE RETRY PARTIALLY SKIPPED ===");
-    return 1;
-  }
 
   sb::test_case("splice waits on the SINK, not the source, when the sink is what is full");
   {

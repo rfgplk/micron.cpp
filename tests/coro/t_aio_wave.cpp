@@ -4,8 +4,6 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#define MICRON_CORO_URING
-
 #include "../../src/coroio.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -123,9 +121,7 @@ wave_matches_oracle(i32 dirfd, const micron::vector<wfile> &sp)
     ++verified;
   }
 
-  if constexpr ( cio::wave_items * cio::wave_sqes + micron::coro::__io_sq_reserve <= MICRON_CORO_URING_ENTRIES ) {
-    if ( static_cast<usize>(verified) != w.size() ) co_return -3001;
-  }
+  if ( static_cast<usize>(verified) != w.size() ) co_return -3001;
   co_return verified;
 }
 
@@ -186,7 +182,7 @@ static micron::task<i32>
 wave_recycles_slots(i32 dirfd, const micron::vector<wfile> &sp)
 {
   cio::wave w;
-  const u32 passes = (micron::coro::__io_file_slots / cio::wave_items) * 3u + 5u;
+  const u32 passes = 32;
   i32 ok = 0;
   for ( u32 p = 0; p < passes; ++p ) {
     w.begin(dirfd);
@@ -244,17 +240,31 @@ main()
   const i32 dirfd = open_dir();
   sb::require(dirfd >= 0);
 
-  bool have_wave = false;
-  coro::start_coroutine_runtime(2);
-  have_wave = coro::sync_wait([]() -> micron::task<bool> { co_return cio::wave::available(); }());
-  coro::stop_coroutine_runtime();
+  sb::test_case("push() rejects what it cannot hold instead of terminating");
+  {
+    cio::wave w;
+    w.begin(-100);
 
-  if ( !have_wave ) {
-    sb::print("no sparse fixed-file table (needs >= 5.19) - wave unavailable, skipping");
-    micron::syscall(SYS_close, dirfd);
-    sb::print("=== CORO IO WAVE SKIPPED ===");
-    return 1;
+    char big[cio::wave_name_cap + 64];
+    for ( usize i = 0; i < sizeof(big) - 1; ++i ) big[i] = 'x';
+    big[sizeof(big) - 1] = 0;
+    sb::check(!w.push(big));      // pre-fix: exc -> terminate/abort, not a return
+
+    char exact[cio::wave_name_cap + 1];      // strlen == cap: still one too many for the nul
+    for ( usize i = 0; i < cio::wave_name_cap; ++i ) exact[i] = 'y';
+    exact[cio::wave_name_cap] = 0;
+    sb::check(!w.push(exact));
+
+    char fits[cio::wave_name_cap];      // strlen == cap - 1: the largest that does fit
+    for ( usize i = 0; i < cio::wave_name_cap - 1; ++i ) fits[i] = 'z';
+    fits[cio::wave_name_cap - 1] = 0;
+    sb::check(w.push(fits));
+
+    sb::check(!w.push(nullptr));
+    sb::check(!w.push(""));
+    sb::check(w.size() == 1);
   }
+  sb::end_test_case();
 
   sb::test_case("a wave of small files matches the per-file oracle byte for byte");
   {
@@ -294,14 +304,12 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("direct-descriptor slots recycle across a wrapping table");
+  sb::test_case("descriptors close after each table");
   {
     coro::start_coroutine_runtime(2);
     const i32 rc = coro::sync_wait(wave_recycles_slots(dirfd, sp));
     coro::stop_coroutine_runtime();
     sb::check(rc > 0);
-    sb::print("slot recycling: ", rc, " successful opens over ", (micron::coro::__io_file_slots / cio::wave_items) * 3u + 5u,
-              " batches (table is ", micron::coro::__io_file_slots, " slots)");
   }
   sb::end_test_case();
 

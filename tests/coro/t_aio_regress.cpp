@@ -6,8 +6,6 @@
 
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
-#define MICRON_CORO_URING
-
 // BOTH layers in one TU on purpose: the sync io::with_file overload has to be
 // declared for the with_file ADL case below to mean anything, and mixing the
 // two is what a real program does anyway
@@ -72,7 +70,7 @@ await_nop()
   co_return r;
 }
 
-// N ring ops in flight from ONE frame chain; the deadlock case needs more
+// N I/O operations in flight from ONE frame chain; the deadlock case needs more
 // simultaneous completions than the 256-slot inbox can hold
 static micron::task<i32>
 nop_fanout(usize n)
@@ -92,17 +90,6 @@ pipe_writer(i32 wfd, const byte *buf)
 {
   max_t n = co_await cio::__impl::__write_full(wfd, buf, PIPE_PAYLOAD, static_cast<u64>(-1));
   co_return n;
-}
-
-static micron::task<i32>
-fixed_write_timed(i32 fd, i32 slot, bool timed)
-{
-  byte *p = coro::fixed_ptr(slot);
-  if ( p == nullptr ) co_return -1;
-  for ( u32 i = 0; i < 4096; ++i ) p[i] = static_cast<byte>(i & 0xff);
-  i32 r = timed ? co_await (coro::io::write_fixed(fd, p, 4096, 0, static_cast<u16>(slot)) | coro::io::after(2'000'000'000ull))
-                : co_await coro::io::write_fixed(fd, p, 4096, 0, static_cast<u16>(slot));
-  co_return r;
 }
 
 // a local at the ABI's strictest alignment that must SURVIVE a suspension, so
@@ -167,33 +154,11 @@ burst_fan()
   co_return ok;
 }
 
-// off-engine await: current_worker() is null on this thread, so the op routes
-// through the SHARED fallback ring rather than a worker ring
-static micron::task<void>
-offengine_fixed(i32 fd, i32 slot, micron::atomic_token<i32> *out)
-{
-  byte *p = coro::fixed_ptr(slot);
-  if ( p == nullptr ) {
-    out->store(-777, micron::memory_order_release);
-    co_return;
-  }
-  for ( u32 i = 0; i < 4096; ++i ) p[i] = static_cast<byte>(i & 0xff);
-  i32 r = co_await coro::io::write_fixed(fd, p, 4096, 0, static_cast<u16>(slot));
-  out->store(r, micron::memory_order_release);
-}
-
 int
 main()
 {
   sb::check_callback([]() { ++FAILS; });
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      sb::print("io_uring unavailable (rc=", rc, "); coro-io regression tests SKIPPED");
-      return 1;
-    }
-  }
   (void)mp::mkdir(DIR, 0755);
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -390,17 +355,8 @@ main()
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // transfer loops
 
-  sb::test_case("write_file is whole-file under ring pressure");
+  sb::test_case("write_file is whole-file with concurrent writers");
   {
-    // guards the EAGAIN half of the transfer loops: the reactor synthesizes -11
-    // when the SQ is still full after a flush, and __write_full used to treat
-    // that as terminal and return the PARTIAL count as a non-negative success.
-    //
-    // HONEST CAVEAT: this asserts the invariant (never a short count reported as
-    // success) but is NOT a proven repro - __io_submit_own's enter(0) flush
-    // reliably frees an SQ slot, so the synthetic -11 could not be provoked here
-    // even on a 4-entry ring. the fix also covers a real O_NONBLOCK fd, where
-    // the lazy probe is what keeps the retry from becoming an infinite spin.
     coro::start_coroutine_runtime(1);
     const usize N = 3u << 20;
     micron::string big(N, 'q');
@@ -425,131 +381,9 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("read of a size-0-reporting file is complete (growth-loop clamp)");
-  {
-    // __read_remainder doubles its buffer with an UNCLAMPED (u32)(cap - got);
-    // past 4 GiB that wraps to a 0-length read, which reads as a clean EOF on a
-    // truncated buffer. the >4 GiB case is not testable here, but the clamped
-    // growth path itself is - /proc nodes report st_size == 0.
-    coro::start_coroutine_runtime(2);
-    auto r = coro::sync_wait(cio::read_file<micron::string>(micron::io::path_t("/proc/self/maps")));
-    sb::require(r.is_first());
-    micron::string got = micron::move(r);
-    sb::check(got.size() > 0);
-    auto oracle = mio::read_file<micron::string>(micron::io::path_t("/proc/self/maps"));
-    sb::require(oracle.is_first());
-    sb::check(got.size() >= micron::string(micron::move(oracle)).size() / 2);      // same order; maps drifts between reads
-    coro::stop_coroutine_runtime();
-  }
-  sb::end_test_case();
-
-  // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-  // reactor + scheduler
-
-  // NOTE for the two fixed-buffer cases below: the slab is 8 x 256K = 2 MB and
-  // gets pinned into EVERY ring that runs a fixed op, while the kernel's
-  // RLIMIT_MEMLOCK uncharge lags ring close. on a default 8 MB limit that caps
-  // how many start/stop cycles can register before the kernel starts refusing
-  // (-95, the documented "memlock or old kernel" path). so neither case asserts
-  // a bare 4096 - they assert the PROPERTY that broke, which holds either way.
-
-  sb::test_case("fixed-buffer op composed with io::after() (was: -EFAULT)");
-  {
-    // operator| rebuilt the timed awaitable from the sqe ALONE, dropping the
-    // __fixed flag, so the lazy per-ring slab registration never ran and the
-    // kernel saw a buf_index against a ring with no registered buffers.
-    // the invariant: a timed fixed op behaves EXACTLY like an untimed one.
-    // before the fix plain==4096 while timed==-14; a memlock refusal makes both
-    // -95 and the equality still holds.
-    coro::start_coroutine_runtime(2);
-    micron::io::path_t p = mkpath("fixed_timed.bin");
-    i32 fd = static_cast<i32>(micron::syscall(SYS_openat, -100, p.c_str(), 0102 /*O_RDWR|O_CREAT*/ | 01000 /*O_TRUNC*/, 0644));
-    sb::require(fd >= 0);
-    i32 slot = coro::acquire_fixed();
-    sb::require(slot >= 0);
-    // TIMED FIRST, on a ring that has never seen a plain fixed op: that ordering
-    // is what made the missing registration observable
-    const i32 timed0 = coro::sync_wait(fixed_write_timed(fd, slot, true));
-    const i32 plain0 = coro::sync_wait(fixed_write_timed(fd, slot, false));
-    const i32 timed1 = coro::sync_wait(fixed_write_timed(fd, slot, true));
-    sb::check(timed0 == plain0);      // THE regression: these used to disagree
-    sb::check(timed1 == plain0);
-    sb::check(timed0 != -14);      // never EFAULT, which is what the dropped flag produced
-    if ( plain0 == 4096 ) {
-      micron::syscall(SYS_close, fd);
-      sb::check(file_bytes(p) == 4096);
-    } else {
-      sb::print("  (fixed buffers refused: ", plain0, " - RLIMIT_MEMLOCK; equality still asserted)");
-      micron::syscall(SYS_close, fd);
-    }
-    coro::release_fixed(slot);
-    coro::stop_coroutine_runtime();
-  }
-  sb::end_test_case();
-
-  sb::test_case("per-ring registration state is cleared at shutdown (stale __bufs_reg)");
-  {
-    // __io_fb_shutdown never reset __bufs_reg, so the NEXT fallback ring
-    // short-circuited registration on the stale flag and every fixed op through
-    // it -EFAULTed for the rest of the process. white-box, because it is the
-    // flag itself that leaked - and because the behavioural probe is bounded by
-    // RLIMIT_MEMLOCK long before it is bounded by correctness.
-    coro::start_coroutine_runtime(2);
-    micron::io::path_t p = mkpath("fixed_restart.bin");
-    i32 fd = static_cast<i32>(micron::syscall(SYS_openat, -100, p.c_str(), 0102 | 01000, 0644));
-    sb::require(fd >= 0);
-    i32 slot = coro::acquire_fixed();
-    sb::require(slot >= 0);
-    // resume the frame on THIS thread: current_worker() is null here, so the op
-    // lands on the fallback ring and dirties the flag that used to leak
-    micron::atomic_token<i32> res{ 12345 };
-    {
-      micron::task<void> t = offengine_fixed(fd, slot, &res);
-      t.handle().resume();
-      for ( u32 spins = 0; res.get(micron::memory_order_acquire) == 12345 && spins < 4000; ++spins ) msleep(1);
-    }
-    const i32 first = res.get(micron::memory_order_acquire);
-    sb::check(first == 4096 || first == -95);
-    coro::release_fixed(slot);
-    micron::syscall(SYS_close, fd);
-    coro::stop_coroutine_runtime();
-    // EVERY ring must come out of shutdown unregistered; a survivor makes the
-    // next ring skip registration and fail every fixed op it is handed
-    sb::check(micron::coro::__io_fb.__bufs_reg.get(micron::memory_order_acquire) == 0u);
-    for ( u32 i = 0; i < 32u; ++i ) sb::check(micron::coro::__io_rings[i].__bufs_reg.get(micron::memory_order_acquire) == 0u);
-    // and the ring itself is marked dead, so no reaper can touch the mmap
-    sb::check(micron::coro::__io_fb.__live.get(micron::memory_order_acquire) == 0u);
-    for ( u32 i = 0; i < 32u; ++i ) sb::check(micron::coro::__io_rings[i].__live.get(micron::memory_order_acquire) == 0u);
-    // a restart that DID register once still works the second time round
-    coro::start_coroutine_runtime(2);
-    i32 fd2 = static_cast<i32>(micron::syscall(SYS_openat, -100, p.c_str(), 0102 | 01000, 0644));
-    sb::require(fd2 >= 0);
-    i32 slot2 = coro::acquire_fixed();
-    sb::require(slot2 >= 0);
-    const i32 second = coro::sync_wait(fixed_write_timed(fd2, slot2, false));
-    if ( first == 4096 && second != 4096 )
-      sb::print("  (restart pass refused with ", second, "; RLIMIT_MEMLOCK uncharge lag, not the stale flag)");
-    sb::check(second == 4096 || second == -95);
-    coro::release_fixed(slot2);
-    micron::syscall(SYS_close, fd2);
-    coro::stop_coroutine_runtime();
-  }
-  sb::end_test_case();
-
   sb::test_case("completion delivery survives an inbox overflow (was: livelock)");
   {
-    // __dispatch_cqe used the SPINNING submit(), called while holding the ring's
-    // __cq_lk. with ONE worker that worker is the only thread that can ever pop
-    // the 256-slot inbox - so once a single CQ drain carries more than 256
-    // completions, it wedges pushing to a queue only it can drain.
-    //
-    // getting there needs the completions to PILE UP: a drain that keeps pace
-    // never fills the inbox. so park BURST_READS children on pipes, make them
-    // all readable at once, and hog the worker on cpu meanwhile - the backlog
-    // then lands in a single __drain_ring pass at the join.
-    //
-    // NOTE: the failure mode is a HANG, not a check() failure. if this file
-    // stops finishing, this is the case that broke.
+    // Fill the inbox while the sole worker is busy. Delivery must keep making progress.
     coro::start_coroutine_runtime(1);
     for ( u32 i = 0; i < BURST_READS; ++i ) sb::require(micron::syscall(SYS_pipe2, burst_pfd[i], 0) == 0);
     burst_go.store(0, micron::memory_order_release);
@@ -580,47 +414,13 @@ main()
 
   sb::test_case("repeated start/stop with io in flight (shutdown munmap race)");
   {
-    // __io_worker_ring_shutdown munmap'd a worker ring while foreign reapers
-    // were inside peek_cqe on it: they tested __live BEFORE taking __cq_lk, so
-    // the test could pass and the mmap vanish underneath. intermittent SIGSEGV.
     for ( u32 pass = 0; pass < 24; ++pass ) {
       coro::start_coroutine_runtime(4);
       sb::check(coro::sync_wait(nop_fanout(256)) == 0);
-      // stop while the rings are still hot: no msleep, no drain wait
+      // stop immediately after completion
       coro::stop_coroutine_runtime();
     }
     sb::check(true);      // reaching here without a fault IS the assertion
-  }
-  sb::end_test_case();
-
-  sb::test_case("concurrent first fixed-op on the shared fallback ring (reg race)");
-  {
-    // __io_fixed_reg check-and-register was unlocked; two off-engine threads
-    // both called register_buffers, the loser took the kernel's -EBUSY for a
-    // real refusal and poisoned the ring (__bufs_reg = 2) for good.
-    coro::start_coroutine_runtime(2);
-    micron::io::path_t p = mkpath("fixed_race.bin");
-    i32 fd = static_cast<i32>(micron::syscall(SYS_openat, -100, p.c_str(), 0102 | 01000, 0644));
-    sb::require(fd >= 0);
-    constexpr u32 NT = 8;
-    micron::atomic_token<u32> bad{ 0 };
-    {
-      micron::__thread_pointer<micron::auto_thread<>> th[NT];
-      for ( u32 i = 0; i < NT; ++i )
-        th[i] = micron::solo::spawn<micron::auto_thread<>>(
-            [](i32 dfd, micron::atomic_token<u32> *b) {
-              i32 s = coro::acquire_fixed();
-              if ( s < 0 ) return;
-              // off-engine sync_wait -> the SHARED fallback ring, first fixed op
-              if ( coro::sync_wait(fixed_write_timed(dfd, s, false)) != 4096 ) b->fetch_add(1, micron::memory_order_acq_rel);
-              coro::release_fixed(s);
-            },
-            fd, &bad);
-      for ( u32 i = 0; i < NT; ++i ) th[i].reset();
-    }
-    sb::check(bad.get(micron::memory_order_acquire) == 0u);
-    micron::syscall(SYS_close, fd);
-    coro::stop_coroutine_runtime();
   }
   sb::end_test_case();
 
@@ -686,7 +486,7 @@ main()
     const i64 dt_ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
     sb::print("  stop with a permanently parked read took ", dt_ms, " ms");
     sb::check(dt_ms < 5000);      // bounded by the grace window, NOT a hang
-    sb::check(fut.get() == -125);
+    sb::check(fut.get() == -ECANCELED);
     micron::syscall(SYS_close, pfd[0]);
     micron::syscall(SYS_close, pfd[1]);
   }

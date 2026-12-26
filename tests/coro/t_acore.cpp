@@ -6,14 +6,12 @@
 
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
-#define MICRON_CORO_URING
-
 #include "../../src/io/coroutine/coro_io.hpp"
 
 #include "../snowball/snowball.hpp"
 
 // porcelain core: raw io::coro::file surface, cursor semantics, virtual
-// files, concurrent positional readers, no-ring error, move semantics
+// files, concurrent positional readers, off-engine error, move semantics
 
 namespace coro = micron::coro;
 namespace cio = micron::io::coro;
@@ -56,20 +54,12 @@ raw_roundtrip(micron::io::path_t p)
 }
 
 static micron::task<i32>
-proc_virtual(void)
+empty_device()
 {
-  auto r = co_await cio::read_file<micron::string>(micron::io::path_t("/proc/self/status"));
+  auto r = co_await cio::read_file<micron::string>(micron::io::path_t("/dev/null"));
   if ( !r.is_first() ) co_return -1100;
   micron::string s = micron::move(r);
-  if ( s.size() == 0 ) co_return -1101;
-  // must contain "Pid:"
-  bool found = false;
-  for ( usize i = 0; i + 4 <= s.size(); ++i )
-    if ( s[i] == 'P' && s[i + 1] == 'i' && s[i + 2] == 'd' && s[i + 3] == ':' ) {
-      found = true;
-      break;
-    }
-  co_return found ? 0 : -1102;
+  co_return s.empty() ? 0 : -1101;
 }
 
 static micron::task<i32>
@@ -84,10 +74,10 @@ stripe_check(cio::file *f, u64 off, u32 n)
 }
 
 static micron::task<void>
-noring_probe(micron::atomic_token<i32> *out)
+off_engine_probe(micron::atomic_token<i32> *out)
 {
   char b[4];
-  max_t r = co_await cio::__impl::__read_full(0, b, sizeof(b), 0);      // any op: no ring -> -38
+  max_t r = co_await cio::__impl::__read_full(-1, b, sizeof(b), 0);
   out->store(static_cast<i32>(r), micron::memory_order_release);
 }
 
@@ -96,21 +86,14 @@ main()
 {
   sb::check_callback([]() { ++FAILS; });
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      sb::print("io_uring unavailable (rc=", rc, "); acore tests SKIPPED");
-      return 1;
-    }
-  }
 
-  sb::test_case("no engine, no ring: ops resolve -ENOSYS inline");
+  sb::test_case("off-engine invalid descriptor reports EBADF inline");
   {
     micron::atomic_token<i32> out{ 0 };
-    micron::task<void> t = noring_probe(&out);
+    micron::task<void> t = off_engine_probe(&out);
     t.handle().resume();      // no runtime started: resolves fully inline
-    sb::check(out.get(micron::memory_order_acquire) == -38);
-    sb::check(!cio::available());
+    sb::check(out.get(micron::memory_order_acquire) == -EBADF);
+    sb::check(cio::available());
   }
   sb::end_test_case();
 
@@ -122,8 +105,8 @@ main()
   sb::check(coro::sync_wait(raw_roundtrip(mkpath("raw.dat"))) == 0);
   sb::end_test_case();
 
-  sb::test_case("virtual file (/proc) reads grow past fstat size 0");
-  sb::check(coro::sync_wait(proc_virtual()) == 0);
+  sb::test_case("empty device reads return an empty result");
+  sb::check(coro::sync_wait(empty_device()) == 0);
   sb::end_test_case();
 
   sb::test_case("16 concurrent read_at on ONE porcelain file");

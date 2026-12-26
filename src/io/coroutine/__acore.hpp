@@ -23,8 +23,7 @@
 //
 // WARNING:
 //  a) never co_await inside a call argument or placement-new (GCC ICE)
-//  b) never cache worker/ring state across a suspension point;
-//     our aio ops reresolve reactor state per submission
+//  b) a task can move between workers at a suspension point
 
 namespace micron
 {
@@ -42,7 +41,7 @@ available() noexcept
 namespace __impl
 {
 
-inline constexpr u32 __chunk_cap = 1u << 30;        // sqe len is u32
+inline constexpr u32 __chunk_cap = 1u << 30;
 inline constexpr usize __probe_sz = 64 * 1024;      // growth step for size-0 virtual files
 
 [[gnu::always_inline]] inline i32
@@ -128,13 +127,8 @@ __write_once(i32 fd, const void *p, usize n, u64 off, i32 &__nb)
 [[nodiscard]] inline micron::task<i32>
 __retry_after(i32 __res, i32 fd, u32 __mask, i32 &__nb, u32 &__spun)
 {
-  if ( __res == -error::no_buffer_space ) {        // ring full even after the submit path reaped
-    co_await micron::coro::reschedule_fair();      // pumps the ring, then yields behind the worker's other work
-    co_return 0;
-  }
   if ( __res != -error::try_again ) co_return __res;
-  // WARNING: no progress bound must be set before the blocking/nonblocking split
-  if ( ++__spun > __ready_spins ) co_return __res;      // readiness keeps loopin; surrender
+  if ( ++__spun > __ready_spins ) co_return __res;
   if ( !__fd_nonblocking(fd, __nb) ) {
     co_await micron::coro::reschedule_fair();
     co_return 0;
@@ -147,10 +141,6 @@ __retry_after(i32 __res, i32 fd, u32 __mask, i32 &__nb, u32 &__spun)
 __retry_after2(i32 __res, i32 __in, i32 __out, u32 &__spun, u32 &__turn)
 {
   // WARNING: both ends must be polled regardless of O_NONBLOCK, unlike the single fd retry
-  if ( __res == -error::no_buffer_space ) {
-    co_await micron::coro::reschedule_fair();
-    co_return 0;
-  }
   if ( __res != -error::try_again ) co_return __res;
   const bool __probe_in = (__turn++ & 1u) == 0u;
   if ( !__probe_in && ++__spun > __ready_spins ) co_return __res;      // both ends probed, nothing moved

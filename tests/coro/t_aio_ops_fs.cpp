@@ -4,18 +4,15 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#define MICRON_CORO_URING
-
 #include "../../src/tasks/tasks.hpp"
 
-#include "../../src/linux/sys/stat.hpp"
+#include "../../src/bsd/sys/stat.hpp"
 #include "../snowball/snowball.hpp"
 
-// metadata/filesystem op correctness: openat2/statx/mkdirat/renameat/unlinkat/
+// metadata/filesystem op correctness: openat2/fstatat/mkdirat/renameat/unlinkat/
 // ftruncate/fallocate/fadvise/sync_file_range, with per-op supports() gating
 
 namespace coro = micron::coro;
-namespace ur = micron::uring;
 static int FAILS = 0;
 
 static constexpr const char *DIR = "/tmp/micron_aio_fs";
@@ -30,12 +27,11 @@ mkpath(char *out, const char *name)
   out[k] = '\0';
 }
 
-static ur::ring g_probe;      // supports() oracle
 
 static micron::task<i32>
 open_write_close(const char *path, const void *data, u32 n)
 {
-  i32 fd = co_await coro::io::openat(-100, path, 0102 | 02 | 01000, 0644);
+  i32 fd = co_await coro::io::openat(-100, path, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
   if ( fd < 0 ) co_return fd;
   i32 w = co_await coro::io::write(fd, data, n, 0);
   if ( w != static_cast<i32>(n) ) co_return -1000;
@@ -50,30 +46,10 @@ open_missing(const char *path)
   co_return fd;
 }
 
-struct open_how_t {
-  u64 flags;
-  u64 mode;
-  u64 resolve;
-};
-
 static micron::task<i32>
-openat2_ops(i32 dirfd, const char *inside, const char *escape)
+fstatat_ops(const char *path, micron::posix::stat_t *out)
 {
-  open_how_t ok_how{ 0 /*O_RDONLY*/, 0, 0x08 /*RESOLVE_BENEATH*/ };
-  i32 fd = co_await coro::io::openat2(dirfd, inside, &ok_how, sizeof(open_how_t));
-  if ( fd < 0 ) co_return -1100;
-  co_await coro::io::close(fd);
-  open_how_t esc_how{ 0, 0, 0x08 };
-  i32 bad = co_await coro::io::openat2(dirfd, escape, &esc_how, sizeof(open_how_t));
-  if ( bad >= 0 ) co_return -1101;      // escape must be denied
-  if ( bad != -18 /*EXDEV*/ ) co_return bad;
-  co_return 0;
-}
-
-static micron::task<i32>
-statx_ops(const char *path, micron::posix::statx_t *out)
-{
-  i32 r = co_await coro::io::statx(-100, path, 0, 0x7ff /*STATX_BASIC_STATS*/, out);
+  i32 r = co_await coro::io::fstatat(-100, path, out, 0);
   co_return r;
 }
 
@@ -82,28 +58,28 @@ mkdir_rename_unlink(const char *d1, const char *d2, const char *f1, const char *
 {
   i32 m = co_await coro::io::mkdirat(-100, d1, 0755);
   if ( m != 0 ) co_return -1200;
-  micron::posix::statx_t sx{};
-  i32 s = co_await coro::io::statx(-100, d1, 0, 0x7ff, &sx);
-  if ( s != 0 || (sx.stx_mode & 0170000) != 0040000 /*S_IFDIR*/ ) co_return -1201;
+  micron::posix::stat_t sx{};
+  i32 s = co_await coro::io::fstatat(-100, d1, &sx, 0);
+  if ( s != 0 || (sx.st_mode & 0170000) != 0040000 /*S_IFDIR*/ ) co_return -1201;
   // file create + rename
-  i32 fd = co_await coro::io::openat(-100, f1, 0102 | 02, 0644);
+  i32 fd = co_await coro::io::openat(-100, f1, micron::posix::o_create | micron::posix::o_rdwr, 0644);
   if ( fd < 0 ) co_return -1202;
   i32 w = co_await coro::io::write(fd, "xyz", 3, 0);
   if ( w != 3 ) co_return -1203;
   co_await coro::io::close(fd);
   i32 rn = co_await coro::io::renameat(-100, f1, -100, f2);
   if ( rn != 0 ) co_return -1204;
-  i32 gone = co_await coro::io::statx(-100, f1, 0, 0x7ff, &sx);
+  i32 gone = co_await coro::io::fstatat(-100, f1, &sx, 0);
   if ( gone != -2 /*ENOENT*/ ) co_return -1205;
-  i32 there = co_await coro::io::statx(-100, f2, 0, 0x7ff, &sx);
-  if ( there != 0 || sx.stx_size != 3 ) co_return -1206;
+  i32 there = co_await coro::io::fstatat(-100, f2, &sx, 0);
+  if ( there != 0 || sx.st_size != 3 ) co_return -1206;
   // dir rename
   i32 rd = co_await coro::io::renameat(-100, d1, -100, d2);
   if ( rd != 0 ) co_return -1207;
   // unlink file + dir
   i32 uf = co_await coro::io::unlinkat(-100, f2, 0);
   if ( uf != 0 ) co_return -1208;
-  i32 ud = co_await coro::io::unlinkat(-100, d2, 0x200 /*AT_REMOVEDIR*/);
+  i32 ud = co_await coro::io::unlinkat(-100, d2, micron::posix::at_removedir /*AT_REMOVEDIR*/);
   if ( ud != 0 ) co_return -1209;
   i32 miss = co_await coro::io::unlinkat(-100, f2, 0);
   if ( miss != -2 ) co_return -1210;
@@ -113,22 +89,20 @@ mkdir_rename_unlink(const char *d1, const char *d2, const char *f1, const char *
 static micron::task<i32>
 size_ops(const char *path)
 {
-  i32 fd = co_await coro::io::openat(-100, path, 0102 | 02 | 01000, 0644);
+  i32 fd = co_await coro::io::openat(-100, path, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
   if ( fd < 0 ) co_return fd;
   i32 w = co_await coro::io::write(fd, "0123456789", 10, 0);
   if ( w != 10 ) co_return -1300;
-  micron::posix::statx_t sx{};
-  // ftruncate grow (6.9+; skip-mapped by caller on -EINVAL)
+  micron::posix::stat_t sx{};
   i32 tg = co_await coro::io::ftruncate(fd, 4096);
-  if ( tg == -22 ) co_return -9000;      // op unsupported on this kernel
   if ( tg != 0 ) co_return -1301;
-  i32 s1 = co_await coro::io::statx(-100, path, 0, 0x7ff, &sx);
-  if ( s1 != 0 || sx.stx_size != 4096 ) co_return -1302;
+  i32 s1 = co_await coro::io::fstatat(-100, path, &sx, 0);
+  if ( s1 != 0 || sx.st_size != 4096 ) co_return -1302;
   // shrink
   i32 ts = co_await coro::io::ftruncate(fd, 5);
   if ( ts != 0 ) co_return -1303;
-  i32 s2 = co_await coro::io::statx(-100, path, 0, 0x7ff, &sx);
-  if ( s2 != 0 || sx.stx_size != 5 ) co_return -1304;
+  i32 s2 = co_await coro::io::fstatat(-100, path, &sx, 0);
+  if ( s2 != 0 || sx.st_size != 5 ) co_return -1304;
   co_await coro::io::close(fd);
   co_return 0;
 }
@@ -136,13 +110,13 @@ size_ops(const char *path)
 static micron::task<i32>
 fallocate_ops(const char *path)
 {
-  i32 fd = co_await coro::io::openat(-100, path, 0102 | 02 | 01000, 0644);
+  i32 fd = co_await coro::io::openat(-100, path, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
   if ( fd < 0 ) co_return fd;
   i32 fa = co_await coro::io::fallocate(fd, 0, 0, 65536);
   if ( fa != 0 ) co_return -1400;
-  micron::posix::statx_t sx{};
-  i32 s = co_await coro::io::statx(-100, path, 0, 0x7ff, &sx);
-  if ( s != 0 || sx.stx_size != 65536 ) co_return -1401;
+  micron::posix::stat_t sx{};
+  i32 s = co_await coro::io::fstatat(-100, path, &sx, 0);
+  if ( s != 0 || sx.st_size != 65536 ) co_return -1401;
   co_await coro::io::close(fd);
   co_return 0;
 }
@@ -150,7 +124,7 @@ fallocate_ops(const char *path)
 static micron::task<i32>
 advise_and_range(const char *path)
 {
-  i32 fd = co_await coro::io::openat(-100, path, 0102 | 02 | 01000, 0644);
+  i32 fd = co_await coro::io::openat(-100, path, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
   if ( fd < 0 ) co_return fd;
   static char blk[16384];
   i32 w = co_await coro::io::write(fd, blk, sizeof(blk), 0);
@@ -159,9 +133,7 @@ advise_and_range(const char *path)
   if ( fa != 0 ) co_return -1501;
   i32 fd2 = co_await coro::io::fadvise(fd, 0, sizeof(blk), 4 /*POSIX_FADV_DONTNEED*/);
   if ( fd2 != 0 ) co_return -1502;
-  i32 sr = co_await coro::io::sync_file_range(fd, sizeof(blk), 0, 0);
-  if ( sr != 0 ) co_return -1503;
-  i32 fs = co_await coro::io::fsync(fd, micron::uring::fsync_datasync);
+  i32 fs = co_await coro::io::fsync(fd, true);
   if ( fs != 0 ) co_return -1504;
   co_await coro::io::close(fd);
   co_return 0;
@@ -172,13 +144,13 @@ link_ops(const char *target, const char *sym, const char *hard)
 {
   i32 s = co_await coro::io::symlinkat(target, -100, sym);
   if ( s != 0 ) co_return -1600;
-  micron::posix::statx_t sx{};
-  i32 st = co_await coro::io::statx(-100, sym, 0x100 /*AT_SYMLINK_NOFOLLOW*/, 0x7ff, &sx);
-  if ( st != 0 || (sx.stx_mode & 0170000) != 0120000 /*S_IFLNK*/ ) co_return -1601;
+  micron::posix::stat_t sx{};
+  i32 st = co_await coro::io::fstatat(-100, sym, &sx, micron::posix::at_symlink_nofollow);
+  if ( st != 0 || (sx.st_mode & 0170000) != 0120000 /*S_IFLNK*/ ) co_return -1601;
   i32 h = co_await coro::io::linkat(-100, target, -100, hard, 0);
   if ( h != 0 ) co_return -1602;
-  i32 st2 = co_await coro::io::statx(-100, hard, 0, 0x7ff, &sx);
-  if ( st2 != 0 || sx.stx_nlink < 2 ) co_return -1603;
+  i32 st2 = co_await coro::io::fstatat(-100, hard, &sx, 0);
+  if ( st2 != 0 || sx.st_nlink < 2 ) co_return -1603;
   co_await coro::io::unlinkat(-100, sym, 0);
   co_await coro::io::unlinkat(-100, hard, 0);
   co_return 0;
@@ -188,11 +160,6 @@ int
 main()
 {
   sb::check_callback([]() { ++FAILS; });
-
-  if ( int rc = g_probe.init(8); rc != 0 ) {
-    sb::print("io_uring unavailable (rc=", rc, "); fs op tests SKIPPED");
-    return 1;
-  }
 
   (void)micron::posix::mkdir(DIR, 0755);
   coro::start_coroutine_runtime(2);
@@ -217,72 +184,42 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("openat2 RESOLVE_BENEATH allows inside, denies escape");
+  sb::test_case("fstatat agrees with fstatat(2) on size/mode/mtime");
   {
-    if ( g_probe.supports(ur::op_openat2) ) {
-      long dfd = micron::syscall(SYS_openat, -100, DIR, 0200000 /*O_DIRECTORY*/, 0);
-      sb::require(dfd >= 0);
-      sb::check(coro::sync_wait(openat2_ops(static_cast<i32>(dfd), "base.dat", "../micron_aio_fs/base.dat")) == 0);
-      micron::syscall(SYS_close, dfd);
-    } else {
-      sb::print("op_openat2 unsupported; case SKIPPED");
-    }
-  }
-  sb::end_test_case();
-
-  sb::test_case("statx agrees with statx(2) on size/mode/mtime");
-  {
-    if ( g_probe.supports(ur::op_statx) ) {
-      micron::posix::statx_t via_ring{};
-      sb::check(coro::sync_wait(statx_ops(f_base, &via_ring)) == 0);
-      micron::posix::statx_t oracle{};
-      sb::require(micron::syscall(SYS_statx, -100, f_base, 0, 0x7ff, &oracle) == 0);
-      sb::check(via_ring.stx_size == oracle.stx_size && via_ring.stx_size == 5);
-      sb::check(via_ring.stx_mode == oracle.stx_mode);
-      sb::check(via_ring.stx_mtime.tv_sec == oracle.stx_mtime.tv_sec);
-    } else {
-      sb::print("op_statx unsupported; case SKIPPED");
-    }
+    micron::posix::stat_t via_coro{};
+    sb::check(coro::sync_wait(fstatat_ops(f_base, &via_coro)) == 0);
+    micron::posix::stat_t oracle{};
+    sb::require(micron::syscall(SYS_fstatat, -100, f_base, &oracle, 0) == 0);
+    sb::check(via_coro.st_size == oracle.st_size && via_coro.st_size == 5);
+    sb::check(via_coro.st_mode == oracle.st_mode);
+    sb::check(via_coro.st_mtime == oracle.st_mtime);
   }
   sb::end_test_case();
 
   sb::test_case("mkdirat/renameat/unlinkat lifecycle");
   {
-    if ( g_probe.supports(ur::op_mkdirat) && g_probe.supports(ur::op_renameat) && g_probe.supports(ur::op_unlinkat) )
-      sb::check(coro::sync_wait(mkdir_rename_unlink(d1, d2, f1, f2)) == 0);
-    else
-      sb::print("mkdirat/renameat/unlinkat unsupported; case SKIPPED");
+    sb::check(coro::sync_wait(mkdir_rename_unlink(d1, d2, f1, f2)) == 0);
   }
   sb::end_test_case();
 
-  sb::test_case("ftruncate grow + shrink, statx sizes agree");
+  sb::test_case("ftruncate grow + shrink, fstatat sizes agree");
   {
-    if ( g_probe.supports(ur::op_ftruncate) ) {
-      i32 r = coro::sync_wait(size_ops(f_sz));
-      if ( r == -9000 )
-        sb::print("op_ftruncate rejected at runtime; case SKIPPED");
-      else
+    i32 r = coro::sync_wait(size_ops(f_sz));
         sb::check(r == 0);
-    } else {
-      sb::print("op_ftruncate unsupported (<6.9); case SKIPPED");
-    }
   }
   sb::end_test_case();
 
-  sb::test_case("fallocate 64K reflected in statx size");
+  sb::test_case("fallocate 64K reflected in fstatat size");
   sb::check(coro::sync_wait(fallocate_ops(f_fa)) == 0);
   sb::end_test_case();
 
-  sb::test_case("fadvise + sync_file_range + fdatasync return 0");
+  sb::test_case("fadvise + fdatasync return 0");
   sb::check(coro::sync_wait(advise_and_range(f_adv)) == 0);
   sb::end_test_case();
 
-  sb::test_case("symlinkat + linkat + NOFOLLOW statx");
+  sb::test_case("symlinkat + linkat + NOFOLLOW fstatat");
   {
-    if ( g_probe.supports(ur::op_symlinkat) && g_probe.supports(ur::op_linkat) )
-      sb::check(coro::sync_wait(link_ops(f_base, f_sym, f_hard)) == 0);
-    else
-      sb::print("symlinkat/linkat unsupported; case SKIPPED");
+    sb::check(coro::sync_wait(link_ops(f_base, f_sym, f_hard)) == 0);
   }
   sb::end_test_case();
 

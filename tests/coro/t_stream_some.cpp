@@ -4,20 +4,8 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-// Regression: what fd classification decides, and the two things it got wrong.
-//
-// (1) -ESPIPE. file::read_some/write_some route through __read_once/__write_once with off =
-//     __cursor, which selected pread/pwrite. On a pipe, FIFO, socket or tty that is -ESPIPE
-//     forever: the read never makes progress. The ring path the change replaced worked, because
-//     IORING_OP_READ takes the stream form for a non-seekable file.
-//
-// (2) A blocked worker. The bare-syscall bypass fired for EVERY O_NONBLOCK fd -- but O_NONBLOCK is
-//     a no-op on a regular file, which always reports ready and still waits on the disk. A file
-//     opened defensively with .nonblock therefore ran a synchronous pread on a coroutine worker,
-//     stalling every other task queued on it (and, on a defer_taskrun ring, that ring's pumping).
-//
-// The predicate is the fix, so the predicate is what gets pinned here: "nonblocking" has to mean
-// nonblocking AND pollable, and a positional op is only legal on something seekable.
+// An adopted pipe needs stream I/O even when a file cursor is present.
+// O_NONBLOCK on a regular file must preserve positional reads and writes.
 
 #include "../../src/coroio.hpp"
 
@@ -140,8 +128,7 @@ regular_file_keeps_its_cursor()
   co_return 0;
 }
 
-// the same file with O_NONBLOCK set: still positional, still correct, and (the fix) still on the
-// ring rather than a blocking pread on this worker
+// A regular file remains seekable with O_NONBLOCK.
 static micron::task<i32>
 nonblock_regular_file_still_reads()
 {
@@ -202,17 +189,6 @@ main()
     micron::syscall(SYS_close, bw);
   }
   sb::end_test_case();
-
-  bool have_ring = false;
-  coro::start_coroutine_runtime(2);
-  have_ring = coro::sync_wait([]() -> micron::task<bool> { co_return cio::available(); }());
-  coro::stop_coroutine_runtime();
-  if ( !have_ring ) {
-    sb::print("coroutine I/O unavailable - skipping the transfer cases");
-    sb::require(FAILS == 0);
-    sb::print("=== CORO STREAM *_some PARTIALLY SKIPPED ===");
-    return 1;
-  }
 
   sb::test_case("file::read_some on an adopted pipe reads, it does not answer -ESPIPE");
   {

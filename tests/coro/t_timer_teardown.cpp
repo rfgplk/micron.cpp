@@ -14,14 +14,9 @@
 // runs it from a static destructor for every program that ever started the runtime, so the same
 // stall became "returning from main hangs" for any program that forgot to join a sleeper.
 //
-// This build is deliberately CPU-only (MICRON_CORO_NO_URING): with a live ring a sleep becomes an
-// IORING_OP_TIMEOUT and rides the io grace instead, so the software timer list -- which exists in
-// every build -- would never be exercised.
-//
 // main() parks one more sleeper and returns, so the run ALSO grades the reaper: if teardown from
 // the static destructor hangs, this test times out (124) instead of passing.
 
-#define MICRON_CORO_NO_URING
 #define MICRON_CORO_TIMER_DRAIN_GRACE_NS 200000000ull      // 0.2s, so the case is quick
 
 #include "../../src/stdcoro.hpp"

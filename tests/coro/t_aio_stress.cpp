@@ -6,8 +6,6 @@
 
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
-#define MICRON_CORO_URING
-
 #include "../../src/io/coroutine/coro_io.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -96,7 +94,7 @@ churn_worker(u32 id, u32 rounds)
 {
   for ( u32 i = 0; i < rounds; ++i ) {
     micron::io::path_t p = mkpath("churn", id);
-    i32 fd = co_await micron::coro::io::openat(-100, p.c_str(), 0102 | 02 | 01000, 0644);
+    i32 fd = co_await micron::coro::io::openat(-100, p.c_str(), micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
     if ( fd < 0 ) co_return fd;
     u64 payload = (static_cast<u64>(id) << 32) | i;
     i32 w = co_await micron::coro::io::write(fd, &payload, sizeof(payload), 0);
@@ -119,7 +117,7 @@ timer_io_mix(i32 rfd, u32 rounds)
   for ( u32 i = 0; i < rounds; ++i ) {
     char b[8];
     i32 r = co_await (micron::coro::io::read(rfd, b, sizeof(b)) | micron::coro::io::after(2'000'000ull));
-    if ( r != -125 ) co_return -1300;      // nobody ever writes: every read times out
+    if ( r != -ETIMEDOUT ) co_return -1300;      // nobody ever writes: every read times out
     co_await coro::sleep_for_ms(1);
   }
   co_return 0;
@@ -138,13 +136,6 @@ main()
 {
   sb::check_callback([]() { ++FAILS; });
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      sb::print("io_uring unavailable (rc=", rc, "); stress tests SKIPPED");
-      return 1;
-    }
-  }
 
   (void)micron::posix::mkdir(DIR, 0755);
   const i32 wm0 = devnull_watermark();

@@ -6,8 +6,6 @@
 
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
-#define MICRON_CORO_URING
-
 #include "../../src/io/coroutine/coro_io.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -49,13 +47,6 @@ main()
 {
   sb::check_callback([]() { ++FAILS; });
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      sb::print("io_uring unavailable (rc=", rc, "); fsys porcelain tests SKIPPED");
-      return 1;
-    }
-  }
 
   (void)micron::posix::mkdir(DIR, 0755);
   coro::start_coroutine_runtime(0);      // default worker count: real fan-out
@@ -124,12 +115,12 @@ main()
   sb::test_case("mkdir + stat + file_size");
   {
     micron::io::path_t d = mkpath("subdir");
-    micron::syscall(SYS_unlinkat, -100, d.c_str(), 0x200 /*AT_REMOVEDIR: clean a prior run*/);
+    micron::syscall(SYS_unlinkat, -100, d.c_str(), micron::posix::at_removedir /*AT_REMOVEDIR: clean a prior run*/);
     sb::check(coro::sync_wait(cio::mkdir(d)) == 0);
     auto sx = coro::sync_wait(cio::stat(d));
     sb::require(sx.is_first());
-    micron::posix::statx_t st = micron::move(sx);
-    sb::check((st.stx_mode & 0170000) == 0040000);
+    micron::posix::stat_t st = micron::move(sx);
+    sb::check((st.st_mode & 0170000) == 0040000);
     micron::io::path_t f = mkpath("sized_ck.dat");
     sb::require(mio::write_file(f, micron::string("12345")) == 5);
     sb::check(coro::sync_wait(cio::file_size(f)) == 5);
@@ -230,8 +221,8 @@ main()
     sb::require(sx.size() == 8);
     for ( u32 i = 0; i < 8; ++i ) {
       sb::require(sx[i].is_first());
-      micron::posix::statx_t st = micron::move(sx[i]);
-      sb::check(st.stx_size == bodies[i].size());
+      micron::posix::stat_t st = micron::move(sx[i]);
+      sb::check(st.st_size == bodies[i].size());
     }
   }
   sb::end_test_case();

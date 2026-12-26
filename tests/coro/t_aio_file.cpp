@@ -6,8 +6,6 @@
 
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
-#define MICRON_CORO_URING
-
 #include "../../src/io/coroutine/coro_io.hpp"
 
 #include "../../src/list.hpp"
@@ -237,13 +235,6 @@ main()
 {
   sb::check_callback([]() { ++FAILS; });
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      sb::print("io_uring unavailable (rc=", rc, "); file porcelain tests SKIPPED");
-      return 1;
-    }
-  }
 
   (void)micron::posix::mkdir(DIR, 0755);
   coro::start_coroutine_runtime(4);

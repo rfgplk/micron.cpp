@@ -207,7 +207,7 @@ main()
   {
     int pa[2], pb[2];
     sb::require(micron::syscall(SYS_pipe2, pa, 0) == 0 && micron::syscall(SYS_pipe2, pb, 0) == 0);
-    static const char payload[] = "spliced-through-the-ring";
+    static const char payload[] = "spliced-through-the-pipe";
     sb::require(micron::syscall(SYS_write, pa[1], payload, sizeof(payload) - 1) == static_cast<long>(sizeof(payload) - 1));
     max_t n = coro::sync_wait([](i32 in, i32 out) -> micron::task<max_t> {
       max_t r = co_await cio::splice(in, out, sizeof(payload) - 1);

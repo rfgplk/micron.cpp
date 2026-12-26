@@ -12,7 +12,7 @@
 // starves everything else that worker owns. with one worker there is no thief and no escape:
 // swapping reschedule_fair() for reschedule() below hangs until the --timeout kills it.
 //
-// this is the guard for the three EAGAIN/ENOBUFS backoff loops in io/coroutine/__acore.hpp.
+// this is the guard for the three EAGAIN backoff loops in io/coroutine/__acore.hpp.
 
 #include "../../src/coroio.hpp"
 
@@ -70,7 +70,7 @@ main()
   sb::test_case("reschedule_fair: io completes while a frame yields");
   {
     if ( !micron::io::coro::available() ) {
-      sb::print("no live ring, skipping");
+      sb::print("coroutine I/O unavailable, skipping");
     } else {
       // a file read must complete even though a sibling frame is hammering the yield path on the
       // same (single) worker -- reschedule_fair pumps the reactor on its way out
@@ -85,7 +85,7 @@ main()
       static max_t rd = 0;
       auto reader = []() -> micron::task<void> {
         micron::string out;
-        rd = co_await micron::io::coro::read_file("/proc/self/cmdline", out);
+        rd = co_await micron::io::coro::read_file("/etc/passwd", out);
         g_peer_done.store(1, micron::memory_order_release);
       };
       auto both = [](u32 c, auto rf) -> micron::task<void> {

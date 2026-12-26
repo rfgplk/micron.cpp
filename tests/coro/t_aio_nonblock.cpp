@@ -4,8 +4,6 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#define MICRON_CORO_URING
-
 #include "../../src/coroio.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -18,13 +16,13 @@ namespace cio = micron::io::coro;
 // `return 1` -- the PASS sentinel -- and grade the suite green. Same idiom as t_uring_io.cpp
 static int FAILS = 0;
 
-static constexpr i32 c_eagain = -11;
+static constexpr i32 c_eagain = -micron::error::try_again;
 
 static bool
 nbpipe(i32 &rfd, i32 &wfd)
 {
   i32 fds[2] = { -1, -1 };
-  const long r = micron::syscall(SYS_pipe2, fds, 04000 /*O_NONBLOCK*/);
+  const long r = micron::syscall(SYS_pipe2, fds, micron::posix::o_nonblock);
   if ( r < 0 ) return false;
   rfd = fds[0];
   wfd = fds[1];
@@ -36,7 +34,7 @@ nbsocketpair(i32 &a, i32 &b)
 {
   i32 fds[2] = { -1, -1 };
 
-  const long r = micron::syscall(SYS_socketpair, 1, 1 | 04000, 0, fds);
+  const long r = micron::syscall(SYS_socketpair, 1, 1 | 0x20000000, 0, fds);
   if ( r < 0 ) return false;
   a = fds[0];
   b = fds[1];
@@ -140,7 +138,7 @@ main()
   sb::check_callback([]() { ++FAILS; });
   sb::print("=== CORO NONBLOCKING FD READINESS ===");
 
-  sb::test_case("nonblocking pipe: read_some() reports -EAGAIN verbatim (no ring needed)");
+  sb::test_case("nonblocking pipe: read_some() reports -EAGAIN verbatim");
   {
     i32 rfd = -1, wfd = -1;
     sb::require(nbpipe(rfd, wfd));
@@ -152,17 +150,6 @@ main()
     micron::syscall(SYS_close, wfd);
   }
   sb::end_test_case();
-
-  bool have_ring = false;
-  coro::start_coroutine_runtime(2);
-  have_ring = coro::sync_wait([]() -> micron::task<bool> { co_return cio::available(); }());
-  coro::stop_coroutine_runtime();
-  if ( !have_ring ) {
-    sb::print("no live io_uring ring (qemu-user provides none) - skipping the suspend/resume cases");
-    sb::require(FAILS == 0);      // the no-ring case above still had to pass
-    sb::print("=== CORO NONBLOCKING PARTIALLY SKIPPED ===");
-    return 1;
-  }
 
   sb::test_case("nonblocking pipe: read() suspends and completes when data arrives");
   {

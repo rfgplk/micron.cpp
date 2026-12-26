@@ -4,15 +4,13 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#define MICRON_CORO_URING
-
 #include "../../src/tasks/tasks.hpp"
 
-#include "../../src/linux/sys/signal.hpp"
+#include "../../src/bsd/sys/signal.hpp"
 #include "../snowball/snowball.hpp"
 
 // data-path op correctness: offsets, scatter-gather, partial transfers, EOF,
-// errno passthrough, EINTR storms, fixed buffers, splice/tee
+// errno passthrough, EINTR storms
 
 namespace coro = micron::coro;
 static int FAILS = 0;
@@ -32,7 +30,7 @@ mkpath(char *out, const char *name)
 static micron::task<i32>
 positional_ops(const char *path)
 {
-  i32 fd = co_await coro::io::openat(-100, path, 0102 | 02 | 01000, 0644);
+  i32 fd = co_await coro::io::openat(-100, path, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
   if ( fd < 0 ) co_return fd;
   i32 w1 = co_await coro::io::write(fd, "AB", 2, 0);
   i32 w2 = co_await coro::io::write(fd, "CD", 2, 2);
@@ -48,7 +46,7 @@ positional_ops(const char *path)
 static micron::task<i32>
 cursor_ops(const char *path)
 {
-  i32 fd = co_await coro::io::openat(-100, path, 0102 | 02 | 01000, 0644);
+  i32 fd = co_await coro::io::openat(-100, path, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
   if ( fd < 0 ) co_return fd;
   // off == -1: use + advance the kernel file position
   i32 w1 = co_await coro::io::write(fd, "12", 2);
@@ -64,13 +62,13 @@ cursor_ops(const char *path)
 static micron::task<i32>
 vectored_ops(const char *path)
 {
-  i32 fd = co_await coro::io::openat(-100, path, 0102 | 02 | 01000, 0644);
+  i32 fd = co_await coro::io::openat(-100, path, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
   if ( fd < 0 ) co_return fd;
   static char a[7], b[4096], c[13];
   for ( usize i = 0; i < sizeof(a); ++i ) a[i] = static_cast<char>('a' + i);
   for ( usize i = 0; i < sizeof(b); ++i ) b[i] = static_cast<char>(i * 7u);
   for ( usize i = 0; i < sizeof(c); ++i ) c[i] = static_cast<char>('A' + i);
-  micron::uring::iovec iov[3] = { { a, sizeof(a) }, { b, sizeof(b) }, { c, sizeof(c) } };
+  micron::coro::io::iovec iov[3] = { { a, sizeof(a) }, { b, sizeof(b) }, { c, sizeof(c) } };
   constexpr u32 total = 7 + 4096 + 13;
   i32 w = co_await coro::io::writev(fd, iov, 3, 0);
   if ( w != static_cast<i32>(total) ) co_return -1200;
@@ -86,7 +84,7 @@ vectored_ops(const char *path)
     if ( flat[7 + 4096 + i] != c[i] ) co_return -1204;
   // scatter readback reassembles byte-identically
   static char a2[7], b2[4096], c2[13];
-  micron::uring::iovec iov2[3] = { { a2, sizeof(a2) }, { b2, sizeof(b2) }, { c2, sizeof(c2) } };
+  micron::coro::io::iovec iov2[3] = { { a2, sizeof(a2) }, { b2, sizeof(b2) }, { c2, sizeof(c2) } };
   i32 r2 = co_await coro::io::readv(fd, iov2, 3, 0);
   if ( r2 != static_cast<i32>(total) ) co_return -1205;
   for ( usize i = 0; i < sizeof(a); ++i )
@@ -140,7 +138,7 @@ pipe_reader(i32 rfd)
 static micron::task<i32>
 short_and_eof(const char *path)
 {
-  i32 fd = co_await coro::io::openat(-100, path, 0102 | 02 | 01000, 0644);
+  i32 fd = co_await coro::io::openat(-100, path, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
   if ( fd < 0 ) co_return fd;
   static char hundred[100];
   for ( usize i = 0; i < sizeof(hundred); ++i ) hundred[i] = static_cast<char>(i);
@@ -183,98 +181,6 @@ pingpong(i32 rfd, i32 wfd, u32 rounds)
 }
 
 static micron::task<i32>
-fixed_roundtrip(const char *path)
-{
-  i32 s0 = coro::acquire_fixed();
-  i32 s1 = coro::acquire_fixed();
-  if ( s0 < 0 || s1 < 0 ) co_return -9000;      // pool unavailable: caller skips
-  byte *p0 = coro::fixed_ptr(s0);
-  byte *p1 = coro::fixed_ptr(s1);
-  for ( usize i = 0; i < 4096; ++i ) p0[i] = static_cast<byte>(i * 31u);
-  i32 fd = co_await coro::io::openat(-100, path, 0102 | 02 | 01000, 0644);
-  if ( fd < 0 ) co_return fd;
-  i32 w = co_await coro::io::write_fixed(fd, p0, 4096, 0, static_cast<u16>(s0));
-  if ( w == -95 || w == -22 || w == -105 || w == -12 ) co_return -9000;      // registration refused: skip
-  if ( w != 4096 ) co_return -1700;
-  i32 r = co_await coro::io::read_fixed(fd, p1, 4096, 0, static_cast<u16>(s1));
-  if ( r != 4096 ) co_return -1701;
-  for ( usize i = 0; i < 4096; ++i )
-    if ( p1[i] != p0[i] ) co_return -1702;
-  // cross-check against a plain read
-  static char plain[4096];
-  i32 pr = co_await coro::io::read(fd, plain, sizeof(plain), 0);
-  if ( pr != 4096 ) co_return -1703;
-  for ( usize i = 0; i < 4096; ++i )
-    if ( static_cast<byte>(plain[i]) != p0[i] ) co_return -1704;
-  co_await coro::io::close(fd);
-  coro::release_fixed(s0);
-  coro::release_fixed(s1);
-  co_return 0;
-}
-
-static micron::task<i32>
-splice_chain(const char *src_path, const char *dst_path)
-{
-  constexpr u32 SZ = 65536;
-  i32 sfd = co_await coro::io::openat(-100, src_path, 0102 | 02 | 01000, 0644);
-  if ( sfd < 0 ) co_return sfd;
-  static char blob[SZ];
-  for ( usize i = 0; i < sizeof(blob); ++i ) blob[i] = static_cast<char>(i * 97u);
-  i32 w = co_await coro::io::write(sfd, blob, SZ, 0);
-  if ( w != static_cast<i32>(SZ) ) co_return -1800;
-  int pfd[2];
-  if ( micron::syscall(SYS_pipe2, pfd, 0) != 0 ) co_return -1801;
-  i32 dfd = co_await coro::io::openat(-100, dst_path, 0102 | 02 | 01000, 0644);
-  if ( dfd < 0 ) co_return dfd;
-  u32 moved = 0;
-  while ( moved < SZ ) {
-    i32 in = co_await coro::io::splice(sfd, moved, pfd[1], static_cast<u64>(-1), SZ - moved);
-    if ( in <= 0 ) co_return -1802;
-    u32 drained = 0;
-    while ( drained < static_cast<u32>(in) ) {
-      i32 out = co_await coro::io::splice(pfd[0], static_cast<u64>(-1), dfd, moved + drained, static_cast<u32>(in) - drained);
-      if ( out <= 0 ) co_return -1803;
-      drained += static_cast<u32>(out);
-    }
-    moved += static_cast<u32>(in);
-  }
-  static char back[SZ];
-  i32 r = co_await coro::io::read(dfd, back, SZ, 0);
-  if ( r != static_cast<i32>(SZ) ) co_return -1804;
-  for ( usize i = 0; i < SZ; ++i )
-    if ( back[i] != blob[i] ) co_return -1805;
-  co_await coro::io::close(sfd);
-  co_await coro::io::close(dfd);
-  micron::syscall(SYS_close, pfd[0]);
-  micron::syscall(SYS_close, pfd[1]);
-  co_return 0;
-}
-
-static micron::task<i32>
-tee_pair()
-{
-  int pa[2], pb[2];
-  if ( micron::syscall(SYS_pipe2, pa, 0) != 0 || micron::syscall(SYS_pipe2, pb, 0) != 0 ) co_return -1900;
-  static char blob[4096];
-  for ( usize i = 0; i < sizeof(blob); ++i ) blob[i] = static_cast<char>(i * 53u);
-  i32 w = co_await coro::io::write(pa[1], blob, sizeof(blob));
-  if ( w != static_cast<i32>(sizeof(blob)) ) co_return -1901;
-  i32 t = co_await coro::io::tee(pa[0], pb[1], sizeof(blob));
-  if ( t != static_cast<i32>(sizeof(blob)) ) co_return -1902;
-  static char ra[4096], rb[4096];
-  i32 r1 = co_await coro::io::read(pa[0], ra, sizeof(ra));
-  i32 r2 = co_await coro::io::read(pb[0], rb, sizeof(rb));
-  if ( r1 != static_cast<i32>(sizeof(ra)) || r2 != static_cast<i32>(sizeof(rb)) ) co_return -1903;
-  for ( usize i = 0; i < sizeof(blob); ++i )
-    if ( ra[i] != blob[i] || rb[i] != blob[i] ) co_return -1904;
-  micron::syscall(SYS_close, pa[0]);
-  micron::syscall(SYS_close, pa[1]);
-  micron::syscall(SYS_close, pb[0]);
-  micron::syscall(SYS_close, pb[1]);
-  co_return 0;
-}
-
-static micron::task<i32>
 disjoint_read(i32 fd, u64 off, u32 seed)
 {
   char buf[4096];      // frame-local: 16 of these run concurrently on shared workers
@@ -297,23 +203,13 @@ main()
 {
   sb::check_callback([]() { ++FAILS; });
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      sb::print("io_uring unavailable (rc=", rc, "); rw op tests SKIPPED");
-      return 1;
-    }
-  }
 
   (void)micron::posix::mkdir(DIR, 0755);
-  char p1[128], p2[128], p3[128], p4[128], p5[128], p6[128], p7[128];
+  char p1[128], p2[128], p3[128], p4[128];
   mkpath(p1, "positional.dat");
   mkpath(p2, "cursor.dat");
   mkpath(p3, "vectored.dat");
   mkpath(p4, "short.dat");
-  mkpath(p5, "fixed.dat");
-  mkpath(p6, "splice_src.dat");
-  mkpath(p7, "splice_dst.dat");
 
   coro::start_coroutine_runtime(4);
 
@@ -389,51 +285,11 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("fixed-buffer roundtrip + plain-read cross-check");
-  {
-    i32 r = coro::sync_wait(fixed_roundtrip(p5));
-    if ( r == -9000 )
-      sb::print("fixed buffers unavailable (memlock/kernel); case SKIPPED");
-    else
-      sb::check(r == 0);
-  }
-  sb::end_test_case();
-
-  sb::test_case("fixed pool exhaustion + reuse");
-  {
-    i32 slots[8];
-    u32 got = 0;
-    for ( u32 i = 0; i < 8; ++i ) {
-      slots[i] = coro::acquire_fixed();
-      if ( slots[i] >= 0 ) ++got;
-    }
-    if ( got == 8 ) {
-      sb::check(coro::acquire_fixed() == -1);      // exhausted
-      coro::release_fixed(slots[3]);
-      i32 re = coro::acquire_fixed();
-      sb::check(re == slots[3]);
-      coro::release_fixed(re);
-    } else {
-      sb::print("fixed pool unavailable; case SKIPPED");
-    }
-    for ( u32 i = 0; i < 8; ++i )
-      if ( slots[i] >= 0 && slots[i] != slots[3] ) coro::release_fixed(slots[i]);
-  }
-  sb::end_test_case();
-
-  sb::test_case("splice file->pipe->file 64K byte-identical");
-  sb::check(coro::sync_wait(splice_chain(p6, p7)) == 0);
-  sb::end_test_case();
-
-  sb::test_case("tee duplicates a pipe payload");
-  sb::check(coro::sync_wait(tee_pair()) == 0);
-  sb::end_test_case();
-
   sb::test_case("16 concurrent positional reads on ONE fd, disjoint stripes");
   {
     char p8[128];
     mkpath(p8, "shared.dat");
-    long fd = micron::syscall(SYS_openat, -100, p8, 0102 | 02 | 01000, 0644);
+    long fd = micron::syscall(SYS_openat, -100, p8, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
     sb::require(fd >= 0);
     static char blk[65536];
     for ( usize i = 0; i < sizeof(blk); ++i ) blk[i] = static_cast<char>(i * 131u);

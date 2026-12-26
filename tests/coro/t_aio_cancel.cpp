@@ -4,13 +4,11 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#define MICRON_CORO_URING
-
 #include "../../src/tasks/tasks.hpp"
 
 #include "../snowball/snowball.hpp"
 
-// per-op timeouts (linked sqes) + cancellation-token wiring to in-flight ops
+// per-op timeouts + cancellation-token wiring to in-flight ops
 // + the stop-drain contract (stop cancels parked io instead of hanging)
 
 namespace coro = micron::coro;
@@ -76,17 +74,10 @@ main()
 {
   sb::check_callback([]() { ++FAILS; });
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      sb::print("io_uring unavailable (rc=", rc, "); cancel tests SKIPPED");
-      return 1;
-    }
-  }
 
   coro::start_coroutine_runtime(4);
 
-  sb::test_case("link_timeout fires: silent pipe read resumes -ECANCELED");
+  sb::test_case("silent pipe read times out");
   {
     int pfd[2];
     sb::require(micron::syscall(SYS_pipe2, pfd, 0) == 0);
@@ -95,7 +86,7 @@ main()
     i32 r = coro::sync_wait(timed_read(pfd[0], 20'000'000ull));
     micron::clock_gettime(micron::clock_monotonic, t1);
     const i64 dt_ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
-    sb::check(r == -125);
+    sb::check(r == -ETIMEDOUT);
     sb::check(dt_ms >= 15 && dt_ms < 500);
     sb::check(coro::io_pending() == 0);
     micron::syscall(SYS_close, pfd[0]);
@@ -103,7 +94,7 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("timeout does NOT fire x1000: fast ops unharmed, ltimer cqes drained");
+  sb::test_case("timeout does NOT fire x1000: fast operations finish normally");
   {
     sb::check(coro::sync_wait(timed_nop_burst(1000)) == 0);
     sb::check(coro::io_pending() == 0);
@@ -115,7 +106,7 @@ main()
     int pfd[2];
     sb::require(micron::syscall(SYS_pipe2, pfd, 0) == 0);
     i32 r = coro::sync_wait(timed_read(pfd[0], 1ull));      // 1ns: effectively immediate
-    sb::check(r == -125);
+    sb::check(r == -ETIMEDOUT);
     micron::syscall(SYS_close, pfd[0]);
     micron::syscall(SYS_close, pfd[1]);
   }
@@ -130,7 +121,7 @@ main()
     src.bind(t);
     micron::futex_future<i32> fut = coro::schedule(micron::move(t));
     coro::detach(canceller_side(&src));
-    sb::check(fut.get() == -125);
+    sb::check(fut.get() == -ECANCELED);
     sb::check(coro::io_pending() == 0);
     micron::syscall(SYS_close, pfd[0]);
     micron::syscall(SYS_close, pfd[1]);
@@ -147,7 +138,7 @@ main()
     micron::futex_future<i32> fut = coro::schedule(micron::move(t));
     msleep(30);      // reader must be parked in the kernel
     src.cancel();
-    sb::check(fut.get() == -125);
+    sb::check(fut.get() == -ECANCELED);
     micron::syscall(SYS_close, pfd[0]);
     micron::syscall(SYS_close, pfd[1]);
   }
@@ -161,7 +152,7 @@ main()
     src.cancel();
     micron::task<i32> t = token_read(pfd[0]);
     src.bind(t);
-    sb::check(coro::sync_wait(micron::move(t)) == -125);
+    sb::check(coro::sync_wait(micron::move(t)) == -ECANCELED);
     sb::check(coro::io_pending() == 0);
     micron::syscall(SYS_close, pfd[0]);
     micron::syscall(SYS_close, pfd[1]);
@@ -191,7 +182,7 @@ main()
       i32 r = fut.get();
       if ( r == static_cast<i32>(sizeof(u32)) ) {
         ++completed;
-      } else if ( r == -125 ) {
+      } else if ( r == -ECANCELED ) {
         ++cancelled;
         // cancelled => the payload was never consumed; drain exactly it
         char junk[sizeof(u32)];
@@ -230,7 +221,7 @@ main()
       micron::futex_future<i32> fut = coro::schedule(micron::move(t));
       src.cancel();
       i32 r = fut.get();
-      sb::check(r == -125);
+      sb::check(r == -ETIMEDOUT || r == -ECANCELED);
       micron::syscall(SYS_close, pfd[0]);
       micron::syscall(SYS_close, pfd[1]);
     }
@@ -258,7 +249,7 @@ main()
     const i64 dt_ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
     sb::print("stop with 8 parked reads took ", dt_ms, " ms");
     sb::check(dt_ms < 5000);
-    for ( u32 i = 0; i < 8; ++i ) sb::check(futs[i].get() == -125);
+    for ( u32 i = 0; i < 8; ++i ) sb::check(futs[i].get() == -ECANCELED);
     for ( u32 i = 0; i < 8; ++i ) {
       micron::syscall(SYS_close, pfd[i][0]);
       micron::syscall(SYS_close, pfd[i][1]);
