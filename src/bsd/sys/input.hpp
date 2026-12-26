@@ -87,67 +87,67 @@ ui_abs_setup(void)
 consteval u64
 ui_set_evbit(void)
 {
-  return io_write_command<int>(uinput_ioctl_magic, 100);
+  return io_request(__ioc_none, uinput_ioctl_magic, 100, sizeof(int));
 }
 
 consteval u64
 ui_set_keybit(void)
 {
-  return io_write_command<int>(uinput_ioctl_magic, 101);
+  return io_request(__ioc_none, uinput_ioctl_magic, 101, sizeof(int));
 }
 
 consteval u64
 ui_set_relbit(void)
 {
-  return io_write_command<int>(uinput_ioctl_magic, 102);
+  return io_request(__ioc_none, uinput_ioctl_magic, 102, sizeof(int));
 }
 
 consteval u64
 ui_set_absbit(void)
 {
-  return io_write_command<int>(uinput_ioctl_magic, 103);
+  return io_request(__ioc_none, uinput_ioctl_magic, 103, sizeof(int));
 }
 
 consteval u64
 ui_set_mscbit(void)
 {
-  return io_write_command<int>(uinput_ioctl_magic, 104);
+  return io_request(__ioc_none, uinput_ioctl_magic, 104, sizeof(int));
 }
 
 consteval u64
 ui_set_ledbit(void)
 {
-  return io_write_command<int>(uinput_ioctl_magic, 105);
+  return io_request(__ioc_none, uinput_ioctl_magic, 105, sizeof(int));
 }
 
 consteval u64
 ui_set_sndbit(void)
 {
-  return io_write_command<int>(uinput_ioctl_magic, 106);
+  return io_request(__ioc_none, uinput_ioctl_magic, 106, sizeof(int));
 }
 
 consteval u64
 ui_set_ffbit(void)
 {
-  return io_write_command<int>(uinput_ioctl_magic, 107);
+  return io_request(__ioc_none, uinput_ioctl_magic, 107, sizeof(int));
 }
 
 consteval u64
 ui_set_phys(void)
 {
-  return io_write_command<char *>(uinput_ioctl_magic, 108);
+  return io_default_command(uinput_ioctl_magic, 108);
 }
 
 consteval u64
 ui_set_swbit(void)
 {
-  return io_write_command<int>(uinput_ioctl_magic, 109);
+  return io_request(__ioc_none, uinput_ioctl_magic, 109, sizeof(int));
 }
 
 consteval u64
 ui_set_propbit(void)
 {
-  return io_write_command<int>(uinput_ioctl_magic, 110);
+  return io_request(__ioc_none, uinput_ioctl_magic, 110, sizeof(int));
 }
 
 consteval u64

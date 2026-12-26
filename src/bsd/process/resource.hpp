@@ -117,6 +117,8 @@ __process_state(unsigned state)
 }
 }      // namespace __impl
 
+constexpr long user_hz = 128;
+
 inline proc_stat_t
 read_proc_stat(pid_t pid = 0)
 {
@@ -137,7 +139,7 @@ read_proc_stat(pid_t pid = 0)
   s.majflt = p.usage.ru_majflt;
   s.cminflt = p.children.ru_minflt;
   s.cmajflt = p.children.ru_majflt;
-  auto ticks = [](timeval_t t) { return t.tv_sec * 128 + t.tv_usec * 128 / 1000000; };
+  auto ticks = [](timeval_t t) { return t.tv_sec * user_hz + t.tv_usec * user_hz / 1000000; };
   s.utime = ticks(p.usage.ru_utime);
   s.stime = ticks(p.usage.ru_stime);
   s.cutime = ticks(p.children.ru_utime);
@@ -223,7 +225,6 @@ apply_limits(pid_t pid, const posix::limits_t &lims)
   return err;
 }
 
-constexpr long user_hz = 100;
 
 namespace __impl
 {

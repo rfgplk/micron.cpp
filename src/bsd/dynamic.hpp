@@ -40,10 +40,7 @@ public:
   void *
   sym(const char *name) const noexcept
   {
-    if ( !__mod ) return nullptr;
-    const elf::nsym_t *s = elf::lookup_sym(__mod->dyn, name);
-    if ( !s || s->shndx == elf::shn_undef ) return nullptr;
-    return reinterpret_cast<void *>(__mod->base + s->value);
+    return __mod ? elf::host_symbol(*__mod, name) : nullptr;
   }
 
   template<class Fn>

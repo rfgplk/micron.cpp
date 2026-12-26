@@ -107,8 +107,9 @@ __sysctl_records(const int *mib, unsigned count, Fn &&visitor)
 struct vm_entry {
   i32 size, type;
   u64 start, end, offset;
-  byte __p0[24];
-  i32 protection;
+  u64 fileid;
+  u32 fsid, flags;
+  i32 resident, private_resident, protection;
   byte __p1[76];
 };
 static_assert(sizeof(vm_entry) == 136);

@@ -109,11 +109,15 @@ __match_tid(pid_t tid, unsigned long handle) noexcept
 inline void
 __adjust_priority(pid_t tid, i64 delta)
 {
-  if ( tid <= 0 ) return;
-  const int raw = posix::get_priority(posix::prio_process, tid);
-  if ( raw < 0 ) return;
-  const i64 nice = 20 - raw + delta;
-  micron::set_priority(static_cast<int>(nice < -20 ? -20 : (nice > 19 ? 19 : nice)), tid);
+  if ( tid <= 0 || !delta ) return;
+  // Nice values apply to a whole process. rtprio_thread preserves the worker's class.
+  struct {
+    u16 type, priority;
+  } rt{};
+  if ( micron::syscall(SYS_rtprio_thread, 0 /* RTP_LOOKUP */, tid, &rt) < 0 ) return;
+  const i64 next = rt.priority + delta;
+  rt.priority = static_cast<u16>(next < 0 ? 0 : (next > 31 ? 31 : next));
+  micron::syscall(SYS_rtprio_thread, 1 /* RTP_SET */, tid, &rt);
 }
 
 // Arenas are structures meant to hold and oversee a collection of threads

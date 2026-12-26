@@ -16,13 +16,14 @@
 #endif
 
 #include "../../src/allocator.hpp"
+#include "../../src/bsd/sysctl.hpp"
 #include "../../src/hash/hash.hpp"
 #include "../../src/heap/fibonacci_heap.hpp"
 #include "../../src/heap/quake_heap.hpp"
 #include "../../src/io/fsys.hpp"
-#include "../../src/linux/process/fork.hpp"
-#include "../../src/linux/process/wait.hpp"
-#include "../../src/linux/sys/limits.hpp"
+#include "../../src/bsd/process/fork.hpp"
+#include "../../src/bsd/process/wait.hpp"
+#include "../../src/bsd/sys/limits.hpp"
 #include "../../src/maps.hpp"
 #include "../../src/queue/crossbeam.hpp"
 #include "../../src/queue/disruptor.hpp"
@@ -95,64 +96,16 @@ non_overlapping(const allocation_record *records, usize count)
   return true;
 }
 
-int
-hex_value(char c) noexcept
-{
-  if ( c >= '0' && c <= '9' ) return c - '0';
-  if ( c >= 'a' && c <= 'f' ) return c - 'a' + 10;
-  if ( c >= 'A' && c <= 'F' ) return c - 'A' + 10;
-  return -1;
-}
-
-bool
-line_has_token(const micron::hstring<char> &text, usize begin, usize end, const char token[3])
-{
-  for ( usize i = begin; i + 1 < end; ++i ) {
-    if ( text[i] != token[0] || text[i + 1] != token[1] ) continue;
-    const bool left = i == begin || text[i - 1] == ' ' || text[i - 1] == ':';
-    const bool right = i + 2 == end || text[i + 2] == ' ' || text[i + 2] == '\n';
-    if ( left && right ) return true;
-  }
-  return false;
-}
-
 bool
 secure_vm_flags(byte *address)
 {
-  micron::io::file file = micron::io::open_file("/proc/self/smaps");
-  if ( !file.valid() ) return false;
-  micron::hstring<char> text;
-  file >> text;
-  const uintptr_t target = reinterpret_cast<uintptr_t>(address);
-  bool matched = false;
-
-  for ( usize line = 0; line < text.size(); ) {
-    usize end = line;
-    while ( end < text.size() && text[end] != '\n' ) ++end;
-
-    usize dash = line;
-    uintptr_t lo = 0;
-    int digit = dash < end ? hex_value(text[dash]) : -1;
-    while ( digit >= 0 ) {
-      lo = (lo << 4) | static_cast<uintptr_t>(digit);
-      digit = ++dash < end ? hex_value(text[dash]) : -1;
-    }
-    if ( dash < end && text[dash] == '-' ) {
-      uintptr_t hi = 0;
-      usize at = dash + 1;
-      digit = at < end ? hex_value(text[at]) : -1;
-      while ( digit >= 0 ) {
-        hi = (hi << 4) | static_cast<uintptr_t>(digit);
-        digit = ++at < end ? hex_value(text[at]) : -1;
-      }
-      matched = target >= lo && target < hi;
-    } else if ( matched && end - line >= 8 && text[line] == 'V' && text[line + 1] == 'm' && text[line + 2] == 'F' && text[line + 3] == 'l'
-                && text[line + 4] == 'a' && text[line + 5] == 'g' && text[line + 6] == 's' && text[line + 7] == ':' ) {
-      return line_has_token(text, line, end, "lo") && line_has_token(text, line, end, "dc") && line_has_token(text, line, end, "dd");
-    }
-    line = end < text.size() ? end + 1 : end;
-  }
-  return false;
+  const auto target = reinterpret_cast<uintptr_t>(address);
+  constexpr u32 nocoredump = 0x04, user_wired = 0x40;
+  bool found = false;
+  const auto r = micron::posix::__vm_map([&](const micron::posix::vm_entry &v, const char *, usize) {
+    if ( target >= v.start && target < v.end ) found = (v.flags & (nocoredump | user_wired)) == (nocoredump | user_wired);
+  });
+  return !r && found;
 }
 
 struct alignas(256) over_aligned {

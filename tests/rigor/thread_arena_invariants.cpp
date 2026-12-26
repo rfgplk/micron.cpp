@@ -144,7 +144,7 @@ void
 persistent()
 {
   mc::concurrent_arena arena;
-  sb::require(arena.count() == 0 && arena.list().size() == 0 && !arena.contains(pthread_t{}));
+  sb::require(arena.count() == 0 && arena.list().size() == 0 && !arena.contains(0ul));
 #if defined(__cpp_exceptions)
   bool rejected = false;
   try {
@@ -179,7 +179,7 @@ standard()
 {
   mc::standard_arena arena;
   mc::standard_arena::type outside;
-  sb::require(!arena.contains(outside) && !arena.contains(pthread_t{}));
+  sb::require(!arena.contains(outside) && !arena.contains(0ul));
   flag release{ false };
   auto &slot = arena.create([&] {
     if ( !mc::until_timeout(5000.0, [&] { return release.get(); }) ) return false;

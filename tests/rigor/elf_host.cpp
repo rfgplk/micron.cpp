@@ -1,13 +1,11 @@
-// elf_host.cpp
-// Verifies host-module enumeration via /proc/self/maps + .dynsym walk.
+//  Copyright (c) 2024- David Lucius Severus
 //
-// micron::host_dso borrows from the host process's already-loaded libraries
-// rather than mmap'ing a duplicate, so we can safely talk to stateful libs.
-// Every Linux process has libc.so.6 and ld-linux loaded; we lean on those
-// for a universal smoke test that doesn't depend on graphics packages.
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/linux/dynamic.hpp"
-#include "../../src/linux/elf/host_modules.hpp"
+#include "../../src/bsd/dynamic.hpp"
+#include "../../src/bsd/elf/host_modules.hpp"
 
 #include "../../src/io/console.hpp"
 #include "../snowball/snowball.hpp"
@@ -25,7 +23,7 @@ main()
   sb::print("=== ELF HOST MODULES ===");
 
   micron::elf::init_host_modules();
-  if ( micron::elf::host_find("libc.so.6") == nullptr ) {
+  if ( micron::elf::host_find("libc.so.7") == nullptr ) {
     sb::print("no native shared libc mapped into this process -- suite skipped");
     sb::print("=== ALL TESTS PASSED ===");
     return 1;
@@ -38,9 +36,9 @@ main()
   }
   end_test_case();
 
-  test_case("host_find locates libc.so.6");
+  test_case("host_find locates libc.so.7");
   {
-    const auto *m = micron::elf::host_find("libc.so.6");
+    const auto *m = micron::elf::host_find("libc.so.7");
     require_true(m != nullptr);
   }
   end_test_case();
@@ -61,21 +59,22 @@ main()
 
   test_case("host_dso wraps an already-loaded library");
   {
-    micron::host_dso libc("libc.so.6");
+    micron::host_dso libc("libc.so.7");
     require_true(libc.valid());
     void *fn = libc.sym("getpid");
     require_true(fn != nullptr);
   }
   end_test_case();
 
-  test_case("calling getpid through host_dso returns this process's tid");
+  test_case("calling getpid through host_dso returns this process's pid");
   {
-    micron::host_dso libc("libc.so.6");
+    micron::host_dso libc("libc.so.7");
     using getpid_fn = int (*)();
     auto getpid = libc.sym_as<getpid_fn>("getpid");
     require_true(getpid != nullptr);
-    int p = getpid();
-    require_true(p > 0);
+    micron::host_dso libsys("libsys.so.7");
+    require_true(getpid == libsys.sym_as<getpid_fn>("getpid"));
+    require_true(getpid() == micron::syscall(SYS_getpid));
   }
   end_test_case();
 

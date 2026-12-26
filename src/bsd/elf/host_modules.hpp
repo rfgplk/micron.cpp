@@ -34,9 +34,11 @@ constexpr inline usize host_max_modules = 256;
 
 struct host_module_t {
   u8 *base = nullptr;      // load base (lowest mapped address for this path)
-  usize span = 0;          // highest mapped end for this path, minus base
+  usize span = 0;
+  uptr anon_end = 0;      // contiguous readable anonymous tail after the vnode
   u64 bias = 0;            // symbol-value addend: base - first_load_vaddr
   const char *soname = nullptr;
+  const char *auxiliary = nullptr;
   dyn_info_t dyn{};
   micron::sstring<384> path;      // vnode path
   bool exec = false;              // saw at least one executable mapping for this path
@@ -111,6 +113,18 @@ __build_host_dyn(host_module_t &m)
   m.bias = static_cast<u64>(bias);      // store for host_resolve_sym (ET_EXEC / nonzero-vaddr modules need it)
 
   const uptr dyn_at = bias + static_cast<uptr>(dyn_ph->vaddr);
+  // FreeBSD can copy the final partial file page into an anonymous mapping,
+  // including the executable's .dynamic. Only admit bytes inside PT_LOAD.
+  if ( m.anon_end > base_u + m.span ) {
+    for ( half i = 0; i < eh->phnum; ++i ) {
+      if ( phdrs[i].type != pt_load ) continue;
+      const uptr at = bias + phdrs[i].vaddr;
+      if ( at < base_u || at >= m.anon_end ) continue;
+      const uptr avail = m.anon_end - at;
+      const uptr end = at + (phdrs[i].memsz < avail ? phdrs[i].memsz : avail);
+      if ( end > base_u + m.span ) m.span = end - base_u;
+    }
+  }
   if ( !__host_in_span(m, dyn_at, sizeof(ndyn_t)) ) return;
 
   const ndyn_t *dyn = reinterpret_cast<const ndyn_t *>(dyn_at);
@@ -156,6 +170,16 @@ __build_host_dyn(host_module_t &m)
     case dt_syment:
       m.dyn.syment = d->un.val;
       break;
+    case dt_auxiliary:
+      if ( d->un.val < m.dyn.strsz ) {
+        const auto *name = m.dyn.strtab + d->un.val;
+        for ( u64 i = d->un.val; i < m.dyn.strsz; ++i ) {
+          if ( m.dyn.strtab[i] ) continue;
+          m.auxiliary = name;
+          break;
+        }
+      }
+      break;
     case dt_soname:
       if ( d->un.val < m.dyn.strsz ) {
         m.dyn.soname = m.dyn.strtab + d->un.val;
@@ -175,8 +199,14 @@ init_host_modules()
 {
   if ( __host_initialized ) return;
 
-  const auto status = posix::__vm_map([](const posix::vm_entry &ln, const char *path, usize length) {
-    if ( !(ln.protection & 1) || ln.end <= ln.start || path[0] != '/' || length >= 384 ) return;
+  host_module_t *prev = nullptr;
+  const auto status = posix::__vm_map([&](const posix::vm_entry &ln, const char *path, usize length) {
+    if ( !(ln.protection & 1) || ln.end <= ln.start ) return;
+    if ( !length && prev && prev->anon_end == ln.start ) {
+      prev->anon_end = ln.end;
+      return;
+    }
+    if ( path[0] != '/' || length >= 384 ) return;
     host_module_t *existing = nullptr;
     for ( usize k = 0; k < __host_module_count; ++k ) {
       if ( __host_modules[k].path == path ) {
@@ -191,6 +221,8 @@ init_host_modules()
       const uptr nlo = static_cast<uptr>(ln.start) < lo ? static_cast<uptr>(ln.start) : lo;
       const uptr nhi = static_cast<uptr>(ln.end) > hi ? static_cast<uptr>(ln.end) : hi;
       existing->base = reinterpret_cast<u8 *>(nlo);
+      prev = existing;
+      prev->anon_end = nhi;
       existing->span = static_cast<usize>(nhi - nlo);
       existing->exec = existing->exec || (ln.protection & 4);
       return;
@@ -198,7 +230,8 @@ init_host_modules()
     if ( __host_module_count >= host_max_modules ) return;
 
     host_module_t &m = __host_modules[__host_module_count++];
-    // NOTE: via uptr, never straight off the u64 -- a bare cast truncates/sign-extends on i386/arm32
+    prev = &m;
+    prev->anon_end = ln.end;
     m.base = reinterpret_cast<u8 *>(static_cast<uptr>(ln.start));
     m.span = static_cast<usize>(ln.end - ln.start);
     m.exec = (ln.protection & 4);
@@ -227,21 +260,37 @@ host_find(const char *name)
 }
 
 inline void *
+host_symbol(const host_module_t &m, const char *name)
+{
+  const auto *s = lookup_sym(m.dyn, name);
+  if ( !s || s->shndx == shn_undef ) return nullptr;
+  // FreeBSD libc advertises syscall symbols through a DT_AUXILIARY filter.
+  // Its exported placeholder addresses are not the functions in libsys.
+  const host_module_t *provider = &m;
+  if ( m.auxiliary ) {
+    if ( const auto *aux = host_find(m.auxiliary) ) {
+      if ( const auto *symbol = lookup_sym(aux->dyn, name); symbol && symbol->shndx != shn_undef ) {
+        s = symbol;
+        provider = aux;
+      }
+    }
+  }
+  auto *addr = reinterpret_cast<void *>(static_cast<uptr>(provider->bias) + static_cast<uptr>(s->value));
+  if ( elf_st_type(s->info) == stt_gnu_ifunc ) {
+    using resolver = void *(*)();
+    return reinterpret_cast<resolver>(addr)();
+  }
+  return addr;
+}
+
+inline void *
 host_resolve_sym(const char *name)
 {
   if ( !__host_initialized ) init_host_modules();
   for ( usize k = 0; k < __host_module_count; ++k ) {
     const host_module_t &m = __host_modules[k];
     if ( !m.valid ) continue;
-    const nsym_t *s = lookup_sym(m.dyn, name);
-    if ( s && s->shndx != shn_undef ) {
-      void *a = reinterpret_cast<void *>(static_cast<uptr>(m.bias) + static_cast<uptr>(s->value));
-      if ( elf_st_type(s->info) == stt_gnu_ifunc ) {
-        using ifn = void *(*)();
-        a = reinterpret_cast<ifn>(a)();
-      }
-      return a;
-    }
+    if ( void *addr = host_symbol(m, name) ) return addr;
   }
   return nullptr;
 }

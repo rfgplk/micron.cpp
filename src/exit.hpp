@@ -16,6 +16,9 @@
 #include "syscall.hpp"
 #include "types.hpp"
 
+#if !defined(__micron_freestanding)
+#include "__special/pthread"
+#endif
 #include "bits/__attach_hook.hpp"
 #include "bits/__thread_exit_hook.hpp"
 
@@ -32,6 +35,10 @@ inline constinit thread_local long *__micron_join_word = nullptr;
 [[noreturn]] inline void
 __thr_exit(int result) noexcept
 {
+#if !defined(__micron_freestanding)
+  // libthr must publish a pthread exit before pthread_join can reclaim it.
+  if ( !__micron_join_word ) pthread_exit(reinterpret_cast<void *>(static_cast<long>(result)));
+#endif
   // thr_exit stores one in this long and wakes shared umtx waiters after
   // the last access to the worker stack. Only the last thread may return.
   micron::syscall(SYS_thr_exit, __micron_join_word);

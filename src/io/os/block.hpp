@@ -25,42 +25,23 @@ namespace micron
 {
 namespace io
 {
-// NOTE: implementing this in here instead of bsd/sys
-inline constexpr u32 blkroset = 0x125dU;                                                              // set read-only flag
-inline constexpr u32 blkroget = 0x125eU;                                                              // get read-only flag
-inline constexpr u32 blkrrpart = 0x125fU;                                                             // re-read partition table
-inline constexpr u32 blkgetsize = 0x1260U;                                                            // device size in 512-B sectors
-inline constexpr u32 blkflsbuf = 0x1261U;                                                             // flush buffer cache
-inline constexpr u32 blkraset = 0x1262U;                                                              // set readahead
-inline constexpr u32 blkraget = 0x1263U;                                                              // get readahead
-inline constexpr u32 blksszget = 0x1268U;                                                             // logical block size
-inline constexpr u32 blkbszget = static_cast<u32>(posix::io_read_command<usize>(0x12U, 0x70U));       // BLKBSZGET (size_t)
-inline constexpr u32 blkbszset = static_cast<u32>(posix::io_write_command<usize>(0x12U, 0x71U));      // BLKBSZSET (size_t)
-inline constexpr u32 blkgetsize64 = static_cast<u32>(posix::io_read_command<u64>(0x12U, 0x72U));      // BLKGETSIZE64 (u64, 8 everywhere)
-inline constexpr u32 blkdiscard = 0x1277U;                                                            // discard sectors
-inline constexpr u32 blkiomin = 0x1278U;                                                              // min I/O size
-inline constexpr u32 blkioopt = 0x1279U;                                                              // optimal I/O size
-inline constexpr u32 blkalignoff = 0x127aU;                                                           // alignment offset
-inline constexpr u32 blkpbszget = 0x127bU;                                                            // physical block size
-inline constexpr u32 blkdiscardzero = 0x127cU;                                                        // discard zeroes data
-inline constexpr u32 blksecdiscard = 0x127dU;                                                         // secure discard
-inline constexpr u32 blkrotational = 0x127eU;                                                         // rotational flag
-inline constexpr u32 blkzeroout = 0x127fU;                                                            // zero out range
-inline constexpr u32 blksectget = 0x1267U;                                                            // max sectors/req
+inline constexpr u32 diocgsectorsize = posix::io_read_command<u32>('d', 128);
+inline constexpr u32 diocgmediasize = posix::io_read_command<i64>('d', 129);
+inline constexpr u32 diocgflush = posix::io_default_command('d', 135);
+inline constexpr u32 diocgdelete = posix::io_write_command<i64[2]>('d', 136);
+inline constexpr u32 diocgstripesize = posix::io_read_command<i64>('d', 139);
+inline constexpr u32 diocgstripeoffset = posix::io_read_command<i64>('d', 140);
 
 struct block_info_t {
-  u64 size_bytes;               // BLKGETSIZE64
-  u64 size_sectors;             // BLKGETSIZE   (sectors)
-  u32 logical_block_size;       // BLKSSZGET    (smallest unit)
-  u32 physical_block_size;      // BLKPBSZGET   (physical smallest unit)
-  u32 min_io_size;              // BLKIOMIN
-  u32 optimal_io_size;          // BLKIOOPT
-  i32 alignment_offset;         // BLKALIGNOFF
-  u16 max_sectors;              // BLKSECTGET
-  u64 readahead_sectors;        // BLKRAGET
-  bool read_only;               // BLKROGET
-  bool rotational;              // BLKROTATIONAL (does it physically spin, ie hdd or solid state)
-  bool discard_zeroes;          // BLKDISCARDZEROES (ssd)
+  u64 size_bytes;
+  u64 size_sectors;
+  u32 logical_block_size;
+  u32 physical_block_size;
+  u32 min_io_size;
+  u32 optimal_io_size;
+  i32 alignment_offset;
+  u64 readahead_sectors;
+  bool read_only;
 };
 
 struct block: public os_file {
@@ -379,47 +360,22 @@ struct block: public os_file {
   query_info(void) const
   {
     alive_c();
-    u64 sz64 = 0;
-    unsigned long szsec = 0;
-    i32 lbsz = 512;
-    u32 pbsz = 512;
-    u32 iomin = 0;
-    u32 ioopt = 0;
-    i32 alignoff = 0;
-    u16 maxsect = 0;
-    unsigned long ra = 0;
-    i32 ro = 0;
-    u16 rotflag = 0;
-    u32 dzflag = 0;
-
-    if ( posix::ioctl(__handle.fd, blkgetsize64, &sz64) < 0 ) {      // primary query: without the device size the cache is useless
-      _info_valid = false;
+    i64 size = 0, stripe = 0, offset = 0;
+    u32 sector = 0;
+    _info_valid = false;
+    if ( posix::ioctl(__handle.fd, diocgmediasize, &size) < 0 || size < 0
+         || posix::ioctl(__handle.fd, diocgsectorsize, &sector) < 0 || !sector )
       return;
-    }
-    posix::ioctl(__handle.fd, blkgetsize, &szsec);
-    posix::ioctl(__handle.fd, blksszget, &lbsz);
-    posix::ioctl(__handle.fd, blkpbszget, &pbsz);
-    posix::ioctl(__handle.fd, blkiomin, &iomin);
-    posix::ioctl(__handle.fd, blkioopt, &ioopt);
-    posix::ioctl(__handle.fd, blkalignoff, &alignoff);
-    posix::ioctl(__handle.fd, blksectget, &maxsect);
-    posix::ioctl(__handle.fd, blkraget, &ra);
-    posix::ioctl(__handle.fd, blkroget, &ro);
-    posix::ioctl(__handle.fd, blkrotational, &rotflag);
-    posix::ioctl(__handle.fd, blkdiscardzero, &dzflag);
-
-    _info.size_bytes = sz64;
-    _info.size_sectors = szsec;
-    _info.logical_block_size = static_cast<u32>(lbsz > 0 ? lbsz : 512);
-    _info.physical_block_size = pbsz ? pbsz : _info.logical_block_size;
-    _info.min_io_size = iomin ? iomin : _info.logical_block_size;
-    _info.optimal_io_size = ioopt ? ioopt : _info.min_io_size;
-    _info.alignment_offset = alignoff;
-    _info.max_sectors = maxsect;
-    _info.readahead_sectors = ra;
-    _info.read_only = (ro != 0);
-    _info.rotational = (rotflag != 0);
-    _info.discard_zeroes = (dzflag != 0);
+    posix::ioctl(__handle.fd, diocgstripesize, &stripe);
+    posix::ioctl(__handle.fd, diocgstripeoffset, &offset);
+    _info.size_bytes = size;
+    _info.size_sectors = size / sector;
+    _info.logical_block_size = sector;
+    _info.physical_block_size = sector;
+    _info.min_io_size = sector;
+    _info.optimal_io_size = stripe > 0 && stripe <= 0xffffffffLL ? static_cast<u32>(stripe) : sector;
+    _info.alignment_offset = static_cast<i32>(offset);
+    _info.read_only = (posix::fcntl(__handle.fd, posix::f_getfl, 0) & posix::o_accmode) == posix::o_rdonly;
     _info_valid = true;
   }
 
@@ -478,28 +434,10 @@ struct block: public os_file {
     return info().alignment_offset;
   }
 
-  u16
-  max_sectors(void) const
-  {
-    return info().max_sectors;
-  }
-
   bool
   is_read_only(void) const
   {
     return info().read_only;
-  }
-
-  bool
-  is_rotational(void) const
-  {
-    return info().rotational;
-  }
-
-  bool
-  discard_zeroes(void) const
-  {
-    return info().discard_zeroes;
   }
 
   u64
@@ -531,23 +469,23 @@ struct block: public os_file {
   bool
   in_range(posix::off_t offset, u64 len) const
   {
-    return offset >= 0 && (static_cast<u64>(offset) + len) <= device_size();
+    return offset >= 0 && len <= device_size() && static_cast<u64>(offset) <= device_size() - len;
   }
 
   u64
   get_readahead(void) const
   {
     alive_c();
-    u64 ra = 0;
-    posix::ioctl(__handle.fd, blkraget, &ra);
-    return ra;
+    return info().readahead_sectors;
   }
 
   i32
   set_readahead(u64 sectors)
   {
     __alive();
-    i32 r = static_cast<i32>(posix::ioctl(__handle.fd, blkraset, sectors));
+    const u32 sector = __bsz();
+    if ( sectors > 0x7fffffffu / sector ) return -error::overflow;
+    const i32 r = posix::fcntl(__handle.fd, posix::f_readahead, static_cast<int>(sectors * sector));
     if ( r == 0 && _info_valid ) _info.readahead_sectors = sectors;
     return r;
   }
@@ -556,7 +494,7 @@ struct block: public os_file {
   do_readahead(posix::off64_t offset, usize count) const
   {
     alive_c();
-    return micron::syscall(SYS_posix_fadvise, __handle.fd, static_cast<i64>(offset), count, posix::fadv_willneed);
+    return posix::fadvise(__handle.fd, offset, count, posix::fadv_willneed);
   }
 
   max_t
@@ -628,24 +566,34 @@ struct block: public os_file {
   discard(posix::off_t offset, u64 len)
   {
     __alive();
-    u64 range[2] = { static_cast<u64>(offset), len };
-    return static_cast<i32>(posix::ioctl(__handle.fd, blkdiscard, range));
-  }
-
-  i32
-  secure_discard(posix::off_t offset, u64 len)
-  {
-    __alive();
-    u64 range[2] = { static_cast<u64>(offset), len };
-    return static_cast<i32>(posix::ioctl(__handle.fd, blksecdiscard, range));
+    if ( !in_range(offset, len) ) return -error::invalid_arg;
+    i64 range[2] = { offset, static_cast<i64>(len) };
+    return posix::ioctl(__handle.fd, diocgdelete, range);
   }
 
   i32
   zero_out(posix::off_t offset, u64 len)
   {
     __alive();
-    u64 range[2] = { static_cast<u64>(offset), len };
-    return static_cast<i32>(posix::ioctl(__handle.fd, blkzeroout, range));
+    const u32 sector = __bsz();
+    if ( !in_range(offset, len) || offset % sector || len % sector ) return -error::invalid_arg;
+    if ( !len ) return 0;
+    const usize chunk = sector > default_buf_size ? sector : (default_buf_size / sector) * sector;
+    byte *zeros = micron::bytemap(chunk);
+    if ( micron::mmap_failed(zeros) ) return -error::out_of_memory;
+    i32 status = 0;
+    while ( len ) {
+      const auto n = posix::pwrite(__handle.fd, zeros, len < chunk ? len : chunk, offset);
+      if ( n == -error::interrupted ) continue;
+      if ( n <= 0 ) {
+        status = n < 0 ? static_cast<i32>(n) : -error::io_error;
+        break;
+      }
+      offset += n;
+      len -= n;
+    }
+    micron::munmap(reinterpret_cast<addr_t *>(zeros), chunk);
+    return status;
   }
 
   i32
@@ -676,25 +624,7 @@ struct block: public os_file {
   flush_cache(void)
   {
     __alive();
-    return static_cast<i32>(posix::ioctl(__handle.fd, blkflsbuf));
-  }
-
-  i32
-  reread_partitions(void)
-  {
-    __alive();
-    invalidate_info();
-    return static_cast<i32>(posix::ioctl(__handle.fd, blkrrpart));
-  }
-
-  i32
-  set_read_only(bool on = true)
-  {
-    __alive();
-    i32 val = on ? 1 : 0;
-    i32 r = static_cast<i32>(posix::ioctl(__handle.fd, blkroset, &val));
-    if ( r == 0 && _info_valid ) _info.read_only = on;
-    return r;
+    return static_cast<i32>(posix::ioctl(__handle.fd, diocgflush));
   }
 
   i32
@@ -814,7 +744,7 @@ private:
   {
     if ( !posix::verify(str) ) exc<except::io_error>("micron::block, malformed path.");
     if ( !posix::exists(str) ) exc<except::io_error>("micron::block, path doesn't exist.");
-    if ( !posix::is_block_device(str) ) exc<except::io_error>("micron::block, path is not a block device.");
+    if ( !posix::is_char_device(str) ) exc<except::io_error>("micron::block, path is not a block device.");
 
     i32 flags = 0;
     switch ( mode ) {
@@ -839,6 +769,12 @@ private:
     __handle.fd = static_cast<i32>(posix::open(str, flags));
     if ( __handle.has_error() ) exc<except::io_error>("micron::block, failed to open device.");
 
+    query_info();
+    if ( !_info_valid ) {
+      posix::close(__handle.fd);
+      __handle.fd = -1;
+      exc<except::io_error>("micron::block, device does not report disk geometry.");
+    }
     fname = str;
     micron::zero(&sd);
   }

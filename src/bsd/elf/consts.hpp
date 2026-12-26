@@ -85,6 +85,7 @@ inline constexpr sxword dt_syment = 11;
 inline constexpr sxword dt_init = 12;
 inline constexpr sxword dt_fini = 13;
 inline constexpr sxword dt_soname = 14;
+inline constexpr sxword dt_auxiliary = 0x7ffffffd;
 inline constexpr sxword dt_rpath = 15;
 inline constexpr sxword dt_symbolic = 16;
 inline constexpr sxword dt_rel = 17;
