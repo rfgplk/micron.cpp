@@ -162,7 +162,7 @@ instantiate_loader()
   // apply_reloc WRITES through load_base + r_offset, so it is emitted but never entered
   if ( ctx.load_base != nullptr ) (void)me::apply_reloc(ctx, v);
 
-  (void)me::resolve_soname("libc.so.6", nullptr);
+  (void)me::resolve_soname("libc.so.7", nullptr);
   (void)me::__file_is_native_elf("/dev/null");
 }
 

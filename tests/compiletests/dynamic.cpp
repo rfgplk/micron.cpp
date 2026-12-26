@@ -114,7 +114,7 @@ instantiate_internals()
   (void)dl::verneed_name(d, 2);
   (void)dl::verdef_name(d, 2);
   (void)dl::version_matches(d, 0, nullptr);
-  (void)dl::version_matches(d, 0, "GLIBC_2.34");
+  (void)dl::version_matches(d, 0, "FBSD_1.8");
   (void)dl::wanted_version(d, 0);
   (void)dl::lookup_versioned(d, "s", nullptr);
   (void)dl::gnu_lookup_versioned(d, "s", "V1");

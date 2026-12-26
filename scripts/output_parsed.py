@@ -1,4 +1,5 @@
 import clang.cindex
+import os
 import sys
 
 def recurse(node, depth=0):
@@ -12,7 +13,8 @@ def recurse(node, depth=0):
 
 
 if __name__ == "__main__":
-    clang.cindex.Config.set_library_file("/usr/lib64/libclang.so")
+    if os.environ.get("LIBCLANG_PATH"):
+        clang.cindex.Config.set_library_file(os.environ["LIBCLANG_PATH"])
 
     index = clang.cindex.Index.create()
     tu = index.parse(

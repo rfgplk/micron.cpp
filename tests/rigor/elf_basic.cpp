@@ -1,12 +1,7 @@
 // elf_basic.cpp
 // Smoke test for micron::dso / micron::elf::handle_t.
 //
-// Loads libc.so.6 and resolves a known symbol (getpid). We do not call
-// the returned function pointer in this test — invoking a function from a
-// privately-loaded duplicate of libc has well-known side-effects (separate
-// errno, separate locale state, etc.) and isn't the property we're checking
-// here. The point of this test is that the loader walks PT_LOAD, processes
-// the RELA / JMPREL tables, and produces a base-relative symtab address.
+// Load the base system libz and inspect its symbols without calling into it.
 
 #include "../../src/bsd/dynamic.hpp"
 #include "../../src/bsd/elf/search.hpp"
@@ -26,11 +21,7 @@ main()
 {
   sb::print("=== ELF LOADER BASIC ===");
 
-  if ( micron::elf::resolve_soname("libwayland-client.so.0").empty() ) {
-    sb::print("no native libwayland-client.so.0 for this target -- suite skipped");
-    sb::print("=== ALL TESTS PASSED ===");
-    return 1;
-  }
+  require_false(micron::elf::resolve_soname("libz.so.6").empty());
 
   test_case("rejects nonexistent soname");
   {
@@ -38,25 +29,25 @@ main()
   }
   end_test_case();
 
-  test_case("loads libwayland-client.so.0 by soname");
+  test_case("loads libz.so.6 by soname");
   {
-    micron::dso wl("libwayland-client.so.0");
-    require_true(wl.valid());
+    micron::dso zlib("libz.so.6");
+    require_true(zlib.valid());
   }
   end_test_case();
 
-  test_case("resolves wl_display_connect");
+  test_case("resolves zlibVersion");
   {
-    micron::dso wl("libwayland-client.so.0");
-    void *fn = wl.sym("wl_display_connect");
+    micron::dso zlib("libz.so.6");
+    void *fn = zlib.sym("zlibVersion");
     require_true(fn != nullptr);
   }
   end_test_case();
 
   test_case("missing symbol returns nullptr");
   {
-    micron::dso wl("libwayland-client.so.0");
-    void *fn = wl.sym("totally-not-a-real-symbol-9999");
+    micron::dso zlib("libz.so.6");
+    void *fn = zlib.sym("totally-not-a-real-symbol-9999");
     require_true(fn == nullptr);
   }
   end_test_case();
@@ -64,22 +55,22 @@ main()
   test_case("absolute path load");
   {
 
-    auto path = micron::elf::resolve_soname("libwayland-client.so.0");
+    auto path = micron::elf::resolve_soname("libz.so.6");
     require_false(path.empty());
-    micron::dso wl = micron::dso::from_path(path.c_str());
-    require_true(wl.valid());
+    micron::dso zlib = micron::dso::from_path(path.c_str());
+    require_true(zlib.valid());
   }
   end_test_case();
 
   test_case("a wrong-class library is refused, not silently mapped");
   {
 
-    const char *other = sizeof(void *) == 8 ? "/usr/lib/libwayland-client.so.0" : "/lib64/libwayland-client.so.0";
+    const char *other = sizeof(void *) == 8 ? "/usr/lib32/libz.so.6" : "/lib/libz.so.6";
     auto probe = micron::elf::__file_exists(other);
     if ( probe ) {
       require_throw([&] { (void)micron::dso::from_path(other); });
     } else {
-      sb::print("no opposite-class libwayland on this box -- wrong-class check skipped");
+      sb::print("no opposite-class libz on this box -- wrong-class check skipped");
     }
   }
   end_test_case();

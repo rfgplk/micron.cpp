@@ -20,19 +20,7 @@ test tests/rigor/dl_dynamic.cpp --arm64 -s --timeout 120 -i . -i src -i tests -o
 test tests/rigor/dl_secure.cpp --arm64 -s --timeout 120 -i . -i src -i tests -o bin/elf/arm64
 
 # ------------------------------------------------------------------------
-# corpus sweep: every ELF under /bin and /usr/lib64 (15,222 on a stock Fedora
-# box) through elf::read, cross-checked field by field against the oracle
-# inside the test. ~139M comparisons, ~4s native.
-#
-# The cross rows stride the corpus rather than taking a prefix, so the sample
-# spans the whole tree, and cap the per-file size: mapping a 60MB+ binary into
-# a 32-bit address space is a hazard, not coverage. The 32-bit rows also need
-# the stride because micron's default allocator rounds every request to 4096,
-# so one binary with ~100k symbols costs hundreds of MB in name strings alone.
-#
-# through to the host and the arm/arm64 rows parse the SAME x86-64 corpus from
-# a non-x86 build. That is the point: either class, either host. (/usr/lib64
-# DOES exist in the aarch64 sysroot and resolves there, which is why arm64
+# Compare the FreeBSD /bin and /usr/lib ELF corpus against the in-test oracle.
 test tests/rigor/elf_corpus.cpp --timeout 600 -i . -i src -i tests -o bin/elf/x64
 test tests/rigor/elf_corpus.cpp --arm64 -s --def MICRON_ELF_CORPUS_MAX_FILE_MB=48 --def MICRON_ELF_CORPUS_MIN_FILES=256 --timeout 900 -i . -i src -i tests -o bin/elf/arm64
 

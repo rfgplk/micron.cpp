@@ -119,7 +119,7 @@ build_image()
   w32(p + 24, me::pf_r | me::pf_w);
   w32(p + 28, 4u);
 
-  const char *s0 = "\0libsynth.so.1\0libc.so.6\0";
+  const char *s0 = "\0libsynth.so.1\0libc.so.7\0";
   for ( usize i = 0; i < 25; ++i ) img_buf[off_dynstr + i] = static_cast<u8>(s0[i]);
 
   p = off_dynamic;
@@ -319,7 +319,7 @@ main()
     require(dyn.entries[4].tag, static_cast<i64>(me::dt_null));
     require_true(micron::strcmp(dyn.soname.c_str(), "libsynth.so.1") == 0);
     require(dyn.needed.size(), static_cast<usize>(1));
-    require_true(micron::strcmp(dyn.needed[0].c_str(), "libc.so.6") == 0);
+    require_true(micron::strcmp(dyn.needed[0].c_str(), "libc.so.7") == 0);
     require_true(dyn.rpath.empty());
     require_true(dyn.runpath.empty());
   }
@@ -359,16 +359,16 @@ main()
   }
   end_test_case();
 
-  const char *l32 = "/usr/lib/libwayland-client.so.0";
-  const char *l64 = "/lib64/libwayland-client.so.0";
+  const char *l32 = "/usr/lib32/libutil.so.10";
+  const char *l64 = "/lib/libutil.so.10";
 
   if ( !file_present(l32) || !file_present(l64) ) {
-    sb::print("multilib libwayland-client.so.0 not present on this box -- real-file half skipped");
+    sb::print("multilib libutil.so.10 not present on this box -- real-file half skipped");
     sb::print("=== ALL TESTS PASSED ===");
     return 1;
   }
 
-  test_case("a real i386 .so reads as elf32/386 and is NOT native on a 64-bit build");
+  test_case("a real FreeBSD ELF32 object reads as elf32 and is NOT native on a 64-bit build");
   {
     auto sr = mr::source::open(l32);
     require_true(sr.is_first());
@@ -378,15 +378,15 @@ main()
     const mr::image &img = ir.cast<mr::image>();
 
     require(img.hdr.cls == me::fmt_class::elf32, true);
-    require(img.hdr.machine, static_cast<u16>(me::em_386));
+    require(img.hdr.machine, static_cast<u16>(me::expected_machine == me::em_x86_64 ? me::em_386 : me::em_arm));
     require(img.hdr.type, static_cast<u16>(me::et_dyn));
     require(img.hdr.phentsize, static_cast<u16>(sizeof(me::phdr32_t)));
     require(img.hdr.shentsize, static_cast<u16>(sizeof(me::shdr32_t)));
-    require_true(img.is_native() == (me::native_class == me::fmt_class::elf32 && me::expected_machine == me::em_386));
+    require_false(img.is_native());
   }
   end_test_case();
 
-  test_case("a real i386 .so: 142 dynsyms, 59 .rel.dyn rows, all REL, all R_386");
+  test_case("a real FreeBSD ELF32 object: REL rows refer to valid symbols");
   {
     auto sr = mr::source::open(l32);
     const mr::source &src = sr.cast<mr::source>();
@@ -396,19 +396,21 @@ main()
 
     const mr::section_row *dynsym = mr::find_section_by_type(secs, me::sht_dynsym);
     require_true(dynsym != nullptr);
-    require(dynsym->size / sizeof(me::sym32_t), static_cast<u64>(142));
+    const u64 count = dynsym->size / sizeof(me::sym32_t);
+    require_true(count > 1);
 
     const mr::section_row *rel = mr::find_section(secs, ".rel.dyn");
     require_true(rel != nullptr);
     const auto rows = mr::walk_relocs(img, *rel);
-    require(rows.size(), static_cast<usize>(59));
+    require_true(rows.size() > 0);
+    require(rows.size(), static_cast<usize>(rel->size / sizeof(me::rel32_t)));
 
     bool any_nonzero_sym = false;
     for ( const auto &r : rows ) {
       require_false(r.has_addend);
 
-      require_true(r.type < 64u);
-      require_true(r.sym < 142u);
+      require_true(r.type < 256u);
+      require_true(r.sym < count);
       if ( r.sym != 0 ) any_nonzero_sym = true;
     }
 
@@ -416,7 +418,7 @@ main()
   }
   end_test_case();
 
-  test_case("a real i386 .so: .rel.plt is 75 REL rows and DT_PLTREL says DT_REL");
+  test_case("a real FreeBSD ELF32 object: .rel.plt contains REL rows and DT_PLTREL says DT_REL");
   {
     auto sr = mr::source::open(l32);
     const mr::source &src = sr.cast<mr::source>();
@@ -427,7 +429,8 @@ main()
 
     const mr::section_row *relplt = mr::find_section(secs, ".rel.plt");
     require_true(relplt != nullptr);
-    require(mr::walk_relocs(img, *relplt).size(), static_cast<usize>(75));
+    require_true(relplt->size > 0);
+    require(mr::walk_relocs(img, *relplt).size(), static_cast<usize>(relplt->size / sizeof(me::rel32_t)));
 
     const auto dyn = mr::read_dynamic(img, segs, secs);
     require_true(dyn.present);
@@ -442,7 +445,7 @@ main()
   }
   end_test_case();
 
-  test_case("a real i386 .so: soname, DT_NEEDED, and a 4-byte-entry .relr.dyn");
+  test_case("a real FreeBSD ELF32 object: soname, DT_NEEDED, and optional 4-byte-entry .relr.dyn");
   {
     auto sr = mr::source::open(l32);
     const mr::source &src = sr.cast<mr::source>();
@@ -452,27 +455,28 @@ main()
     const auto secs = mr::walk_sections(img);
     const auto dyn = mr::read_dynamic(img, segs, secs);
 
-    require_true(micron::strcmp(dyn.soname.c_str(), "libwayland-client.so.0") == 0);
+    require_true(micron::strcmp(dyn.soname.c_str(), "libutil.so.10") == 0);
     bool saw_libc = false;
     for ( const auto &n : dyn.needed )
-      if ( micron::strcmp(n.c_str(), "libc.so.6") == 0 ) saw_libc = true;
+      if ( micron::strcmp(n.c_str(), "libc.so.7") == 0 ) saw_libc = true;
     require_true(saw_libc);
 
     const mr::section_row *relr = mr::find_section(secs, ".relr.dyn");
-    require_true(relr != nullptr);
-    require(relr->entsize, static_cast<u64>(4));
-    const auto out = mr::walk_relr(img, *relr);
-    require_false(out.capped);
-    require_true(out.at.size() > 0);
+    if ( relr ) {
+      require(relr->entsize, static_cast<u64>(4));
+      const auto out = mr::walk_relr(img, *relr);
+      require_false(out.capped);
+      require_true(out.at.size() > 0);
 
-    u64 hi = 0;
-    for ( const auto &s : segs )
-      if ( s.type == me::pt_load && s.vaddr + s.memsz > hi ) hi = s.vaddr + s.memsz;
-    for ( u64 a : out.at ) require_true(a < hi);
+      u64 hi = 0;
+      for ( const auto &s : segs )
+        if ( s.type == me::pt_load && s.vaddr + s.memsz > hi ) hi = s.vaddr + s.memsz;
+      for ( u64 a : out.at ) require_true(a < hi);
+    }
   }
   end_test_case();
 
-  test_case("a real i386 .so: versym has one entry per dynsym, verneed names GLIBC_");
+  test_case("a real FreeBSD ELF32 object: versym has one entry per dynsym, verneed names FBSD_");
   {
     auto sr = mr::source::open(l32);
     const mr::source &src = sr.cast<mr::source>();
@@ -482,18 +486,20 @@ main()
 
     const mr::section_row *vs = mr::find_section_by_type(secs, me::sht_gnu_versym);
     require_true(vs != nullptr);
-    require(mr::read_versym(img, *vs).size(), static_cast<usize>(142));
+    const auto *dynsym = mr::find_section_by_type(secs, me::sht_dynsym);
+    require_true(dynsym != nullptr);
+    require(mr::read_versym(img, *vs).size(), static_cast<usize>(dynsym->size / sizeof(me::sym32_t)));
 
     const mr::section_row *vn = mr::find_section_by_type(secs, me::sht_gnu_verneed);
     require_true(vn != nullptr);
     const auto needs = mr::read_verneed(img, secs, *vn);
     require_true(needs.size() > 0);
-    bool saw_glibc = false;
+    bool saw_fbsd = false;
     for ( const auto &v : needs ) {
       require_true(v.is_need);
-      if ( micron::strncmp(v.name.c_str(), "GLIBC_", 6) == 0 ) saw_glibc = true;
+      if ( micron::strncmp(v.name.c_str(), "FBSD_", 5) == 0 ) saw_fbsd = true;
     }
-    require_true(saw_glibc);
+    require_true(saw_fbsd);
   }
   end_test_case();
 
@@ -507,7 +513,7 @@ main()
     const mr::image &img = ir.cast<mr::image>();
 
     require_true(img.is64());
-    require(img.hdr.machine, static_cast<u16>(me::em_x86_64));
+    require(img.hdr.machine, static_cast<u16>(me::expected_machine));
     require(img.hdr.phentsize, static_cast<u16>(sizeof(me::phdr_t)));
 
     const auto segs = mr::walk_segments(img);
@@ -521,11 +527,11 @@ main()
     require_true(rows.size() > 0);
     for ( const auto &r : rows ) {
       require_true(r.has_addend);
-      require_true(r.type < 64u);
+      require_true(r.type < (me::expected_machine == me::em_aarch64 ? 2048u : 64u));
     }
 
     const auto dyn = mr::read_dynamic(img, segs, secs);
-    require_true(micron::strcmp(dyn.soname.c_str(), "libwayland-client.so.0") == 0);
+    require_true(micron::strcmp(dyn.soname.c_str(), "libutil.so.10") == 0);
     for ( const auto &e : dyn.entries )
       if ( e.tag == me::dt_pltrel ) require(static_cast<i64>(e.val), static_cast<i64>(me::dt_rela));
   }
@@ -551,8 +557,8 @@ main()
       return false;
     };
 
-    require_true(has_defined_func(syms_a, "wl_display_connect"));
-    require_true(has_defined_func(syms_b, "wl_display_connect"));
+    require_true(has_defined_func(syms_a, "humanize_number"));
+    require_true(has_defined_func(syms_b, "humanize_number"));
   }
   end_test_case();
 

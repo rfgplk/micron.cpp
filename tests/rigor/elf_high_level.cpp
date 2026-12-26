@@ -2,11 +2,7 @@
 // Exercises the micron::elf high-level façade (src/elf.hpp): open by path,
 // open by soname, list_symbols enumeration, and execute<> error path.
 //
-// As in elf_basic.cpp, we deliberately avoid INVOKING a function pointer
-// resolved from a privately-loaded duplicate of libc (separate errno/locale
-// state). The execute() success path is the one-liner cast-and-call —
-// covered indirectly by the host_dso suite — so here we only exercise the
-// missing-symbol error path.
+// Inspect the exported symbols without calling into the private mapping.
 
 #include "../../src/elf.hpp"
 #include "../../src/bsd/elf/search.hpp"
@@ -27,15 +23,11 @@ main()
 {
   sb::print("=== ELF HIGH-LEVEL FACADE ===");
 
-  if ( micron::elf::resolve_soname("libwayland-client.so.0").empty() ) {
-    sb::print("no native libwayland-client.so.0 for this target -- suite skipped");
-    sb::print("=== ALL TESTS PASSED ===");
-    return 1;
-  }
+  require_false(micron::elf::resolve_soname("libz.so.6").empty());
 
   test_case("open() returns a valid handle for an absolute path");
   {
-    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libwayland-client.so.0").c_str());
+    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.6").c_str());
     require_true(h.valid());
   }
   end_test_case();
@@ -48,26 +40,26 @@ main()
 
   test_case("open_soname() resolves a known soname via default search paths");
   {
-    micron::elf::handle_t h = micron::elf::open_soname("libwayland-client.so.0");
+    micron::elf::handle_t h = micron::elf::open_soname("libz.so.6");
     require_true(h.valid());
   }
   end_test_case();
 
   test_case("list_symbols() returns a non-empty vector for a loaded .so");
   {
-    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libwayland-client.so.0").c_str());
+    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.6").c_str());
     const auto &syms = micron::elf::list_symbols(h);
     require_true(syms.size() > 0);
   }
   end_test_case();
 
-  test_case("list_symbols() enumerates wl_display_connect as a defined function");
+  test_case("list_symbols() enumerates zlibVersion as a defined function");
   {
-    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libwayland-client.so.0").c_str());
+    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.6").c_str());
     const auto &syms = micron::elf::list_symbols(h);
     bool found = false;
     for ( const auto &s : syms ) {
-      if ( s.name && micron::strcmp(s.name, "wl_display_connect") == 0 ) {
+      if ( s.name && micron::strcmp(s.name, "zlibVersion") == 0 ) {
         require_true(s.defined);
         require_true(s.type == micron::elf::stt_func);
         require_true(s.address != nullptr);
@@ -81,7 +73,7 @@ main()
 
   test_case("list_symbols() reports at least one undefined import");
   {
-    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libwayland-client.so.0").c_str());
+    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.6").c_str());
     const auto &syms = micron::elf::list_symbols(h);
     bool any_undef = false;
     for ( const auto &s : syms ) {
@@ -96,7 +88,7 @@ main()
 
   test_case("execute<>() throws library_error on a missing symbol");
   {
-    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libwayland-client.so.0").c_str());
+    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.6").c_str());
     require_throw([&] { micron::elf::execute(h, "definitely-not-a-real-symbol-zzz9"); });
   }
   end_test_case();

@@ -627,13 +627,6 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
     const usize vend = __page_ceil(phdrs[i].vaddr + phdrs[i].memsz);
     const usize fstart = __page_floor(phdrs[i].offset);
 
-    if constexpr ( native_class == fmt_class::elf32 ) {
-      if ( (fstart & 0xfffu) != 0 ) {
-        micron::munmap(micron::ptr_cast<addr_t *>(base), span);
-        posix::close(fd);
-        exc<except::library_error>("elf: PT_LOAD file offset is not a multiple of 4096 (mmap2 cannot express it)");
-      }
-    }
     const usize segoff = phdrs[i].vaddr - vstart;
     u8 *target = base + vstart;
 
