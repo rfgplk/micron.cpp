@@ -6,7 +6,7 @@
 #pragma once
 
 #include "../errno.hpp"
-#include "../memory/cmemory/memcpy.hpp"
+#include "../memory/cmemory/memmove.hpp"
 #include "../types.hpp"
 
 // TODO: expand
@@ -105,9 +105,19 @@ public:
     if ( count > remaining() || (count && !source) ) return false;
     if ( count ) {
       if consteval {
-        for ( usize i = 0; i < count; ++i ) __data[__position + i] = source[i];
+        bool backward = false;
+        for ( usize i = 1; i < count; ++i )
+          if ( source + i == __data + __position ) {
+            backward = true;
+            break;
+          }
+        if ( backward ) {
+          for ( usize i = count; i; --i ) __data[__position + i - 1] = source[i - 1];
+        } else {
+          for ( usize i = 0; i < count; ++i ) __data[__position + i] = source[i];
+        }
       } else {
-        micron::bytecpy(__data + __position, source, count);
+        micron::memmove(__data + __position, source, count);
       }
     }
     __position += count;
@@ -228,11 +238,13 @@ frame_bytes(byte *destination, usize capacity, const byte *source, usize count) 
 {
   const max_t needed = byte_frame_size(count);
   if ( needed < 0 || !destination || static_cast<usize>(needed) > capacity || (count && !source) ) return -error::invalid_arg;
-  writer out(destination, capacity);
+  // Move the payload before the header so in-place framing preserves its prefix.
+  writer payload(destination + byte_frame_overhead, capacity - byte_frame_overhead);
+  payload.put_bytes(source, count);
+  writer out(destination, byte_frame_overhead);
   const byte magic[8] = { 'M', 'F', 'R', '1', 1, 0, 0, 0 };
   out.put_bytes(magic, sizeof(magic));
   out.put_u64(static_cast<u64>(count));
-  out.put_bytes(source, count);
   return needed;
 }
 

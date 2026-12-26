@@ -14,6 +14,7 @@
 
 #include "file.hpp"
 #include "format.hpp"
+#include "fsys.hpp"
 #include "paths.hpp"
 
 // ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -39,10 +40,11 @@ namespace io
 struct __fs_entry {
   micron::unique_pointer<io::file> fp;
   io::modes mode = io::modes::read;
+  i32 flags = 0;
 
   __fs_entry() = default;
 
-  __fs_entry(micron::unique_pointer<io::file> &&p, io::modes m) : fp(micron::move(p)), mode(m) { }
+  __fs_entry(micron::unique_pointer<io::file> &&p, io::modes m, i32 f = 0) : fp(micron::move(p)), mode(m), flags(f) { }
 
   __fs_entry(__fs_entry &&) noexcept = default;
   __fs_entry &operator=(__fs_entry &&) noexcept = default;
@@ -50,13 +52,14 @@ struct __fs_entry {
   // copy duplicates the descriptor (io::file copy dup()s the fd)
   // WARNING: present ONLY to satisfy heap_swiss_maps is_copy_constructible_v
   __fs_entry(const __fs_entry &o)
-      : fp(o.fp ? micron::unique_pointer<io::file>(*o.fp) : micron::unique_pointer<io::file>()), mode(o.mode) { }
+      : fp(o.fp ? micron::unique_pointer<io::file>(*o.fp) : micron::unique_pointer<io::file>()), mode(o.mode), flags(o.flags) { }
 
   __fs_entry &
   operator=(const __fs_entry &o)
   {
     fp = o.fp ? micron::unique_pointer<io::file>(*o.fp) : micron::unique_pointer<io::file>();
     mode = o.mode;
+    flags = o.flags;
     return *this;
   }
 };
@@ -112,9 +115,9 @@ __mode_serviceable(const io::modes cached, const io::modes want) noexcept
   if ( __mode_has_trunc(want) || __mode_has_excl(want) ) return false;
   if ( __mode_is_direct(want) != __mode_is_direct(cached) ) return false;
   if ( __mode_is_noatime(want) && !__mode_is_noatime(cached) ) return false;
-  if ( __mode_is_append(want) ) return __mode_can_write(cached);                                   // append
-  if ( __mode_can_write(want) ) return __mode_can_write(cached) && !__mode_is_append(cached);      // positioned write
-  return __mode_can_read(cached);                                                                  // read
+  if ( __mode_can_read(want) && !__mode_can_read(cached) ) return false;
+  if ( __mode_can_write(want) && (!__mode_can_write(cached) || __mode_is_append(want) != __mode_is_append(cached)) ) return false;
+  return true;
 }
 
 template<io::modes DefaultMode = io::modes::read, class Lock = micron::null_lock, usize Cap = 0> class basic_filesystem
@@ -136,8 +139,9 @@ template<io::modes DefaultMode = io::modes::read, class Lock = micron::null_lock
   static micron::string
   __key(const io::path_t &p)
   {
-    io::path_t pr = io::prune(p);
-    return micron::string(pr.c_str());
+    // A trailing slash asks the kernel to resolve a directory.
+    if ( p.size() && p[p.size() - 1] == '/' ) return micron::string(p.c_str());
+    return micron::string(io::path::prune(p).c_str());
   }
 
   void
@@ -181,7 +185,7 @@ template<io::modes DefaultMode = io::modes::read, class Lock = micron::null_lock
   {
     if ( __fs_entry *e = __open.find(k); e != nullptr ) {
       // cache hit
-      if ( !__mode_serviceable(e->mode, m) ) {
+      if ( !e->fp->valid() || !__mode_serviceable(e->mode, m) ) {
         *e->fp = io::file(k.c_str(), m);
         e->mode = m;
       }
@@ -189,8 +193,9 @@ template<io::modes DefaultMode = io::modes::read, class Lock = micron::null_lock
       return *e->fp;
     }
     auto ins = __open.emplace(k, __fs_entry{ micron::unique_pointer<io::file>(k.c_str(), m), m });
+    io::file &file = *ins.b->fp;
     __touch(k);
-    return *ins.b->fp;
+    return file;
   }
 
 public:
@@ -253,8 +258,10 @@ public:
   at(const io::path_t &p)
     requires __single_threaded
   {
-    __fs_entry *e = __open.find(__key(p));
-    if ( e == nullptr || !e->fp ) exc<except::filesystem_error>("micron::io::filesystem::at(): path not open");
+    const auto k = __key(p);
+    __fs_entry *e = __open.find(k);
+    if ( e == nullptr || !e->fp || !e->fp->valid() ) exc<except::filesystem_error>("micron::io::filesystem::at(): path not open");
+    __touch(k);
     return *e->fp;
   }
 
@@ -277,7 +284,8 @@ public:
   is_open(const io::path_t &p) const
   {
     __scope g(__mtx);
-    return __open.contains(__key(p));
+    const auto *e = __open.find(__key(p));
+    return e && e->fp && e->fp->valid();
   }
 
   usize
@@ -329,7 +337,7 @@ public:
   {
     __scope g(__mtx);
     __fs_entry *e = __open.find(__key(p));
-    if ( e == nullptr || !e->fp ) return -error::bad_fd;
+    if ( e == nullptr || !e->fp ) return -error::bad_file_number;
     return e->fp->flush();
   }
 
@@ -349,14 +357,12 @@ public:
   read(const io::path_t &p, C &out)
   {
     __scope g(__mtx);
-    io::file &f = __get_or_open(__key(p), DefaultMode);
+    constexpr auto m = __mode_can_read(DefaultMode) && !__mode_has_trunc(DefaultMode) && !__mode_has_excl(DefaultMode)
+                           ? DefaultMode : modes::read;
+    io::file &f = __get_or_open(__key(p), m);
     if ( max_t r = f.seek_to(0); r < 0 ) return r;
-    if constexpr ( (is_string<C> || is_contiguous_container<C>) && micron::is_trivially_copyable_v<typename C::value_type> ) {
-      out = f.template read<C>();
-      return static_cast<max_t>(out.size() * sizeof(typename C::value_type));
-    } else {
-      return f.read(out);      // framed tiers already consume the whole remainder
-    }
+    if constexpr ( __bulk_value<C> ) return __read_whole(f, out);
+    else return f.read(out);
   }
 
   template<typename C>
@@ -367,7 +373,9 @@ public:
     io::file &f = __get_or_open(__key(p), io::modes::readwritecreate);
     if ( max_t r = f.seek_to(0); r < 0 ) return r;
     max_t n = f.write(c);
-    if ( n >= 0 ) f.truncate(static_cast<posix::off64_t>(n));
+    if ( n >= 0 ) {
+      if ( max_t e = f.truncate(static_cast<posix::off64_t>(n)); e < 0 ) return e;
+    }
     return n;
   }
 
@@ -386,6 +394,7 @@ public:
   {
     __scope g(__mtx);
     io::file &f = __get_or_open(__key(p), io::modes::readwrite);
+    if ( n > __INT64_MAX__ ) return -error::overflow;
     return f.truncate(static_cast<posix::off64_t>(n));
   }
 
@@ -628,94 +637,23 @@ public:
   max_t
   move(const io::path_t &from, const io::path_t &to)
   {
-    max_t r = rename(from, to);
-    if ( r == 0 || -r != error::cross_device_link ) return r;
-    // EXDEV: byte copy then unlink the source (non-atomic across filesystems)
-    if ( max_t c = copy(from, to); c < 0 ) return c;
-    return unlink(from);
+    __scope g(__mtx);
+    const auto kf = __key(from), kt = __key(to);
+    __drop_recency(kf);
+    __open.erase(kf);
+    __drop_recency(kt);
+    __open.erase(kt);
+    return io::move(from, to);
   }
 
-  // copy_file_range -> sendfile -> pread/pwrite loop
   max_t
   copy(const io::path_t &from, const io::path_t &to)
   {
     __scope g(__mtx);
-    {
-      micron::string kt = __key(to);
-      __drop_recency(kt);
-      __open.erase(kt);
-    }
-    posix::fd_t src{ static_cast<i32>(posix::open(from.c_str(), posix::o_rdonly | posix::o_cloexec)) };
-    if ( !src ) return src.fd;
-    stat_t st{};
-    if ( posix::fstat(src, st) < 0 ) {      // was ignored -> dst could be created with mode 0
-      posix::close(src.fd);
-      return -error::io_error;
-    }
-    {
-      stat_t dst_st{};      // refuse same-file copy: O_TRUNC would empty the shared inode before the read
-      if ( posix::stat(to.c_str(), dst_st) == 0 && dst_st.st_dev == st.st_dev && dst_st.st_ino == st.st_ino ) {
-        posix::close(src.fd);
-        return -error::invalid_arg;
-      }
-    }
-    posix::fd_t dst{ static_cast<i32>(
-        posix::open(to.c_str(), posix::o_wronly | posix::o_create | posix::o_trunc | posix::o_cloexec, st.st_mode & 0777u)) };
-    if ( !dst ) {
-      posix::close(src.fd);
-      return dst.fd;
-    }
-
-    max_t total = 0;
-    bool cfr_ok = true, sf_ok = true;
-    for ( ;; ) {
-      max_t n = -1;
-      if ( cfr_ok ) {
-        n = posix::copy_file_range(src.fd, nullptr, dst.fd, nullptr, 1u << 20, 0u);
-        if ( n < 0 && (-n == error::cross_device_link || -n == error::invalid_arg || -n == error::bad_syscall) ) {
-          cfr_ok = false;
-          continue;
-        }
-      } else if ( sf_ok ) {
-        n = posix::sendfile(dst, src, nullptr, 1u << 20);
-        if ( n < 0 && (-n == error::invalid_arg || -n == error::bad_syscall) ) {
-          sf_ok = false;
-          continue;
-        }
-      } else {
-        byte buf[65536];
-        n = posix::read(src.fd, buf, sizeof(buf));
-        if ( n > 0 ) {
-          const usize want = static_cast<usize>(n);
-          usize off = 0;
-          while ( off < want ) {
-            max_t w = posix::write(dst.fd, buf + off, want - off);
-            if ( w < 0 ) {
-              if ( -w == error::interrupted ) continue;
-              n = w;
-              break;
-            }
-            if ( w == 0 ) {      // no progress on a > 0 request: treat as I/O failure, never silent truncation
-              n = -error::io_error;
-              break;
-            }
-            off += static_cast<usize>(w);
-          }
-        }
-      }
-      if ( n < 0 && -n == error::interrupted ) continue;
-      if ( n < 0 ) {
-        posix::close(src.fd);
-        posix::close(dst.fd);
-        return n;
-      }
-      if ( n == 0 ) break;
-      total += n;
-    }
-    posix::fsync(dst.fd);
-    posix::close(src.fd);
-    posix::close(dst.fd);
-    return total;
+    const auto kt = __key(to);
+    __drop_recency(kt);
+    __open.erase(kt);
+    return io::copy(from, to);
   }
 
   template<typename... P>
@@ -786,11 +724,7 @@ public:
   io::path_t
   readlink(const io::path_t &p) const
   {
-    char buf[posix::path_max];
-    max_t n = posix::readlink(p.c_str(), buf, sizeof(buf) - 1);
-    if ( n < 0 ) return io::path_t();
-    buf[n] = '\0';
-    return io::path_t(buf);
+    return io::readlink(p);
   }
 
   max_t
@@ -870,20 +804,23 @@ class rooted_filesystem
   io::file &
   __get_or_open(const io::path_t &k, io::modes m, const open_opts &opts = {})
   {
+    if ( posix::is_absolute(k.c_str()) ) exc<except::filesystem_error>("micron::io::rooted_filesystem: expected relative path");
+    const i32 flags = compose_open_flags(m, opts);
     if ( __fs_entry *e = __open.find(k); e != nullptr ) {
-      if ( !__mode_serviceable(e->mode, m) ) {
-        i32 fd = static_cast<i32>(posix::openat(__root, k.c_str(), compose_open_flags(m, opts), opts.perms));
+      if ( !e->fp->valid() || flags != e->flags || !__mode_serviceable(e->mode, m) ) {
+        i32 fd = static_cast<i32>(posix::openat(__root, k.c_str(), flags, opts.perms));
         if ( fd < 0 )      // reopen failed: surface it rather than silently returning a stale wrong-mode handle
           exc<except::filesystem_error>("micron::io::rooted_filesystem: reopen for requested mode failed");
         *e->fp = io::file(fd_t{ fd }, k.c_str());
         e->mode = m;
+        e->flags = flags;
       }
       return *e->fp;
     }
-    i32 fd = static_cast<i32>(posix::openat(__root, k.c_str(), compose_open_flags(m, opts), opts.perms));
+    i32 fd = static_cast<i32>(posix::openat(__root, k.c_str(), flags, opts.perms));
     if ( fd < 0 )      // do NOT cache a failed open: a poisoned entry denies the path permanently even after it appears
       exc<except::filesystem_error>("micron::io::rooted_filesystem: openat failed");
-    auto ins = __open.emplace(k, __fs_entry{ micron::unique_pointer<io::file>(fd_t{ fd }, k.c_str()), m });
+    auto ins = __open.emplace(k, __fs_entry{ micron::unique_pointer<io::file>(fd_t{ fd }, k.c_str()), m, flags });
     return *ins.b->fp;
   }
 
@@ -942,25 +879,26 @@ public:
   io::file &
   operator[](const io::path_t &rel, const io::modes m = io::modes::read)
   {
-    return __get_or_open(io::prune(rel), m);
+    return __get_or_open(rel, m);
   }
 
   io::file &
   open(const io::path_t &rel, const io::modes m = io::modes::read, const open_opts &opts = {})
   {
-    return __get_or_open(io::prune(rel), m, opts);
+    return __get_or_open(rel, m, opts);
   }
 
   bool
   is_open(const io::path_t &rel) const
   {
-    return __open.contains(io::prune(rel));
+    const auto *e = __open.find(rel);
+    return e && e->fp && e->fp->valid();
   }
 
   void
   close(const io::path_t &rel)
   {
-    io::path_t k = io::prune(rel);
+    io::path_t k = rel;
     // flush before dropping
     if ( __fs_entry *e = __open.find(k); e != nullptr && e->fp ) e->fp->flush_data();
     __open.erase(k);
@@ -980,12 +918,14 @@ public:
   bool
   exists(const io::path_t &rel) const
   {
+    if ( posix::is_absolute(rel.c_str()) ) return false;
     return posix::faccessat(__root.fd, rel.c_str(), posix::access_ok, 0) == 0;
   }
 
   posix::node_types
   file_type(const io::path_t &rel) const
   {
+    if ( posix::is_absolute(rel.c_str()) ) return posix::node_types::not_found;
     stat_t st{};
     if ( posix::fstatat(__root, rel.c_str(), st, 0) != 0 ) return posix::node_types::not_found;
     return posix::get_type(st);
@@ -1006,6 +946,7 @@ public:
   bool
   is_symlink(const io::path_t &rel) const
   {
+    if ( posix::is_absolute(rel.c_str()) ) return false;
     stat_t st{};
     if ( posix::fstatat(__root, rel.c_str(), st, posix::at_symlink_nofollow) != 0 ) return false;
     return posix::__impl::stat_is_lnk(st);
@@ -1014,6 +955,7 @@ public:
   posix::off64_t
   file_size(const io::path_t &rel) const
   {
+    if ( posix::is_absolute(rel.c_str()) ) return -1;
     stat_t st{};
     if ( posix::fstatat(__root, rel.c_str(), st, 0) != 0 ) return -1;
     return st.st_size;
@@ -1022,6 +964,7 @@ public:
   time64_t
   mtime(const io::path_t &rel) const
   {
+    if ( posix::is_absolute(rel.c_str()) ) return 0;
     stat_t st{};
     if ( posix::fstatat(__root, rel.c_str(), st, 0) != 0 ) return 0;
     return st.st_mtime;
@@ -1032,63 +975,73 @@ public:
   max_t
   rename(const io::path_t &from, const io::path_t &to)
   {
-    __open.erase(io::prune(from));
-    __open.erase(io::prune(to));
+    if ( posix::is_absolute(from.c_str()) || posix::is_absolute(to.c_str()) ) return -error::invalid_arg;
+    __open.erase(from);
+    __open.erase(to);
     return posix::renameat(__root.fd, from.c_str(), __root.fd, to.c_str());
   }
 
   max_t
   unlink(const io::path_t &rel)
   {
-    __open.erase(io::prune(rel));
+    if ( posix::is_absolute(rel.c_str()) ) return -error::invalid_arg;
+    __open.erase(rel);
     return posix::unlinkat(__root.fd, rel.c_str(), 0);
   }
 
   max_t
   mkdir(const io::path_t &rel, u32 mode = posix::mode_dir)
   {
+    if ( posix::is_absolute(rel.c_str()) ) return -error::invalid_arg;
     return posix::mkdirat(__root.fd, rel.c_str(), mode);
   }
 
   max_t
   rmdir(const io::path_t &rel)
   {
+    if ( posix::is_absolute(rel.c_str()) ) return -error::invalid_arg;
     return posix::unlinkat(__root.fd, rel.c_str(), posix::at_removedir);
   }
 
   max_t
   symlink(const io::path_t &target, const io::path_t &linkpath)
   {
+    if ( posix::is_absolute(linkpath.c_str()) ) return -error::invalid_arg;
     return posix::symlinkat(target.c_str(), __root.fd, linkpath.c_str());
   }
 
   max_t
   hardlink(const io::path_t &oldpath, const io::path_t &newpath)
   {
+    if ( posix::is_absolute(oldpath.c_str()) || posix::is_absolute(newpath.c_str()) ) return -error::invalid_arg;
     return posix::linkat(__root.fd, oldpath.c_str(), __root.fd, newpath.c_str(), 0);
   }
 
   max_t
   readlink(const io::path_t &rel, char *buf, usize cap) const
   {
+    if ( posix::is_absolute(rel.c_str()) ) return -error::invalid_arg;
     return posix::readlinkat(__root.fd, rel.c_str(), buf, cap);
   }
 
   max_t
   chmod(const io::path_t &rel, const io::linux_permissions &perms)
   {
+    if ( posix::is_absolute(rel.c_str()) ) return -error::invalid_arg;
     return posix::fchmodat(__root.fd, rel.c_str(), perms.full_mode(), 0);
   }
 
   max_t
   chown(const io::path_t &rel, posix::uid_t uid, posix::gid_t gid)
   {
+    if ( posix::is_absolute(rel.c_str()) ) return -error::invalid_arg;
     return posix::fchownat(__root.fd, rel.c_str(), uid, gid, 0);
   }
 
   max_t
   touch(const io::path_t &rel)
   {
+    if ( posix::is_absolute(rel.c_str()) ) return -error::invalid_arg;
     if ( !exists(rel) ) {
       i32 fd = static_cast<i32>(posix::openat(__root, rel.c_str(), posix::o_wronly | posix::o_create | posix::o_cloexec, posix::mode_file));
       if ( fd < 0 ) return fd;

@@ -112,38 +112,65 @@ tmpfile(const io::path_t &dir)
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // whole file value io
+template<typename T>
+max_t
+__read_whole(io::file &f, T &target)
+{
+  stat_t st{};
+  if ( const i32 e = posix::fstat(f.fd(), st); e < 0 ) return e;
+  constexpr usize width = sizeof(typename T::value_type);
+  constexpr usize terminator = is_string<T> ? 1 : 0;
+  constexpr bool growable = requires(T &t, usize n) { t.reserve(n); t.set_size(n); };
+  if ( st.st_size < 0 || static_cast<u64>(st.st_size) > ~usize{} - terminator * width ) return -error::file_too_big;
+  if ( st.st_size % width ) return -error::invalid_arg;
+
+  const auto store = [&](usize count) {
+    if constexpr ( requires { target.set_size(count); } ) target.set_size(count);
+    else if constexpr ( requires { target._buf_set_length(count); } ) target._buf_set_length(count);
+  };
+  const auto prepare = [&](usize count) {
+    if constexpr ( growable ) target.reserve(count + terminator);
+    if constexpr ( requires { target.max_size(); } ) return count + terminator <= target.max_size();
+    else return count <= target.size();
+  };
+  if ( st.st_size ) {
+    const usize bytes = static_cast<usize>(st.st_size);
+    if ( !prepare(bytes / width) ) return -error::file_too_big;
+    const max_t got = posix::read_all(f.fd(), target.data(), bytes);
+    store(got > 0 ? static_cast<usize>(got) / width : 0);
+    if ( got > 0 && got % width ) return -error::io_error;
+    return got;
+  }
+
+  // procfs and similar files can report st_size == 0 even with data.
+  store(0);
+  usize total = 0;
+  byte chunk[4096];
+  for ( ;; ) {
+    const max_t n = posix::read(f.fd(), chunk, sizeof(chunk));
+    if ( n == -error::interrupted ) continue;
+    if ( n < 0 ) return n;
+    if ( !n ) return total % width ? -error::io_error : static_cast<max_t>(total);
+    if ( static_cast<usize>(n) > ~usize{} - total ) return -error::file_too_big;
+    const usize next = total + static_cast<usize>(n);
+    const usize count = next / width + (next % width != 0);
+    if ( count > ~usize{} / width - terminator || !prepare(count) ) return -error::file_too_big;
+    micron::bytecpy(reinterpret_cast<byte *>(target.data()) + total, chunk, static_cast<usize>(n));
+    total = next;
+    store(count);
+  }
+}
+
 template<typename T = micron::string>
   requires((is_string<T> || is_contiguous_container<T>) && sizeof(typename T::value_type) == 1)
 micron::option<T, io::error_t>
 read_file(const io::path_t &p)
 {
   io::file f = open_file(p, io::modes::read);
-  if ( !f.valid() ) [[unlikely]]      // open_file rejects directories/unreadable nodes -> -errno lands here (EISDIR, ...)
-    return micron::option<T, io::error_t>{ io::error_t(f.raw_fd()) };
-  const posix::off64_t sz = f.size();
-  if ( sz > 0 ) {
-    T out{};
-    out.reserve(static_cast<usize>(sz) + 1);
-    out.set_size(static_cast<usize>(sz));
-    max_t r = f.read(out);
-    if ( r < 0 ) [[unlikely]]
-      return micron::option<T, io::error_t>{ io::error_t(static_cast<i32>(r)) };
-    out.set_size(static_cast<usize>(r));      // trim to bytes actually read (file may have shrunk since fstat)
-    return micron::option<T, io::error_t>{ micron::move(out) };
-  }
+  if ( !f.valid() ) return micron::option<T, io::error_t>{ io::error_t(f.raw_fd()) };
   T out{};
-  if constexpr ( requires(T t, typename T::value_type v) { t.push_back(v); } ) {
-    byte chunk[4096];
-    for ( ;; ) {
-      max_t r = f.read(static_cast<void *>(chunk), sizeof(chunk));
-      if ( r < 0 ) [[unlikely]] {
-        if ( -r == error::interrupted ) continue;
-        return micron::option<T, io::error_t>{ io::error_t(static_cast<i32>(r)) };
-      }
-      if ( r == 0 ) break;
-      for ( max_t i = 0; i < r; ++i ) out.push_back(static_cast<typename T::value_type>(chunk[i]));
-    }
-  }
+  if ( const max_t n = __read_whole(f, out); n < 0 )
+    return micron::option<T, io::error_t>{ io::error_t(static_cast<i32>(n)) };
   return micron::option<T, io::error_t>{ micron::move(out) };
 }
 
@@ -153,58 +180,8 @@ max_t
 read_file(const io::path_t &p, T &target)
 {
   io::file f = open_file(p, io::modes::read);
-  if ( !f.valid() ) [[unlikely]]
-    return f.raw_fd();
-  const posix::off64_t sz = f.size();
-  if ( sz > 0 ) {
-    if constexpr ( requires(T t, usize n) {
-                     t.reserve(n);
-                     t.set_size(n);
-                   } ) {
-      target.reserve(static_cast<usize>(sz) + 1);
-      target.set_size(static_cast<usize>(sz));
-      max_t r = f.read(target);
-      if ( r < 0 ) [[unlikely]] {
-        target.set_size(0);
-        return r;
-      }
-      target.set_size(static_cast<usize>(r));
-      return r;
-    } else {
-      if constexpr ( requires(T t) { t.max_size(); } ) {
-        if ( static_cast<usize>(sz) > target.max_size() ) [[unlikely]]
-          return -error::file_too_big;
-      }
-      max_t r = f.read(static_cast<void *>(target.data()), static_cast<usize>(sz));
-      if ( r < 0 ) [[unlikely]]
-        return r;
-      if constexpr ( requires(T t, usize n) { t.set_size(n); } ) target.set_size(static_cast<usize>(r));
-      return r;
-    }
-  }
-  if constexpr ( requires(T t, typename T::value_type v) { t.push_back(v); } ) {
-    if constexpr ( requires(T t) { t.fast_clear(); } )
-      target.fast_clear();
-    else if constexpr ( requires(T t) { t.clear(); } )
-      target.clear();
-    else if constexpr ( requires(T t, usize n) { t.set_size(n); } )
-      target.set_size(0);
-    byte chunk[4096];
-    max_t total = 0;
-    for ( ;; ) {
-      max_t r = f.read(static_cast<void *>(chunk), sizeof(chunk));
-      if ( r < 0 ) [[unlikely]] {
-        if ( -r == error::interrupted ) continue;
-        return r;
-      }
-      if ( r == 0 ) break;
-      for ( max_t i = 0; i < r; ++i ) target.push_back(static_cast<typename T::value_type>(chunk[i]));
-      total += r;
-    }
-    return total;
-  } else {
-    return f.read(target);
-  }
+  if ( !f.valid() ) return f.raw_fd();
+  return __read_whole(f, target);
 }
 
 // create/truncate p and write c through the universal marshalling tiers
@@ -218,7 +195,9 @@ write_file(const io::path_t &p, const C &c)
     return fd;
   io::file f(fd_t{ fd }, p.c_str());
   max_t n = f.write(c);
-  if ( n >= 0 ) f.flush();
+  if ( n < 0 ) return n;
+  if ( const max_t e = f.flush(); e < 0 ) return e;
+  if ( const max_t e = f.try_close(); e < 0 ) return e;
   return n;
 }
 
@@ -232,7 +211,9 @@ append_file(const io::path_t &p, const C &c)
     return fd;
   io::file f(fd_t{ fd }, p.c_str());
   max_t n = f.write(c);
-  if ( n >= 0 ) f.flush();
+  if ( n < 0 ) return n;
+  if ( const max_t e = f.flush(); e < 0 ) return e;
+  if ( const max_t e = f.try_close(); e < 0 ) return e;
   return n;
 }
 
@@ -290,8 +271,8 @@ inline io::path_t
 readlink(const io::path_t &p)
 {
   char buf[posix::path_max];
-  max_t n = posix::readlink(p.c_str(), buf, sizeof(buf) - 1);
-  if ( n < 0 ) return io::path_t();
+  max_t n = posix::readlink(p.c_str(), buf, sizeof(buf));
+  if ( n < 0 || static_cast<usize>(n) >= sizeof(buf) ) return io::path_t();
   buf[n] = '\0';
   return io::path_t(buf);
 }
@@ -331,26 +312,18 @@ touch(const io::path_t &p)
 inline max_t
 copy(const io::path_t &from, const io::path_t &to)
 {
-  posix::fd_t src{ static_cast<i32>(posix::open(from.c_str(), posix::o_rdonly | posix::o_cloexec)) };
-  if ( !src ) return src.fd;
-  stat_t st{};
-  if ( posix::fstat(src, st) < 0 ) {
-    posix::close(src.fd);
-    return -error::io_error;
-  }
-  // refuse a same-file copy
-  {
-    stat_t dst_st{};
-    if ( posix::exists(to.c_str(), dst_st) && dst_st.st_dev == st.st_dev && dst_st.st_ino == st.st_ino ) {
-      posix::close(src.fd);
-      return -error::invalid_arg;
-    }
-  }
-  posix::fd_t dst{ static_cast<i32>(
-      posix::open(to.c_str(), posix::o_wronly | posix::o_create | posix::o_trunc | posix::o_cloexec, st.st_mode & 0777u)) };
-  if ( !dst ) {
-    posix::close(src.fd);
-    return dst.fd;
+  posix::auto_fd src{ posix::open(from.c_str(), posix::o_rdonly | posix::o_cloexec | posix::o_largefile) };
+  if ( !src ) return src.raw();
+  stat_t st{}, dst_st{};
+  if ( const i32 r = posix::fstat(src.fd, st); r < 0 ) return r;
+  if ( posix::__impl::stat_is_dir(st) ) return -error::is_a_dir;
+  // Compare opened descriptors before truncating, including hard links and symlinks.
+  posix::auto_fd dst{ posix::open(to.c_str(), posix::o_wronly | posix::o_create | posix::o_cloexec | posix::o_largefile, st.st_mode & 0777u) };
+  if ( !dst ) return dst.raw();
+  if ( const i32 r = posix::fstat(dst.fd, dst_st); r < 0 ) return r;
+  if ( posix::is_same_file(st, dst_st) ) return -error::invalid_arg;
+  if ( posix::__impl::stat_is_reg(dst_st) ) {
+    if ( const i32 r = posix::ftruncate(dst.fd, 0); r < 0 ) return r;
   }
 
   max_t total = 0;
@@ -359,37 +332,39 @@ copy(const io::path_t &from, const io::path_t &to)
     max_t n = -1;
     if ( cfr_ok ) {
       n = posix::copy_file_range(src.fd, nullptr, dst.fd, nullptr, 1u << 20, 0u);
-      if ( n < 0 && (-n == error::cross_device_link || -n == error::invalid_arg || -n == error::bad_syscall) ) {
+      if ( n < 0 && (-n == error::cross_device_link || -n == error::invalid_arg || -n == error::bad_syscall || -n == error::op_not_supported) ) {
         cfr_ok = false;
         continue;
       }
     } else if ( sf_ok ) {
-      n = posix::sendfile(dst, src, nullptr, 1u << 20);
-      if ( n < 0 && (-n == error::invalid_arg || -n == error::bad_syscall) ) {
+      n = posix::sendfile(dst.fd, src.fd, nullptr, 1u << 20);
+      if ( n < 0 && (-n == error::invalid_arg || -n == error::bad_syscall || -n == error::op_not_supported) ) {
         sf_ok = false;
         continue;
       }
     } else {
       byte buf[65536];
       n = posix::read(src.fd, buf, sizeof(buf));
-      if ( n > 0 ) n = posix::write_all(dst, buf, static_cast<usize>(n));
+      if ( n > 0 ) {
+        const max_t written = posix::write_all(dst.fd, static_cast<const byte *>(buf), static_cast<usize>(n));
+        if ( written < 0 ) return written;
+        if ( written != n ) return -error::io_error;
+      }
     }
-    if ( n < 0 && -n == error::interrupted ) continue;
-    if ( n < 0 ) {
-      posix::close(src.fd);
-      posix::close(dst.fd);
-      return n;
+    if ( n == -error::interrupted ) continue;
+    if ( n < 0 ) return n;
+    if ( !n ) {
+      if ( (cfr_ok || sf_ok) && (!total || total < st.st_size) ) {
+        cfr_ok = sf_ok = false;
+        continue;
+      }
+      break;
     }
-    if ( n == 0 ) break;
+    if ( n > __INTMAX_MAX__ - total ) return -error::overflow;
     total += n;
   }
-  if ( max_t fe = posix::fsync(dst.fd); fe < 0 ) {
-    posix::close(src.fd);
-    posix::close(dst.fd);
-    return fe;
-  }
-  posix::close(src.fd);
-  posix::close(dst.fd);
+  if ( max_t e = posix::fsync(dst.raw()); e < 0 ) return e;
+  if ( max_t e = posix::close(dst.release().fd); e < 0 ) return e;
   return total;
 }
 
@@ -399,7 +374,12 @@ move(const io::path_t &from, const io::path_t &to)
 {
   max_t r = rename(from, to);
   if ( r == 0 || -r != error::cross_device_link ) return r;
-  if ( max_t c = copy(from, to); c < 0 ) return c;
+  stat_t st{};
+  if ( const i32 e = posix::lstat(from.c_str(), st); e < 0 ) return e;
+  if ( !posix::__impl::stat_is_reg(st) || posix::is_symlink(to.c_str()) ) return r;
+  const max_t c = copy(from, to);
+  if ( c < 0 ) return c;
+  if ( c < st.st_size ) return -error::io_error;
   return unlink(from);
 }
 
@@ -420,9 +400,9 @@ inline micron::option<io::path_t, io::error_t>
 resolve(const io::path_t &p)
 {
   io::path_t out;
-  if ( micron::realpath(p.c_str(), &out[0]) == nullptr ) [[unlikely]]
-    return micron::option<io::path_t, io::error_t>{ io::error_t(error::no_entry) };
-  out.adjust_size();
+  const max_t n = __realpath_into(p.c_str(), out.data(), out.max_size());
+  if ( n < 0 ) return micron::option<io::path_t, io::error_t>{ io::error_t(static_cast<i32>(n)) };
+  out.set_size(static_cast<usize>(n));
   return micron::option<io::path_t, io::error_t>{ micron::move(out) };
 }
 

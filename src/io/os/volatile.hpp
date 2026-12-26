@@ -39,7 +39,7 @@ class volatile_t
   inline bool
   __alive(void) const
   {
-    if ( __handle.fd == posix::invalid_fd ) [[unlikely]] {
+    if ( __handle.invalid() ) [[unlikely]] {
       exc<except::io_error>("micron::volatile_t, fd isn't open.");
       return false;
     }
@@ -54,63 +54,58 @@ class volatile_t
     micron::zero(&sd);
   }
 
-  inline void
-  __clone_fd(i32 src_fd, usize hint_size = 0)
+  max_t
+  __wrote(max_t n)
   {
-    if ( hint_size == 0 ) {
-      stat_t tmp{};
-      if ( posix::fstat(fd_t{ src_fd }, tmp) == 0 ) hint_size = static_cast<usize>(tmp.st_size);      // fstat returns 0 on success
-    }
+    if ( n > 0 ) micron::zero(&sd);
+    return n;
+  }
 
-    if ( hint_size > 0 ) posix::ftruncate(__handle, static_cast<posix::off64_t>(hint_size));
+  inline void
+  __clone_fd(i32 src_fd)
+  {
+    stat_t src{}, dst{};
+    if ( i32 e = posix::fstat(src_fd, src); e < 0 ) exc_e<except::io_error>(e, "micron::volatile_t, cannot stat source.");
+    if ( i32 e = posix::fstat(__handle, dst); e < 0 ) exc_e<except::io_error>(e, "micron::volatile_t, cannot stat destination.");
+    if ( posix::is_same_file(src, dst) ) return;
+    if ( posix::__impl::stat_is_dir(src) ) exc_e<except::io_error>(-error::is_a_dir, "micron::volatile_t, cannot clone directory.");
 
-    posix::off64_t src_off = 0;
-    posix::off64_t dst_off = 0;
-    usize remaining = hint_size ? hint_size : static_cast<usize>(-1);
-    usize chunk = (1u << 20);      // 1mb
-
-    if ( hint_size > 0 ) {
-      while ( remaining > 0 ) {
-        usize want = remaining < chunk ? remaining : chunk;
-        max_t n = micron::copy_file_range(src_fd, &src_off, __handle.fd, &dst_off, want, 0u);
-        if ( n < 0 ) {
-          // cross-fs copy_file_range needs >=5.3
-          if ( -n == 18 /*EXDEV*/ || -n == 38 /*ENOSYS*/ || -n == 22 /*EINVAL*/ ) {
-            byte __buf[16384];
-            while ( remaining > 0 ) {
-              usize __want = remaining < sizeof(__buf) ? remaining : sizeof(__buf);
-              max_t r = posix::pread(src_fd, __buf, __want, src_off);
-              if ( r <= 0 ) break;
-              max_t w = posix::pwrite(__handle.fd, __buf, static_cast<usize>(r), dst_off);
-              if ( w <= 0 ) break;
-              src_off += w;
-              dst_off += w;
-              remaining -= static_cast<usize>(w);
-            }
-          }
-          break;
-        }
-        if ( n == 0 ) break;
-        remaining -= static_cast<usize>(n);
+    // Keep the source position for seekable files, including zero-sized procfs files.
+    // Avoid pre-sizing the destination, which would mask short copies with zeroes.
+    posix::off64_t src_off = 0, dst_off = 0;
+    bool use_range = posix::__impl::stat_is_reg(src) && src.st_size > 0;
+    bool positional = posix::__impl::stat_is_reg(src);
+    byte buf[16384];
+    for ( ;; ) {
+      if ( use_range && src_off < src.st_size ) {
+        const auto remaining = src.st_size - src_off;
+        const usize want = remaining > (1 << 20) ? (1 << 20) : static_cast<usize>(remaining);
+        const max_t n = posix::copy_file_range(src_fd, &src_off, __handle.fd, &dst_off, want, 0u);
+        if ( n > 0 || n == -error::interrupted ) continue;
+        if ( n < 0 && n != -error::cross_device_link && n != -error::bad_syscall && n != -error::invalid_arg
+             && n != -error::op_not_supported ) exc_e<except::io_error>(n, "micron::volatile_t, copy failed.");
+        use_range = false;
       }
-    } else {
-      i32 pfd[2] = { -1, -1 };
-      if ( posix::pipe(pfd) >= 0 ) {
-        for ( ;; ) {
-          max_t spliced = micron::splice(src_fd, nullptr, pfd[1], nullptr, chunk, 0u);
-          if ( spliced <= 0 ) {
-            posix::close(pfd[0]);
-            posix::close(pfd[1]);
-            break;
-          }
-          max_t moved = micron::splice(pfd[0], nullptr, __handle.fd, nullptr, static_cast<usize>(spliced), 0u);
-          (void)moved;
-        }
+      if ( src.st_size > 0 && src_off >= src.st_size ) break;
+      const max_t n = positional ? posix::pread(src_fd, buf, sizeof(buf), src_off) : posix::read(src_fd, buf, sizeof(buf));
+      if ( n == -error::interrupted ) continue;
+      if ( n < 0 ) exc_e<except::io_error>(n, "micron::volatile_t, read failed.");
+      if ( n == 0 ) break;
+      usize done = 0;
+      while ( done < static_cast<usize>(n) ) {
+        const max_t w = posix::pwrite(__handle.fd, buf + done, static_cast<usize>(n) - done, dst_off);
+        if ( w == -error::interrupted ) continue;
+        if ( w <= 0 ) exc_e<except::io_error>(w ? w : -error::io_error, "micron::volatile_t, write failed.");
+        done += static_cast<usize>(w);
+        dst_off += w;
       }
+      src_off += n;
     }
-
-    posix::lseek(__handle, 0, posix::seek_set);
+    if ( dst.st_size > dst_off ) {
+      if ( i32 e = truncate(dst_off); e < 0 ) exc_e<except::io_error>(e, "micron::volatile_t, truncate failed.");
+    }
     micron::zero(&sd);
+    rewind();
   }
 
 public:
@@ -128,16 +123,17 @@ public:
 
   template<is_string T> explicit volatile_t(const T &name, unsigned int flags = mfd_cloexec) : volatile_t(name.c_str(), flags) { }
 
-  explicit volatile_t(const char *name, usize initial_size, unsigned int flags) : fname(name), __handle(-1), sd()
+  explicit volatile_t(const char *name, usize initial_size, unsigned int flags) : volatile_t(name, flags)
   {
-    __create(name, flags);
-    posix::ftruncate(__handle, static_cast<posix::off64_t>(initial_size));
+#if defined(__micron_arch_width_64)
+    if ( initial_size > __INT64_MAX__ ) exc_e<except::io_error>(-error::overflow, "micron::volatile_t, size overflow.");
+#endif
+    if ( i32 e = truncate(static_cast<posix::off64_t>(initial_size)); e < 0 ) exc_e<except::io_error>(e, "micron::volatile_t, truncate failed.");
   }
 
-  volatile_t(const volatile_t &o) : fname(o.fname), __handle(-1), sd()
+  volatile_t(const volatile_t &o) : volatile_t(o.fname.c_str(), mfd_cloexec)
   {
-    __create(fname.c_str(), mfd_cloexec);
-    if ( o.__handle.fd != posix::invalid_fd.fd ) __clone_fd(o.__handle.fd);
+    if ( o.valid() ) __clone_fd(o.raw_fd());
   }
 
   volatile_t(volatile_t &&o) noexcept
@@ -152,6 +148,7 @@ public:
   volatile_t &
   operator=(volatile_t &&o) noexcept
   {
+    if ( this == &o ) return *this;
     close();      // munmaps this object's own live mapping (if any) before taking o's
     fname = micron::move(o.fname);
     __handle = o.__handle;
@@ -169,11 +166,7 @@ public:
   operator=(const volatile_t &o)
   {
     if ( this == &o ) return *this;
-    close();
-    fname = o.fname;
-    __create(fname.c_str(), mfd_cloexec);
-    if ( o.__handle.fd != posix::invalid_fd.fd ) __clone_fd(o.__handle.fd);
-    return *this;
+    return *this = volatile_t(o);
   }
 
   volatile_t &
@@ -181,8 +174,7 @@ public:
   {
     __alive();
 
-    posix::ftruncate(__handle, 0);
-    posix::lseek(__handle, 0, posix::seek_set);
+    if ( src == __handle ) return *this;
     micron::zero(&sd);
     __clone_fd(src.fd);
     return *this;
@@ -202,7 +194,7 @@ public:
       __map_addr = nullptr;
       __map_len = 0;
     }
-    if ( __handle.closed() ) return;
+    if ( __handle.invalid() ) return;
     posix::close(__handle.fd);
     __handle.fd = posix::invalid_fd.fd;
   }
@@ -210,7 +202,7 @@ public:
   bool
   valid(void) const noexcept
   {
-    return !__handle.closed();
+    return __handle.open();
   }
 
   explicit
@@ -376,7 +368,8 @@ public:
   max_t
   read(T *ptr, usize len) const
   {
-    if ( __handle.invalid() || ptr == nullptr ) return -1;
+    if ( __handle.invalid() ) return -error::bad_file_number;
+    if ( !ptr && len ) return -error::invalid_arg;
     return posix::read(__handle.fd, static_cast<void *>(ptr), len);
   }
 
@@ -384,15 +377,17 @@ public:
   max_t
   write(const T *ptr, usize len)
   {
-    if ( __handle.invalid() || ptr == nullptr ) return -1;
-    return posix::write(__handle.fd, static_cast<const void *>(ptr), len);
+    if ( __handle.invalid() ) return -error::bad_file_number;
+    if ( !ptr && len ) return -error::invalid_arg;
+    return __wrote(posix::write(__handle.fd, static_cast<const void *>(ptr), len));
   }
 
   template<typename T>
   max_t
   read_all(T *ptr, usize len) const
   {
-    if ( __handle.invalid() || ptr == nullptr ) return -1;
+    if ( __handle.invalid() ) return -error::bad_file_number;
+    if ( !ptr && len ) return -error::invalid_arg;
     return posix::read_all(__handle, static_cast<void *>(ptr), len);
   }
 
@@ -400,7 +395,10 @@ public:
   max_t
   write_all(const T *ptr, usize len)
   {
-    if ( __handle.invalid() || ptr == nullptr ) return -1;
+    if ( __handle.invalid() ) return -error::bad_file_number;
+    if ( !ptr && len ) return -error::invalid_arg;
+    // An error may follow a partial write.
+    micron::zero(&sd);
     return posix::write_all(__handle, static_cast<const void *>(ptr), len);
   }
 
@@ -408,43 +406,48 @@ public:
   max_t
   read(T &buf) const
   {
-    if ( __handle.invalid() ) return -1;
-    return posix::read(__handle.fd, buf.data(), buf.max_size());
+    return __read_count(buf, read(buf.data(), __read_capacity(buf)));
   }
 
   template<is_iterable_container T>
   max_t
   write(const T &buf)
   {
-    if ( __handle.invalid() ) return -1;
-    return posix::write(__handle.fd, buf.data(), buf.size());
+    return write(buf.data(), buf.size() * sizeof(typename T::value_type));
   }
 
   template<is_iterable_container T>
+    requires(!is_string<T>)
   max_t
   read_all(T &buf) const
   {
-    if ( __handle.invalid() ) return -1;
-    return posix::read_all(__handle, buf.data(), buf.max_size());
+    return __read_count(buf, read_all(buf.data(), __read_capacity(buf)));
+  }
+
+  template<is_string T>
+  max_t
+  read_all(T &buf) const
+  {
+    return __read_count(buf, read_all(buf.data(), __read_capacity(buf)));
   }
 
   template<is_iterable_container T>
+    requires(!is_string<T>)
   max_t
   write_all(const T &buf)
   {
-    if ( __handle.invalid() ) return -1;
-    return posix::write_all(__handle, buf.data(), buf.size());
+    return write_all(buf.data(), buf.size() * sizeof(typename T::value_type));
   }
 
   template<is_string T>
   max_t
   write_all(const T &str)
   {
-    if ( __handle.invalid() ) return -1;
-    return posix::write_all(__handle, str.data(), str.size());
+    return write_all(str.data(), str.size() * sizeof(typename T::value_type));
   }
 
   template<is_iterable_container T>
+    requires(!is_string<T>)
   volatile_t &
   operator>>(T &buf)
   {
@@ -462,19 +465,20 @@ public:
     return *this;
   }
 
-  template<is_iterable_container T>
-  volatile_t &
-  operator<<(const T &buf)
-  {
-    write(buf);
-    return *this;
-  }
-
   template<is_string T>
   volatile_t &
   operator<<(const T &str)
   {
-    write(str);
+    write_all(str);
+    return *this;
+  }
+
+  template<is_iterable_container T>
+    requires(!is_string<T>)
+  volatile_t &
+  operator<<(const T &buf)
+  {
+    write_all(buf);
     return *this;
   }
 
@@ -482,7 +486,7 @@ public:
   operator<<(const char *str)
   {
     if ( __handle.invalid() || str == nullptr ) return *this;
-    posix::write(__handle.fd, str, micron::strlen(str));
+    write_all(str, micron::strlen(str));
     return *this;
   }
 
@@ -490,16 +494,18 @@ public:
   max_t
   pread(T &buf, usize len, posix::off64_t offset) const
   {
-    if ( __handle.invalid() ) return -1;
-    return micron::pread(__handle.fd, buf.data(), len, offset);
+    if ( __handle.invalid() ) return -error::bad_file_number;
+    if ( len > __read_capacity(buf) ) return -error::invalid_arg;
+    return __read_count(buf, micron::pread(__handle.fd, buf.data(), len, offset));
   }
 
   template<is_iterable_container T>
   max_t
   pwrite(const T &buf, usize len, posix::off64_t offset)
   {
-    if ( __handle.invalid() ) return -1;
-    return micron::pwrite(__handle.fd, buf.data(), len, offset);
+    if ( __handle.invalid() ) return -error::bad_file_number;
+    if ( len > buf.size() * sizeof(typename T::value_type) ) return -error::invalid_arg;
+    return __wrote(micron::pwrite(__handle.fd, buf.data(), len, offset));
   }
 
   template<typename T>
@@ -513,7 +519,7 @@ public:
   max_t
   pwrite(const T &buf, usize len, posix::off64_t offset)
   {
-    return micron::pwrite(__handle.fd, micron::voidify(buf), len, offset);
+    return __wrote(micron::pwrite(__handle.fd, micron::voidify(buf), len, offset));
   }
 
   posix::off64_t
@@ -531,6 +537,7 @@ public:
   posix::off64_t
   seek_end(posix::off64_t off = 0)
   {
+    if ( off == -__INT64_MAX__ - 1 ) return -error::overflow;
     return posix::lseek(__handle, -off, posix::seek_end);
   }
 
@@ -571,6 +578,7 @@ public:
   i32
   reserve(posix::off64_t size)
   {
+    if ( size < 0 ) return -error::invalid_arg;
     if ( this->size() < size ) return truncate(size);
     return 0;
   }
@@ -598,6 +606,7 @@ public:
   {
     __alive();
     stat<STAT_OVERRIDE>();      // force a fresh size: a prior write may have grown the file past the cached sd
+    if ( static_cast<u64>(sd.st_size) > ~usize{} ) return nullptr;
     usize sz = static_cast<usize>(sd.st_size);
     if ( sz == 0 ) return nullptr;
     void *p = micron::mmap(nullptr, sz, prot_read, map_shared, __handle.fd, 0);
@@ -613,6 +622,7 @@ public:
   {
     __alive();
     stat<STAT_OVERRIDE>();      // force a fresh size (see map_ro)
+    if ( static_cast<u64>(sd.st_size) > ~usize{} ) return nullptr;
     usize sz = static_cast<usize>(sd.st_size);
     if ( sz == 0 ) return nullptr;
     void *p = micron::mmap(nullptr, sz, prot_read | prot_write, map_shared, __handle.fd, 0);
@@ -664,7 +674,9 @@ public:
   max_t
   sendfile_to(const os_file &dst, usize count, posix::off64_t *offset = nullptr) const
   {
-    return sendfile_to(dst.raw_fd(), count, offset);
+    const max_t n = sendfile_to(dst.raw_fd(), count, offset);
+    if ( n > 0 ) dst.invalidate_stat();
+    return n;
   }
 
   max_t
@@ -672,7 +684,16 @@ public:
   {
     __alive();
     posix::off64_t off = 0;
-    return posix::sendfile(dst_fd, __handle.fd, &off, static_cast<usize>(size()));
+    const auto bytes = size();
+    while ( off < bytes ) {
+      const auto remaining = bytes - off;
+      const usize want = remaining > (1 << 30) ? (1 << 30) : static_cast<usize>(remaining);
+      const max_t n = posix::sendfile(dst_fd, __handle.fd, &off, want);
+      if ( n == -error::interrupted ) continue;
+      if ( n < 0 ) return off ? off : n;
+      if ( !n ) break;
+    }
+    return off;
   }
 
   max_t
@@ -684,14 +705,16 @@ public:
   max_t
   sendfile_all_to(const os_file &dst) const
   {
-    return sendfile_all_to(dst.raw_fd());
+    const max_t n = sendfile_all_to(dst.raw_fd());
+    if ( n > 0 ) dst.invalidate_stat();
+    return n;
   }
 
   max_t
   sendfile_from(i32 src_fd, usize count, posix::off64_t *offset = nullptr)
   {
     __alive();
-    return posix::sendfile(__handle.fd, src_fd, offset, count);
+    return __wrote(posix::sendfile(__handle.fd, src_fd, offset, count));
   }
 
   max_t
@@ -722,14 +745,16 @@ public:
   max_t
   splice_to(const os_file &dst, usize count, posix::off64_t *src_off = nullptr, posix::off64_t *dst_off = nullptr, u32 flags = 0) const
   {
-    return splice_to(dst.raw_fd(), count, src_off, dst_off, flags);
+    const max_t n = splice_to(dst.raw_fd(), count, src_off, dst_off, flags);
+    if ( n > 0 ) dst.invalidate_stat();
+    return n;
   }
 
   max_t
   splice_from(i32 src_fd, usize count, posix::off64_t *src_off = nullptr, posix::off64_t *dst_off = nullptr, u32 flags = 0)
   {
     __alive();
-    return micron::splice(src_fd, src_off, __handle.fd, dst_off, count, flags);
+    return __wrote(micron::splice(src_fd, src_off, __handle.fd, dst_off, count, flags));
   }
 
   max_t
@@ -750,15 +775,15 @@ public:
   {
     posix::off64_t *sp = (src_off < 0) ? nullptr : &src_off;
     posix::off64_t *dp = (dst_off < 0) ? nullptr : &dst_off;
-    return micron::copy_file_range(__handle.fd, sp, dst.raw_fd(), dp, count, 0u);
+    const max_t n = micron::copy_file_range(__handle.fd, sp, dst.raw_fd(), dp, count, 0u);
+    if ( n > 0 ) dst.invalidate_stat();
+    return n;
   }
 
   max_t
   copy_to(volatile_t &dst, usize count, posix::off64_t src_off = -1, posix::off64_t dst_off = -1) const
   {
-    posix::off64_t *sp = (src_off < 0) ? nullptr : &src_off;
-    posix::off64_t *dp = (dst_off < 0) ? nullptr : &dst_off;
-    return micron::copy_file_range(__handle.fd, sp, dst.__handle.fd, dp, count, 0u);
+    return dst.copy_from(*this, count, src_off, dst_off);
   }
 
   // cross-fs (real fs -> memfd): needs >=5.3
@@ -798,7 +823,7 @@ public:
   clone(void) const
   {
     volatile_t v(fname.c_str(), mfd_cloexec);
-    if ( __handle.fd != posix::invalid_fd.fd ) v.__clone_fd(__handle.fd, static_cast<usize>(size()));
+    if ( valid() ) v.__clone_fd(__handle.fd);
     return v;
   }
 
@@ -994,7 +1019,8 @@ public:
   static volatile_t
   with_size(posix::off64_t sz, const char *name = "micron_volatile")
   {
-    volatile_t v{ name, static_cast<usize>(sz), mfd_cloexec };
+    volatile_t v{ name, mfd_cloexec };
+    if ( i32 e = v.truncate(sz); e < 0 ) exc_e<except::io_error>(e, "micron::volatile_t, truncate failed.");
     return v;
   }
 
@@ -1002,7 +1028,7 @@ public:
   from_file(const os_file &src, const char *name = "micron_volatile")
   {
     volatile_t v{ name, mfd_cloexec };
-    v.__clone_fd(src.raw_fd(), static_cast<usize>(const_cast<os_file &>(src).size()));
+    v.__clone_fd(src.raw_fd());
     return v;
   }
 

@@ -144,19 +144,40 @@ constexpr static const u64 B9600 = 0000015;
 constexpr static const u64 B19200 = 0000016;
 constexpr static const u64 B38400 = 0000017;
 
-template<int Fd = 1>      // default fd 1 (stdout); pass 0 for stdin
+// TCGETS/TCSETS exchange the Linux UAPI termios prefix on all supported ABIs.
+// The public type also has 13 spare control bytes and two cached speed codes.
+struct __kernel_termios {
+  tcflag_t c_iflag, c_oflag, c_cflag, c_lflag;
+  cc_t c_line;
+  cc_t c_cc[19];
+};
+
+static_assert(sizeof(__kernel_termios) == 36);
+static_assert(__builtin_offsetof(termios_t, c_line) == 16);
+static_assert(__builtin_offsetof(termios_t, c_cc) == __builtin_offsetof(__kernel_termios, c_cc));
+
+template<int Fd = 1>
 int
 terminal_setattr(const termios_t &buf)
 {
-  if ( i32 r = static_cast<i32>(micron::posix::ioctl(Fd, micron::posix::tcsets, &buf)); r < 0 ) return r;      // preserve -errno
-  return 0;
+  __kernel_termios wire;
+  __builtin_memcpy(&wire, &buf, sizeof(wire));
+  return posix::ioctl(Fd, tcsets, &wire);
 }
 
-template<int Fd = 1>      // default fd 1 (stdout); pass 0 for stdin
+template<int Fd = 1>
 int
 terminal_getattr(termios_t &buf)
 {
-  if ( i32 r = static_cast<i32>(micron::posix::ioctl(Fd, micron::posix::tcgets, &buf)); r < 0 ) return r;      // preserve -errno
+  __kernel_termios wire{};
+  if ( i32 r = posix::ioctl(Fd, tcgets, &wire); r < 0 ) return r;
+  termios_t tmp{};
+  __builtin_memcpy(&tmp, &wire, sizeof(wire));
+  constexpr tcflag_t baud_mask = 0x100f;
+  tmp.c_ospeed = tmp.c_cflag & baud_mask;
+  tmp.c_ispeed = (tmp.c_cflag >> 16) & baud_mask;
+  if ( !tmp.c_ispeed ) tmp.c_ispeed = tmp.c_ospeed;
+  buf = tmp;
   return 0;
 }
 };      // namespace posix

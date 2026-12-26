@@ -17,74 +17,41 @@ namespace micron
 namespace io
 {
 
+inline max_t
+__realpath_into(const char *path, char *dst, usize dstcap)
+{
+  if ( !path || !dst || !dstcap ) return -error::invalid_arg;
+  posix::auto_fd fd{ posix::openat(posix::at_fdcwd, path, posix::o_path | posix::o_cloexec, 0) };
+  if ( !fd ) return fd.raw();
+
+  char proc_path[32] = "/proc/self/fd/";
+  usize end = sizeof("/proc/self/fd/") - 1;
+  char digits[10];
+  usize count = 0;
+  i32 n = fd.raw();
+  do {
+    digits[count++] = '0' + n % 10;
+    n /= 10;
+  } while ( n );
+  while ( count ) proc_path[end++] = digits[--count];
+
+  // readlinkat does not append NUL. Give it the whole buffer so exact fits
+  // (cap - 1 bytes plus NUL) are distinguishable from truncation.
+  const usize cap = dstcap < posix::path_max ? dstcap : posix::path_max;
+  max_t len = posix::readlinkat(posix::at_fdcwd, proc_path, dst, cap);
+  if ( len < 0 ) return len;
+  if ( static_cast<usize>(len) >= cap ) {
+    dst[0] = '\0';
+    return -error::name_too_long;
+  }
+  dst[len] = '\0';
+  return len;
+}
+
 inline char *
 realpath_into(const char *__restrict path, char *__restrict dst, usize dstcap)
 {
-  if ( !path || !dst || dstcap == 0 ) {
-    return nullptr;
-  }
-
-#if defined(__micron_syscall_generic)
-  // arm64 has no legacy open syscall
-  int fd = static_cast<int>(micron::syscall(SYS_openat, posix::at_fdcwd, path, posix::o_rdonly | posix::o_path));
-#else
-  int fd = static_cast<int>(micron::syscall(SYS_open, path, posix::o_rdonly | posix::o_path));
-#endif
-  if ( fd < 0 ) {
-    return nullptr;
-  }
-
-  char proc_path[32];
-  const char *prefix = "/proc/self/fd/";
-  int i = 0;
-  while ( prefix[i] ) {
-    proc_path[i] = prefix[i];
-    i++;
-  }
-
-  int temp_fd = fd;
-  char fd_str[16];
-  int idx = 0;
-
-  if ( temp_fd == 0 ) {
-    fd_str[idx++] = '0';
-  } else {
-    int digits[16];
-    int digit_count = 0;
-    while ( temp_fd > 0 ) {
-      digits[digit_count++] = temp_fd % 10;
-      temp_fd /= 10;
-    }
-    for ( int j = digit_count - 1; j >= 0; --j ) {
-      fd_str[idx++] = '0' + static_cast<char>(digits[j]);
-    }
-  }
-  fd_str[idx] = '\0';
-
-  int j = 0;
-  while ( fd_str[j] ) {
-    proc_path[i++] = fd_str[j++];
-  }
-  proc_path[i] = '\0';
-
-  const usize cap = dstcap < posix::path_max ? dstcap : posix::path_max;
-#if defined(__micron_syscall_generic)
-  // asm-generic ABI (arm64) has no legacy readlink syscall; route via readlinkat
-  max_t len = (micron::syscall(SYS_readlinkat, posix::at_fdcwd, proc_path, dst, cap - 1));
-#else
-  max_t len = (micron::syscall(SYS_readlink, proc_path, dst, cap - 1));
-#endif
-
-  close(fd);
-  if ( len < 0 ) {
-    return nullptr;
-  }
-  if ( static_cast<usize>(len) >= cap - 1 ) {
-    return nullptr;
-  }
-
-  dst[len] = '\0';
-  return dst;
+  return __realpath_into(path, dst, dstcap) < 0 ? nullptr : dst;
 }
 
 inline char *
