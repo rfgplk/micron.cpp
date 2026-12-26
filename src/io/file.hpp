@@ -145,25 +145,6 @@ class file: public os_file
     }
   }
 
-  // rebind __handle onto fname after a rename swapped a new inode in behind it. F_GETFL
-  // reports the access mode and status flags but never O_CREAT/O_TRUNC/O_EXCL (those are
-  // consumed by open and not retained), so reusing them cannot re-truncate the new file.
-  i32
-  __rebind(void)
-  {
-    const i32 fl = get_status_flags();
-    if ( fl < 0 ) [[unlikely]]
-      return fl;
-    const bool keep_cloexec = is_cloexec();      // an fd flag, not reported by F_GETFL
-    const i32 nfd = static_cast<i32>(posix::openat(posix::at_fdcwd, fname.c_str(), fl | (keep_cloexec ? posix::o_cloexec : 0), 0u));
-    if ( nfd < 0 ) [[unlikely]]
-      return nfd;
-    posix::close(__handle.fd);
-    __handle.fd = nfd;
-    invalidate_stat();
-    return 0;
-  }
-
   // byte length the write tiers will emit for v (same constexpr dispatch as write())
   template<typename T>
   static max_t
@@ -654,12 +635,12 @@ public:
     pid_buf[pi] = '\0';
     tmp_name += pid_buf;
 
-    // preserve the original files permission bits
-    u32 keep_mode = posix::mode_file;
-    {
-      stat_t orig{};
-      if ( posix::exists(fname.c_str(), orig) ) keep_mode = static_cast<u32>(orig.st_mode) & 0777u;
-    }
+    if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
+    const u32 keep_mode = static_cast<u32>(sd.st_mode) & 0777u;
+    const i32 status = get_status_flags();
+    if ( status < 0 ) return status;
+    const i32 fd_flags = get_fd_flags();
+    if ( fd_flags < 0 ) return fd_flags;
 
     // create restrictively (0600)
     constexpr i32 flags = posix::o_wronly | posix::o_create | posix::o_excl | posix::o_largefile | posix::o_cloexec | posix::o_nofollow;
@@ -695,13 +676,21 @@ public:
       return static_cast<i32>(ce);
     }
 
+    // Acquire the replacement descriptor before publishing it. A failed open leaves the original intact.
+    const i32 reopen_flags = status | ((fd_flags & posix::fd_cloexec) ? posix::o_cloexec : 0);
+    posix::auto_fd next{ posix::openat(posix::at_fdcwd, tmp_name.c_str(), reopen_flags, 0u) };
+    if ( !next ) {
+      posix::unlink(tmp_name.c_str());
+      return next.raw();
+    }
     if ( i32 r = static_cast<i32>(posix::rename(tmp_name.c_str(), fname.c_str())); r != 0 ) [[unlikely]] {
       posix::unlink(tmp_name.c_str());
       return r;
     }
 
     // After rename the handle must follow the new inode even if directory sync fails.
-    const i32 rebound = __rebind();
+    const i32 closed_old = static_cast<i32>(try_close());
+    __handle = next.release();
     {
       char dirbuf[max_name];
       const char *s = fname.c_str();
@@ -732,7 +721,7 @@ public:
       if ( e < 0 ) return e;
       if ( closed < 0 ) return closed;
     }
-    return rebound;
+    return closed_old;
   }
 
   template<is_string T>

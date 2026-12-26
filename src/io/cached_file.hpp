@@ -495,26 +495,32 @@ public:
     if ( !chunk_sz || !dest_path ) return -error::invalid_arg;
     if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
     if ( sd.st_size < 0 ) return -error::overflow;
+    if ( !posix::__impl::stat_is_reg(sd) ) return -error::invalid_arg;
     const auto src_sz = sd.st_size;
     posix::auto_fd out{ posix::open_flags(dest_path, posix::o_wronly | posix::o_create | posix::o_cloexec | posix::o_largefile,
-                                         posix::mode_file) };
+                                         sd.st_mode & 0777u) };
     if ( !out ) return out.raw();
     stat_t dst{};
     if ( i32 e = posix::fstat(out.fd, dst) ) return e;
     if ( posix::is_same_file(sd, dst) ) return -error::invalid_arg;
     micron::buffer win(chunk_sz);
-    if ( posix::__impl::stat_is_reg(dst) ) {
-      if ( i32 e = posix::clear_file(out.fd) ) return e;
-    }
     posix::off64_t off = 0;
-    while ( off < src_sz ) {
-      const usize want = static_cast<u64>(src_sz - off) < chunk_sz ? static_cast<usize>(src_sz - off) : chunk_sz;
+    while ( !src_sz || off < src_sz ) {
+      const usize want = src_sz && static_cast<u64>(src_sz - off) < chunk_sz ? static_cast<usize>(src_sz - off) : chunk_sz;
       const max_t n = posix::pread(__handle.fd, win.begin(), want, off);
       if ( n == -error::interrupted ) continue;
-      if ( n <= 0 ) return n < 0 ? n : -error::io_error;
+      if ( n < 0 ) return n;
+      if ( !n ) {
+        if ( src_sz ) return -error::io_error;
+        break;
+      }
+      if ( n > __INT64_MAX__ - off ) return -error::overflow;
       const max_t written = posix::write_all(out.fd, win.begin(), static_cast<usize>(n));
       if ( written != n ) return written < 0 ? written : -error::io_error;
       off += n;
+    }
+    if ( posix::__impl::stat_is_reg(dst) && dst.st_size > off ) {
+      if ( i32 e = posix::ftruncate(out.fd, off) ) return e;
     }
     if ( i32 e = posix::close_fd(out.fd) ) return e;
     return off;

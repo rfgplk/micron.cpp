@@ -469,6 +469,27 @@ protected:
     return __wrote(static_cast<max_t>(done));
   }
 
+  template<bool Write, typename T>
+  static void *
+  __storage(T &buf, usize len)
+  {
+    using U = micron::remove_cv_t<T>;
+    if constexpr ( is_iterable_container<U> ) {
+      if constexpr ( !is_contiguous_container<U> || !micron::is_trivially_copyable_v<typename U::value_type> ) return nullptr;
+      const usize bytes = Write ? buf.size() * sizeof(typename U::value_type) : __read_capacity(buf);
+      return len <= bytes ? micron::voidify(buf.data()) : nullptr;
+    } else if constexpr ( micron::is_null_pointer_v<U> ) {
+      return nullptr;
+    } else if constexpr ( micron::is_array_v<U> ) {
+      return len <= sizeof(U) ? micron::voidify(buf) : nullptr;
+    } else if constexpr ( requires { micron::voidify(buf); } ) {
+      return micron::voidify(buf);
+    } else {
+      static_assert(micron::is_trivially_copyable_v<U>);
+      return len <= sizeof(U) ? micron::voidify(micron::addressof(buf)) : nullptr;
+    }
+  }
+
   fd_t
   __duplicate() const noexcept
   {
@@ -663,21 +684,20 @@ public:
   bool
   reopen(const modes mode = modes::read, const open_opts &opts = {})
   {
-    if ( fname.size() == 0 ) return false;
-    close();
-    __handle.fd = static_cast<int>(__syscall_open(fname.c_str(), mode, opts));
-    return !__handle.has_error();
+    return reopen(fname.c_str(), mode, opts);
   }
 
   bool
   reopen(const char *name, const modes mode, const open_opts &opts = {})
   {
-    if ( !name ) return false;
-    fname = name;
-    if ( fname.size() == 0 ) return false;
+    if ( !name || !*name || micron::strlen(name) >= max_name ) return false;
+    const i32 fd = static_cast<i32>(__syscall_open(name, mode, opts));
+    if ( fd < 0 ) return false;
+    micron::sstr<max_name> next(name);
     close();
-    __handle.fd = static_cast<int>(__syscall_open(fname.c_str(), mode, opts));
-    return !__handle.has_error();
+    fname = micron::move(next);
+    __handle.fd = fd;
+    return true;
   }
 
   template<bool B = STAT_EXISTING>
@@ -1084,36 +1104,28 @@ public:
   max_t
   read(T &buf) const
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    return __read_count(buf, posix::read(__handle.fd, buf.data(), __read_capacity(buf)));
+    return __read_count(buf, read(buf, __read_capacity(buf)));
   }
 
   template<is_iterable_container T>
   max_t
   write(const T &buf)
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    return __wrote(posix::write(__handle.fd, buf.data(), buf.size() * sizeof(typename T::value_type)));
+    return write(buf, buf.size() * sizeof(typename T::value_type));
   }
 
   template<is_iterable_container T>
   max_t
   read_all(T &buf) const
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    return __read_count(buf, posix::read_all(__handle, buf.data(), __read_capacity(buf)));
+    return __read_count(buf, read_all(buf, __read_capacity(buf)));
   }
 
   template<is_iterable_container T>
   max_t
   write_all(const T &buf)
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    return __write_loop<true>(buf.data(), buf.size() * sizeof(typename T::value_type));
+    return write_all(buf, buf.size() * sizeof(typename T::value_type));
   }
 
   template<is_iterable_container T>
@@ -1164,20 +1176,20 @@ public:
   max_t
   pread(T &buf, usize len, posix::off64_t offset) const
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    if ( len > __read_capacity(buf) ) return -error::invalid_arg;
-    return __read_count(buf, micron::pread(__handle.fd, buf.data(), len, offset));
+    if ( i32 e = __check() ) return e;
+    void *p = __storage<false>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return __read_count(buf, micron::pread(__handle.fd, p, len, offset));
   }
 
   template<is_iterable_container T>
   max_t
   pwrite(const T &buf, usize len, posix::off64_t offset)
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    if ( len > buf.size() * sizeof(typename T::value_type) ) return -error::invalid_arg;
-    return __wrote(micron::pwrite(__handle.fd, buf.data(), len, offset));
+    if ( i32 e = __check() ) return e;
+    void *p = __storage<true>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return __wrote(micron::pwrite(__handle.fd, p, len, offset));
   }
 
   //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1189,7 +1201,9 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return posix::read(__handle.fd, micron::voidify(buf), len);
+    void *p = __storage<false>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return posix::read(__handle.fd, p, len);
   }
 
   template<typename T>
@@ -1198,7 +1212,9 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return __wrote(posix::write(__handle.fd, micron::voidify(buf), len));
+    void *p = __storage<true>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return __wrote(posix::write(__handle.fd, p, len));
   }
 
   template<typename T>
@@ -1207,7 +1223,9 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return posix::read_all(__handle, micron::voidify(buf), len);
+    void *p = __storage<false>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return posix::read_all(__handle, p, len);
   }
 
   template<typename T>
@@ -1216,7 +1234,9 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return __write_loop<true>(micron::voidify(buf), len);
+    void *p = __storage<true>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return __write_loop<true>(p, len);
   }
 
   template<typename T>
@@ -1225,7 +1245,9 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return micron::pread(__handle.fd, micron::voidify(buf), len, offset);
+    void *p = __storage<false>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return micron::pread(__handle.fd, p, len, offset);
   }
 
   template<typename T>
@@ -1234,7 +1256,9 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return __wrote(micron::pwrite(__handle.fd, micron::voidify(buf), len, offset));
+    void *p = __storage<true>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return __wrote(micron::pwrite(__handle.fd, p, len, offset));
   }
 
   posix::off64_t

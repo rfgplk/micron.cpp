@@ -90,6 +90,14 @@ whole_files(const char *name, const char *other, const char *alias)
   sb::require(file.write_encoded(invalid, nullptr, 0), -micron::error::invalid_arg);
   sb::require(file.write_encoded(invalid, reinterpret_cast<const byte *>(name), __SIZE_MAX__), -micron::error::overflow);
   sb::require(file.size(), 14);
+  io::cached_file<> unreadable(alias, io::ap);
+  sb::require(unreadable.copy_to(other), -micron::error::bad_file_number);
+  sb::require(dst.refresh_stat().st_size, 14);
+#if defined(__micron_os_linux)
+  io::cached_file<> proc("/proc/version", io::rd);
+  sb::require(proc.size(), 0);
+  sb::require(proc.copy_to(other) > 0, true);
+#endif
   sb::require(src.unlink(), 0);
   sb::require(px::unlink(alias), 0);
   sb::require(dst.unlink(), 0);
@@ -141,6 +149,14 @@ main()
   sb::require(f.pread(bytes, sizeof(bytes), far), 17);
   sb::require(f.seek_end(-__INT64_MAX__ - 1), -micron::error::overflow);
   sb::require(f.tell(), 0);
+  sb::require(f.reopen(f.name().c_str(), io::rw), true);
+  sb::require(f.reopen("", io::rw), false);
+  sb::require(f.size(), far + 17);
+  u32 word = 0x1234abcd, back = 0;
+  sb::require(f.pwrite(word, sizeof(word), 0), sizeof(word));
+  sb::require(f.pread(back, sizeof(back), 0), sizeof(back));
+  sb::require(back, word);
+  sb::require(f.pwrite(word, sizeof(word) + 1, 0), -micron::error::invalid_arg);
   sb::require(f.clear(), 0);
   sb::require(f.size(), 0);
 

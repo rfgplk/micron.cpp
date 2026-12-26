@@ -89,6 +89,34 @@ read_all(int fd, byte *dst, usize len)
   return { true, done, false };
 }
 
+template<is_string T>
+usize
+read_string(int fd, T &out, usize chunk)
+{
+  using C = typename T::value_type;
+  if ( !chunk ) chunk = 4096u;
+  if ( chunk > __SIZE_MAX__ - micron::page_size - sizeof(C) ) return 0;
+  micron::buffer win(chunk + sizeof(C) - 1);
+  usize tail = 0, total = 0;
+  for ( ;; ) {
+    usize want = chunk;
+    if constexpr ( !requires(T t, usize n) { t.reserve(n); } ) {
+      if ( out.size() + 1 >= out.max_size() ) break;
+      const usize left = (out.max_size() - 1 - out.size()) * sizeof(C) - tail;
+      if ( want > left ) want = left;
+    }
+    const max_t n = read_some(fd, win.begin() + tail, want);
+    if ( n <= 0 ) break;
+    total += static_cast<usize>(n);
+    const usize have = tail + static_cast<usize>(n);
+    const usize count = have / sizeof(C);
+    if ( count ) out.append(reinterpret_cast<const C *>(win.begin()), count);
+    tail = have % sizeof(C);
+    if ( tail ) micron::memmove(win.begin(), win.begin() + have - tail, tail);
+  }
+  return total;
+}
+
 inline micron::buffer
 read_buffer(int fd, usize hint)
 {
@@ -394,16 +422,7 @@ public:
   usize
   read_all(T &t, usize chunk_sz = 4096u)
   {
-    usize total = 0;
-    if ( !chunk_sz ) chunk_sz = 4096u;
-    micron::buffer win(chunk_sz);
-    for ( ;; ) {
-      max_t n = __pipe::read_some(fd[__r], win.begin(), chunk_sz);
-      if ( n <= 0 ) break;
-      t.append(reinterpret_cast<const typename T::value_type *>(win.begin()), static_cast<usize>(n));
-      total += static_cast<usize>(n);
-    }
-    return total;
+    return __r_open ? __pipe::read_string(fd[__r], t, chunk_sz) : 0;
   }
 
   template<typename T>
@@ -820,17 +839,7 @@ public:
   usize
   read_all(T &t, usize chunk_sz = _chunk)
   {
-    if ( !valid() ) return 0;
-    usize total = 0;
-    if ( !chunk_sz ) chunk_sz = 4096u;
-    micron::buffer win(chunk_sz);
-    for ( ;; ) {
-      max_t n = __pipe::read_some(_fd, win.begin(), chunk_sz);
-      if ( n <= 0 ) break;
-      t.append(reinterpret_cast<const typename T::value_type *>(win.begin()), static_cast<usize>(n));
-      total += static_cast<usize>(n);
-    }
-    return total;
+    return valid() ? __pipe::read_string(_fd, t, chunk_sz) : 0;
   }
 
   pipe_result_t
