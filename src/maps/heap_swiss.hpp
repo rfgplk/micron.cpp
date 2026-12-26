@@ -246,7 +246,8 @@ class heap_swiss_map
       if ( assign ) *existing = micron::forward<VV>(value);
       return { false, existing };
     }
-    if ( __growth_left ) return { true, __place(slot, h2, micron::forward<KK>(key), micron::forward<VV>(value)) };
+    if ( __growth_left && slot < __n_slots )
+      return { true, __place(slot, h2, micron::forward<KK>(key), micron::forward<VV>(value)) };
 
     // A caller can pass a key or value borrowed from the table being replaced.
     if ( __maps::in_storage(__entries, __n_slots, key) || __maps::in_storage(__entries, __n_slots, value) ) {

@@ -333,19 +333,19 @@ private:
   __append_owned(usize bytes, usize alignment)
   {
     const usize usable = __max(__block_bytes, bytes);
-    if ( __head == nullptr && !__external_origin ) {
-      const usize upstream_alignment = __max(alignment, alignof(__block));
-      chunk<byte> storage = __allocator_create<Upstream>(usable, upstream_alignment);
+    const bool embedded = __head != nullptr || __external_origin;
+    const usize total = embedded ? allocation_add_or_throw(usable, allocation_add_or_throw(sizeof(__block), alignment - 1)) : usable;
+    const usize upstream_alignment = __max(alignment, alignof(__block));
+    chunk<byte> storage = __allocator_create<Upstream>(total, upstream_alignment);
+    if ( !storage.ptr ) [[unlikely]]
+      exc<except::memory_error>("arena_resource: upstream returned null storage");
+    if ( !embedded ) {
       __first = { storage, nullptr, storage.ptr, storage.ptr + storage.len, storage.ptr, upstream_alignment, false, false };
       __head = __tail = __current = &__first;
       this->__stat_block_add(storage.len);
       return &__first;
     }
 
-    const usize overhead = allocation_add_or_throw(sizeof(__block), alignment - 1);
-    const usize total = allocation_add_or_throw(usable, overhead);
-    const usize upstream_alignment = __max(alignment, alignof(__block));
-    chunk<byte> storage = __allocator_create<Upstream>(total, upstream_alignment);
     auto *block = new (static_cast<void *>(storage.ptr)) __block{};
     const uintptr_t first = reinterpret_cast<uintptr_t>(storage.ptr) + sizeof(__block);
     const uintptr_t aligned = (first + alignment - 1) & ~(static_cast<uintptr_t>(alignment) - 1);

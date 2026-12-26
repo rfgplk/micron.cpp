@@ -483,6 +483,8 @@ template<typename T, class Alloc = allocator_serial<>, usize MinBytes = 4096, us
     usize slots = block_bytes_ / sizeof(T);
     if ( slots < __min_slots ) slots = __min_slots;
     T *blk = __allocator_allocate_array<Alloc, T>(slots);
+    if ( !blk ) [[unlikely]]
+      exc<except::memory_error>("block_pool: allocator returned null storage");
     link_store(blk, blocks_);
     blocks_ = blk;
     bump_ = blk + 1;

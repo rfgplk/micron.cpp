@@ -69,8 +69,10 @@ main(void)
       }
       sb::require(matches_oracle(t, oracle));
       if ( !oracle.empty() ) {
-        sb::require(t.min() != nullptr && *t.min() == *oracle.begin());
-        sb::require(t.max() != nullptr && *t.max() == *oracle.rbegin());
+        const auto *first = t.min();
+        const auto *last = t.max();
+        sb::require(first && *first == *oracle.begin());
+        sb::require(last && *last == *oracle.rbegin());
       }
 
       int since_check = 0;
