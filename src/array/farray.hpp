@@ -202,19 +202,19 @@ public:
   [[nodiscard]] iterator
   end() noexcept
   {
-    return micron::addr(stack[N]);
+    return stack + N;
   }
 
   [[nodiscard]] const_iterator
   end() const noexcept
   {
-    return micron::addr(stack[N]);
+    return stack + N;
   }
 
   [[nodiscard]] const_iterator
   cend() const noexcept
   {
-    return micron::addr(stack[N]);
+    return stack + N;
   }
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
