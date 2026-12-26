@@ -79,6 +79,7 @@ max_rel_residual(const T *X, const T *Y, usize n) noexcept
   T den{};
   for ( usize i = 0; i < n; ++i ) {
     const T d = fabs_(X[i] - Y[i]);
+    if ( ieee::is_nan(d) ) return d;
     if ( d > num ) num = d;
     const T y = fabs_(Y[i]);
     if ( y > den ) den = y;
@@ -146,6 +147,36 @@ check_padded_product()
       const T want = (j % 2 && j / 2 < n) ? -T((i + 1) * (j / 2 + 1)) / 4 : T(7);
       require_true(c[i * 20 + j] == want);
     }
+}
+
+// exercise each row remainder and padded output in both layouts
+template<typename F, usize n = 32>
+static void
+check_panel(usize m, usize k)
+{
+  constexpr usize lda = 259, ldb = n + 3, ldc = n + 5;
+  F a[16 * lda], b[257 * ldb], c[16 * ldc];
+  fill_pattern(a, 16 * lda, 0x54f125dull);
+  fill_pattern(b, 257 * ldb, 0x4eed256ull);
+  for ( bool col : { false, true } ) {
+    for ( auto &v : c ) v = F(-11);
+    for ( usize i = 0; i < m; ++i )
+      for ( usize j = 0; j < n; ++j ) c[i * ldc + 1 + j] = ieee::qnan_v<F>();
+    if ( col )
+      blas::level3::gemm_col(false, false, n, m, k, F(-2), b, ldb, a, lda, F(0), c + 1, ldc);
+    else
+      blas::level3::gemm_row(false, false, m, n, k, F(-2), a, lda, b, ldb, F(0), c + 1, ldc);
+    for ( usize i = 0; i < 16; ++i )
+      for ( usize j = 0; j < ldc; ++j ) {
+        if ( i >= m || j == 0 || j > n ) {
+          require_true(c[i * ldc + j] == F(-11));
+          continue;
+        }
+        double sum = 0;
+        for ( usize p = 0; p < k; ++p ) sum += double(a[i * lda + p]) * double(b[p * ldb + j - 1]);
+        require_true(fabs_(double(c[i * ldc + j]) + 2 * sum) < 1e-5);
+      }
+  }
 }
 
 int
@@ -230,6 +261,26 @@ main()
   {
     run_case<f64>(256, 256, 256, false, false, 1.0, 0.0, 0x400ull, 1e-10);
     run_case<f64>(256, 256, 256, true, true, 1.0, 1.0, 0x401ull, 1e-10);
+  }
+  end_test_case();
+
+  test_case("single precision panel shapes and transpose tags");
+  {
+    for ( bool ta : { false, true } )
+      for ( bool tb : { false, true } ) run_case<f32>(128, 128, 128, ta, tb, 0.75f, -0.5f, 0x128abcull, 1e-4f);
+    for ( usize k : { 96u, 97u, 144u, 145u, 256u } ) run_case<f32>(14, 24, k, true, true, -1.5f, 0.25f, 0x8ac32bf1ull, 1e-4f);
+    for ( usize m : { 12u, 14u, 15u, 16u } )
+      for ( usize k : { 7u, 8u, 127u, 256u, 257u } ) check_panel<f32>(m, k);
+    check_panel<f32, 8>(8, 256);
+    check_panel<f32, 12>(12, 97);
+    check_panel<f32, 24>(16, 128);
+    check_panel<float>(14, 128);
+    alignas(64) f32 a[128 * 16], b[128 * 16], c[16 * 16];
+    for ( auto &v : a ) v = 1;
+    for ( auto &v : b ) v = -2;
+    for ( auto &v : c ) v = 4;
+    blas::level3::gemm_row_aligned<f32>(true, false, 16, 16, 128, 0.75f, a, 16, b, 16, -0.5f, c, 16);
+    for ( auto v : c ) require_true(v == -194);
   }
   end_test_case();
 

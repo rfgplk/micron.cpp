@@ -925,6 +925,176 @@ gemm_4x8_avx2_f64_aligned(usize m, usize n, usize k, double alpha, const __packe
 
 #endif      // AVX2 + FMA
 
+#if ( defined(__micron_x86_avx2) && defined(__micron_x86_fma) && defined(__micron_arch_width_64) ) || defined(__micron_arm_neon)
+namespace __sgemm
+{
+#if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
+using reg = __m256;
+using simd::avx::splat_f32;
+
+inline reg
+load(const __packed_f32 *p) noexcept
+{
+  return simd::avx::loadu_f32(p);
+}
+
+inline void
+store(__packed_f32 *p, reg v) noexcept
+{
+  simd::avx::storeu_f32(p, v);
+}
+
+inline reg
+mul(reg a, reg b) noexcept
+{
+  return simd::avx::mul_f32(a, b);
+}
+
+inline reg
+madd(reg a, reg b, reg c) noexcept
+{
+  return simd::fma::fma_f32(a, b, c);
+}
+#else
+using reg = float32x4_t;
+using simd::neon::splat_f32;
+
+inline reg
+load(const __packed_f32 *p) noexcept
+{
+  return simd::neon::load_f32(p);
+}
+
+inline void
+store(__packed_f32 *p, reg v) noexcept
+{
+  simd::neon::store_f32(p, v);
+}
+
+inline reg
+mul(reg a, reg b) noexcept
+{
+  return simd::neon::mul(a, b);
+}
+
+inline reg
+madd(reg a, reg b, reg c) noexcept
+{
+  return simd::neon::fma_f32(c, a, b);
+}
+#endif
+
+inline constexpr usize lanes = sizeof(reg) / sizeof(float);
+inline constexpr usize nr = 2 * lanes;
+inline constexpr usize max_k = 256;
+
+// twelve accumulators leave room for both vectors of b and a broadcast
+template<usize rows, usize vectors>
+[[gnu::always_inline]] inline void
+tile(usize k, float alpha, const __packed_f32 *a, ssize_t rs, ssize_t cs, const float *bp, float beta, __packed_f32 *c,
+     ssize_t ldc) noexcept
+{
+  reg acc[rows][vectors]{};
+#pragma GCC unroll 1
+  for ( usize p = 0; p < k; ++p ) {
+    reg v[vectors];
+#pragma GCC unroll 2
+    for ( usize j = 0; j < vectors; ++j ) v[j] = load(bp + (p * vectors + j) * lanes);
+#pragma GCC unroll 6
+    for ( usize i = 0; i < rows; ++i ) {
+      const reg x = splat_f32(a[ssize_t(i) * rs + ssize_t(p) * cs]);
+#pragma GCC unroll 2
+      for ( usize j = 0; j < vectors; ++j ) acc[i][j] = madd(x, v[j], acc[i][j]);
+    }
+  }
+
+  const reg va = splat_f32(alpha), vb = splat_f32(beta);
+#pragma GCC unroll 6
+  for ( usize i = 0; i < rows; ++i ) {
+#pragma GCC unroll 2
+    for ( usize j = 0; j < vectors; ++j ) {
+      auto *r = c + ssize_t(i) * ldc + j * lanes;
+      store(r, beta == 0.0f ? mul(va, acc[i][j]) : madd(va, acc[i][j], mul(vb, load(r))));
+    }
+  }
+}
+
+// keep one strip of b hot while streaming rows of a
+template<usize vectors>
+[[gnu::noinline]] inline void
+strip(usize m, usize n, usize k, float alpha, const __packed_f32 *a, ssize_t ar, ssize_t ac, const __packed_f32 *b, ssize_t br, ssize_t bc,
+      float beta, __packed_f32 *c, ssize_t ldc) noexcept
+{
+  constexpr usize width = vectors * lanes;
+  alignas(64) float bp[max_k * width];
+  for ( usize j = 0; j < n; j += width ) {
+    if ( bc == 1 ) {
+      for ( usize p = 0; p < k; ++p ) {
+        const auto *s = b + ssize_t(p) * br + j;
+        store(bp + p * width, load(s));
+        if constexpr ( vectors == 2 ) store(bp + p * width + lanes, load(s + lanes));
+      }
+    } else {
+      for ( usize p = 0; p < k; ++p ) {
+        const auto *s = b + ssize_t(p) * br + ssize_t(j) * bc;
+        for ( usize q = 0; q < width; ++q ) bp[p * width + q] = s[ssize_t(q) * bc];
+      }
+    }
+
+    usize i = 0;
+    for ( ; i + 6 <= m; i += 6 ) tile<6, vectors>(k, alpha, a + ssize_t(i) * ar, ar, ac, bp, beta, c + ssize_t(i) * ldc + j, ldc);
+    if ( i + 4 == m ) tile<4, vectors>(k, alpha, a + ssize_t(i) * ar, ar, ac, bp, beta, c + ssize_t(i) * ldc + j, ldc);
+    if ( i + 2 == m ) tile<2, vectors>(k, alpha, a + ssize_t(i) * ar, ar, ac, bp, beta, c + ssize_t(i) * ldc + j, ldc);
+  }
+}
+
+inline void
+panel(usize m, usize n, usize k, float alpha, const __packed_f32 *a, ssize_t ar, ssize_t ac, const __packed_f32 *b, ssize_t br, ssize_t bc,
+      float beta, __packed_f32 *c, ssize_t ldc) noexcept
+{
+  const usize full = n - n % nr;
+  if ( full ) strip<2>(m, full, k, alpha, a, ar, ac, b, br, bc, beta, c, ldc);
+  if ( full != n ) strip<1>(m, lanes, k, alpha, a, ar, ac, b + ssize_t(full) * bc, br, bc, beta, c + full, ldc);
+}
+
+// limit cache set conflicts when consecutive values of a lie on different lines
+inline void
+product(usize m, usize n, usize k, float alpha, const __packed_f32 *a, ssize_t ar, ssize_t ac, const __packed_f32 *b, ssize_t br,
+        ssize_t bc, float beta, __packed_f32 *c, ssize_t ldc) noexcept
+{
+  if ( ac == 1 || k <= 96 ) return panel(m, n, k, alpha, a, ar, ac, b, br, bc, beta, c, ldc);
+  constexpr usize kc = 48;
+  for ( usize p = 0; p < k; p += kc ) {
+    const usize depth = k - p < kc ? k - p : kc;
+    panel(m, n, depth, alpha, a + ssize_t(p) * ac, ar, ac, b + ssize_t(p) * br, br, bc, p ? 1.0f : beta, c, ldc);
+  }
+}
+
+};
+
+template<typename T>
+[[gnu::always_inline]] inline bool
+__try_sgemm_panel(usize m, usize n, usize k, T alpha, const T *a, ssize_t ar, ssize_t ac, const T *b, ssize_t br, ssize_t bc, T beta, T *c,
+                  ssize_t cr, ssize_t cc) noexcept
+{
+  if constexpr ( sizeof(T) == 4 && ieee754_floating<T> ) {
+    if ( k < 8 || k > __sgemm::max_k || m < 8 || n < 8 || m > 256 || n > 256 ) return false;
+    const auto *ap = reinterpret_cast<const __packed_f32 *>(a);
+    const auto *bp = reinterpret_cast<const __packed_f32 *>(b);
+    auto *cp = reinterpret_cast<__packed_f32 *>(c);
+    if ( cc == 1 && m % 2 == 0 && n % __sgemm::lanes == 0 ) {
+      __sgemm::product(m, n, k, float(alpha), ap, ar, ac, bp, br, bc, float(beta), cp, cr);
+      return true;
+    }
+    if ( cr == 1 && n % 2 == 0 && m % __sgemm::lanes == 0 ) {
+      __sgemm::product(n, m, k, float(alpha), bp, bc, br, ap, ac, ar, float(beta), cp, cc);
+      return true;
+    }
+  }
+  return false;
+}
+#endif
+
 // %%%%%%%%%%%%%%%%%%%%%%%%%
 // gemm_kernel
 template<typename T>
@@ -936,6 +1106,12 @@ gemm_kernel(bool trA, bool trB, usize m, usize n, usize k, T alpha, const T *A, 
   const ssize_t a_cs = trA ? rs_A : cs_A;
   const ssize_t b_rs = trB ? cs_B : rs_B;
   const ssize_t b_cs = trB ? rs_B : cs_B;
+
+#if ( defined(__micron_x86_avx2) && defined(__micron_x86_fma) && defined(__micron_arch_width_64) ) || defined(__micron_arm_neon)
+  if !consteval {
+    if ( __try_sgemm_panel(m, n, k, alpha, A, a_rs, a_cs, B, b_rs, b_cs, beta, C, rs_C, cs_C) ) return;
+  }
+#endif
 
   const bool beta_zero = (beta == T(0));
   const bool beta_one = (beta == T(1));
@@ -1025,6 +1201,12 @@ gemm_kernel_aligned(bool trA, bool trB, usize m, usize n, usize k, T alpha, cons
   const ssize_t a_cs = trA ? rs_A : cs_A;
   const ssize_t b_rs = trB ? cs_B : rs_B;
   const ssize_t b_cs = trB ? rs_B : cs_B;
+
+#if ( defined(__micron_x86_avx2) && defined(__micron_x86_fma) && defined(__micron_arch_width_64) ) || defined(__micron_arm_neon)
+  if !consteval {
+    if ( __try_sgemm_panel(m, n, k, alpha, A, a_rs, a_cs, B, b_rs, b_cs, beta, C, rs_C, cs_C) ) return;
+  }
+#endif
 
 #if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
   if !consteval {
