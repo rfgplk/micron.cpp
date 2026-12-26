@@ -26,9 +26,6 @@
 #include "../src/io/stdout.hpp"
 #include "../src/linux/sys/sched.hpp"
 #include "../src/math/rng.hpp"
-#include "../src/memory/allocation/abcmalloc/__abc.hpp"
-#include "../src/memory/allocation/abcmalloc/config.hpp"
-#include "../src/memory/allocation/abcmalloc/malloc.hpp"
 #include "../src/std.hpp"
 
 // Forward-declare the glibc-resolved symbols with C linkage so the call

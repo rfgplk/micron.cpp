@@ -13,9 +13,6 @@
 #include "../../src/io/console.hpp"
 
 #include "../../src/cmalloc.hpp"
-#include "../../src/memory/allocation/abcmalloc/__abc.hpp"
-#include "../../src/memory/allocation/abcmalloc/config.hpp"
-#include "../../src/memory/allocation/abcmalloc/malloc.hpp"
 
 #include "../../src/array.hpp"
 #include "../../src/string/strings.hpp"
@@ -109,9 +106,8 @@ constexpr usize __sz_huge = abc::__class_huge;            // 262144
 
 // soft check used for documented-failure tests. tests marked "(FAILS)" preserve
 // patterns we *want* the allocator to handle but which currently expose real
-// quirks (query_size under-report, cross-tier realloc data loss, random-order
-// free trampling). they print a localized failure marker but never abort, so
-// subsequent tests keep running.
+// quirks (query_size under-report, cross-tier realloc data loss). they print
+// a localized failure marker but never abort, so subsequent tests keep running.
 struct soft_stats {
   usize failures = 0;
   usize checks = 0;
@@ -1283,6 +1279,55 @@ main(int, char **)
   }
   end_test_case();
 
+  test_case("musage covers live huge blocks, including reused mappings");
+  {
+    // Mapped capacity can stay constant while new grants fit in a retained window.
+    const usize before = abc::musage();
+    byte *blocks[8];
+    usize live = 0;
+    for ( auto &p : blocks ) {
+      p = abc::alloc(__sz_huge);
+      require(p != nullptr, true);
+      require(abc::query_size(p) >= __sz_huge, true);
+      live += __sz_huge;
+      const usize mapped = abc::musage();
+      require(mapped >= before && mapped >= live, true);
+    }
+    for ( auto *p : blocks ) abc::dealloc(p);
+  }
+  end_test_case();
+
+  test_case("random-order free across hot tiers preserves fingerprints");
+  {
+    constexpr usize N = 800;
+    constexpr usize TAG_H = 0x0BA0u;
+    constexpr usize sizes[] = { 64u, 384u, 1500u, 8192u };
+    struct rec {
+      byte *p;
+      usize id;
+    };
+
+    micron::vector<rec> bag;
+    bag.reserve(N);
+    for ( usize i = 0; i < N; ++i ) {
+      byte *p = abc::alloc(sizes[i % (sizeof(sizes) / sizeof(sizes[0]))]);
+      require(p != nullptr, true);
+      fp_fill(p, 64, i, TAG_H);
+      bag.emplace_back(rec{ p, i });
+    }
+
+    xorshift32 rng(0x12345678u);
+    for ( usize i = bag.size(); i > 0; --i ) {
+      const usize j = rng.range(static_cast<u32>(i));
+      // Swap-and-pop changes the slot of the last record. Its fingerprint keeps the original ID.
+      require(fp_check(bag[j].p, 64, bag[j].id, TAG_H), true);
+      abc::dealloc(bag[j].p);
+      bag[j] = bag[i - 1];
+      bag.pop_back();
+    }
+  }
+  end_test_case();
+
   // ─────────────────────────────────────────────────────────────────────────
   // DOCUMENTED-FAILURE TESTS
   //
@@ -1342,71 +1387,6 @@ main(int, char **)
       soft_check(q >= sz, "query_size >= requested");
       abc::dealloc(p);
     }
-  }
-  end_test_case();
-
-  test_case("(FAILS) musage strictly grows after a huge-tier allocation");
-  {
-    // intent: requesting a tier_huge block should observably raise
-    // total_usage(). observed: the bookkeeping treats arena pre-allocated
-    // capacity as in-use, so a single allocation's effect on musage may be
-    // zero in steady state.
-    usize base = abc::musage();
-    byte *p = abc::alloc(__sz_huge);
-    soft_check(p != nullptr, "huge alloc non-null");
-    if ( p ) {
-      usize hot = abc::musage();
-      soft_check(hot > base, "musage strictly grew after huge alloc");
-      abc::dealloc(p);
-    }
-  }
-  end_test_case();
-
-  test_case("(FAILS) round-robin: random-order free across hot tiers preserves fingerprints");
-  {
-    // intent: an allocation's fingerprinted head should be intact at the
-    // moment we choose to free it, even when free order is randomised across
-    // multiple tiers. observed: under heavy multi-tier churn with shuffled
-    // dealloc order, some live blocks' first 64 bytes get clobbered before
-    // we get to them — pointing at a metadata write that lands inside a
-    // live block.
-    constexpr usize N = 800;
-    const usize sizes[] = { 64u, 384u, 1500u, 8192u };
-    constexpr usize NSZ = sizeof(sizes) / sizeof(sizes[0]);
-
-    struct rec {
-      byte *p;
-      usize sz;
-    };
-
-    micron::vector<rec> bag;
-    bag.reserve(N);
-
-    constexpr usize TAG_H = 0x0BA0u;
-    for ( usize i = 0; i < N; ++i ) {
-      usize sz = sizes[i % NSZ];
-      byte *p = abc::alloc(sz);
-      if ( !p ) {
-        soft_check(false, "alloc non-null (populate)");
-        continue;
-      }
-      usize h = sz < 64u ? sz : 64u;
-      fp_fill(p, h, i, TAG_H);
-      bag.emplace_back(rec{ p, sz });
-    }
-
-    xorshift32 rng(0x12345678u);
-    bool any_fail = false;
-    for ( usize i = bag.size(); i > 0; --i ) {
-      usize j = rng.range(static_cast<u32>(i));
-      usize sz = bag[j].sz;
-      usize h = sz < 64u ? sz : 64u;
-      if ( !fp_check(bag[j].p, h, j, TAG_H) ) any_fail = true;
-      abc::dealloc(bag[j].p);
-      bag[j] = bag[i - 1];
-      bag.pop_back();
-    }
-    soft_check(!any_fail, "all live blocks' head fp intact at free time under random-order tear-down");
   }
   end_test_case();
 

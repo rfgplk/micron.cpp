@@ -35,14 +35,11 @@
 
 #include "../external/bbench/bench.hpp"
 
-#include "../src/cmalloc.hpp"
+#include "_malloc_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
 #include "../src/linux/sys/sched.hpp"
 #include "../src/math/rng.hpp"
-#include "../src/memory/allocation/abcmalloc/__abc.hpp"
-#include "../src/memory/allocation/abcmalloc/config.hpp"
-#include "../src/memory/allocation/abcmalloc/malloc.hpp"
 #include "../src/std.hpp"
 
 namespace
@@ -327,7 +324,7 @@ main(void)
     abc::dealloc(warm);
   }
 
-  micron::io::println("=== abcmalloc hot-alloc benchmark ===");
+  micron::io::println("=== ", allocator_name, " hot-alloc benchmark ===");
   micron::io::println("sizes prefilled into static array via micron::math::rng::xoshiro256ss + dist::uniform_int");
   micron::io::println("brackets: 1-8 / 8-32 / 32-128 / 128-512 / 1-512 (full mix)");
   micron::io::println("counts: 5k, 10k, 100k, 1M alloc/free pairs per pass");

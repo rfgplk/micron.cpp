@@ -37,6 +37,17 @@
 [`tests/rigor/FAILING.md`](tests/rigor/FAILING.md) records historical results. Run an
 individual suite on the current checkout before relying on an old verdict.
 
+- **Legacy abcmalloc can crash in the aligned allocation stress test.** On amd64 with GCC 16.2
+  and `-O2`, the power-of-two alignment matrix in `tests/rigor/abcmalloc_stress.cpp` reaches
+  `abc::__tlsf_list::deallocate` through `abc::aligned_free` and receives SIGSEGV. Reproduced on
+  `365ab8b4` before the allocator switch and with `--def MICRON_MALLOC_IMPL_LEGACY` afterwards.
+  The same test completes with the default fibmalloc.
+
+- **Legacy abcmalloc may report a stale block as present.** The 32-worker handoff workload
+  on `365ab8b4` and the legacy backend returned true for some original addresses after all
+  remote frees drained. Allocation counts and bytes balance. The legacy test checks those
+  counters each round. Fibmalloc checks every address.
+
 ## Building / optimizations
 - micron and libstdc++/glibc **can** coexist in one TU, but it isn't recommended. You may hit conflict issues, although most have been pruned
 - `src/__special/compare` hosted build uses libstdc++'s real `<compare>` rather than declaring the comparison categories itself. `<compare>` is not a leaf; libstdc++'s `<bits/stl_iterator.h>` uses it for `three_way_comparable_with`; freestanding self-hosts

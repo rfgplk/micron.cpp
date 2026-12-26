@@ -10,15 +10,13 @@
 #if defined(__micron_wasmalloc_backend)
 #include "memory/allocation/wasmalloc/malloc-c.hpp"
 #include "memory/allocation/wasmalloc/wasmalloc.hpp"
-#else
-// only if we're not already including abcmalloc externally
-#ifndef MICRON_ABCMALLOC_DISABLE_STD
-#ifdef MICRON_ABCMALLOC_STD
+#elif defined(MICRON_ABCMALLOC_STD) && !defined(MICRON_ABCMALLOC_DISABLE_STD)
+// Both native allocators implement the abc interface and export the same weak C symbols.
+#if defined(MICRON_MALLOC_IMPL_LEGACY)
 #include "memory/allocation/abcmalloc/__abc.hpp"
 #include "memory/allocation/abcmalloc/__sys.hpp"
-#include "memory/allocation/abcmalloc/malloc.hpp"
+#elif defined(MICRON_MALLOC_IMPL_FIB)
+#include "memory/allocation/fibmalloc/__abc.hpp"
+#include "memory/allocation/fibmalloc/__sys.hpp"
 #endif
 #endif
-#endif
-
-// alias the namespaces

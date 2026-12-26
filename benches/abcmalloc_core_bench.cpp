@@ -32,6 +32,11 @@
 //   perf stat -r 5 -e cycles,instructions,branches,branch-misses,cache-references,cache-misses
 //     bin/abc/abcmalloc_core_bench tlsf_fragment
 
+// This fixture uses abcmalloc's private sheet implementation.
+#ifndef MICRON_MALLOC_IMPL_LEGACY
+#define MICRON_MALLOC_IMPL_LEGACY 1
+#endif
+
 #include "../src/io/console.hpp"
 #include "../src/linux/sys/sched.hpp"
 #include "../src/math/__asm/rdrand.hpp"

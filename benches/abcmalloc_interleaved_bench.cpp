@@ -34,14 +34,11 @@
 
 #include "../external/bbench/bench.hpp"
 
-#include "../src/cmalloc.hpp"
+#include "_malloc_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
 #include "../src/linux/sys/sched.hpp"
 #include "../src/math/rng.hpp"
-#include "../src/memory/allocation/abcmalloc/__abc.hpp"
-#include "../src/memory/allocation/abcmalloc/config.hpp"
-#include "../src/memory/allocation/abcmalloc/malloc.hpp"
 #include "../src/std.hpp"
 
 namespace
@@ -368,7 +365,7 @@ main(void)
     abc::dealloc(w3);
   }
 
-  micron::io::println("=== abcmalloc interleaved-alloc benchmark ===");
+  micron::io::println("=== ", allocator_name, " interleaved-alloc benchmark ===");
   micron::io::println("sizes prefilled into static array via micron::math::rng::xoshiro256ss + dist::uniform_int");
   micron::io::println("brackets span up to four tiers (precise / small / medium / large) per pass");
   micron::io::println("warmup: ", WARMUP_PASSES, " untimed pass; ", K_MEASUREMENTS, " measured passes per cell (median reported)");

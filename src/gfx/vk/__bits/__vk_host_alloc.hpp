@@ -6,7 +6,7 @@
 #pragma once
 
 #include "../../../atomic/atomic.hpp"
-#include "../../../memory/allocation/abcmalloc/malloc.hpp"
+#include "../../../cmalloc.hpp"
 #include "../../../memory/cmemory.hpp"
 #include "../../../types.hpp"
 

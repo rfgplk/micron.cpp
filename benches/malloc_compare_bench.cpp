@@ -30,14 +30,11 @@
 
 #include "../external/bbench/bench.hpp"
 
-#include "../src/cmalloc.hpp"
+#include "_malloc_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
 #include "../src/linux/sys/sched.hpp"
 #include "../src/math/rng.hpp"
-#include "../src/memory/allocation/abcmalloc/__abc.hpp"
-#include "../src/memory/allocation/abcmalloc/config.hpp"
-#include "../src/memory/allocation/abcmalloc/malloc.hpp"
 #include "../src/std.hpp"
 
 extern "C" __attribute__((malloc, alloc_size(1))) void *malloc(usize size);
@@ -321,7 +318,7 @@ void
 sweep_compare()
 {
   micron::io::println("");
-  micron::io::println("[compare] alloc(g_sizes[i]) + free(p) per element — abcmalloc vs glibc malloc, identical prefill");
+  micron::io::println("[compare] alloc(g_sizes[i]) + free(p) per element — ", allocator_name, " vs glibc malloc, identical prefill");
   print_header();
 
   for ( const bracket &b : BRACKETS ) {
@@ -351,15 +348,15 @@ main(void)
     ::free(warm_sys);
   }
 
-  micron::io::println("=== abcmalloc vs glibc malloc — hot-alloc comparison ===");
+  micron::io::println("=== ", allocator_name, " vs glibc malloc — hot-alloc comparison ===");
   micron::io::println("sizes prefilled into static array via micron::math::rng::xoshiro256ss + dist::uniform_int");
   micron::io::println("brackets: 1-8 / 8-32 / 32-128 / 128-512 / 1-512 (full mix)");
   micron::io::println("counts: 5k, 10k, 100k, 1M alloc/free pairs per pass");
   micron::io::println("warmup: ", WARMUP_PASSES, " untimed pass; ", K_MEASUREMENTS, " measured passes per cell (median reported)");
   micron::io::println("perf events: cycles + instructions + branches + branch-misses (bbench 4-event group)");
-  micron::io::println("ratio abc/sys: < 1.0 = abcmalloc faster, > 1.0 = glibc faster");
-  micron::io::println("note: extern C malloc wrappers in abcmalloc/malloc-c.hpp disabled via ABCMALLOC_DISABLE;");
-  micron::io::println("      ::malloc therefore resolves to glibc, abc::alloc remains the abcmalloc path.");
+  micron::io::println("An abc/sys ratio below 1.0 means ", allocator_name, " is faster than glibc.");
+  micron::io::println("ABCMALLOC_DISABLE keeps the C allocation functions with glibc.");
+  micron::io::println("abc::alloc uses ", allocator_name, ".");
 
   sweep_compare();
 

@@ -6,13 +6,11 @@
 //
 // abcmalloc's per-thread arena claim (tapi.hpp).
 //
-// NOTE: abc::__init_abcmalloc() is gone and abc::__main_arena with it. The API is fully lazy now --
-// __current_arena() (tapi.hpp:208) claims a slot on first use, falling back to __claim_arena_slow().
-// __boot_abcmalloc() survives only as an empty compatibility stub for old start files.
+// The compatibility boot hook must be safe before querying the current arena.
 #define MICRON_ABC_MT 1      // spawns threads; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
+#include "../../src/cmalloc.hpp"
 #include "../../src/io/console.hpp"
-#include "../../src/memory/allocation/abcmalloc/tapi.hpp"
 #include "../../src/std.hpp"
 
 #include "../../src/thread/thread.hpp"
@@ -75,7 +73,7 @@ main(void)
 {
   test_case("__current_arena claims a slot lazily and answers the same one twice");
   {
-    abc::__boot_abcmalloc();      // the compatibility stub: an empty no-op, safe to call
+    abc::__boot_abcmalloc();
 
     abc::__arena *a = abc::__current_arena();
     require_true(a != nullptr);

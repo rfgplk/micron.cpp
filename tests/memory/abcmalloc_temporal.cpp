@@ -18,9 +18,16 @@
 
 namespace
 {
+#if defined(MICRON_MALLOC_IMPL_FIB)
+constexpr auto details = abc::__fib_detail_builder::make();
+static_assert(details.remote_tail_bytes == sizeof(u64));
+static_assert(details.region_frozen == __builtin_offsetof(abc::__fib_region, frozen));
+static_assert(details.region_frozen + sizeof(bool) <= abc::__ins::__self.region_size);
+#else
 static_assert(abc::__ins::details.values[abc::inspection::remote_tail_bytes] == sizeof(u64));
 static_assert(abc::__ins::details.values[abc::inspection::tlsf_requested] == abc::__ins::details.values[abc::inspection::tlsf_next]);
 static_assert(abc::__ins::details.values[abc::inspection::node_frozen] + sizeof(usize *) <= abc::__ins::__self.sizeof_node);
+#endif
 
 int
 handoff()
@@ -69,6 +76,19 @@ handoff()
   return result;
 }
 
+void
+drain_releases()
+{
+#if defined(MICRON_MALLOC_IMPL_FIB)
+  // A lookup polls only part of the inbox. The producers have stopped at these checkpoints.
+  auto *owner = abc::__current_arena();
+  while ( owner->__remote_drain() ) {
+  }
+#else
+  (void)abc::__current_arena();
+#endif
+}
+
 int
 exercise()
 {
@@ -91,7 +111,7 @@ exercise()
     }
   });
   producer.join();
-  (void)abc::__current_arena();
+  drain_releases();
   for ( unsigned i = 1; i < 130; ++i )
     if ( abc::is_present(items[i]) ) return 9;
   if ( !abc::is_present(items[0]) || items[0][0] != 77 ) return 10;
@@ -108,7 +128,7 @@ exercise()
     abc::dealloc(last);
   });
   spill.join();
-  (void)abc::__current_arena();
+  drain_releases();
   if ( abc::within(last) ) return 16;
 
   if constexpr ( abc::__default_redzone ) {
@@ -125,7 +145,7 @@ exercise()
     chunk.ptr[99] = 18;
     micron::auto_thread<> mover([&] { copy = static_cast<byte *>(abc::realloc(chunk.ptr, 256)); });
     mover.join();
-    (void)abc::__current_arena();
+    drain_releases();
     if ( !copy || copy[99] != 18 || abc::is_present(chunk.ptr) ) return 14;
     abc::dealloc(copy);
     for ( auto &p : items ) p = abc::alloc(1);
@@ -133,7 +153,7 @@ exercise()
       for ( auto *p : items ) abc::dealloc(p, 1);
     });
     tiny.join();
-    (void)abc::__current_arena();
+    drain_releases();
     for ( auto *p : items )
       if ( abc::is_present(p) ) return 15;
   }
@@ -164,6 +184,12 @@ int
 concurrent_freeze()
 {
   constexpr unsigned rounds = 64;
+#if defined(MICRON_MALLOC_IMPL_FIB)
+  // Ordinary windows mix sizes. Keep the mapping being revoked separate from the owner's writable slots.
+  constexpr usize sheet_bytes = abc::__fib_direct_limit + 1;
+#else
+  constexpr usize sheet_bytes = 8192;
+#endif
   micron::atomic_token<unsigned> phase{ 0 };
   byte *sheet = nullptr;
   byte *release[80]{};
@@ -180,7 +206,7 @@ concurrent_freeze()
   });
   int result = 1;
   for ( unsigned i = 0; i < rounds; ++i ) {
-    sheet = abc::alloc(8192);
+    sheet = abc::alloc(sheet_bytes);
     for ( auto &p : release ) p = abc::alloc(96);
     phase.store(2 * i + 1, micron::memory_order_release);
     do {
@@ -188,7 +214,7 @@ concurrent_freeze()
       p[95] = 42;
       abc::dealloc(p, 96);
     } while ( phase.get(micron::memory_order_acquire) != 2 * i + 2 );
-    (void)abc::__current_arena();
+    drain_releases();
     if ( i & 1 ) abc::dealloc(sheet);
     if ( abc::within(sheet) ) result = 20;
     for ( auto *p : release )

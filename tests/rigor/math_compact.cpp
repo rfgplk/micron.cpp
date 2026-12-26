@@ -3,7 +3,7 @@
 #include "../../src/math/blas/mixed.hpp"
 #include "../../src/vector/vector.hpp"
 
-#include "../../src/memory/allocation/abcmalloc/stats.hpp"
+#include "../../src/cmalloc.hpp"
 #include "../snowball/snowball.hpp"
 
 extern "C" const char *

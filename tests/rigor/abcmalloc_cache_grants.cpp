@@ -8,7 +8,7 @@
 // several orders larger. Skipped oversized entries remain available for a
 // matching request, and adequate cached blocks still obey ownership rules.
 
-#include "../../src/memory/allocation/abcmalloc/malloc.hpp"
+#include "../../src/cmalloc.hpp"
 
 #include "../snowball/snowball.hpp"
 

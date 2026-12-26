@@ -3,7 +3,7 @@
 #include "../../src/parallel/scan_workspace.hpp"
 
 #include "../../src/math/rng/engines.hpp"
-#include "../../src/memory/allocation/abcmalloc/stats.hpp"
+#include "../../src/cmalloc.hpp"
 #include "../snowball/snowball.hpp"
 
 extern "C" const char *

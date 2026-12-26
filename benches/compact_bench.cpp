@@ -3,7 +3,7 @@
 #include "../src/chrono/clock.hpp"
 #include "../src/io/console.hpp"
 #include "../src/math/blas/blas.hpp"
-#include "../src/memory/allocation/abcmalloc/stats.hpp"
+#include "../src/cmalloc.hpp"
 
 namespace mx = micron::math::blas::mixed;
 using micron::math::bfloat16;

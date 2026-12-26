@@ -4,11 +4,10 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 //
-// micron::resources -- the sysinfo(2) snapshot abcmalloc's OOM policy reads
-// (src/memory/allocation/abcmalloc/oom.hpp:43-44).
+// micron::resources provides the sysinfo(2) snapshot used by the OOM policy.
 
 #include "../../src/io/console.hpp"
-#include "../../src/memory/allocation/abcmalloc/oom.hpp"
+#include "../../src/linux/sys/sysinfo.hpp"
 #include "../../src/std.hpp"
 
 #include "../snowball/snowball.hpp"

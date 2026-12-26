@@ -7,7 +7,7 @@
 
 #include "../../bits/__abc_mt.hpp"      // autofires MICRON_ABC_MT; must precede abcmalloc
 
-#include "../../memory/allocation/abcmalloc/va_reserve.hpp"
+#include "../../cmalloc.hpp"
 #include "../../memory/mman.hpp"
 #include "../../memory/stack_constants.hpp"
 #include "../../types.hpp"

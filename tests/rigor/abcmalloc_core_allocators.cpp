@@ -19,6 +19,11 @@
 // OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+// This fixture uses abcmalloc's private sheet implementation.
+#ifndef MICRON_MALLOC_IMPL_LEGACY
+#define MICRON_MALLOC_IMPL_LEGACY 1
+#endif
+
 #include "../../src/io/console.hpp"
 #include "../../src/memory/allocation/abcmalloc/cache_list.hpp"
 #include "../../src/memory/allocation/abcmalloc/free_list.hpp"

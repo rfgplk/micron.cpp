@@ -1,0 +1,18 @@
+# Exercise the default and each explicit native allocator in separate binaries.
+test tests/smoke/malloc_impl.cpp --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/malloc/default --timeout 60
+test tests/smoke/malloc_impl.cpp --std c++23 -O2 --no-lto --def MICRON_MALLOC_IMPL_FIB -i . -i src -i tests -o bin/malloc/fib --timeout 60
+test tests/smoke/malloc_impl.cpp --std c++23 -O2 --no-lto --def MICRON_MALLOC_IMPL_LEGACY -i . -i src -i tests -o bin/malloc/legacy --timeout 60
+test tests/core/abcmalloc.cpp --std c++23 -O2 --no-lto --def MICRON_MALLOC_IMPL_LEGACY -i . -i src -i tests -o bin/malloc/legacy --timeout 120
+compile tests/compiletests/abc_inspect_layout.cpp --std c++23 -O2 --raw-obj --def MICRON_MALLOC_IMPL_LEGACY -i . -i src -i tests -o bin/malloc/legacy
+test tests/rigor/abcmalloc_stress.cpp --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/malloc/default --timeout 300
+test tests/rigor/fibmalloc_tree.cpp --std c++23 -O2 --no-lto --def MICRON_MALLOC_IMPL_FIB -i . -i src -i tests -o bin/malloc/fib --timeout 120
+test tests/memory/abcmalloc_temporal.cpp --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/malloc/default --timeout 120
+test tests/memory/abcmalloc_temporal.cpp --std c++23 -O2 --no-lto --def MICRON_MALLOC_IMPL_FIB --def MICRON_ABC_REDZONE=true -i . -i src -i tests -o bin/malloc/fib-redzone --timeout 120
+test tests/memory/abcmalloc_temporal.cpp --std c++23 -O2 --no-lto --def MICRON_MALLOC_IMPL_LEGACY -i . -i src -i tests -o bin/malloc/legacy --timeout 120
+test tests/memory/abcmalloc_temporal.cpp --std c++23 -O2 --no-lto --def MICRON_MALLOC_IMPL_LEGACY --def MICRON_ABC_REDZONE=true -i . -i src -i tests -o bin/malloc/legacy-redzone --timeout 120
+test tests/rigor/allocator_handoff_32.cpp --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/malloc/default --timeout 120
+test tests/rigor/allocator_handoff_32.cpp --std c++23 -O2 --no-lto --def MICRON_MALLOC_IMPL_LEGACY -i . -i src -i tests -o bin/malloc/legacy --timeout 120
+test tests/rigor/allocator_cross_thread_resize.cpp --std c++23 -O2 --no-lto --def MICRON_MALLOC_IMPL_LEGACY -i . -i src -i tests -o bin/malloc/legacy --timeout 180
+test tests/rigor/abcmalloc_c_aligned.cpp --std c++23 -O2 --no-lto --def MICRON_MALLOC_IMPL_LEGACY -i . -i src -i tests -o bin/malloc/legacy --timeout 120
+test tests/doctor/dtor_order.cpp --std c++23 -O2 --no-lto --fp --def ABCMALLOC_DOCTOR_HELP -i . -i src -i tests -o bin/malloc/doctor --timeout 120
+test tests/rigor/allocator_handoff_32.cpp --std c++23 -O2 --no-lto --fp --def ABCMALLOC_DOCTOR_HELP -i . -i src -i tests -o bin/malloc/doctor --timeout 120

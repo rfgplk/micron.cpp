@@ -17,6 +17,17 @@ bin/duck test tests/rigor/vector.cpp -O2 --no-lto -i . -i src -i tests --timeout
 bin/duck splat duckfiles/cross.duck
 ```
 
+Run `python3 scripts/check_allocator_doctor.py` on hosted amd64 with GCC, or add `--clang`.
+It builds the Doctor fixtures with `ABCMALLOC_DOCTOR_HELP` and frame pointers, checks the
+diagnostic text and exit status, and verifies that intentional hardware faults still deliver
+`SIGSEGV`. Core dumps are disabled for the probes.
+
+The [allocator baseline](../benches/results/malloc_impl_baseline.csv) records the one-million-pair
+rows from `benches/abcmalloc_hot_bench.cpp` on an Intel Core i7-5960X with GCC 16.2.1. Each row
+reports the median of five passes after warmup. Build with `bin/duck build benches/abcmalloc_hot_bench.cpp
+--perf --fp --no-ssp --no-lto --std c++23 -i . -i src` and add `--def MICRON_MALLOC_IMPL_LEGACY`
+for abcmalloc.
+
 ## Choosing a suite
 
 The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The suite-local
@@ -36,6 +47,8 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `maps_checks` | Map aliases, duplicate keys, Swiss probe limits and retained snapshots on all four targets. Includes lifetime checks under ASan/UBSan, scalar GCC and the freestanding exception runtime. |
 | `maps_bench` | Build the 58 map workloads for individual or aggregate profiling. |
 | `math`, `math_portable`, `graph` | Numerical, portable math and graph tests. |
+| `malloc_impl` | Verify default, explicit Fibonacci and legacy selection, Fibonacci page splitting and coalescing, legacy sheets, 32-worker reallocations and remote frees, frozen grants and resize accounting. |
+| `abcmalloc`, `allocator_types` | Exercise the shared ABC allocation API, hardening, adapter policies, cross-thread resize and allocator fuzzing. |
 | `memory_checks` | Checked operations, ownership, alignment, allocator boundaries and mapping offsets on four targets. |
 | `memory`, `simd` | Native and target-specific memory and vector checks. Some rows use QEMU. |
 | `simd_intrinsics` | Compile the SIMD umbrella and packet operations with GCC and Clang on all four targets. Use `scripts/check_simd_intrinsics.sh --arch i386` for one target. |

@@ -30,13 +30,10 @@
 
 #include "../external/bbench/bench.hpp"
 
-#include "../src/cmalloc.hpp"
+#include "_malloc_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
 #include "../src/linux/sys/sched.hpp"
-#include "../src/memory/allocation/abcmalloc/__abc.hpp"
-#include "../src/memory/allocation/abcmalloc/config.hpp"
-#include "../src/memory/allocation/abcmalloc/malloc.hpp"
 #include "../src/std.hpp"
 
 namespace
@@ -528,7 +525,7 @@ main(void)
     abc::dealloc(warm);
   }
 
-  micron::io::println("=== abcmalloc benchmark ===");
+  micron::io::println("=== ", allocator_name, " benchmark ===");
   micron::io::println("sizes: 16 B .. 16 MiB (spans precise -> gb tier)");
   micron::io::println("warmup: ", WARMUP_REPS, " kernel reps; ", K_MEASUREMENTS, " measurements per cell (median)");
   micron::io::println("perf events: cycles + instructions + branches + branch-misses (bbench 4-event group)");

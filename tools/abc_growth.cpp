@@ -4,6 +4,11 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
+// This tool measures abcmalloc sheet growth.
+#ifndef MICRON_MALLOC_IMPL_LEGACY
+#define MICRON_MALLOC_IMPL_LEGACY 1
+#endif
+
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
 #include "../src/std.hpp"

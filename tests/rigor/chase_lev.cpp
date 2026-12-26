@@ -9,7 +9,7 @@
 #include "../src/queue/chase_lev.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/memory/allocation/abcmalloc/malloc.hpp"
+#include "../src/cmalloc.hpp"
 #include "../src/std.hpp"
 
 #include "../snowball/snowball.hpp"

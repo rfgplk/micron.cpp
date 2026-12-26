@@ -1,7 +1,7 @@
 // Copyright (c) 2026 David Lucius Severus
 // Distributed under the Boost Software License, Version 1.0.
 #include "../../src/math/blas/level3.hpp"
-#include "../../src/memory/allocation/abcmalloc/stats.hpp"
+#include "../../src/cmalloc.hpp"
 #include "../snowball/snowball.hpp"
 
 extern "C" const char *

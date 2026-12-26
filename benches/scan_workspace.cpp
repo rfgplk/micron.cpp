@@ -3,7 +3,7 @@
 #include "../src/parallel/scan_workspace.hpp"
 #include "../src/chrono/clock.hpp"
 #include "../src/io/echo.hpp"
-#include "../src/memory/allocation/abcmalloc/stats.hpp"
+#include "../src/cmalloc.hpp"
 
 struct affine {
   u32 a{}, b{};

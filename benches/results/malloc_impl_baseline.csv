@@ -1,0 +1,11 @@
+implementation,size_range_bytes,alloc_free_pairs,cycles_per_op,ipc,branch_misses_pct
+fibmalloc,1-8,1000000,12.07,2.71,0.00
+fibmalloc,8-32,1000000,12.03,2.72,0.00
+fibmalloc,32-128,1000000,29.31,1.89,2.23
+fibmalloc,128-512,1000000,31.45,2.05,1.50
+fibmalloc,1-512,1000000,31.92,2.21,0.85
+abcmalloc,1-8,1000000,48.98,2.44,0.00
+abcmalloc,8-32,1000000,48.98,2.44,0.00
+abcmalloc,32-128,1000000,48.42,2.58,0.00
+abcmalloc,128-512,1000000,49.30,2.61,0.00
+abcmalloc,1-512,1000000,49.32,2.61,0.00

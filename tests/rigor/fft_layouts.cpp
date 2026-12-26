@@ -1,7 +1,7 @@
 //  Copyright (c) 2024- David Lucius Severus
 //  Distributed under the Boost Software License, Version 1.0.
 #include "../../src/math/fft.hpp"
-#include "../../src/memory/allocation/abcmalloc/stats.hpp"
+#include "../../src/cmalloc.hpp"
 #include "../snowball/snowball.hpp"
 namespace ft = micron::math::fft;
 using ft::buffer;

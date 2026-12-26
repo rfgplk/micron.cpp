@@ -9,13 +9,22 @@
 #include "bits/__profile.hpp"
 #include "config.hpp"
 
-#if defined(__micron_arch_wasm32)
-#define __micron_wasmalloc_backend 1
-#elif !defined(MICRON_ABCMALLOC_STD) && !defined(MICRON_ABCMALLOC_DISABLE_STD)
-#define MICRON_ABCMALLOC_STD 1
+#if defined(MICRON_MALLOC_IMPL_FIB) && defined(MICRON_MALLOC_IMPL_LEGACY)
+#error "micron: MICRON_MALLOC_IMPL_FIB and MICRON_MALLOC_IMPL_LEGACY are mutually exclusive"
 #endif
 
-// under a heap-owning sanitizer the abcmalloc C malloc override must not shadow the sanitizer's own allocator
+#if defined(__micron_arch_wasm32)
+#define __micron_wasmalloc_backend 1
+#elif !defined(MICRON_ABCMALLOC_DISABLE_STD)
+#ifndef MICRON_ABCMALLOC_STD
+#define MICRON_ABCMALLOC_STD 1
+#endif
+#if !defined(MICRON_MALLOC_IMPL_LEGACY) && !defined(MICRON_MALLOC_IMPL_FIB)
+#define MICRON_MALLOC_IMPL_FIB 1
+#endif
+#endif
+
+// Heap-owning sanitizers supply their own C allocation functions.
 #if defined(__micron_sanitizer_owns_heap) && !defined(ABCMALLOC_DISABLE)
 #define ABCMALLOC_DISABLE 1
 #endif

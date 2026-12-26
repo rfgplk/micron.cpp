@@ -249,7 +249,7 @@ All headers live under `src/` and may be included directly. Each top-level modul
 ###### Memory
 - **`memory/`** -- allocation, addressing, lifetime, and pointer machinery; the home of micron's memory stack
 - **`memory/cmemory/`** -- vectorized `memcpy`/`memmove`/`memset`/`memcmp`/`memchr` routines
-- **[`memory/allocation/`](src/memory/allocation/README.md)** -- allocators, explicit arenas, memory resources, kernel-side allocation, and the `abcmalloc` general-purpose allocator
+- **[`memory/allocation/`](src/memory/allocation/README.md)** -- allocators, explicit arenas, memory resources, kernel-side allocation, and the default Fibonacci allocator (`fibmalloc`). Define `MICRON_MALLOC_IMPL_LEGACY` to use `abcmalloc` or `MICRON_MALLOC_IMPL_FIB` to select `fibmalloc` explicitly.
 - **`memory/pointers/`** -- smart-pointer family (`unique`, `shared`, `weak`, `atomic`, `hazard`, `sentinel`, `global`, `thread`, `void`)
 
 ###### Numerics and compute
@@ -300,4 +300,4 @@ These modules build under both the hosted (`pthread`) and the freestanding backe
 
 
 #### License
-Licensed under the Boost Software License, except the 'abcmalloc' memory allocator, which is licensed under the MIT License
+Licensed under the Boost Software License, except for the MIT-licensed `abcmalloc` and [`fibmalloc`](src/memory/allocation/fibmalloc/LICENSE) allocators

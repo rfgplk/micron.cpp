@@ -29,9 +29,6 @@
 #include "../src/linux/sys/sched.hpp"
 #include "../src/math/__asm/rdrand.hpp"      // rdtsc64
 #include "../src/math/rng.hpp"
-#include "../src/memory/allocation/abcmalloc/__abc.hpp"
-#include "../src/memory/allocation/abcmalloc/config.hpp"
-#include "../src/memory/allocation/abcmalloc/malloc.hpp"
 #include "../src/std.hpp"
 
 extern "C" __attribute__((malloc, alloc_size(1))) void *malloc(usize size);

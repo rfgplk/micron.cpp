@@ -8,9 +8,8 @@
 //
 // push() reports failure as ptr == (byte *)-1 (chunk::invalid()), not as nullptr.
 
+#include "../../src/cmalloc.hpp"
 #include "../../src/io/console.hpp"
-#include "../../src/memory/allocation/abcmalloc/arena.hpp"
-#include "../../src/memory/allocation/abcmalloc/book.hpp"
 #include "../../src/std.hpp"
 
 #include "../snowball/snowball.hpp"

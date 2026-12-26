@@ -15,6 +15,11 @@
 //   failed_allocation()/invalid(), NOT zero(): zero() is false for that sentinel and a loop written
 //   against it never ends.
 
+// This fixture uses abcmalloc's private sheet implementation.
+#ifndef MICRON_MALLOC_IMPL_LEGACY
+#define MICRON_MALLOC_IMPL_LEGACY 1
+#endif
+
 #include "../../src/io/console.hpp"
 #include "../../src/memory/allocation/abcmalloc/arena.hpp"
 #include "../../src/memory/allocation/abcmalloc/book.hpp"
