@@ -4,7 +4,7 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/vector/reserved_vector.hpp"
 #include "../src/vector/segmented_vector.hpp"
 

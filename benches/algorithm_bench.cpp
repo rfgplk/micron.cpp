@@ -47,7 +47,7 @@
 //   per (algo, op, N, T) cell — cyc/op, IPC, branch-miss%; medians across
 //   K_MEASUREMENTS samples, bbench 4-event group.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/algorithm/accumulate.hpp"
 #include "../src/algorithm/algorithm.hpp"
@@ -65,7 +65,7 @@
 #include "../src/array/array.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/std.hpp"
 #include "../src/vector/vector.hpp"
 

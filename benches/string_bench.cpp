@@ -16,11 +16,11 @@
 // sched_setaffinity pin, same alignas(64) static buffers, same clobber. The
 // `sink` global defeats DCE of boolean-returning ops.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/std.hpp"
 
 // __old_*.hpp first so they parse before `micron::sstr` enters scope (see

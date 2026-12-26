@@ -11,10 +11,10 @@
 //   L3: gemm (NN/NT/TN/TT), syrk, symm             (cubic)
 //   linalg: trace, frobenius_norm, det<N>, inv<N>, solve<N>, kron
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/blas/blas.hpp"
 #include "../src/math/linalg.hpp"
 #include "../src/math/matrix/dynmat.hpp"

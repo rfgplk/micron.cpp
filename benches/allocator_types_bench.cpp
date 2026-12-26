@@ -7,13 +7,13 @@
 // Build:
 //   duck build benches/allocator_types_bench.cpp -i . --perf --fp --no-ssp --no-lto -o bin/bench -f
 // Run:
-//   taskset -c 6 ./bin/bench/allocator_types_bench
+//   cpuset -l 6 ./bin/bench/allocator_types_bench
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/allocator.hpp"
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/thread/thread.hpp"
 #include "../src/thread/thread_types/auto_thread.hpp"
 #include "../src/vector/vector.hpp"

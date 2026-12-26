@@ -6,7 +6,7 @@
 
 #include "../src/io/console.hpp"
 #include "../src/io/echo.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/std.hpp"
 
 namespace

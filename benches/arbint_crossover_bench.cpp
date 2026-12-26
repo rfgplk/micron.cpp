@@ -5,11 +5,11 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 // build:  duck build benches/arbint_crossover_bench.cpp --perf --fp --no-ssp --no-lto -o bin/b
-// run  :  taskset -c 2 ./bin/b/arbint_crossover_bench
-// csv  :  taskset -c 2 ./bin/b/arbint_crossover_bench --csv > benches/results/arbint_crossover.csv
+// run  :  cpuset -l 2 ./bin/b/arbint_crossover_bench
+// csv  :  cpuset -l 2 ./bin/b/arbint_crossover_bench --csv > benches/results/arbint_crossover.csv
 
 #if defined(ARBINT_BENCH_PERF)
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 #endif
 
 #include "../src/chrono.hpp"

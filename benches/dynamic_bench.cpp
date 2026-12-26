@@ -14,10 +14,10 @@
 //
 // Needs the fixtures:  sh tests/support/dl/build.sh x64
 // Build with:          duck build benches/dynamic_bench.cpp --perf --fp --no-ssp --no-lto -o bin/b
-// and pin it:          taskset -c 2 bin/b/dynamic_bench
+// and pin it:          cpuset -l 2 bin/b/dynamic_bench
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 
 #include "../src/dynamic.hpp"
 

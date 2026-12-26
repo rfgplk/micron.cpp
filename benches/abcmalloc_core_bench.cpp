@@ -28,8 +28,8 @@
 // Build:
 //   duck build benches/abcmalloc_core_bench.cpp --perf --fp --no-ssp --no-lto -i . -o bin/abc
 //
-// Measure one kernel at a time so perf stat does not mix workloads:
-//   perf stat -r 5 -e cycles,instructions,branches,branch-misses,cache-references,cache-misses
+// Measure one kernel at a time so pmcstat does not mix workloads:
+//   pmcstat -r 5 -e cycles,instructions,branches,branch-misses,cache-references,cache-misses
 //     bin/abc/abcmalloc_core_bench tlsf_fragment
 
 // This fixture uses abcmalloc's private sheet implementation.
@@ -38,7 +38,7 @@
 #endif
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/__asm/rdrand.hpp"
 #include "../src/memory/allocation/abcmalloc/cache_list.hpp"
 #include "../src/memory/allocation/abcmalloc/free_list.hpp"

@@ -8,7 +8,7 @@
 // perf : duck build benches/arbint_nussbaumer_bench.cpp --perf --fp --no-ssp --no-lto -i . --def ARBINT_BENCH_PERF -o bin/b
 // phases: add --def ARBINT_NUSSBAUMER_BENCH_PHASES
 // profile: add --def ARBINT_NUSSBAUMER_BENCH_PROFILE, then run under perf record/stat
-// run  : taskset -c 2 ./bin/b/arbint_nussbaumer_bench
+// run  : cpuset -l 2 ./bin/b/arbint_nussbaumer_bench
 
 #include "../src/io/console.hpp"
 #include "../src/math/__asm/rdrand.hpp"
@@ -16,7 +16,7 @@
 #include "../src/std.hpp"
 
 #if defined(ARBINT_BENCH_PERF)
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 #endif
 
 namespace

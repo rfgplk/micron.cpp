@@ -4,13 +4,12 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#define MICRON_CORO_URING
 #define MICRON_CORO_STATS
 
 #include "../src/tasks/tasks.hpp"
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 
 namespace coro = micron::coro;
 namespace cio = micron::coro::io;
@@ -33,7 +32,7 @@ constexpr u32 G_SPAWN = 1u << 4;
 u32 g_only = 0xffffffffu;
 
 constexpr const char *DIR_DISK = "/var/tmp/mc_coro_aio_bench";
-constexpr const char *DIR_TMPFS = "/dev/shm/mc_coro_aio_bench";
+constexpr const char *DIR_TMPFS = "/tmp/mc_coro_aio_bench";
 const char *g_dir = DIR_DISK;
 
 [[gnu::always_inline]] inline u64
@@ -143,15 +142,13 @@ emit_str(const char *p) noexcept
 }
 
 void
-report(const char *name, f64 ns_per_op, u64 inline_hits, u64 total_ops) noexcept
+report(const char *name, f64 ns_per_op) noexcept
 {
   if ( g_csv ) {
     line l;
     l.s(name);
     l.s(",");
     l.f2_at(to_fmt2(ns_per_op), l.pos + 12);
-    l.s(",");
-    l.u_at(total_ops != 0 ? inline_hits * 100 / total_ops : 0, l.pos + 4);
     l.emit();
     return;
   }
@@ -161,10 +158,6 @@ report(const char *name, f64 ns_per_op, u64 inline_hits, u64 total_ops) noexcept
   l.col(44);
   l.f2_at(to_fmt2(ns_per_op), 58);
   l.s(" ns/op");
-  if ( total_ops != 0 ) {
-    l.u_at(inline_hits * 100 / total_ops, 72);
-    l.s("% inl");
-  }
   l.emit();
 }
 
@@ -193,7 +186,7 @@ mkpath(char *out, const char *name)
 long
 make_file(const char *path, usize bytes)
 {
-  long fd = micron::syscall(SYS_openat, -100, path, 0102 | 02 | 01000, 0644);
+  long fd = micron::syscall(SYS_openat, -100, path, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
   if ( fd < 0 ) return fd;
   alignas(4096) static char blk[65536];
   for ( usize i = 0; i < sizeof(blk); ++i ) blk[i] = static_cast<char>(i * 131u);
@@ -401,68 +394,54 @@ main(int argc, char **argv)
     if ( eq("--only=spawn") ) g_only = G_SPAWN;
   }
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      emit_str("io_uring unavailable; bench aborted\n");
-      return 0;
-    }
-  }
   (void)micron::posix::mkdir(g_dir, 0755);
 
-  emit_str("== coro_aio_bench (per-worker rings, inline completion) ==\n");
-  if ( g_tmpfs ) emit_str("!! tmpfs mode: FMODE_NOWAIT absent, every file op punts to io-wq !!\n");
+  emit_str("== coro_aio_bench (FreeBSD file and scheduler operations) ==\n");
 
   if ( g_only & G_NULL ) {
-    emit_str("[null] scheduler + ring null paths (1 worker)\n");
+    emit_str("[null] scheduler and I/O null paths (1 worker)\n");
     coro::start_coroutine_runtime(1);
     {
       f64 v = run_med([](u64 r) { return body_resched(r); }, 1000000);
-      report("resched (suspend+queue+resume)", v, 0, 0);
+      report("resched (suspend+queue+resume)", v);
     }
     {
-      coro::__io_stats_reset();
       f64 v = run_med([](u64 r) { return body_nop(r); }, 200000);
-      coro::io_stats_t st = coro::io_stats();
-      report("op_nop qd1 (full ring round trip)", v, st.inline_completions, st.submits);
+      report("op_nop qd1 (scheduler)", v);
     }
     coro::stop_coroutine_runtime();
   }
 
   if ( g_only & G_INLINE ) {
-    emit_str("[inline] cached 4K reads (xfs unless --tmpfs)\n");
+    emit_str("[inline] cached 4K reads\n");
     char path[160];
     mkpath(path, "warm4k.dat");
     long sfd = make_file(path, 4096);
     if ( sfd >= 0 ) {
       alignas(64) static char buf[4096];
-      micron::syscall(SYS_pread64, sfd, buf, sizeof(buf), 0);
+      micron::syscall(SYS_pread, sfd, buf, sizeof(buf), 0);
 
       {
         f64 xs[K_MEASUREMENTS];
         const u64 reps = 200000;
         for ( u32 k = 0; k < K_MEASUREMENTS; ++k ) {
           const u64 t0 = now_ns();
-          for ( u64 i = 0; i < reps; ++i ) g_sink += static_cast<u64>(micron::syscall(SYS_pread64, sfd, buf, sizeof(buf), 0));
+          for ( u64 i = 0; i < reps; ++i ) g_sink += static_cast<u64>(micron::syscall(SYS_pread, sfd, buf, sizeof(buf), 0));
           xs[k] = static_cast<f64>(now_ns() - t0) / static_cast<f64>(reps);
         }
-        report("pread(2) sync baseline", median_f64(xs, K_MEASUREMENTS), 0, 0);
+        report("pread(2) sync baseline", median_f64(xs, K_MEASUREMENTS));
       }
       {
         coro::start_coroutine_runtime(1);
-        coro::__io_stats_reset();
         i32 fd = static_cast<i32>(sfd);
         f64 v = run_med([fd](u64 r) { return body_read4k(fd, r); }, 200000);
-        coro::io_stats_t st = coro::io_stats();
-        report("co_await read 4K (inline path)", v, st.inline_completions, st.submits);
+        report("co_await read 4K (inline path)", v);
         coro::stop_coroutine_runtime();
       }
       {
         coro::start_coroutine_runtime(1);
-        coro::__io_stats_reset();
         f64 v = run_med([&path](u64 r) { return body_chain(path, r); }, 50000);
-        coro::io_stats_t st = coro::io_stats();
-        report("co_await open+read+close chain", v, st.inline_completions, st.submits);
+        report("co_await open+read+close chain", v);
         coro::stop_coroutine_runtime();
       }
       micron::syscall(SYS_close, sfd);
@@ -477,7 +456,7 @@ main(int argc, char **argv)
     long sfd = make_file(path, 1u << 20);
     if ( sfd >= 0 ) {
       micron::syscall(SYS_close, sfd);
-      long dfd = micron::syscall(SYS_openat, -100, path, 0 | 040000 /*O_RDONLY|O_DIRECT*/, 0);
+      long dfd = micron::syscall(SYS_openat, -100, path, micron::posix::o_direct, 0);
       if ( dfd >= 0 ) {
         alignas(4096) static char dbuf[4096];
         {
@@ -486,14 +465,13 @@ main(int argc, char **argv)
           for ( u32 k = 0; k < K_MEASUREMENTS; ++k ) {
             const u64 t0 = now_ns();
             for ( u64 i = 0; i < reps; ++i )
-              g_sink += static_cast<u64>(micron::syscall(SYS_pread64, dfd, dbuf, sizeof(dbuf), (i % 256) * 4096));
+              g_sink += static_cast<u64>(micron::syscall(SYS_pread, dfd, dbuf, sizeof(dbuf), (i % 256) * 4096));
             xs[k] = static_cast<f64>(now_ns() - t0) / static_cast<f64>(reps);
           }
-          report("O_DIRECT pread(2) baseline", median_f64(xs, K_MEASUREMENTS), 0, 0);
+          report("O_DIRECT pread(2) baseline", median_f64(xs, K_MEASUREMENTS));
         }
         {
           coro::start_coroutine_runtime(2);
-          coro::__io_stats_reset();
           i32 fd = static_cast<i32>(dfd);
           f64 v = run_med(
               [fd](u64 r) -> micron::task<u64> {
@@ -506,8 +484,7 @@ main(int argc, char **argv)
                 co_return now_ns() - t0;
               },
               2000);
-          coro::io_stats_t st = coro::io_stats();
-          report("co_await read O_DIRECT (park path)", v, st.inline_completions, st.submits);
+          report("co_await read O_DIRECT (park path)", v);
           coro::stop_coroutine_runtime();
         }
         micron::syscall(SYS_close, dfd);
@@ -527,18 +504,18 @@ main(int argc, char **argv)
           for ( u32 k = 0; k < K_MEASUREMENTS; ++k ) {
             const u64 t0 = now_ns();
             for ( u64 i = 0; i < reps; ++i ) {
-              g_sink += static_cast<u64>(micron::syscall(SYS_pwrite64, wfd, buf, sizeof(buf), 0));
+              g_sink += static_cast<u64>(micron::syscall(SYS_pwrite, wfd, buf, sizeof(buf), 0));
               g_sink += static_cast<u64>(micron::syscall(SYS_fsync, wfd));
             }
             xs[k] = static_cast<f64>(now_ns() - t0) / static_cast<f64>(reps);
           }
-          report("write+fsync sync baseline", median_f64(xs, K_MEASUREMENTS), 0, 0);
+          report("write+fsync sync baseline", median_f64(xs, K_MEASUREMENTS));
         }
         {
           coro::start_coroutine_runtime(2);
           i32 fd = static_cast<i32>(wfd);
           f64 v = run_med([fd](u64 r) { return body_wsync(fd, r); }, 400);
-          report("co_await write+fsync", v, 0, 0);
+          report("co_await write+fsync", v);
           coro::stop_coroutine_runtime();
         }
         micron::syscall(SYS_close, wfd);
@@ -556,13 +533,13 @@ main(int argc, char **argv)
     if ( sfd >= 0 ) {
       alignas(4096) static char buf[65536];
       for ( u64 off = 0; off < FILE_SZ; off += sizeof(buf) )
-        g_sink += static_cast<u64>(micron::syscall(SYS_pread64, sfd, buf, sizeof(buf), off));
+        g_sink += static_cast<u64>(micron::syscall(SYS_pread, sfd, buf, sizeof(buf), off));
       {
         f64 xs[K_MEASUREMENTS];
         for ( u32 k = 0; k < K_MEASUREMENTS; ++k ) {
           const u64 t0 = now_ns();
           for ( u64 off = 0; off < FILE_SZ; off += sizeof(buf) )
-            g_sink += static_cast<u64>(micron::syscall(SYS_pread64, sfd, buf, sizeof(buf), off));
+            g_sink += static_cast<u64>(micron::syscall(SYS_pread, sfd, buf, sizeof(buf), off));
           xs[k] = static_cast<f64>(now_ns() - t0);
         }
         const f64 med = median_f64(xs, K_MEASUREMENTS);
@@ -593,15 +570,15 @@ main(int argc, char **argv)
     coro::start_coroutine_runtime(1);
     {
       f64 v = run_med([](u64 r) { return body_chain_depth1(r); }, 1000000);
-      report("await child task depth-1", v, 0, 0);
+      report("await child task depth-1", v);
     }
     {
       f64 v = run_med([](u64 r) { return body_chain_depth3(r); }, 500000);
-      report("await child chain depth-3", v, 0, 0);
+      report("await child chain depth-3", v);
     }
     {
       f64 v = run_med([](u64 r) { return body_forkjoin(r); }, 500000);
-      report("fork(discard)+join pair", v, 0, 0);
+      report("fork(discard)+join pair", v);
     }
     coro::stop_coroutine_runtime();
   }

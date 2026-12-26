@@ -4,7 +4,7 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/math/graph/bounded_bfs.hpp"
 #include "../src/math/graph/fixed.hpp"
@@ -44,7 +44,7 @@ measure(const G &graph, const char *representation)
     for ( unsigned warm = 0; warm < 2; ++warm ) run();
     if ( !valid || consumed != expected ) return false;
     for ( unsigned sample = 0; sample < 7; ++sample ) {
-      const auto result = bbench::benchmark_batch<bbench::time_resolution::ns, bbench::event_group<bbench::hardware_cycles>>(run);
+      const auto result = bbench::benchmark_batch(run);
       if ( !valid || consumed != expected ) return false;
       micron::console("representation=", representation, " workspace=", mode ? "fixed" : "dynamic", " sample=", sample, " ns=", result.time,
                       " consumed=", consumed);
@@ -61,13 +61,7 @@ main()
     for ( u32 delta : { 1u, 7u, 31u } )
       if ( !graph.add_edge(i, (i + delta) % 512).inserted() ) return 2;
   auto csr = mg::freeze(graph);
-  bbench::hardware_cycles counter(bbench::quiet{});
-  counter.open();
   micron::console("vertices=512 edges=1536 repetitions=16 samples=7 warmups=2 allocator=MT,zero,provenance fixed_workspace_bytes=",
                   sizeof(mg::fixed_bfs_workspace<u32, 512>));
-  if ( counter.e_fd < 0 )
-    micron::console("hardware_counters=unavailable errno=", counter.open_error());
-  else
-    micron::console("hardware_counters=available");
   return measure(graph, "fixed_graph") && measure(csr.value, "csr") ? 0 : 2;
 }

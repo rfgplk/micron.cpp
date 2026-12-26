@@ -6,23 +6,20 @@
 
 #define MICRON_ABC_MT 1
 
-#define MICRON_CORO_URING
 
 #include "../src/io/coroutine/coro_io.hpp"
 
 #include "../src/io/console.hpp"
 #include "../src/io/fsys.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 
 // io::coro::wave against the per-op coro route, many small files, one worker
 //
 // benches syscalls per file
 //
-// build:  duck benches/coro_wave_bench.cpp --uring --perf --fp --no-ssp --no-lto -o bin/b
-// run  :  taskset -c 2 ./bin/b/coro_wave_bench
+// build:  duck benches/coro_wave_bench.cpp --perf --fp --no-ssp --no-lto -o bin/b
+// run  :  cpuset -l 2 ./bin/b/coro_wave_bench
 //
-// WARNING: /var/tmp, never /tmp. tmpfs has no FMODE_NOWAIT, so io_uring punts every read to an
-// io-wq thread and both ring routes measure the punt rather than themselves
 
 namespace coro = micron::coro;
 namespace cio = micron::io::coro;
@@ -224,24 +221,8 @@ main()
   micron::io::println("coro wave bench: ", N_FILES, " x ", FILE_SZ, " B on ", DIR, ", one worker, warm");
   micron::io::println("");
   report("syscalls  (openat+read+close)", f_sys, 0.0);
-  report("coro per-op (3 enters/file) ", f_per, f_sys);
-  report("coro wave   (1 enter/batch) ", f_wav, f_sys);
-
-#if defined(MICRON_CORO_STATS)
-  {
-    coro::start_coroutine_runtime(1);
-    const auto a = coro::io_stats();
-    g_sink += coro::sync_wait(run_perop(dirfd));
-    const auto b = coro::io_stats();
-    g_sink += coro::sync_wait(run_wave(dirfd));
-    const auto c = coro::io_stats();
-    coro::stop_coroutine_runtime();
-    micron::io::println("");
-    micron::io::println("enters per file  per-op: ", (b.enters - a.enters) * 100u / N_FILES, "/100");
-    micron::io::println("enters per file  wave  : ", (c.enters - b.enters) * 100u / N_FILES, "/100");
-    micron::io::println("sqes   per file  wave  : ", (c.submits - b.submits) * 100u / N_FILES, "/100");
-  }
-#endif
+  report("coro per-op ", f_per, f_sys);
+  report("coro wave   ", f_wav, f_sys);
 
   micron::syscall(SYS_close, dirfd);
   return 0;

@@ -7,7 +7,7 @@
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/std.hpp"
 
 #include "../src/mutex/mutex.hpp"

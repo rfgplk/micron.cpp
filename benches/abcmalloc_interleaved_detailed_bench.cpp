@@ -46,12 +46,12 @@
 // Extra block per bracket: best-case (cell with lowest observed min single-
 // round-trip) and worst-case (cell with the largest p99) summary lines.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "_malloc_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/__asm/rdrand.hpp"      // rdtsc64
 #include "../src/math/rng.hpp"
 #include "../src/std.hpp"

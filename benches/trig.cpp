@@ -27,10 +27,10 @@
 //     medium  [-1000, 1000]       (Cody-Waite reduction)
 //     large   [-2^33, 2^33]       (Payne-Hanek reduction)
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math.hpp"
 #include "../src/simd/aliases.hpp"
 #include "../src/std.hpp"

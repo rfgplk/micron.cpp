@@ -7,11 +7,11 @@
 // RNG engine and sampler throughput census.  Build with:
 //   duck build benches/rng_bench.cpp -i . --perf --fp --no-ssp --no-lto -o bin/bench
 // Run pinned:
-//   taskset -c 2 bin/bench/rng_bench
+//   cpuset -l 2 bin/bench/rng_bench
 // Aggregate regression gate:
 //   benches/compare_rng_bench.py benches/results/rng_before_native.csv <capture.csv>
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
 #include "../src/math/rng.hpp"

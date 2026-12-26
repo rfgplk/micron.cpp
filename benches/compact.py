@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'bin/compact/bench'
 OUT.mkdir(parents=True, exist_ok=True)
 BINARY = OUT / 'compact_bench'
-BUILD = ['duck', 'build', 'benches/compact_bench.cpp', '-i', str(ROOT), '--std', 'c++23', '-O3', '--no-lto', '--perf',
+BUILD = [str(ROOT / 'bin/duck'), 'build', 'benches/compact_bench.cpp', '-i', str(ROOT), '--std', 'c++23', '-O3', '--no-lto', '--perf',
          '--def', 'MICRON_ABC_STATS=1', '--def', 'MICRON_ABC_ZERO_ON_ALLOC=true', '--def', 'MICRON_ABC_ENFORCE_PROVENANCE=true',
          '-o', str(OUT)]
 
@@ -26,14 +26,14 @@ sources = [ROOT / p for p in ['src/math/float16.hpp', 'src/math/blas/mixed.hpp',
                               'benches/compact_bench.cpp', 'benches/compact.py']]
 result = {'build': BUILD, 'source_sha256': {str(p.relative_to(ROOT)): digest(p) for p in sources},
           'micron_base': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
-          'compiler': subprocess.check_output(['g++', '--version'], text=True),
-          'cpu_model': next(s for s in Path('/proc/cpuinfo').read_text().splitlines() if s.startswith('model name')),
-          'cpu': min(os.sched_getaffinity(0)), 'milliseconds_per_case': 100, 'runs': []}
+          'compiler': subprocess.check_output(['clang++', '--version'], text=True),
+          'cpu_model': subprocess.check_output(['sysctl', '-n', 'hw.model'], text=True).strip(),
+          'cpu': int(subprocess.check_output(['cpuset', '-g', '-p', str(os.getpid())], text=True).split(':')[-1].split(',')[0]), 'milliseconds_per_case': 100, 'runs': []}
 with (OUT / 'build.log').open('w') as stream:
     subprocess.run(BUILD, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
 result['binary_sha256'] = digest(BINARY)
 for repeat in range(5):
-    command = ['taskset', '-c', str(result['cpu']), str(BINARY), '100']
+    command = ['cpuset', '-l', str(result['cpu']), str(BINARY), '100']
     def competing():
         return [s for s in subprocess.check_output(['ps', '-eo', 'pid,comm'], text=True).splitlines()
                 if any(x in s for x in ['cc1plus', 'clang', 'qemu'])]

@@ -30,12 +30,12 @@
 // Output columns (same flavour as abcmalloc_interleaved_bench): one row
 // per (count, phase) pair — `phase` is `alloc` or `free`.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "_malloc_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/rng.hpp"
 #include "../src/std.hpp"
 

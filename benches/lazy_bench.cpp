@@ -23,14 +23,14 @@
 //
 // Build and run EXACTLY:
 //   duck build benches/lazy_bench.cpp --perf --fp --no-ssp --no-lto -o bin -f
-//   taskset -c 0 ./bin/lazy_bench
+//   cpuset -l 0 ./bin/lazy_bench
 // All four flags matter. duck defaults to -fstack-protector-all, and a canary on every function does
 // not cancel out of a ratio. -f matters because this measures HEADERS and duck keys its cache off
-// the .cpp mtime. bbench needs kernel.perf_event_paranoid <= 2.
+// the .cpp mtime. Process counters require hwpmc.
 //
 // DISCARD THE FIRST RUN. Same-binary spread is ~3%, and 10%+ at N <= 64.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/algorithm/algorithm.hpp"
 #include "../src/algorithm/filter.hpp"
@@ -38,7 +38,7 @@
 #include "../src/algorithm/fp.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/lz.hpp"
 #include "../src/sort/sort.hpp"
 #include "../src/vector/vector.hpp"

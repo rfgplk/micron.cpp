@@ -4,28 +4,16 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 //
-// io::flash (io_uring-native file io) latency + throughput bench.
-//
-// the headline metric here is NOT wall time -- it is `sqe` (submission-queue entries consumed) and
-// `rt` (ring round-trips == io_uring_enter calls). flash is synchronous-completing, so a layer that
-// batches badly is invisible in wall-clock on a hot page cache while burning N syscalls where it
-// should burn 1. sqe/rt == 1.00 means every op paid its own syscall.
-//
-// counting is in-process ring-state differencing (perf tracepoints are unavailable at
-// perf_event_paranoid=2). ground truth:
-//   strace -c -f -e trace=io_uring_enter ./bin/io_flash_bench/io_flash_bench --only=porcelain --reps=1
-// counts only from a traced run -- ptrace inflates wall time 50-200x.
-//
 // build: duck build benches/io_flash_bench.cpp --no-lto --no-ssp
 // run  : ./bin/io_flash_bench/io_flash_bench [--csv] [--cold] [--only=<group>] [--reps=N]
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/std.hpp"
 
 #include "../src/io/flash.hpp"
 #include "../src/io/fsys.hpp"
-#include "../src/linux/sys/fcntl.hpp"
+#include "../src/bsd/sys/fcntl.hpp"
 #include "../src/memory_block.hpp"
 #include "../src/string/strings.hpp"
 #include "../src/vector/vector.hpp"
@@ -57,18 +45,10 @@ constexpr u32 G_PORCELAIN = 1u << 2;
 constexpr u32 G_BATCH = 1u << 3;
 constexpr u32 G_QUEUE = 1u << 4;
 constexpr u32 G_SEQ = 1u << 5;
-constexpr u32 G_FIXED = 1u << 6;
 u32 g_only = 0xffffffffu;
 
-// DEFAULT IS A REAL FILESYSTEM, DELIBERATELY.
-//
-// tmpfs (/dev/shm, /tmp) does not set FMODE_NOWAIT on its files, so io_uring cannot complete an op
-// inline in the submitting task and punts EVERY one to an io-wq kernel worker. Measured on this box
-// (kernel 7.1.3): a 4-byte pread costs 1054 ns on xfs and 12847 ns on tmpfs at an identical rt=1,
-// and the tmpfs run spawns 2 iou-wrk threads where the xfs run spawns none. Benchmarking flash on
-// tmpfs measures that thread handoff, not this layer. --tmpfs is kept only to document the effect.
-constexpr const char *DIR_DISK = "/var/tmp/mc_io_flash_bench";      // on /, xfs, real NVMe
-constexpr const char *DIR_TMPFS = "/dev/shm/mc_io_flash_bench";
+constexpr const char *DIR_DISK = "/var/tmp/mc_io_flash_bench";
+constexpr const char *DIR_TMPFS = "/tmp/mc_io_flash_bench";
 const char *g_dir = DIR_DISK;
 
 [[gnu::always_inline]] inline u64
@@ -186,43 +166,10 @@ emit_str(const char *p) noexcept
   micron::posix::write(1, p, n);
 }
 
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// counter layer: in-process ring-state differencing.
-//
-//   sqe -- delta *sq_tail. advance_sq only ever adds, so it is a free-running monotone counter.
-//   cqe -- delta *cq_head. peek_cqe release-stores it per entry. cqe != sqe -> strays/leaks.
-//   rt  -- delta next_seq(). __rw/__oneshot bump it exactly once per submit_wait(1), i.e. per
-//          io_uring_enter. the probe itself consumes one value, hence the -1.
-//
-// rt does NOT see submit_wait calls made internally without a next_seq bump (batch wave 1,
-// chain::run). those are modelled analytically per-case and added into `rt`.
-
-[[gnu::always_inline]] inline u32
-c_sqe(mf::engine &e) noexcept
-{
-  return *e.ring().sq_tail;
-}
-
-[[gnu::always_inline]] inline u32
-c_cqe(mf::engine &e) noexcept
-{
-  return *e.ring().cq_head;
-}
-
-[[gnu::always_inline]] inline u64
-c_rt(mf::engine &e) noexcept
-{
-  return e.next_seq();
-}
-
 struct rec {
   u64 n = 0;            // logical ops (files, blocks) per measured iteration
   usize bytes = 0;      // payload bytes per measured iteration
   f64 ns = 0;           // median ns per measured iteration
-  u64 sqe = 0;
-  u64 cqe = 0;
-  u64 rt = 0;
-  bool counted = false;
 };
 
 // a timed pass should take roughly this long regardless of whether the op costs 300 ns or 3 ms.
@@ -243,44 +190,6 @@ calibrate(Fn &&fn, u64 hint) noexcept
   return n > hint ? hint : n;
 }
 
-// warmup -> ONE untimed counted iteration -> K timed iterations. counter reads never enter the
-// timed loop. `iters` is a ceiling; the real count is calibrated to TARGET_PASS_NS.
-template<typename Fn>
-rec
-measure_counted(Fn &&fn, u64 iters_max, u64 n, usize bytes, mf::engine &eng, u64 extra_rt = 0) noexcept
-{
-  rec r;
-  r.n = n;
-  r.bytes = bytes;
-  const u64 iters = calibrate(fn, iters_max);
-
-  for ( u64 w = 0; w < WARMUP_REPS; ++w )
-    for ( u64 i = 0; i < iters; ++i ) g_sink += static_cast<u64>(fn());
-
-  {
-    const u32 s0 = c_sqe(eng);
-    const u32 q0 = c_cqe(eng);
-    const u64 t0 = c_rt(eng);
-    g_sink += static_cast<u64>(fn());
-    r.sqe = static_cast<u64>(c_sqe(eng) - s0);
-    r.cqe = static_cast<u64>(c_cqe(eng) - q0);
-    r.rt = (c_rt(eng) - t0) - 1 + extra_rt;
-    r.counted = true;
-  }
-
-  f64 ns_s[16];
-  const u32 k = g_reps > 16 ? 16 : g_reps;
-  for ( u32 m = 0; m < k; ++m ) {
-    const u64 t0 = now_ns();
-    for ( u64 i = 0; i < iters; ++i ) g_sink += static_cast<u64>(fn());
-    const u64 t1 = now_ns();
-    ns_s[m] = static_cast<f64>(t1 - t0) / static_cast<f64>(iters);
-  }
-  r.ns = median_f64(ns_s, k);
-  return r;
-}
-
-// posix / control cases: same shape, no ring counters
 template<typename Fn>
 rec
 measure_plain(Fn &&fn, u64 iters_max, u64 n, usize bytes) noexcept
@@ -315,7 +224,7 @@ report(const char *layer, const char *cs, const rec &r, f64 base_ns) noexcept
   const f64 ratio = (r.ns > 0 && base_ns > 0) ? r.ns / base_ns : 0.0;
   if ( g_csv ) {
     mio::println(layer, ",", cs, ",", r.n, ",", (u64)r.bytes, ",", to_fmt2(r.ns).whole, ".", to_fmt2(r.ns).frac, ",", to_fmt2(gibs).whole,
-                 ".", to_fmt2(gibs).frac, ",", r.sqe, ",", r.cqe, ",", r.rt, ",", to_fmt2(ratio).whole, ".", to_fmt2(ratio).frac);
+                 ".", to_fmt2(gibs).frac, ",", to_fmt2(ratio).whole, ".", to_fmt2(ratio).frac);
     return;
   }
   line l;
@@ -326,16 +235,7 @@ report(const char *layer, const char *cs, const rec &r, f64 base_ns) noexcept
   l.u_at(static_cast<u64>(r.bytes), 57);
   l.f2_at(to_fmt2(r.ns), 70);
   l.f2_at(to_fmt2(gibs), 80);
-  if ( r.counted ) {
-    l.u_at(r.sqe, 87);
-    l.u_at(r.rt, 94);
-  } else {
-    l.col(94);
-    l.s("   -      -");
-    l.pos = 94;
-  }
-  l.f2_at(to_fmt2(ratio), 103);
-  if ( r.counted && r.cqe != r.sqe ) l.s("  !");
+  l.f2_at(to_fmt2(ratio), 89);
   l.emit();
 }
 
@@ -404,7 +304,6 @@ mk_path(const char *stem, i32 idx) noexcept
 }
 
 // write `bytes` of pseudo-random content via raw posix (never through flash -- fixture setup must
-// not perturb the ring counters or the page-cache state we are about to measure)
 bool
 stage(const mio::path_t &p, usize bytes) noexcept
 {
@@ -428,7 +327,6 @@ stage(const mio::path_t &p, usize bytes) noexcept
 }
 
 // best-effort page-cache eviction for --cold. fadv_dontneed drops only clean, unreferenced pages --
-// it is NOT drop_caches, which needs root. issued through posix so it never perturbs ring counters.
 // the ~3 syscalls it costs are inside the timed region; against a cold NVMe read (~100 us) that is
 // ~2%, and it is charged identically to every layer under comparison.
 [[gnu::always_inline]] inline void
@@ -509,38 +407,37 @@ cleanup(fixture &fx) noexcept
 void
 bench_latency(fixture &fx, mf::engine &eng) noexcept
 {
-  hdr("-- A. per-op latency floor (one ring round-trip vs one syscall) --");
+  hdr("-- A. per-op latency floor --");
   constexpr u64 IT = 4000;
   const i32 fd = fx.lat_fd;
 
-  // fadvise(NORMAL) is the true floor: cheapest possible sqe, kernel does essentially nothing.
   const rec pf = measure_plain([&]() -> u64 { return static_cast<u64>(px::fadvise(fd, 0, 0, px::fadv_normal) + 1); }, IT, 1, 0);
   report("posix/oneshot", "fadvise(normal)", pf, 0.0);
-  const rec ff = measure_counted([&]() -> u64 { return static_cast<u64>(mf::fadvise(fd, 0, 0, px::fadv_normal) + 1); }, IT, 1, 0, eng);
+  const rec ff = measure_plain([&]() -> u64 { return static_cast<u64>(mf::fadvise(fd, 0, 0, px::fadv_normal) + 1); }, IT, 1, 0);
   report("flash/oneshot", "fadvise(normal)", ff, pf.ns);
 
   const rec ps = measure_plain([&]() -> u64 { return static_cast<u64>(px::fsync(fd) + 1); }, IT, 1, 0);
   report("posix/oneshot", "fsync", ps, 0.0);
-  const rec fs = measure_counted([&]() -> u64 { return static_cast<u64>(mf::fsync(fd) + 1); }, IT, 1, 0, eng);
+  const rec fs = measure_plain([&]() -> u64 { return static_cast<u64>(mf::fsync(fd) + 1); }, IT, 1, 0);
   report("flash/oneshot", "fsync", fs, ps.ns);
 
   {
-    px::statx_t sx{};
+    px::stat_t sx{};
     const rec pt = measure_plain(
-        [&]() -> u64 { return static_cast<u64>(px::statx(px::at_fdcwd, fx.lat.c_str(), 0, px::statx_basic_stats, sx) + 1); }, IT, 1, 0);
-    report("posix/oneshot", "statx(path)", pt, 0.0);
-    const rec ft = measure_counted([&]() -> u64 { return static_cast<u64>(mf::statx(fd, sx) + 1); }, IT, 1, 0, eng);
-    report("flash/oneshot", "statx(fd)", ft, pt.ns);
+        [&]() -> u64 { return static_cast<u64>(px::stat(fx.lat.c_str(), sx) + 1); }, IT, 1, 0);
+    report("posix/oneshot", "stat(path)", pt, 0.0);
+    const rec ft = measure_plain([&]() -> u64 { return static_cast<u64>(mf::fstat(fd, sx, eng) + 1); }, IT, 1, 0);
+    report("flash/oneshot", "fstat(fd)", ft, pt.ns);
   }
 
   {
     byte b[8];
     const rec pr = measure_plain([&]() -> u64 { return static_cast<u64>(px::pread(fd, b, 4, 0) + 1); }, IT, 1, 4);
     report("posix/rw", "pread 4B", pr, 0.0);
-    const rec fr = measure_counted([&]() -> u64 { return static_cast<u64>(mf::pread(fd, b, 4, 0) + 1); }, IT, 1, 4, eng);
+    const rec fr = measure_plain([&]() -> u64 { return static_cast<u64>(mf::pread(fd, b, 4, 0) + 1); }, IT, 1, 4);
     report("flash/rw", "pread 4B", fr, pr.ns);
     // same call with the engine hoisted: isolates the [[gnu::noinline]] default_engine() TLS resolve
-    const rec fh = measure_counted([&]() -> u64 { return static_cast<u64>(mf::pread(fd, b, 4, 0, eng) + 1); }, IT, 1, 4, eng);
+    const rec fh = measure_plain([&]() -> u64 { return static_cast<u64>(mf::pread(fd, b, 4, 0, eng) + 1); }, IT, 1, 4);
     report("flash/rw", "pread 4B (eng hoisted)", fh, pr.ns);
   }
 }
@@ -571,12 +468,12 @@ bench_open(fixture &fx, mf::engine &eng) noexcept
       IT, 1, 0);
   report("posix/open", "io::file", pf, pr.ns);
 
-  const rec fo = measure_counted(
+  const rec fo = measure_plain(
       [&]() -> u64 {
         mf::file f = mf::open_file(fx.churn, mio::modes::read);
         return static_cast<u64>(f.raw_fd() + 1);
       },
-      IT, 1, 0, eng);
+      IT, 1, 0);
   report("flash/open", "open_file+close", fo, pr.ns);
 
   // controls: what fraction of the above is pure memset?
@@ -605,7 +502,7 @@ bench_open(fixture &fx, mf::engine &eng) noexcept
 void
 bench_porcelain(fixture &fx, mf::engine &eng) noexcept
 {
-  hdr("-- C. whole-file porcelain (sqe column IS the finding) --");
+  hdr("-- C. whole-file porcelain --");
   const u64 its[3] = { 1500, 600, 120 };
 
   for ( i32 i = 0; i < 3; ++i ) {
@@ -621,18 +518,18 @@ bench_porcelain(fixture &fx, mf::engine &eng) noexcept
         it, 1, sz);
     report("posix/whole", "read_file", pr, 0.0);
 
-    const rec fr = measure_counted(
+    const rec fr = measure_plain(
         [&]() -> u64 {
           evict(fx.whole_r[i]);
           auto r = mf::read_file<mc::string>(fx.whole_r[i]);
           return r.is_first() ? static_cast<u64>(r.template cast<mc::string>().size()) : 1u;
         },
-        it, 1, sz, eng);
+        it, 1, sz);
     report("flash/whole", "read_file", fr, pr.ns);
 
     {
       mc::string target;
-      const rec ft = measure_counted([&]() -> u64 { return static_cast<u64>(mf::read_file(fx.whole_r[i], target) + 1); }, it, 1, sz, eng);
+      const rec ft = measure_plain([&]() -> u64 { return static_cast<u64>(mf::read_file(fx.whole_r[i], target) + 1); }, it, 1, sz);
       report("flash/whole", "read_file(p,target)", ft, pr.ns);
     }
 
@@ -640,31 +537,14 @@ bench_porcelain(fixture &fx, mf::engine &eng) noexcept
       mc::string payload(sz, 'z');
       const rec pw = measure_plain([&]() -> u64 { return static_cast<u64>(mio::write_file(fx.whole_w[i], payload) + 1); }, it, 1, sz);
       report("posix/whole", "write_file", pw, 0.0);
-      const rec fw = measure_counted([&]() -> u64 { return static_cast<u64>(mf::write_file(fx.whole_w[i], payload) + 1); }, it, 1, sz, eng);
+      const rec fw = measure_plain([&]() -> u64 { return static_cast<u64>(mf::write_file(fx.whole_w[i], payload) + 1); }, it, 1, sz);
       report("flash/whole", "write_file", fw, pw.ns);
       const rec fws
-          = measure_counted([&]() -> u64 { return static_cast<u64>(mf::write_file_sync(fx.whole_w[i], payload) + 1); }, it, 1, sz, eng);
+          = measure_plain([&]() -> u64 { return static_cast<u64>(mf::write_file_sync(fx.whole_w[i], payload) + 1); }, it, 1, sz);
       report("flash/whole", "write_file_sync", fws, pw.ns);
     }
   }
 
-  // the control: identical work (open->read->close) in ONE submission. size known up front, so it
-  // skips the statx -- fair, since that statx is one of read_file's four enters.
-  if ( eng.level() == mf::tier::fixed ) {
-    const usize sz = WHOLE_SZ[0];
-    micron::buffer b(sz);
-    const rec fc = measure_counted(
-        [&]() -> u64 {
-          mf::chain ch(eng);
-          ch.open(fx.whole_r[0].c_str(), px::o_rdonly).read(b.data(), static_cast<u32>(sz), 0).close();
-          const i32 rc = ch.run();
-          return static_cast<u64>(rc + 1) + static_cast<u64>(b.data()[0]);
-        },
-        1500, 1, sz, eng, 1 /* chain::run's submit_wait is not a next_seq bump */);
-    report("flash/chain", "open->read->close", fc, 0.0);
-  } else {
-    note("  (chain control skipped: engine is below tier::fixed)\n");
-  }
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -673,10 +553,9 @@ bench_porcelain(fixture &fx, mf::engine &eng) noexcept
 void
 bench_batch(fixture &fx, mf::engine &eng) noexcept
 {
-  hdr("-- D. batch: read_files(N) vs a serial loop (same layer, same ring) --");
+  hdr("-- D. batch: read_files(N) vs a serial loop --");
   const u32 Ns[4] = { 8, 32, 128, 512 };
   const u64 its[4] = { 120, 40, 12, 4 };
-  const u32 cap = eng.ring().__sq_entries > 8 ? eng.ring().__sq_entries - 4 : 4;
 
   for ( u32 t = 0; t < 4; ++t ) {
     const u32 N = Ns[t];
@@ -686,9 +565,6 @@ bench_batch(fixture &fx, mf::engine &eng) noexcept
     mc::vector<mio::path_t> slice;
     slice.reserve(N);
     for ( u32 i = 0; i < N; ++i ) slice.push_back(fx.small[i]);
-
-    // wave 1 issues ceil(N/cap) submit_waits that never bump next_seq
-    const u64 wave1 = static_cast<u64>((N + cap - 1) / cap);
 
     const rec ps = measure_plain(
         [&]() -> u64 {
@@ -703,20 +579,20 @@ bench_batch(fixture &fx, mf::engine &eng) noexcept
         it, N, payload);
     report("posix/batch", "serial read_file xN", ps, 0.0);
 
-    const rec fserial = measure_counted(
+    const rec fserial = measure_plain(
         [&]() -> u64 {
           u64 acc = 0;
           for ( u32 i = 0; i < N; ++i ) {
             evict(slice[i]);
-            auto r = mf::read_file<mc::string>(slice[i], eng);
+            auto r = mf::read_file<mc::string>(slice[i]);
             if ( r.is_first() ) acc += r.template cast<mc::string>().size();
           }
           return acc;
         },
-        it, N, payload, eng);
+        it, N, payload);
     report("flash/batch", "serial read_file xN", fserial, ps.ns);
 
-    const rec fbatch = measure_counted(
+    const rec fbatch = measure_plain(
         [&]() -> u64 {
           for ( u32 i = 0; i < N; ++i ) evict(slice[i]);
           auto v = mf::read_files<mc::string>(slice, eng);
@@ -725,42 +601,40 @@ bench_batch(fixture &fx, mf::engine &eng) noexcept
             if ( v[i].is_first() ) acc += v[i].template cast<mc::string>().size();
           return acc;
         },
-        it, N, payload, eng, wave1);
+        it, N, payload);
     report("flash/batch", "read_files(N)", fbatch, ps.ns);
 
-    // the contrast that proves it is the code and not the kernel: same ring, same machine, but
-    // stat_many really does batch.
     const rec pstat = measure_plain(
         [&]() -> u64 {
           u64 acc = 0;
-          px::statx_t sx{};
+          px::stat_t sx{};
           for ( u32 i = 0; i < N; ++i )
-            acc += static_cast<u64>(px::statx(px::at_fdcwd, slice[i].c_str(), 0, px::statx_basic_stats, sx) + 1);
+            acc += static_cast<u64>(px::stat(slice[i].c_str(), sx) + 1);
           return acc;
         },
         it, N, 0);
-    report("posix/batch", "serial statx xN", pstat, 0.0);
+    report("posix/batch", "serial stat xN", pstat, 0.0);
 
-    const rec fstat_s = measure_counted(
+    const rec fstat_s = measure_plain(
         [&]() -> u64 {
           u64 acc = 0;
           for ( u32 i = 0; i < N; ++i ) {
-            auto r = mf::stat(slice[i], eng);
+            auto r = mf::stat(slice[i]);
             acc += r.is_first() ? 1u : 0u;
           }
           return acc;
         },
-        it, N, 0, eng);
+        it, N, 0);
     report("flash/batch", "serial stat xN", fstat_s, pstat.ns);
 
-    const rec fstat_b = measure_counted(
+    const rec fstat_b = measure_plain(
         [&]() -> u64 {
           auto v = mf::stat_many(slice, eng);
           u64 acc = 0;
           for ( usize i = 0; i < v.size(); ++i ) acc += v[i].is_first() ? 1u : 0u;
           return acc;
         },
-        it, N, 0, eng, wave1);
+        it, N, 0);
     report("flash/batch", "stat_many(N)", fstat_b, pstat.ns);
 
     if ( !g_csv && t + 1 < 4 ) emit_str("\n");
@@ -768,7 +642,7 @@ bench_batch(fixture &fx, mf::engine &eng) noexcept
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// group E -- what the ring can actually do
+// group E -- queued POSIX AIO
 
 void
 bench_queue(fixture &fx, mf::engine &eng) noexcept
@@ -786,7 +660,7 @@ bench_queue(fixture &fx, mf::engine &eng) noexcept
       if ( static_cast<usize>(QD) * blk > QUEUE_BUF ) continue;
       const u64 it = blk <= 4096 ? (QD >= 64 ? 400u : 1200u) : (QD >= 64 ? 60u : 300u);
 
-      const rec r = measure_counted(
+      const rec r = measure_plain(
           [&]() -> u64 {
             byte *base = io.data();
             for ( u32 i = 0; i < QD; ++i )
@@ -797,7 +671,7 @@ bench_queue(fixture &fx, mf::engine &eng) noexcept
             (void)mf::drain(eng, QD, [&](u64, i32 res) { acc += static_cast<u64>(res); });
             return acc;
           },
-          it, QD, static_cast<usize>(QD) * blk, eng, 1 /* the bench's own submit_wait */);
+          it, QD, static_cast<usize>(QD) * blk);
       // report per-op, not per-iteration, so the QD rows are comparable
       rec per = r;
       per.ns = r.ns / static_cast<f64>(QD);
@@ -823,7 +697,7 @@ bench_queue(fixture &fx, mf::engine &eng) noexcept
 void
 bench_seq(fixture &fx, mf::engine &eng) noexcept
 {
-  hdr("-- B. sequential sweep (where the ring tax amortizes) --");
+  hdr("-- B. sequential sweep --");
   const usize sizes[6] = { 4096, 16384, 65536, 262144, 1048576, 4194304 };
   const i32 rfd = fx.seq_fd;
   const i32 wfd = fx.seqw_fd;
@@ -855,12 +729,12 @@ bench_seq(fixture &fx, mf::engine &eng) noexcept
     report("posix/rw", "pread", pr, mc_.ns);
 
     turn = 0;
-    const rec fr = measure_counted(
+    const rec fr = measure_plain(
         [&]() -> u64 {
           const u64 off = (turn++ % nblk) * sz;
           return static_cast<u64>(mf::pread(rfd, b.data(), sz, off) + 1);
         },
-        it, 1, sz, eng);
+        it, 1, sz);
     report("flash/rw", "pread", fr, pr.ns);
 
     turn = 0;
@@ -873,67 +747,18 @@ bench_seq(fixture &fx, mf::engine &eng) noexcept
     report("posix/rw", "pwrite", pw, mc_.ns);
 
     turn = 0;
-    const rec fw = measure_counted(
+    const rec fw = measure_plain(
         [&]() -> u64 {
           const u64 off = (turn++ % nblk) * sz;
           return static_cast<u64>(mf::pwrite(wfd, src.data(), sz, off) + 1);
         },
-        it, 1, sz, eng);
+        it, 1, sz);
     report("flash/rw", "pwrite", fw, pw.ns);
 
     if ( !g_csv && i + 1 < 6 ) emit_str("\n");
   }
 }
 
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// group F -- registered buffers
-
-void
-bench_fixed(fixture &fx, mf::engine &eng) noexcept
-{
-  hdr("-- F. registered (fixed) buffers vs plain --");
-  if ( !eng.has_pool() ) {
-    note("  (no fixed-buffer pool on this engine)\n");
-    return;
-  }
-  const usize sizes[3] = { 4096, 65536, 262144 };
-  const i32 fd = fx.seq_fd;
-  micron::buffer heap(262144);
-
-  for ( u32 i = 0; i < 3; ++i ) {
-    const usize sz = sizes[i];
-    if ( sz > eng.pool_slab_size() ) continue;
-    const u64 it = sz <= 4096 ? 2000u : (sz <= 65536 ? 800u : 300u);
-
-    const rec pl = measure_counted([&]() -> u64 { return static_cast<u64>(mf::pread(fd, heap.data(), sz, 0) + 1); }, it, 1, sz, eng);
-    report("flash/rw", "pread (heap buf)", pl, 0.0);
-
-    {
-      micron::option<mf::pool_buf, micron::io::error_t> got = mf::acquire_buf(eng);
-      mf::pool_buf pb = got.is_first() ? micron::move(got.cast<mf::pool_buf>()) : mf::pool_buf{};
-      if ( !pb.valid() ) {
-        note("  (pool exhausted)\n");
-        continue;
-      }
-      const rec fx_ = measure_counted([&]() -> u64 { return static_cast<u64>(mf::read_fixed(fd, pb, sz, 0, eng) + 1); }, it, 1, sz, eng);
-      report("flash/fixed", "read_fixed", fx_, pl.ns);
-    }
-  }
-
-  // what does an engine cost to stand up? multiply by thread count.
-  const rec ei = measure_plain(
-      [&]() -> u64 {
-        mf::engine e;
-        (void)e.init();
-        const u64 v = static_cast<u64>(e.level());
-        e.shutdown();
-        return v + 1;
-      },
-      30, 1, 0);
-  report("flash/engine", "init+shutdown", ei, 0.0);
-}
-
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 void
 banner(mf::engine &eng) noexcept
@@ -943,35 +768,23 @@ banner(mf::engine &eng) noexcept
   case mf::tier::none:
     tier = "none";
     break;
-  case mf::tier::plumbing:
-    tier = "plumbing";
-    break;
   case mf::tier::basic:
     tier = "basic";
     break;
-  case mf::tier::fixed:
-    tier = "fixed";
-    break;
   }
   if ( g_csv ) {
-    mio::println("# bench=io_flash tier=", tier, " sq_entries=", (u64)eng.ring().__sq_entries,
-                 " cq_entries=", (u64)eng.ring().__cq_entries);
     mio::println("# k=", (u64)g_reps, " warmup=", (u64)WARMUP_REPS, " dir=", g_dir, " cold=", g_cold ? 1 : 0);
-    mio::println("layer,case,n,bytes,ns_per_op,gib_s,sqe,cqe,rt,x_base");
+    mio::println("layer,case,n,bytes,ns_per_op,gib_s,x_base");
     return;
   }
   emit_str("=== MICRON io::flash -- latency/throughput (median-of-k, wall-ns) ===\n");
   line l;
   l.s("tier=");
   l.s(tier);
-  l.s("  sq_entries=");
-  l.u_at(static_cast<u64>(eng.ring().__sq_entries), l.pos + 4);
   l.s("  dir=");
   l.s(g_dir);
   l.emit();
-  emit_str("sqe = submission entries consumed; rt = ring round-trips (io_uring_enter).\n");
-  emit_str("sqe/rt == 1.00 means every op paid its own syscall.  '!' = cqe != sqe.\n\n");
-  emit_str("layer               case                                 n        bytes    ns/op   GiB/s   sqe    rt   x-base\n");
+  emit_str("layer               case                                 n        bytes    ns/op   GiB/s   x-base\n");
   emit_str("-----------------------------------------------------------------------------------------------------------\n");
 }
 
@@ -1000,7 +813,6 @@ parse_only(const char *v) noexcept
   if ( str_eq(v, "batch") ) return G_BATCH;
   if ( str_eq(v, "queue") ) return G_QUEUE;
   if ( str_eq(v, "seq") ) return G_SEQ;
-  if ( str_eq(v, "fixed") ) return G_FIXED;
   return 0xffffffffu;
 }
 
@@ -1029,7 +841,7 @@ main(int argc, char **argv)
 
   mf::engine &eng = mf::default_engine();
   if ( !eng.live() || eng.level() < mf::tier::basic ) {
-    emit_str("io_flash_bench: SKIP (io_uring unavailable or tier < basic)\n");
+    emit_str("io_flash_bench: SKIP (AIO engine unavailable)\n");
     return 0;
   }
 
@@ -1049,7 +861,6 @@ main(int argc, char **argv)
     if ( g_only & G_BATCH ) bench_batch(fx, eng);
     if ( g_only & G_QUEUE ) bench_queue(fx, eng);
     if ( g_only & G_SEQ ) bench_seq(fx, eng);
-    if ( g_only & G_FIXED ) bench_fixed(fx, eng);
   } catch ( ... ) {
     emit_str("  (aborted: an io op threw)\n");
   }

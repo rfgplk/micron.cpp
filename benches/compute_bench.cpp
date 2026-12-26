@@ -5,10 +5,10 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 //
 // Build: duck build benches/compute_bench.cpp --perf --fp --no-ssp --no-lto -o bin/compute-bench -f
-// Run:   taskset -c <quiet-cpu> bin/compute-bench/compute_bench
+// Run:   cpuset -l <quiet-cpu> bin/compute-bench/compute_bench
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/math/compute.hpp"
 #include "../src/math/compute/thread_pool.hpp"
 

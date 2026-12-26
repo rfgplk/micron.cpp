@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 //
 // Single-binary, side-by-side pathway benchmark: micron's abcmalloc (TLSF +
-// buddy) vs glibc, mimalloc, and jemalloc.  One workload generator drives all
+// buddy) vs FreeBSD libc, mimalloc, and jemalloc.  One workload generator drives all
 // four allocators through five access patterns plus abc's launder() path:
 //
 //   [a] hot       — alloc/dealloc round-trip, one block live at a time
@@ -19,9 +19,9 @@
 // abc's tier thresholds: precise/small/medium = TLSF, large/huge = buddy).
 //
 // Each allocator is reached through its own symbol so all four coexist in one
-// TU with no interposition clash: abc::alloc, __libc_malloc (glibc), mi_malloc
+// TU with no interposition clash: abc::alloc, __libc_malloc (FreeBSD libc), mi_malloc
 // (mimalloc), mallocx (jemalloc).  ABCMALLOC_DISABLE keeps abc from interposing
-// the process malloc; glibc is taken via __libc_malloc so it stays a true
+// the process malloc; FreeBSD libc is taken via __libc_malloc so it stays a true
 // baseline even though linking jemalloc interposes ::malloc.  Every kernel is a
 // template on (AllocFn, FreeFn) lambdas so the *identical* loop body inlines.
 // Build: needs -ljemalloc -lmimalloc.  duck mis-parses -l flags, so link with
@@ -37,15 +37,15 @@
 // Throughput is a clean (untimed-instrumentation) pass; latency is a separate
 // rdtsc-instrumented pass so cyc/op stays uncontaminated by the timer.
 
-#define ABCMALLOC_DISABLE 1      // keep ::malloc / ::free on glibc
+#define ABCMALLOC_DISABLE 1      // keep ::malloc / ::free on FreeBSD libc
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/chrono.hpp"
 #include "_malloc_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/__asm/rdrand.hpp"
 #include "../src/math/rng.hpp"
 #include "../src/std.hpp"
@@ -912,7 +912,7 @@ run_launder()
       sink(static_cast<u64>(g_sizes[n - 1]));
     }
   }
-  section("[f] LAUNDER (temporal) -- abc::launder vs abc::alloc vs glibc/mi/je; /abc = vs abc::alloc");
+  section("[f] LAUNDER (temporal) -- abc::launder vs abc::alloc vs FreeBSD libc/mi/je; /abc = vs abc::alloc");
   micron::io::println("    (temporal overhead = abc-lnd /abc column; baseline row is abc-alc)");
   print_tput_table();
   print_lat_table();
@@ -961,13 +961,13 @@ main(void)
   gl.f2_at(ghz, 22);
   gl.s_lj_at(" GHz", 27);
 
-  micron::io::println("=== ", allocator_name, " vs glibc / mimalloc / jemalloc -- pathway suite (single-threaded) ===");
+  micron::io::println("=== ", allocator_name, " vs FreeBSD libc / mimalloc / jemalloc -- pathway suite (single-threaded) ===");
   micron::io::println("sizes prefilled via micron::math::rng::xoshiro256ss + dist::uniform_int (same seed for all allocators)");
   micron::io::println("categories tiny/small/sub-page/medium/large/huge, counts 1k/10k/100k/1M");
   micron::io::println("hold pathways capped at 512 MiB peak live; large/huge counts capped for runtime");
   micron::io::println(gl.str());
   micron::io::println("A /abc ratio below 1.0 means the peer is faster than ", allocator_name, ".");
-  micron::io::println("symbols: abc=abc::alloc  glibc=__libc_malloc  mi=mi_malloc  je=mallocx (each its own, no interpose clash)");
+  micron::io::println("symbols: abc=abc::alloc  FreeBSD libc=__libc_malloc  mi=mi_malloc  je=mallocx (each its own, no interpose clash)");
 
   run_hot();
   run_serial_bulk();

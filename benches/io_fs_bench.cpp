@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/std.hpp"
 
 #include "../src/io/filesystem.hpp"
@@ -20,7 +20,7 @@ namespace
 constexpr u32 K_MEASUREMENTS = 5;
 constexpr u64 WARMUP_REPS = 2;
 
-constexpr const char *DIR = "/dev/shm/mc_io_fs_bench";
+constexpr const char *DIR = "/tmp/mc_io_fs_bench";
 constexpr u32 NFILES = 64;
 constexpr usize HOT_BYTES = 4096;
 constexpr usize COPY_SMALL = 65536;
@@ -305,7 +305,7 @@ main(int argc, char **argv)
   }
 
   if ( !setup() ) {
-    micron::io::println("io_fs_bench: fixture setup failed (is /dev/shm writable?)");
+    micron::io::println("io_fs_bench: fixture setup failed (is /tmp writable?)");
     cleanup();
     return 1;
   }

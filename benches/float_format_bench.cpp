@@ -7,13 +7,13 @@
 // Żmij vs legacy Ryu floating-point formatting.
 //
 // build: duck build benches/float_format_bench.cpp --x86 --isa v3 --perf --fp --no-ssp --no-lto -o bin/float-format -f
-// run:   taskset -c 2 bin/float-format/float_format_bench
-// perf:  taskset -c 2 perf stat -r 7 -e cycles,instructions,branches,branch-misses
+// run:   cpuset -l 2 bin/float-format/float_format_bench
+// perf:  cpuset -l 2 pmcstat -r 7 -e cycles,instructions,branches,branch-misses
 //          bin/float-format/float_format_bench --case f64-shortest-hot --backend zmij --perf-loop
 // batch: bin/float-format/float_format_bench --case batch-f64-hot
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/string/conversions/chars.hpp"
 #include "../src/string/conversions/floating_point.hpp"
 

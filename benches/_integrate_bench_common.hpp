@@ -5,10 +5,10 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 
 namespace integrate_bench
 {

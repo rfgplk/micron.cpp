@@ -17,7 +17,7 @@
 //             share a translation unit).
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/std.hpp"
 
 #include "../src/stacks/constack.hpp"

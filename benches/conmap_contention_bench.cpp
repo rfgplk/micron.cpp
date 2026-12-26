@@ -6,12 +6,12 @@
 
 #define MICRON_ABC_MT 1
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include <micron/atomic/atomic.hpp>
 #include <micron/io/console.hpp>
 #include <micron/io/stdout.hpp>
-#include <micron/linux/sys/sched.hpp>
+#include <micron/bsd/sys/sched.hpp>
 #include <micron/maps/conmap.hpp>
 #include <micron/thread/thread.hpp>
 

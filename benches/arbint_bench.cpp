@@ -13,7 +13,7 @@
 //               the throughput ones.
 
 #if defined(ARBINT_BENCH_PERF)
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 #endif
 
 #include "../src/chrono.hpp"

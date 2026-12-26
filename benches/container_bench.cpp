@@ -17,13 +17,13 @@
 //   array<T,N> / iarray / farray (stack-allocated fixed):
 //     copy, move, iterate-sum, fill-by-functor, element write
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/array/array.hpp"
 #include "../src/array/farray.hpp"
 #include "../src/array/iarray.hpp"
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/std.hpp"
 #include "../src/vector/circle_vector.hpp"
 #include "../src/vector/convector.hpp"

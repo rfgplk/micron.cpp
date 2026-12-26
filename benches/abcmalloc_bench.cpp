@@ -28,12 +28,12 @@
 //   cells hold only one allocation at a time. Total RSS for the whole run
 //   stays well below the user-specified 4 GiB ceiling.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "_malloc_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/std.hpp"
 
 namespace

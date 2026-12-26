@@ -7,10 +7,10 @@
 // SO(3) / SE(3) and embedded-manifold throughput. L1-resident scalar, AoS,
 // and SoA sweeps expose algebraic kernels, fused actions, maps, and SPD work.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/linalg/ops.hpp"
 #include "../src/math/manifolds/embedded/spd.hpp"
 #include "../src/math/manifolds/embedded/sphere.hpp"

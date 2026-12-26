@@ -5,14 +5,14 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 //
 // duck build benches/simd_bench.cpp -k --start ./start -i . -i ./src --perf --fp --no-ssp --no-lto
-// Use MICRON_SIMD_BENCH_STAT for an outer perf stat run without nested counters.
+// Use MICRON_SIMD_BENCH_STAT for an outer pmcstat run without nested counters.
 // MICRON_SIMD_BENCH_CLOCK uses thread CPU time when counters are absent (e.g. QEMU).
 // MICRON_SIMD_BENCH_COMMON selects the same workload on the original headers.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/std.hpp"
 
 #if defined(MICRON_SIMD_BENCH_COMMON)

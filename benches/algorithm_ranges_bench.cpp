@@ -5,9 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 //
 // duck build benches/algorithm_ranges_bench.cpp -i . -i ./src --perf --fp --no-ssp --no-lto
-// taskset -c 5 bin/algorithm_ranges_bench
+// cpuset -l 5 bin/algorithm_ranges_bench
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 #include "../src/algorithm.hpp"
 #include "../src/io/console.hpp"
 
@@ -42,7 +42,7 @@ measure(const char *name, u64 expected, Fn fn)
   }
   u64 ns[samples];
   for ( int i = 0; i < samples; ++i ) {
-    auto result = bbench::benchmark_batch<bbench::time_resolution::ns, bbench::event_group<bbench::hardware_cycles>>(batch);
+    auto result = bbench::benchmark_batch(batch);
     if ( checksum != expected * repetitions || !(result.time > 0) ) return false;
     ns[i] = static_cast<u64>(result.time);
   }

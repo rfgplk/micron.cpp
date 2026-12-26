@@ -5,9 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 // Run all maps or pass one family name. Leave affinity and PMU counters to
-// taskset + perf stat / bbench. Timings use CPU time on the calling thread.
+// cpuset + pmcstat. Timings use CPU time on the calling thread.
 #include <micron/io/console.hpp>
-#include <micron/linux/sys/time.hpp>
+#include <micron/bsd/sys/time.hpp>
 #include <micron/maps.hpp>
 
 namespace

@@ -6,7 +6,7 @@
 #pragma once
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/math/reduce.hpp"
 
 namespace math_bench

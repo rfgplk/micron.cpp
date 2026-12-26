@@ -16,10 +16,10 @@
 //   kinematics:     derivative, integrate (full + small-angle + Pade),
 //                   angular_velocity (full + Pade)
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/quants/vecs.hpp"
 #include "../src/math/quaternions/quaternions.hpp"
 #include "../src/std.hpp"

@@ -6,21 +6,21 @@
 //
 // Detailed memset/memcpy/memmove benchmark: dense small sizes, pow2 span,
 // alignment matrix, ERMS window, NT crossover discovery, cold/streaming,
-// and memmove overlap — micron vs glibc (PLT) vs raw simd:: variants.
+// and memmove overlap — micron vs FreeBSD libc (PLT) vs raw simd:: variants.
 //
 // usage: memory_detail_bench [--csv] [--full] [--cpu N] [--hot-only] [--cold-only]
 //   (duck run does not forward args; build then run the binary directly)
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/sched.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/memory/memory.hpp"
 #include "../src/memory/mman.hpp"
 #include "../src/std.hpp"
 
 // IMPORTANT: at -Ofast, GCC's tree-loop-distribute-patterns optimization
 // rewrites micron's scalar byte loops into libc memcpy@plt/memset@plt calls,
-// which would silently benchmark glibc against itself. Disable for the TU.
+// which would silently benchmark FreeBSD libc against itself. Disable for the TU.
 #pragma GCC push_options
 #pragma GCC optimize("-fno-tree-loop-distribute-patterns")
 

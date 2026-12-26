@@ -14,10 +14,10 @@
 // reference targets (glm, measured out-of-tree during canvas triage, inst/op):
 //   normalize 10.4 · cross 10.5 · inverse4 71 · look_at 33
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/geometry/projection.hpp"
 #include "../src/math/linalg.hpp"
 #include "../src/math/quants/vecs.hpp"

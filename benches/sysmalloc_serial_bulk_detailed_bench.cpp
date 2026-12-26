@@ -4,7 +4,7 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 //
-// System (glibc) malloc counterpart to
+// System (FreeBSD libc) malloc counterpart to
 // abcmalloc_serial_bulk_detailed_bench.
 //
 // Identical workload + identical output schema, so the rows can be
@@ -17,16 +17,16 @@
 //
 // Linkage: ABCMALLOC_DISABLE before any abcmalloc include keeps the
 // extern "C" interposition wrappers out of the link, so ::malloc /
-// ::free here resolve to glibc.
+// ::free here resolve to FreeBSD libc.
 
 #define ABCMALLOC_DISABLE 1
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/cmalloc.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/__asm/rdrand.hpp"      // rdtsc64
 #include "../src/math/rng.hpp"
 #include "../src/std.hpp"
@@ -457,7 +457,7 @@ main(void)
   }
 
   micron::io::println("=== sysmalloc serial-bulk-detailed benchmark ===");
-  micron::io::println("allocator: glibc ::malloc / ::free (abcmalloc interposition disabled via ABCMALLOC_DISABLE)");
+  micron::io::println("allocator: FreeBSD libc ::malloc / ::free (abcmalloc interposition disabled via ABCMALLOC_DISABLE)");
   micron::io::println("per-op latency = rdtsc cycles for one alloc (or one dealloc) — phases timed separately");
   micron::io::println("size range: 1..6 KiB uniform; counts: 1k, 10k, 100k");
   micron::io::println("workload: alloc N pointers in a row (no frees) then dealloc all at the end (bulk free)");

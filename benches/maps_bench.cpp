@@ -50,11 +50,11 @@
 //   produce well-distributed, deterministic keys without aliasing the hash
 //   used internally by each map.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/maps/b_map.hpp"
 #include "../src/maps/conmap.hpp"
 #include "../src/maps/heap_swiss.hpp"

@@ -33,12 +33,12 @@
 //     clear          drain to empty
 
 #if !defined(QUEUE_BENCH_EXTERNAL_PERF)
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 #endif
 
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/queue/conqueue.hpp"
 #include "../src/queue/crossbeam.hpp"
 #include "../src/queue/disruptor.hpp"

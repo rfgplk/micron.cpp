@@ -7,12 +7,12 @@
 // Spline construction and evaluation census.  Build with:
 //   duck build benches/splines_bench.cpp -i . --perf --fp --no-ssp --no-lto -o bin/splines-bench
 // Run pinned:
-//   taskset -c 2 bin/splines-bench/splines_bench
+//   cpuset -l 2 bin/splines-bench/splines_bench
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/splines.hpp"
 #include "../src/std.hpp"
 

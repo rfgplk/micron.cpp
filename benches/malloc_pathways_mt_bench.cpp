@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 //
 // Multi-threaded companion to malloc_pathways_bench.cpp: how do abcmalloc's
-// per-thread arenas scale against glibc, mimalloc, and jemalloc under concurrent
+// per-thread arenas scale against FreeBSD libc, mimalloc, and jemalloc under concurrent
 // load?  Each of T worker threads hammers an allocator with the same pathway;
 // the headline metric is aggregate throughput (Mops/s) and its scaling vs T=1.
 //
@@ -26,7 +26,7 @@
 
 #define ABCMALLOC_DISABLE 1
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/atomic/atomic.hpp"
 #include "../src/bits/__pause.hpp"
@@ -878,7 +878,7 @@ main(void)
   gl.f2_at(ghz, 22);
   gl.s_lj_at(" GHz", 27);
 
-  micron::io::println("=== ", allocator_name, " vs glibc / mimalloc / jemalloc -- pathway suite (multi-threaded) ===");
+  micron::io::println("=== ", allocator_name, " vs FreeBSD libc / mimalloc / jemalloc -- pathway suite (multi-threaded) ===");
   micron::io::println("each worker drives the pathway concurrently; aggregate throughput + scaling vs 1 thread");
   micron::io::print("online cpus: ");
   micron::io::print(ncpu);
@@ -889,7 +889,7 @@ main(void)
   micron::io::print("per-worker ops: ");
   micron::io::println(static_cast<u64>(MT_OPS), " (serial/interleaved capped by 512 MiB live budget)");
   micron::io::println("A /abc ratio below 1.0 means the peer is faster than ", allocator_name, ".");
-  micron::io::println("symbols: abc=abc::alloc  glibc=__libc_malloc  mi=mi_malloc  je=mallocx (each its own, no interpose clash)");
+  micron::io::println("symbols: abc=abc::alloc  FreeBSD libc=__libc_malloc  mi=mi_malloc  je=mallocx (each its own, no interpose clash)");
 
   run_hot_mt();
   run_interleaved_mt();

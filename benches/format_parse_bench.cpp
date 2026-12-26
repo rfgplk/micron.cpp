@@ -8,8 +8,8 @@
 // the mirror of io_echo_fmt_bench, which only measures the write direction.
 //
 // build:  duck build benches/format_parse_bench.cpp --perf --fp --no-ssp --no-lto -o bin/b -f
-// run  :  taskset -c 2 ./bin/b/format_parse_bench
-// csv  :  taskset -c 2 ./bin/b/format_parse_bench --csv > benches/results/format_parse.csv
+// run  :  cpuset -l 2 ./bin/b/format_parse_bench
+// csv  :  cpuset -l 2 ./bin/b/format_parse_bench --csv > benches/results/format_parse.csv
 //
 // --fp matters more here than in most benches: -Ofast's -ffinite-math-only would let gcc fold the
 // inf/nan lanes out of the measured loop, and -fno-signed-zeros would merge the +-0 inputs.
@@ -17,7 +17,7 @@
 // not cancel out of a ratio.
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/std.hpp"
 
 #include "../src/string/conversions/floating_point.hpp"

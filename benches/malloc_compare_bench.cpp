@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 //
 // Side-by-side hot-allocation benchmark: micron's abcmalloc vs the system
-// (glibc) malloc, exercised by the same prefilled random-size workload as
+// (FreeBSD libc) malloc, exercised by the same prefilled random-size workload as
 // abcmalloc_hot_bench.cpp so the numbers are directly comparable.
 //
 // Linkage trick (the part the user warned about):
@@ -13,7 +13,7 @@
 //   ::aligned_alloc via the extern "C" wrappers in malloc-c.hpp. With those
 //   wrappers in place, a plain ::malloc(n) call in this TU would resolve to
 //   abc::alloc — making any "system malloc" comparison meaningless. To get
-//   the real glibc symbol we define ABCMALLOC_DISABLE *before* including
+//   the real FreeBSD libc symbol we define ABCMALLOC_DISABLE *before* including
 //   any abcmalloc header — the wrappers in malloc-c.hpp guard themselves
 //   with #ifndef ABCMALLOC_DISABLE, and malloc_forward.hpp emits the
 //   matching `extern "C"` declarations so we can call ::malloc / ::free
@@ -28,12 +28,12 @@
 
 #define ABCMALLOC_DISABLE 1
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "_malloc_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/rng.hpp"
 #include "../src/std.hpp"
 
@@ -318,7 +318,7 @@ void
 sweep_compare()
 {
   micron::io::println("");
-  micron::io::println("[compare] alloc(g_sizes[i]) + free(p) per element — ", allocator_name, " vs glibc malloc, identical prefill");
+  micron::io::println("[compare] alloc(g_sizes[i]) + free(p) per element — ", allocator_name, " vs FreeBSD libc malloc, identical prefill");
   print_header();
 
   for ( const bracket &b : BRACKETS ) {
@@ -348,14 +348,14 @@ main(void)
     ::free(warm_sys);
   }
 
-  micron::io::println("=== ", allocator_name, " vs glibc malloc — hot-alloc comparison ===");
+  micron::io::println("=== ", allocator_name, " vs FreeBSD libc malloc — hot-alloc comparison ===");
   micron::io::println("sizes prefilled into static array via micron::math::rng::xoshiro256ss + dist::uniform_int");
   micron::io::println("brackets: 1-8 / 8-32 / 32-128 / 128-512 / 1-512 (full mix)");
   micron::io::println("counts: 5k, 10k, 100k, 1M alloc/free pairs per pass");
   micron::io::println("warmup: ", WARMUP_PASSES, " untimed pass; ", K_MEASUREMENTS, " measured passes per cell (median reported)");
   micron::io::println("perf events: cycles + instructions + branches + branch-misses (bbench 4-event group)");
-  micron::io::println("An abc/sys ratio below 1.0 means ", allocator_name, " is faster than glibc.");
-  micron::io::println("ABCMALLOC_DISABLE keeps the C allocation functions with glibc.");
+  micron::io::println("An abc/sys ratio below 1.0 means ", allocator_name, " is faster than FreeBSD libc.");
+  micron::io::println("ABCMALLOC_DISABLE keeps the C allocation functions with FreeBSD libc.");
   micron::io::println("abc::alloc uses ", allocator_name, ".");
 
   sweep_compare();

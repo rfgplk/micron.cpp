@@ -32,12 +32,12 @@
 // Memory: round-trip pattern, one pointer live at a time. Peak working
 // set per cell <= 16 KiB regardless of count.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "_malloc_bench.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/rng.hpp"
 #include "../src/std.hpp"
 

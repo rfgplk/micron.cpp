@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026- David Lucius Severus
 # Distributed under the Boost Software License, Version 1.0.
-"""Pin and measure only the warmed loop with perf stat's acknowledged controls."""
+"""Pin and measure only the warmed loop with FreeBSD hwpmc."""
 import argparse
 import hashlib
 import json
-import os
 import pathlib
 import platform
 import statistics
@@ -15,7 +14,7 @@ CASES = [f"{op}_{span}" for span in ("common", "wide")
          for op in ("decimal_exact", "decimal_17", "parse_17", "parse_exact")]
 CASES += [f"{op}_{size}" for size in (64, 4096, 65536) for op in ("frame", "view")]
 CASES += ["scalar_write", "scalar_read", "vector_frame", "vector_unframe", "string_unframe", "nested_unframe", "symbolic_write", "symbolic_write_scratch"]
-EVENTS = ["cycles:u", "instructions:u", "branches:u", "branch-misses:u", "cache-misses:u"]
+EVENTS = ["cycles:u", "instructions:u", "branches:u", "branch-misses:u"]
 
 
 def row(output, case):
@@ -30,33 +29,17 @@ def row(output, case):
 
 
 def run(binary, case, repeats, cpu, perf=False):
-    command = ["taskset", "-c", str(cpu), binary, case, str(repeats)]
-    descriptors = []
-    try:
-        if perf:
-            control_read, control_write = os.pipe()
-            ack_read, ack_write = os.pipe()
-            descriptors = [control_read, control_write, ack_read, ack_write]
-            command += [str(control_write), str(ack_read)]
-            command = ["perf", "stat", "--no-big-num", "-x", ";", "-D", "-1", "--control",
-                       f"fd:{control_read},{ack_write}", "-e", ",".join(EVENTS), "--"] + command
-        process = subprocess.run(command, text=True, capture_output=True, pass_fds=descriptors, timeout=120)
-        if process.returncode != 1:
-            raise RuntimeError(f"exit={process.returncode}: {command}\n{process.stdout}\n{process.stderr}")
-        sample = row(process.stdout, case)
-        if perf:
-            counters = {}
-            for line in process.stderr.splitlines():
-                fields = line.split(";")
-                if len(fields) >= 3 and fields[2] in EVENTS:
-                    counters[fields[2]] = dict(value=float(fields[0]), unit=fields[1], raw=line)
-            if set(counters) != set(EVENTS):
-                raise RuntimeError(f"missing counters: {process.stderr}")
-            sample["perf"] = counters
-        return sample
-    finally:
-        for fd in descriptors:
-            os.close(fd)
+    command = ["cpuset", "-l", str(cpu), binary, case, str(repeats)]
+    if perf:
+        command.append("--pmc")
+    process = subprocess.run(command, text=True, capture_output=True, timeout=120)
+    if process.returncode != 1:
+        raise RuntimeError(f"exit={process.returncode}: {command}\n{process.stdout}\n{process.stderr}")
+    sample = row(process.stdout, case)
+    if perf:
+        values = next(s for s in process.stdout.splitlines() if s.startswith("pmc,")).split(",")[1:]
+        sample["perf"] = {key: {"value": int(v)} for key, v in zip(EVENTS, values, strict=True)}
+    return sample
 
 
 def main():
@@ -65,13 +48,13 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--milliseconds", type=int, default=150)
-    parser.add_argument("--cpu", type=int, default=min(os.sched_getaffinity(0)))
+    parser.add_argument("--cpu", type=int, default=0)
     parser.add_argument("--cases", nargs="+", default=CASES)
     parser.add_argument("--allocation-scope", default="tracking_allocator<190> container calls; other allocations are not intercepted")
     args = parser.parse_args()
     report = dict(platform=platform.platform(), cpu=platform.processor(), pin=args.cpu,
                   samples=args.samples, target_ms=args.milliseconds, events=EVENTS,
-                  pmu_scope="acknowledged enable/disable around warmed timed loop; setup and output excluded",
+                  pmu_scope="FreeBSD hwpmc deltas around the warmed loop",
                   allocation_scope=args.allocation_scope,
                   profiles=[], results=[])
     for spec in args.binary:

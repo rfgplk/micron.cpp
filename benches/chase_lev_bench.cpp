@@ -8,14 +8,14 @@
 
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/sched.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/queue/chase_lev.hpp"
 #include "../src/std.hpp"
 #include "../src/thread/thread.hpp"
 
 #if defined(CHASE_LEV_BENCH_PMU)
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 #endif
 
 namespace

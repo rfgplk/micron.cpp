@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/std.hpp"
 
 #include "../src/io/cached_file.hpp"
@@ -24,13 +24,13 @@ namespace
 constexpr u32 K_MEASUREMENTS = 5;
 constexpr u64 WARMUP_REPS = 2;
 
-constexpr const char *DIR = "/dev/shm/mc_io_file_bench";
-constexpr const char *P_EXIST = "/dev/shm/mc_io_file_bench/existing.bin";
-constexpr const char *P_CREATE = "/dev/shm/mc_io_file_bench/create.bin";
-constexpr const char *P_WRITE = "/dev/shm/mc_io_file_bench/write.bin";
-constexpr const char *P_READ = "/dev/shm/mc_io_file_bench/read.bin";
-constexpr const char *P_CACHE = "/dev/shm/mc_io_file_bench/cache.bin";
-constexpr const char *P_ATOMIC = "/dev/shm/mc_io_file_bench/atomic.bin";
+constexpr const char *DIR = "/tmp/mc_io_file_bench";
+constexpr const char *P_EXIST = "/tmp/mc_io_file_bench/existing.bin";
+constexpr const char *P_CREATE = "/tmp/mc_io_file_bench/create.bin";
+constexpr const char *P_WRITE = "/tmp/mc_io_file_bench/write.bin";
+constexpr const char *P_READ = "/tmp/mc_io_file_bench/read.bin";
+constexpr const char *P_CACHE = "/tmp/mc_io_file_bench/cache.bin";
+constexpr const char *P_ATOMIC = "/tmp/mc_io_file_bench/atomic.bin";
 
 bool g_csv = false;
 volatile u64 g_sink = 0;

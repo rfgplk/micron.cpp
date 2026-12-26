@@ -9,7 +9,7 @@
 #if defined(__micron_arch_wasm_any)
 #include "../src/bits/wasm/time.hpp"
 #else
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #endif
 #include "../src/math/decimal.hpp"
 #if !defined(__micron_arch_wasm_any)
@@ -18,6 +18,10 @@
 #include "../src/string/conversions/parse_float.hpp"
 #include "../src/vector/vector.hpp"
 #include "../tests/support/mock_allocators.hpp"
+
+#if !defined(__micron_arch_wasm_any)
+#include "_bsd_bench.hpp"
+#endif
 
 namespace
 {
@@ -29,7 +33,7 @@ usize lengths[count];
 alignas(64) byte payload[65536], frame[65552];
 char decimal_output[800];
 volatile u64 checksum = 0;
-int control_fd = -1, acknowledge_fd = -1;
+bool use_pmc = false;
 using alloc = mtest::tracking_allocator<190>;
 using sequence = micron::vector<u64, alloc>;
 
@@ -73,25 +77,6 @@ allocation_count()
 #endif
 }
 
-void
-counters(bool enabled)
-{
-#if !defined(__micron_arch_wasm_any)
-  if ( control_fd < 0 ) return;
-  const char *command = enabled ? "enable\n" : "disable\n";
-  micron::posix::write(control_fd, command, enabled ? 7 : 8);
-  char acknowledgement[4];
-  usize received = 0;
-  while ( received < sizeof(acknowledgement) ) {
-    const auto n = micron::posix::read(acknowledge_fd, acknowledgement + received, sizeof(acknowledgement) - received);
-    if ( n <= 0 ) micron::abort();
-    received += static_cast<usize>(n);
-  }
-#else
-  (void)enabled;
-#endif
-}
-
 template<typename Fn>
 void
 measure(const char *name, usize repeats, usize bytes, Fn fn)
@@ -99,7 +84,13 @@ measure(const char *name, usize repeats, usize bytes, Fn fn)
   for ( usize i = 0; i < count; ++i ) checksum = checksum ^ fn(i);
   const usize allocations = allocation_count();
   u64 sum = 0;
-  counters(true);
+#if !defined(__micron_arch_wasm_any)
+  bbench::event_group<bbench::hardware_cycles, bbench::hardware_instructions, bbench::branches, bbench::branch_misses> counters{ bbench::quiet{} };
+  if ( use_pmc ) {
+    counters.open();
+    counters.begin();
+  }
+#endif
   const u64 start = now();
   const u64 cpu_start = cpu_now();
   for ( usize r = 0; r < repeats; ++r )
@@ -110,7 +101,14 @@ measure(const char *name, usize repeats, usize bytes, Fn fn)
     }
   const u64 cpu_elapsed = cpu_now() - cpu_start;
   const u64 elapsed = now() - start;
-  counters(false);
+#if !defined(__micron_arch_wasm_any)
+  if ( use_pmc ) {
+    counters.end();
+    micron::io::println("pmc,", counters.get<bbench::hardware_cycles>().retrieve(), ",",
+                        counters.get<bbench::hardware_instructions>().retrieve(), ",", counters.get<bbench::branches>().retrieve(), ",",
+                        counters.get<bbench::branch_misses>().retrieve());
+  }
+#endif
   checksum = sum;
   micron::io::println(name, ",", repeats * count, ",", repeats * bytes, ",", elapsed, ",", allocation_count() - allocations, ",", sum, ",",
                       cpu_elapsed);
@@ -151,11 +149,7 @@ main(int argc, char **argv)
     for ( const char *p = argv[2]; *p >= '0' && *p <= '9'; ++p ) repeats = repeats * 10 + (*p - '0');
     if ( !repeats || repeats > 1000000 ) return 2;
   }
-  if ( argc > 4 ) {
-    control_fd = acknowledge_fd = 0;
-    for ( const char *p = argv[3]; *p >= '0' && *p <= '9'; ++p ) control_fd = control_fd * 10 + (*p - '0');
-    for ( const char *p = argv[4]; *p >= '0' && *p <= '9'; ++p ) acknowledge_fd = acknowledge_fd * 10 + (*p - '0');
-  }
+  use_pmc = argc > 3 && equal(argv[3], "--pmc");
   const auto selected_case = [&](const char *name) { return equal(selected, "all") || equal(selected, name); };
   for ( bool wide : { false, true } ) {
     initialize(wide);

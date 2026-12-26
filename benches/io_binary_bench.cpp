@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/std.hpp"
 
 #include "../src/io/bin.hpp"
@@ -24,7 +24,7 @@ constexpr u64 WARMUP_REPS = 2;
 constexpr usize FILE_SZ = 16u * 1024u * 1024u;
 constexpr usize WINDOW_SZ = 64u * 1024u;
 constexpr usize MiB = 1024u * 1024u;
-const char *const PATH = "/dev/shm/mc_io_binary_bench.bin";
+const char *const PATH = "/tmp/mc_io_binary_bench.bin";
 
 constexpr u64 SEARCH_ITERS = 200;
 constexpr u64 FIND_ALL_ITERS = 6;
@@ -390,7 +390,7 @@ main(int argc, char **argv)
     mio::println("type,op,elems,bytes,ns_per_op,gib_s,x_base");
   } else {
     mio::println("=== MICRON io_v3 BINARY analysis (median-of-5) ===");
-    mio::println("file=16MiB  window=64KiB  (/dev/shm)");
+    mio::println("file=16MiB  window=64KiB  (/tmp)");
     mio::println("type                  op            elems       bytes   ns/op   GiB/s   x-bs");
     mio::println("--------------------------------------------------------------------------------");
   }

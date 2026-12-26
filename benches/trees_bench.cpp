@@ -34,21 +34,22 @@
 //
 // Build and run EXACTLY:
 //   duck build benches/trees_bench.cpp --perf --fp --no-ssp --no-lto -i . -o bin/bench -f
-//   taskset -c 0 ./bin/bench/trees_bench
+//   cpuset -l 0 ./bin/bench/trees_bench
 // All four flags matter -- duck defaults to -fstack-protector-all, and a canary on every function
 // does not cancel out of a ratio. `-i .` is REQUIRED, not tidiness: external/bbench includes
 // <micron/...>, which without it resolves to the stale installed snapshot at /usr/include/micron
-// and collides with the working tree. bbench needs kernel.perf_event_paranoid <= 2.
+// and collides with the working tree. Process counters require hwpmc.
 //
 // DISCARD THE FIRST RUN. Same-binary spread is ~3%, and 10%+ at N <= 1024.
 
-#include "../external/bbench/bench.hpp"
+#include <micron/bsd/process/resource.hpp>
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/io/sys.hpp"
-#include "../src/linux/sys/fcntl.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/io/sys.hpp"
+#include "../src/bsd/sys/fcntl.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/maps/b_map.hpp"
 #include "../src/maps/rb_map.hpp"
 #include "../src/std.hpp"
@@ -143,20 +144,7 @@ build_key_tables()
 u64
 rss_kib() noexcept
 {
-  const i32 fd = micron::posix::open("/proc/self/statm", micron::posix::o_rdonly);
-  if ( fd < 0 ) return 0;
-  char b[128];
-  const max_t n = micron::posix::read(fd, b, sizeof(b) - 1);
-  micron::posix::close(fd);
-  if ( n <= 0 ) return 0;
-  b[n] = '\0';
-  // "size resident shared text lib data dt" -- field 2, in pages
-  u32 i = 0;
-  while ( b[i] && b[i] != ' ' ) ++i;
-  while ( b[i] == ' ' ) ++i;
-  u64 v = 0;
-  while ( b[i] >= '0' && b[i] <= '9' ) v = v * 10 + static_cast<u64>(b[i++] - '0');
-  return v * (micron::page_size / 1024);
+  return micron::read_proc_status().vm_rss;
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

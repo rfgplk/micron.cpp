@@ -11,11 +11,11 @@
 //   simd::memcmp{128,256,512}, amemcmp*
 //   simd::memmove{128,256,512}, amemmove*
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/memory/memory.hpp"
 #include "../src/std.hpp"
 

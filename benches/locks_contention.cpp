@@ -17,10 +17,10 @@
 //
 //   deliberately NOT bbench: this measures wall-clock throughput under contention, where the
 //   interesting quantity is ops/sec and per-thread distribution rather than IPC, and it should run
-//   without kernel.perf_event_paranoid <= 2.
+//   without access to hardware counters.
 //
 //   build:  duck run benches/locks_contention.cpp --perf --fp --no-ssp --no-lto -o bin/bench
-//   pin:    taskset -c 0-7 bin/bench/locks_contention
+//   pin:    cpuset -l 0-7 bin/bench/locks_contention
 //
 //   duck defaults to -fstack-protector-all -- a canary on every function, which does not cancel
 //   out of a ratio between two locks. --no-ssp matters here.

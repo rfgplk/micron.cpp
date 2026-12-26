@@ -4,7 +4,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 // duck build benches/arbint_fft_bench.cpp --perf --fp --no-ssp --no-lto -i . -o bin/arbint/fft-bench
-// taskset -c 2 bin/arbint/fft-bench/arbint_fft_bench
+// cpuset -l 2 bin/arbint/fft-bench/arbint_fft_bench
 
 #include "../src/io/console.hpp"
 #include "../src/math/__asm/rdrand.hpp"

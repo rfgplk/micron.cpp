@@ -6,13 +6,12 @@
 
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
-#define MICRON_CORO_URING
 
 #include "../src/io/coroutine/coro_io.hpp"
 
 #include "../src/io/console.hpp"
 #include "../src/io/fsys.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 
 namespace coro = micron::coro;
 namespace cio = micron::io::coro;
@@ -287,13 +286,6 @@ main(int argc, char **argv)
     if ( eq("--only=pipe") ) g_only = G_PIPE;
   }
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      emit_str("io_uring unavailable; bench aborted\n");
-      return 0;
-    }
-  }
   (void)micron::posix::mkdir(DIR, 0755);
 
   emit_str("== coro_file_bench (io::coro porcelain) ==\n");

@@ -19,8 +19,8 @@
 //   sort::__bitonic is the scalar network); (3) integer-specialised counting/radix.
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/sched.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/sched.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/std.hpp"
 
 #include "../src/sort/sorts.hpp"

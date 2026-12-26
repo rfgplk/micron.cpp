@@ -41,7 +41,7 @@ def main():
             if args.eigen and mode == "c2c":
                 order.append("eigen")
             for variant in order:
-                command = ["taskset", "-c", str(args.cpu), str(binaries[variant])]
+                command = ["cpuset", "-l", str(args.cpu), str(binaries[variant])]
                 command += [precision, str(n)] if variant == "eigen" else [mode, precision, str(n), "0", "7", "0", "1"]
                 result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
                 commands.append({"argv": command, "returncode": result.returncode})

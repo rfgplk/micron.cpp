@@ -18,20 +18,20 @@ def command(args):
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
 
 binary=ROOT/'bin/scan_workspace/bench/scan_workspace'
-output=ROOT/'benches/results/scan_workspace.json'
+output=ROOT/'benches/results/scan_workspace_freebsd.json'
 if output.exists():
     raise RuntimeError('retain earlier results; choose a fresh output')
 paths=sorted((ROOT/'src').rglob('*.hpp'))+[ROOT/'benches/scan_workspace.cpp',Path(__file__)]
 hashes={str(p.relative_to(ROOT)):digest(p) for p in paths}
 record={'commit':command(['git','rev-parse','HEAD']),'status':command(['git','status','--porcelain']),
-        'compiler':command(['g++','--version']),'cpu':command(['lscpu']),
+        'compiler':command(['clang++','--version']),'cpu':command(['sysctl','hw.model','hw.ncpu']),
         'binary_sha256':digest(binary),'source_sha256':hashes,'samples':[],
         'correctness':json.loads((ROOT/'bin/scan_workspace/verified/results.json').read_text()),
-        'scope':'serial executor, native core 0, 100 ms whole calls; ARM/i386 QEMU correctness only'}
+        'scope':'serial executor, native core 0, 100 ms whole calls'}
 for n in (32,256,4096,16384):
     for blocks in (1,4):
         for repeat in range(5):
-            args=['taskset','-c','0',str(binary),str(n),str(blocks)]
+            args=['cpuset','-l','0',str(binary),str(n),str(blocks)]
             run=subprocess.run(args,cwd=ROOT,capture_output=True,text=True)
             clean=re.sub(r'\x1b\[[0-9;]*[A-Za-z]','',run.stdout)
             metrics=dict(re.findall(r'([a-zA-Z_/]+)=([^\s]+)',clean))

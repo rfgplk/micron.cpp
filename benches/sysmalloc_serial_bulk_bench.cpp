@@ -4,7 +4,7 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 //
-// System (glibc) malloc counterpart to abcmalloc_serial_bulk_bench.
+// System (FreeBSD libc) malloc counterpart to abcmalloc_serial_bulk_bench.
 //
 // Identical workload — per cell, allocate N pointers in a row holding
 // every one of them live (no frees mixed in), then walk the pointer
@@ -15,20 +15,20 @@
 // interposes ::malloc / ::free via extern "C" wrappers in malloc-c.hpp,
 // guarded with #ifndef ABCMALLOC_DISABLE.  Defining ABCMALLOC_DISABLE
 // before including any abcmalloc header keeps the symbols pointing at
-// glibc so ::malloc(n) here is the real system allocator.
+// FreeBSD libc so ::malloc(n) here is the real system allocator.
 
 #define ABCMALLOC_DISABLE 1
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/cmalloc.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/math/rng.hpp"
 #include "../src/std.hpp"
 
-// Forward-declare the glibc-resolved symbols with C linkage so the call
+// Forward-declare the FreeBSD libc-resolved symbols with C linkage so the call
 // site reads cleanly without grepping malloc_forward.hpp.
 extern "C" __attribute__((malloc, alloc_size(1))) void *malloc(usize size);
 extern "C" void free(void *ptr);
@@ -353,7 +353,7 @@ main(void)
   }
 
   micron::io::println("=== sysmalloc serial-bulk benchmark ===");
-  micron::io::println("allocator: glibc ::malloc / ::free (abcmalloc interposition disabled via ABCMALLOC_DISABLE)");
+  micron::io::println("allocator: FreeBSD libc ::malloc / ::free (abcmalloc interposition disabled via ABCMALLOC_DISABLE)");
   micron::io::println("sizes prefilled into static array via micron::math::rng::xoshiro256ss + dist::uniform_int");
   micron::io::println("size range: 1..6 KiB uniform");
   micron::io::println("workload: alloc N pointers in a row (no frees) then dealloc all at the end (bulk free)");

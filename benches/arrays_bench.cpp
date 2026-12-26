@@ -46,7 +46,7 @@
 //   sizes: 64 elements (L1), 1024 elements (L1+), 4096 elements (L1 ↔ L2 split)
 //   element types: i32, f64; plus point3 (24 B struct) for non-fundamental impls.
 
-#include "../external/bbench/bench.hpp"
+#include "_bsd_bench.hpp"
 
 #include "../src/array/array.hpp"
 #include "../src/array/bisect_array.hpp"
@@ -60,7 +60,7 @@
 #include "../src/array/soa.hpp"
 #include "../src/io/console.hpp"
 #include "../src/io/stdout.hpp"
-#include "../src/linux/sys/sched.hpp"
+#include "../src/bsd/sys/sched.hpp"
 #include "../src/std.hpp"
 
 namespace

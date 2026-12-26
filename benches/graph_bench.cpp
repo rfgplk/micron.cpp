@@ -5,10 +5,10 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 //
 // Build: duck build benches/graph_bench.cpp --perf --fp --no-ssp --no-lto -o bin/graph-bench -f
-// Run:   taskset -c <quiet-cpu> bin/graph-bench/graph_bench
+// Run:   cpuset -l <quiet-cpu> bin/graph-bench/graph_bench
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 #include "../src/math/graph.hpp"
 
 namespace mm = micron::math;

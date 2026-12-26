@@ -23,13 +23,13 @@
 // micron::function BY VALUE, so a copy sits on every one of those call paths.
 //
 // Build with:  duck build benches/function_bench.cpp --perf --fp --no-ssp --no-lto -o bin/b -f
-// and pin it:  taskset -c 2 bin/b/function_bench
+// and pin it:  cpuset -l 2 bin/b/function_bench
 //
 // -f ON EVERY BUILD. duck's cache keys off the .cpp mtime and this measures a HEADER, so an A/B
 // without -f silently re-runs the previous arm's binary.
 
 #include "../src/io/console.hpp"
-#include "../src/linux/sys/time.hpp"
+#include "../src/bsd/sys/time.hpp"
 
 #include "../src/function.hpp"
 
