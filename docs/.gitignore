@@ -1,7 +1,7 @@
-# Keep the offline reference and Linux guides under version control.
+# Keep the offline reference and FreeBSD guides under version control.
 *
 !/.gitignore
 !/DYNAMIC_HOST.md
-!/LINUX_API_GAPS.md
+!/FREEBSD.md
 !/reference/
 !/reference/**

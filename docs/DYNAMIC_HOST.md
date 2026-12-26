@@ -41,12 +41,11 @@ Normal worker return uses the native pthread teardown sequence. The configured
 `MICRON_ATEXIT_CAP` and `MICRON_TDTOR_CAP` limits remain; process exit does not join
 the global threadpool's workers.
 
-Run `duck tests/rigor/exit_tls.duck` from the repository root for the exit and TLS
-lifecycle regressions across GCC/Clang, hosted/freestanding builds, and all four
-Linux targets. The pthread key exhaustion case runs on the native hosted backend.
-The i386 cases cover both `clone3` and forced legacy `clone`: child TLS replaces
-the inherited `%gs` descriptor, and pointers in `clone_args` are zero-extended from
-the target pointer width.
+Use `bin/duck batch duckfiles/exit_tls.duck` from the repository root for the exit and TLS
+lifecycle regressions. Hosted workers use libthr. Freestanding workers receive a native
+TLS pointer through `thr_new`. The host module resolver reads the process VM map with
+`sysctl`, accounts for anonymous tail pages inside load segments, and follows FreeBSD
+auxiliary symbol filters such as libc's dependency on libsys.
 
 Freestanding exceptions now keep their bookkeeping in TLS by default. Targets
 without TLS retain the explicit `__micron_eh_single_threaded` fallback. Emergency

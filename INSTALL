@@ -1,33 +1,45 @@
-Micron for Linux
-================
+Micron for FreeBSD 15.2
+=======================
 
-Use a full Git checkout, Python 3.10 or later and a recent GCC or Clang
-with C++23 support. Run all commands from the repository root.
+Use a full Git checkout on amd64 or AArch64. Install Git and Python 3.10
+or newer. The native build uses the base Clang toolchain and LLD. Run
+from the repository root.
 
     python3 scripts/provision_externals.py
     sh scripts/bootstap_duck.sh
     bin/duck batch duckfiles/build.duck
     bin/duck batch duckfiles/test.duck
+    bin/duck batch duckfiles/bsd.duck
 
-The provisioning step copies pinned nanoflags and bbench headers, the
-bbench executable and the Vulkan registry from Git history. It preserves
-your existing files. Shallow checkouts may need the git fetch command
-printed by the script. The bootstrap script also runs provisioning when
-the header trees are missing. Use CXX=clang++ for a Clang bootstrap.
+Provisioning reads pinned headers and tools from Git history. Shallow
+clones may need the fetch command printed by the script. Existing files
+are preserved. Use a separate checkout for this branch so the external
+headers, Duck executable and CRT match the operating system.
 
-For a source-tree build add the repository root to the include path and
-use #include <micron/...>. The micron symlink resolves to src. Keep
-external/ alongside src/. Duck creates build products in bin/.
+Include <micron/...> with the repository root on the include path. Keep
+the micron symlink and external/ alongside src/. Duck puts its output in
+bin/. Use the local CRT for a freestanding static build.
 
-    bin/duck test tests/rigor/vector.cpp -i . -i src -i tests --timeout 120
-    bin/duck build examples/array.cpp -k --start ./start -i . -i src
+    bin/duck build examples/array.cpp --std c++23 -k -s --start ./start -i . -i src
 
-For freestanding Linux use -k, or -ke for the exception runtime. Pass
---start ./start and -i . together to use this checkout's CRT and headers.
-For system installs see scripts/install_local.py and scripts/install_start.py.
-Their default destinations require root.
+Use -ke to include micron's exception runtime. Hosted builds omit -k and
+-ke and use the system runtime. Programs using hosted threads need libthr
+(-lpthread). Duck adds it for hosted builds.
 
-The cross builds use the ARMv7-A and AArch64 GNU toolchains under
-/usr/gcc-linaro and /usr/gcc-linaro-aarch64. Cross execution uses QEMU
-user-mode emulation. Hosted i386 needs multilib. WebAssembly tests use
-Clang, LLD and Node.js. See tests/README.md for the Duck suite index.
+Optional system installation uses scripts/install_local.py for headers
+under /usr/local/include and scripts/install_start.py for the CRT under
+/usr/local/libexec/micron. The installers require root. Duck honors
+--start first, then MICRON_START, then the installed location.
+
+Cross builds
+------------
+
+On a build host with Clang and LLD, provision the checkout and run
+
+    python3 scripts/cross_freebsd.py amd64 tests/rigor/freebsd.cpp
+    python3 scripts/cross_freebsd.py aarch64 tests/rigor/freebsd.cpp
+
+Copy bin/amd64.freebsd and bin/aarch64.freebsd to matching FreeBSD systems
+or full-system guests. Each test returns 1 for success. This freestanding
+path needs no FreeBSD sysroot. Hosted cross links need a target runtime.
+See docs/FREEBSD.md and tests/README.md for the ABI and test procedures.

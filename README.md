@@ -6,12 +6,13 @@
 
 #### a core library implementation (& redesign) of libc and the C++ Standard Library
 
-**micron** is a header-only C++23 core library providing algorithms, containers, iterators, functions, and OS interfaces. It targets the Linux syscall API and supports freestanding WebAssembly in browsers.
-Unlike library collections such as Boost et al., *micron* does not intend to merely *augment* the STL, but entirely replace it.
+**micron** is a header-only C++23 implementation of containers, algorithms and system interfaces.
+The `bsd` branch targets FreeBSD 15.2 on amd64 and AArch64. Freestanding programs use native kernel calls
+and micron's own startup, allocator and thread runtime. Browser WebAssembly has a separate host interface.
 
 </div>
 
-[![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)](#)
+[![FreeBSD](https://img.shields.io/badge/FreeBSD-15.2-darkred)](docs/FREEBSD.md)
 ![Version](https://img.shields.io/badge/version-1.11.0.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
@@ -27,96 +28,61 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 > the baremetal micron implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
 
 #### Features
-  - a *fully functional*, templated C++ standard library implementation, designed from the **ground up** with modern principles in mind
-  - completely self-contained, self-hosted, and freestanding; with *no dependencies on external code whatsoever*; not even the traditional C standard library
-  - algorithmic functions are designed around pure functional semantics where applicable
-  - written entirely in c++23
-  - a high performance, cache-aware algorithmic base architecture
-  - provides an innovative foundation for systems-level development, reimagining conventional approaches to low-level programming
+- C++23 containers, algorithms, math, strings and concurrency primitives
+- A freestanding CRT, heap and thread implementation
+- Compile-time SIMD selection for amd64 and AArch64
+- Native files, process management, kernel events and coroutine I/O
 
 > [!IMPORTANT]
-> The [micron reference](docs/reference/index.html) provides offline documentation for the library's modules and function overloads, with source-backed effects, examples, and header and symbol indexes. Open the page directly in a browser; no documentation server is required.
-
+> For this branch, start with the [FreeBSD guide](docs/FREEBSD.md).
+> The [offline reference](docs/reference/index.html) predates the fork and includes obsolete OS interfaces.
 
 ##### Using the Library
 
-Include the headers you need from `src/`. Keep `external/` alongside it for the CPU and SIMD dispatch headers. On Linux, multithreaded code can use the **hosted** default that links the system `pthread` or micron's freestanding backend. See *Threading & Concurrency* below. For examples, check out the `examples/` directory.
-
+Use a full checkout. Include `<micron/...>` with the checkout root on the include path. Keep
+the `micron` symlink, `src/`, `start/` and the provisioned `external/` tree together.
 
 ##### Installation
 
-First, clone the repository via ssh:
+On FreeBSD, use the base Clang toolchain, Git and Python 3.10 or later. Run from the checkout root.
 
-`git clone git@github.com:rfgplk/micron.cpp.git`
-
-or https:
-
-`git clone https://github.com/rfgplk/micron.cpp.git`
-
-
-Run `python3 scripts/provision_externals.py` from the repository root before using the headers. It restores the matching architecture headers, bbench and the Vulkan registry from local Git history. Existing files are preserved. For a shallow clone, fetch the revision printed by the script and rerun it. [INSTALL](INSTALL) lists the build and test commands.
-
-###### the Duck build tool
-
-Duck reads the build and test commands in [duckfiles/](duckfiles/). From the repository root, build Duck and run the local checks.
-
-```bash
+```sh
+python3 scripts/provision_externals.py
 sh scripts/bootstap_duck.sh
 bin/duck batch duckfiles/build.duck
 bin/duck batch duckfiles/test.duck
+bin/duck batch duckfiles/bsd.duck
 ```
 
-The build links hosted and freestanding examples. The default tests run the short smoke suite.
-Use `bin/duck splat duckfiles/build.duck` to see the compiler commands.
-
-###### amd64 / x86_64 / i386 (x86)
-
-The simplest, most straightforward installation; just copy all the files in `src/` and `external/` to either your desired location; or to the system header include directories `/usr/include/` or `/usr/local/include/`. Either use `cp -r`, `rsync`, or you can run `scripts/install_local.py` and `scripts/install_externals.py`, which will automatically copy all files to `/usr/include/micron` and `/usr/include/external` (NOTE: directories will be created if they don't exist).
-
-###### AArch64 / armv7-a (ARM32)
-
-The same exact steps as above. If you are cross compiling on amd64 for arm32 or aarch64, you should manually copy the source files to the include path of your cross compiler, which usually differs from system wide include paths. `scripts/install_local_linaro.py` will do that for you (if using the linaro toolchain on fedora), but exact paths may differ based on your configuration, so double check. Hint: `echo | /usr/gcc-linaro/bin/arm-none-linux-gnueabihf-c++ -E -Wp,-v -` will tell you which include directories the compiler uses. 
+[INSTALL](INSTALL) covers system installation and cross builds. The [test guide](tests/README.md)
+lists additional suites and fixture requirements.
 
 ###### WebAssembly (`wasm32`)
 
-Pass `--wasm32` to `duck` to build freestanding `wasm32-unknown-unknown` modules with Clang 22 and LLD. Run the runtime smoke test from the repository root with Node.js installed.
+Pass `--wasm32` to `duck` to build freestanding `wasm32-unknown-unknown` modules with Clang and LLD. Run the runtime smoke test from the repository root with Node.js installed.
 
 ```bash
-duck test tests/wasm/runtime.cpp --wasm32 --std c++23 --start start -i . -i src -O2
+bin/duck test tests/wasm/runtime.cpp --wasm32 --std c++23 --start start -i . -i src -O2
 ```
 
 For browser integration and build profiles, see the [WebAssembly reference](docs/reference/modules/wasm.html).
 
 ###### Freestanding builds
- 
-The manifests select this checkout’s CRT with `--start ./start` and resolve `<micron/...>` through
-the root `micron` symlink. Use `-k` for freestanding Linux or `-ke` to include exception handling.
 
-```bash
-bin/duck build examples/array.cpp -k --start ./start -i . -i src
-bin/duck batch duckfiles/freestanding.duck
+Duck defaults to Clang. Use `-k` for the freestanding runtime, `-ke` to include exception handling,
+and `-s` for a static executable. Duck looks for the CRT in `--start`, then `$MICRON_START`,
+then `/usr/local/libexec/micron`.
+
+```sh
+bin/duck build examples/array.cpp --std c++23 -k -s --start ./start -i . -i src
 ```
 
-For an installed CRT use `scripts/install_start.py [dir]`. Duck looks for the CRT in the explicit
-`--start` directory, then `$MICRON_START`, then `/usr/src/mc_start`.
+To cross-link static FreeBSD executables with Clang and LLD, run the following from the
+provisioned checkout. Run each binary on the corresponding FreeBSD machine or full-system guest.
 
-###### GCC and Clang
-
-`duck` has separate GCC and Clang flag profiles. Select Clang with `--clang`; its optimization,
-warning, LTO, freestanding, and cross-compilation flags are translated to Clang spellings.
-
-```bash
-CXX=clang++ sh scripts/bootstap_duck.sh
-bin/duck compile examples/ --clang -O2 -i . -i src -o bin/examples-clang
-```
-
-The Linux compile matrices are compiler-specific. The Clang matrix covers amd64, i386, ARMv7,
-AArch64, ISA tiers, optimization levels, hosted/freestanding builds, and real links; GCC-only C++26
-reflection rows remain in the GCC matrix.
-
-```bash
-duck batch parallel duckfiles/verify_compile_gcc.duck
-duck batch parallel duckfiles/verify_compile_clang.duck
+```sh
+python3 scripts/cross_freebsd.py amd64 tests/rigor/freebsd.cpp
+python3 scripts/cross_freebsd.py aarch64 tests/rigor/freebsd.cpp
 ```
 
 ###### x86 ISA levels
@@ -151,31 +117,19 @@ in short:
 
 ###### Is micron entirely self-sufficient?
 
-Yes, *micron* relies on no external code other than what is included in this repository — meaning as long as you have a working `g++/clang++` compiler, you can compile and run it anywhere. Threading used to be the one exception: it required linking `pthread`. **That is no longer strictly true.** On the `micron-thread-tls` branch, micron ships its own freestanding threading backend. The hosted default still uses `pthread` (and auto-links it).
+The freestanding path uses micron headers, the micron CRT and the FreeBSD kernel ABI.
+Hosted builds use the system startup and pthread runtime. Duck is a separate build tool.
 
 ###### Architecture Support
 
-*micron* is built and tuned first for **x86_64 (amd64)**.
-
-| Support | Architectures | Status |
-|------|---------------|--------|
-| 🟢 **Full** | `amd64` / `x86_64`, `arm32` / `armv7-a` | Fully supported and tested. |
-| 🟡 **Effective** | `arm64` / `aarch64`, `i386` / `x86` | Compiles properly, untested. (you may run into bugs!) |
-| 🟢 **Browser** | `wasm32` (WebAssembly) | Tested freestanding backend with optional SIMD128, worker threads, and C++ exceptions. |
-| 🔵 **Future** | `RISC-V`, `POWER` (`ppc64`) | Planned in the future. No backend present today. |
-
-> [!IMPORTANT]
-> Native OS support is specific to **Linux** and uses its syscall ABI and kernel conventions. The WebAssembly backend runs through micron's JavaScript host. We will release a dedicated macOS version eventually.
-
+The native ABI targets are FreeBSD 15.2 amd64 and AArch64. OS-independent SIMD and math headers
+also contain code for other architectures. The native syscall dispatcher rejects unsupported targets.
 
 ##### Threading & Concurrency
 
-On Linux, the `__micron_freestanding` macro selects between two threading backends for the *same source API*.
-
-- **Hosted (default)** Threads are backed by the system POSIX `pthread`.
-- **Freestanding** A from-scratch backend built directly on the `clone3` syscall with micron's own per-thread thread-local storage.
-
-On WebAssembly, `--wasm-threads` enables worker threads with shared linear memory.
+Duck defines `__micron_freestanding` for the native thread backend. It creates workers with
+`thr_new`, sets up a TLS image per worker and waits for kernel exit before recycling mappings.
+Hosted workers use FreeBSD libthr. The synchronization layer implements word waits with `_umtx_op`.
 
 ##### Reflection (C++26)
 
@@ -232,9 +186,8 @@ All headers live under `src/` and may be included directly. Each top-level modul
 - **`heap/`** -- heap and priority structures (binary, binomial, fibonacci, quake, bloom filter, heapq)
 - **`queue/`** -- FIFO queues (`queue`, `conqueue`, `iqueue`, `lambda_queue`, `spsc_queue`)
 - **`stacks/`** -- LIFO stacks (`stack`, `fstack`, `istack`, `sstack`, `constack`, `cactus`)
-- **`linux/`** -- Linux/POSIX layer covering syscalls, sysctl, polling, users and ELF. See the [Linux API gap report](docs/LINUX_API_GAPS.md) for the process and I/O interfaces.
-- **`dynamic/`** -- dynamic loading
-- **`elf/`** -- ELF loader and related functionality
+- **[`bsd/`](src/bsd/)** implements [FreeBSD services](docs/FREEBSD.md), including process control, descriptors, sysctl, timers and Capsicum.
+- **`bsd/elf/`** and **`bsd/dynamic.hpp`** implement ELF inspection and dynamic loading.
 - **`hash/`** -- hash function family (`zzz`, `xxhash`, `fnv`, `murmur`, `crc`, `bernstein`, `fib`, `checksum`).
 - **`sort/`** -- sorting algorithms (quick, merge, heap, radix, bitonic, comb, counting, insertion, bubble, stable, selection)
 - **[`algorithm.hpp`](src/algorithm.hpp)** covers eager range algorithms, ordered search, partitions, scans, set operations and permutations. Functional variants live in `algorithm/fp.hpp`.
@@ -285,9 +238,9 @@ These modules build under both the hosted (`pthread`) and the freestanding backe
 - **`tasks/`** -- lightweight task abstraction
 
 ###### OS and I/O
-- **`io/`** -- high-level I/O: files, filesystems (incl. concurrent), paths, pipes, streams, formatting, console, serial, stdin/stdout/stderr, FTW, real-path resolution, **flash (io_uring-native file I/O)**
+- **`io/`** -- high-level I/O: files, filesystems (incl. concurrent), paths, pipes, streams, formatting, console, serial, stdin/stdout/stderr, FTW, real-path resolution, **flash** file queues backed by FreeBSD AIO
 - **`io/graph.hpp`** -- opt-in edge-list, adjacency-list, Matrix Market, DIMACS, and versioned binary graph I/O
-- **`io/posix/`** -- POSIX I/O wrappers (block, dir, file, terminal, volatile, iosys)
+- **`io/os/`** -- POSIX I/O wrappers (block, dir, file, terminal, volatile, iosys)
 - **`io/term/`** -- ANSI terminal helpers
 - **`io/uxin/`** -- input-device layer (event devices, key mapping, polling, virtual devices, Wayland reader)
 

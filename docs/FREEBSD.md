@@ -1,0 +1,108 @@
+# FreeBSD port
+
+The `bsd` worktree contains the native FreeBSD 15.2 fork. Keep it separate from
+the Linux checkout, including the ignored `bin/` and `external/` directories.
+Use [INSTALL](../INSTALL) to provision, build and test. Both amd64 and AArch64
+use the same LP64 source interfaces. Native builds for other ABIs fail at
+the syscall dispatcher. WebAssembly has its own runtime.
+
+## Kernel boundary
+
+Include `<micron/syscall.hpp>` for the raw interface and `<micron/bsd/...>`
+for the native wrappers. The wrappers define their own ABI types and constants.
+Mixing the two branches' headers or passing structures from the old ABI can
+silently change field offsets, flag meanings and request numbers.
+
+```cpp
+#include <micron/syscall.hpp>
+#include <micron/errno.hpp>
+
+long send_message(int fd)
+{
+  constexpr char message[] = "hello\n";
+  long n;
+  do {
+    n = micron::syscall(SYS_write, fd, message, sizeof(message) - 1);
+  } while (n == -micron::error::interrupted);
+  return n;
+}
+```
+
+The raw function accepts up to eight machine words. On amd64 the seventh
+and eighth arguments follow the reserved return slot on the user stack.
+On AArch64 the arguments occupy x0 through x7 and the number goes in x8.
+The assembly consumes the carry flag and returns the first result or a
+negative FreeBSD errno. It also declares the second return register clobbered.
+A raw call leaves micron's thread-local errno alone. Use the wrapper for
+calls with special return conventions, such as `clock_nanosleep`.
+
+The number table in `src/bits/__syscall_codes.hpp` follows the release
+headers. Compare against both target copies when updating the ABI.
+
+```sh
+python3 scripts/check_syscall_tables.py /usr/include/sys/syscall.h
+```
+
+## Interfaces
+
+| Area | FreeBSD implementation |
+| --- | --- |
+| Startup | FreeBSD ELF branding, native argument vector, auxiliary vector, stack bounds, TLS, constructors and teardown in `start/` |
+| Virtual memory | Native mmap, mprotect, madvise, mincore and shared memory. The allocators use the same mapping layer as the loader. |
+| Processes | fork, execve, wait4, process descriptors, native signal masks and actions, resource limits and process affinity |
+| System information | sysctl for CPU, memory, process records, per-process mappings and auxiliary vectors. No procfs mount is required. |
+| Threads | thr_new, thr_self, thr_exit and kernel exit notification for the freestanding backend. Hosted builds use pthreads through libthr. Word waits and wakeups use _umtx_op. |
+| Descriptors | FreeBSD open flags, fcntl, stat, statfs, directory records, pipes, Unix sockets, poll, kqueue, extattr, terminal and disk controls |
+| Time | Native clock IDs, clock_gettime, nanosleep, timers and timezone file reads |
+| Security | `<micron/sec.hpp>` exposes Capsicum capability mode and descriptor rights. Applications choose their own rights and pre-open resources. |
+| ELF | [Host and module loading](DYNAMIC_HOST.md) includes non-PIE load bias, the VM map and auxiliary library filters. |
+
+## File I/O
+
+The `io::flash` queue stores stable FreeBSD AIO control blocks until
+`aio_return` reaps them. Keep buffers and descriptors alive through completion.
+The queue reports in submission order, so a slow early request can delay
+later completions. Simple positional helpers and some file batches execute
+synchronously.
+
+Coroutine stream operations park on a scheduler-owned kqueue. A user event
+wakes the timer thread when a worker adds a deadline. Resumption checks the
+descriptor again so the kernel never needs a pointer to a coroutine frame.
+The scheduler checks cancellation periodically on silent descriptors. If
+a filter cannot be installed it retries on a short timer. Timeouts bound
+readiness waits. They cannot interrupt an already running blocking syscall.
+Regular-file, metadata and buffered copy operations can occupy a worker.
+Use nonblocking descriptors for streams with competing readers or writers.
+
+## Differences from the Linux branch
+
+Linux-specific ring operations, pipe tee, clone flags, namespaces, keyrings,
+Landlock, SELinux, seccomp policies, Linux module controls and Linux mount
+interfaces have been retired. Use the native process, event and capability
+interfaces where applicable. Poll and word-wait helpers preserve common
+semantics. Unsupported word-wait operations return an error. Process
+statistics with no corresponding kernel field remain zero. Some metadata,
+extended-attribute flags and device controls have no direct translation.
+The historical offline reference and benchmark baselines predate this port.
+
+## Benchmarks
+
+The in-tree benchmarks use `benches/_bsd_bench.hpp`. Timing-only workloads
+need a clock. Process counters require the FreeBSD hwpmc module, permission
+to allocate PMCs and a PMU exposing the requested events. The adapter queries
+the module's assigned syscall slot at run time. It uses Intel architectural
+programmable counters on amd64 and Arm PMUv3 events on AArch64. Model-specific
+Intel cache and TLB events require explicit event and unit-mask selectors
+via `MICRON_PMC_L1D`, `MICRON_PMC_L1D_MISS` and `MICRON_PMC_DTLB_MISS`.
+Counter setup errors stop the benchmark. A virtual CPU can expose a counter
+that always reads zero. Check event support before interpreting results.
+The pinned external bbench executable is a historical Linux artifact.
+
+## Validation
+
+Run the [Duck suites](../tests/README.md) from the checkout root. The
+`bsd` batch covers native ABI, files, process control, clocks, threads,
+TLS, exception entry, MX, coroutine readiness and ELF lookup. The standalone
+ABI test uses indirect mmap and sendfile calls to exercise stack arguments,
+checks an error return, and runs an exec and wait round-trip. Tests use the
+Snowball pass status of 1. Duck returns 0 for a successful batch.
