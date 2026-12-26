@@ -152,7 +152,7 @@ struct futex {
             = __futex(reinterpret_cast<u32 *>(&__value), futex_wait | futex_private_flag, static_cast<u32>(expected), nullptr, nullptr, 0);
         if ( ret < 0 && ret != -error::try_again && ret != -error::interrupted ) micron::exc<except::thread_error>("futex wait failed");
       } else {
-        // Linux compares exactly four bytes. Never include a neighbour or truncate a sentinel.
+        // FreeBSD compares exactly four bytes. Never include a neighbour or truncate a sentinel.
         while ( atom::load(&__value, atomic_relaxed) != __D ) __cpu_pause();
       }
     }

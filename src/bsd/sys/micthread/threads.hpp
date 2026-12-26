@@ -216,8 +216,9 @@ set_name(tid_t tid, const char *name) noexcept
 inline int
 get_name(tid_t tid, char *buf, usize sz) noexcept
 {
-  if ( !buf || !sz || tid <= 0 ) return -error::invalid_arg;
+  if ( !buf || !sz ) return -error::invalid_arg;
   buf[0] = 0;
+  if ( tid <= 0 ) return -error::invalid_arg;
   int result = -error::no_process;
   const int mib[] = { 1, 14, 1 | 0x10, posix::getpid() };
   const auto status = posix::__sysctl_records(mib, 4, [&](const posix::kinfo_proc &p) {

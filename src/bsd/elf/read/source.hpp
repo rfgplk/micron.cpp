@@ -75,7 +75,7 @@ public:
   {
     if ( __map && __map_len ) {
       micron::munmap(reinterpret_cast<addr_t *>(__map), __map_len);
-      // the mapping was pathed and therefore listed in /proc/self/maps. the exec-bit gate in
+      // the mapping was pathed and therefore listed by kern.proc.vmmap. the exec-bit gate in
       // __build_host_dyn keeps a read-only inspection map out of the host table, but the snapshot is
       // latched and never refreshed on its own -- drop it rather than rely on a single filter.
       micron::elf::invalidate_host_modules();

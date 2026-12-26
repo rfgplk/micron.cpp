@@ -853,6 +853,22 @@ sendfile(i32 out_fd, i32 in_fd, posix::off64_t *offset, usize count)
   if ( count == 0 ) return 0;
   const auto pos = offset ? *offset : micron::syscall(SYS_lseek, in_fd, 0, seek_cur);
   if ( pos < 0 ) return offset ? -error::invalid_arg : pos;
+  stat_t dst{};
+  if ( const int rc = posix::fstat(out_fd, dst) ) return rc;
+  if ( (dst.st_mode & S_IFMT) == S_IFREG )
+    return micron::syscall(SYS_copy_file_range, in_fd, offset, out_fd, nullptr, count, 0);
+  if ( (dst.st_mode & S_IFMT) != S_IFSOCK ) {
+    // FreeBSD sendfile accepts only socket destinations. Consume only the
+    // written prefix on a short pipe write, including for nonblocking pipes.
+    byte buf[8192];
+    const long n = micron::syscall(SYS_pread, in_fd, buf, count < sizeof(buf) ? count : sizeof(buf), pos);
+    if ( n <= 0 ) return n;
+    const long wrote = micron::syscall(SYS_write, out_fd, buf, n);
+    if ( wrote <= 0 ) return wrote;
+    if ( offset ) *offset += wrote;
+    else micron::syscall(SYS_lseek, in_fd, wrote, seek_cur);
+    return wrote;
+  }
   off64_t sent = 0;
   const long r = micron::syscall(SYS_sendfile, in_fd, out_fd, pos, count, nullptr, &sent, 0);
   if ( !sent && r < 0 ) return r;

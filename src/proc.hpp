@@ -8,7 +8,7 @@
 
 #include "bits/__arch.hpp"
 #if defined(__micron_arch_wasm32)
-#error "micron: Linux process interfaces are unavailable in WebAssembly"
+#error "micron: FreeBSD process interfaces are unavailable in WebAssembly"
 #else
 
 #include "bsd/process/child.hpp"

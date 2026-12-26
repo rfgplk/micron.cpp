@@ -22,7 +22,7 @@ constexpr static const int MICRON_VERSION_HOTFIX = 0x0000;
 
 enum kernel_support : int { kernel_linux = 0, kernel_darwin = 1, kernel_obsd, kernel_netbsd, kernel_freebsd, kernel_none };
 
-constexpr static const int MICRON_KERNEL_TYPE = kernel_linux;
+constexpr static const int MICRON_KERNEL_TYPE = kernel_freebsd;
 
 template<int __major, int __minor, int __patch>
 constexpr bool

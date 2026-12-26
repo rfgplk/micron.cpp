@@ -40,6 +40,7 @@ __child_apply_limits(const Lims &lims)
   }
   for ( rlim_t i = 0; i < posix::rlimit_nlimits; ++i ) {
     posix::rlimit64_t rl = lims.lim[i];
+    if ( rl.rlim_cur > rl.rlim_max ) return -error::invalid_arg;
     if ( auto r = posix::set_process_limits(0, i, rl); r < 0 ) return static_cast<int>(r);
   }
   return 0;

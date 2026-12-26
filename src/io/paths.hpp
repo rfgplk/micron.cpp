@@ -73,12 +73,12 @@ class path
     return __stat(st) && (st.st_mode & bit);
   }
 
-  static linux_permissions
+  static bsd_permissions
   __perms_of(const char *p)
   {
     stat_t st{};
-    if ( !posix::__impl::__stat(p, st) ) return linux_permissions::none();
-    linux_permissions perms = linux_permissions::from_mode(st.st_mode);
+    if ( !posix::__impl::__stat(p, st) ) return bsd_permissions::none();
+    bsd_permissions perms = bsd_permissions::from_mode(st.st_mode);
     perms.setuid = (st.st_mode & posix::s_isuid) != 0;
     perms.setgid = (st.st_mode & posix::s_isgid) != 0;
     perms.sticky = (st.st_mode & posix::s_isvtx) != 0;
@@ -599,40 +599,40 @@ public:
     return executable(s.c_str());
   }
 
-  linux_permissions
+  bsd_permissions
   permissions() const
   {
     return __perms_of(__p.c_str());
   }
 
-  linux_permissions
+  bsd_permissions
   permissions(const char *name) const
   {
     return __perms_of(__child(name).c_str());
   }
 
   template<is_string T>
-  linux_permissions
+  bsd_permissions
   permissions(const T &name) const
   {
     return permissions(name.c_str());
   }
 
   i32
-  set_permissions(const linux_permissions &p)
+  set_permissions(const bsd_permissions &p)
   {
     return posix::chmod(__p.c_str(), p.full_mode());
   }
 
   i32
-  set_permissions(const char *name, const linux_permissions &p)
+  set_permissions(const char *name, const bsd_permissions &p)
   {
     return posix::chmod(__child(name).c_str(), p.full_mode());
   }
 
   template<is_string T>
   i32
-  set_permissions(const T &name, const linux_permissions &p)
+  set_permissions(const T &name, const bsd_permissions &p)
   {
     return set_permissions(name.c_str(), p);
   }

@@ -101,33 +101,12 @@ class child
     return e;
   }
 
-  // A pipe reader can disappear after poll. Block SIGPIPE only in this thread for
-  // the write and consume a newly generated signal without stealing a pending one.
-  static max_t
-  __write_pipe(int fd, const byte *src, usize len) noexcept
-  {
-    posix::sigset_t mask{}, saved{}, pending{};
-    posix::sigaddset(mask, posix::sig_pipe);
-    int rc = posix::sigprocmask(posix::sig_block, mask, &saved);
-    if ( rc < 0 ) return rc;
-    rc = posix::sigpending(pending);
-    const max_t n = rc < 0 ? rc : micron::write(fd, src, len);
-    if ( rc == 0 && !posix::sigismember(pending, posix::sig_pipe)
-         && (n == -error::broken_pipe || (n > 0 && static_cast<usize>(n) < len)) ) {
-      long zero[2]{};      // rt_sigtimedwait uses native longs for a zero timeout
-      while ( micron::syscall(SYS_sigtimedwait, &mask, nullptr, zero) == -error::interrupted ) {
-      }
-    }
-    posix::sigprocmask(posix::sig_setmask, saved, nullptr);
-    return n;
-  }
-
   static void
   __write_all(int fd, const byte *src, usize len) noexcept
   {
     usize done = 0;
     while ( done < len ) {
-      max_t n = __write_pipe(fd, src + done, len - done);
+      max_t n = micron::write(fd, src + done, len - done);
       if ( n < 0 ) {
         if ( n == -error::interrupted ) continue;      // retry EINTR rather than truncating
         break;
@@ -439,7 +418,7 @@ private:
       if ( iidx >= 0 && pfds[iidx].revents != 0 ) {
         const max_t k = (pfds[iidx].revents & (posix::poll_error | posix::poll_hangup | posix::poll_invalid))
                             ? -error::broken_pipe
-                            : __write_pipe(__in_fd, in_data + in_off, in_len - in_off);
+                            : micron::write(__in_fd, in_data + in_off, in_len - in_off);
         if ( k > 0 ) {
           in_off += static_cast<usize>(k);
           if ( in_off >= in_len ) {
@@ -672,10 +651,27 @@ struct spawn_fn {
   }
 
   static int
-  __pipe(int (&fds)[2]) noexcept
+  __pipe(int (&fds)[2], bool input = false) noexcept
   {
-    int r = micron::pipe2(fds, posix::o_cloexec);
-    if ( r < 0 ) return r;
+    if ( input ) {
+      // A pipe write can queue a process SIGPIPE alongside a pending thread SIGPIPE.
+      // Suppress it at the writer so no signal mask or pending set needs changing.
+      constexpr int af_local = 1, sock_stream = 1, sock_cloexec = 0x10000000;
+      constexpr int sol_socket = 0xffff, so_nosigpipe = 0x800, enable = 1;
+      int r = micron::syscall(SYS_socketpair, af_local, sock_stream | sock_cloexec, 0, fds);
+      if ( r < 0 ) return r;
+      r = micron::syscall(SYS_setsockopt, fds[1], sol_socket, so_nosigpipe, &enable, sizeof(enable));
+      if ( r == 0 ) r = micron::syscall(SYS_shutdown, fds[0], 1);      // SHUT_WR
+      if ( r < 0 ) {
+        micron::close(fds[0]);
+        micron::close(fds[1]);
+        fds[0] = fds[1] = -1;
+        return r;
+      }
+    } else {
+      int r = micron::pipe2(fds, posix::o_cloexec);
+      if ( r < 0 ) return r;
+    }
     for ( auto &fd : fds ) {
       if ( fd >= 3 ) continue;
       const int high = __impl::__dup_cloexec(fd, 3);
@@ -768,7 +764,7 @@ struct spawn_fn {
     }
 
     if ( spec.in.kind == redirect::pipe ) {
-      int pr = __pipe(in_pipe);
+      int pr = __pipe(in_pipe, true);
       if ( pr < 0 ) {
         close_all();
         return option<child, spawn_error>{ spawn_error{ micron::syscall_errno(pr), spawn_error::pipe } };

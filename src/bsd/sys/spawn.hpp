@@ -25,7 +25,6 @@ constexpr static const int posix_spawn_setschedparam = 0x10;
 constexpr static const int posix_spawn_setscheduler = 0x20;
 constexpr static const int posix_spawn_usevfork = 0x40;
 constexpr static const int posix_spawn_setsid = 0x80;
-constexpr static const int posix_spawn_setcgroup = 0x100;
 
 namespace posix
 {
@@ -48,7 +47,6 @@ struct spawnattr_t {
   sigset_t ss;
   struct sched_param __sp;
   int policy;
-  int cgroup;
   int pad[15];
 };
 
@@ -80,7 +78,6 @@ spawnattr_init(spawnattr_t &attr)
   attr.__sp.sched_priority = 0;
   attr.policy = sched_other;
 
-  attr.cgroup = -1;
 
   for ( int i = 0; i < 15; ++i ) attr.pad[i] = 0;
 
@@ -134,7 +131,6 @@ __apply_file_actions(const spawn_file_actions_t &fa)
 inline int
 __apply_spawnattr(const spawnattr_t &attr)
 {
-  if ( attr.__flags & posix_spawn_setcgroup ) return -error::op_not_supported;
   if ( attr.__flags & ~0xff ) return -error::invalid_arg;
   if ( attr.__flags & posix_spawn_setsid ) {
     long r = micron::syscall(SYS_setsid);      // new session + process group leader; do this before setpgid

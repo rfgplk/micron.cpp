@@ -663,7 +663,7 @@ public:
     return mode();
   }
 
-  io::linux_permissions
+  io::bsd_permissions
   perms(void)
   {
     return permissions();

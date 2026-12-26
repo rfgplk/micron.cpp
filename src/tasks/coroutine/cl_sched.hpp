@@ -59,6 +59,7 @@ struct engine {
   worker *workers = nullptr;
   micron::crossbeam<__frame_base *, 256> inbox;      // externally submitted roots
   micron::atomic_token<u32> stopping{ 0 };
+  micron::atomic_token<u32> cancel_io{ 0 };
   micron::atomic_token<u32> pending_timers{ 0 };      // num of frames in the timer
   u32 n = 0;
   micron::__thread_pointer<micron::auto_thread<>> threads[__cl_max_workers];
@@ -448,7 +449,21 @@ stop_coroutine_runtime() noexcept
     u32 __tm_seen = 0;
     bool __tm_armed = false;
     bool __tm_cut = false;
+    timespec_t io_deadline{};
+    micron::clock_gettime(micron::clock_monotonic, io_deadline);
+    __ts_add_ns(io_deadline, MICRON_CORO_IO_DRAIN_GRACE_NS);
     while ( __quiet < 4 ) {
+      // Readiness waits rearm short timers. A changing timer count cannot be
+      // used to measure progress when the peer never becomes ready.
+      if ( io_pending() ) {
+        timespec_t now{};
+        micron::clock_gettime(micron::clock_monotonic, now);
+        if ( __ts_le(io_deadline, now) ) e->cancel_io.store(1, micron::memory_order_release);
+        timespec_t nap{ 0, 200000 };
+        (void)micron::nanosleep(nap);
+        __quiet = 0;
+        continue;
+      }
       // WARNING: a still-armed timer may _NEVER_ stall indefinitely
       const u32 __tm = e->pending_timers.get(micron::memory_order_acquire);
       if ( __tm == 0 ) {

@@ -522,7 +522,6 @@ inline constexpr unsigned __micron_width = __wordsize;
 #endif
 
 // %%%%%%%%%%%%%%%%%%%%%%%
-// again, linux only but good to have all just in case
 
 #if defined(__micron_arch_wasm32)
 #define __micron_os_wasm 1

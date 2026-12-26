@@ -43,7 +43,7 @@ struct proc_stat_t {
   u64 rsslim;         // current soft limit on rss
 };
 
-// Parsed fields from /proc/PID/status
+// Process status from kern.proc.pid
 struct proc_status_t {
   char name[256];
   char state;

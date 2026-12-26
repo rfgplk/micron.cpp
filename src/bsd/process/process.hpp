@@ -311,14 +311,14 @@ this_process(void)
 // /proc interface
 
 struct proc_info_t {
-  proc_stat_t stat;               // /proc/PID/stat
-  proc_status_t status;           // /proc/PID/status
+  proc_stat_t stat;
+  proc_status_t status;
   proc_resource_t resources;      // limits (prlimit64) + rusage approximation
-  runtime_t runtime;              // [stack] and [heap] addresses from /proc/PID/maps
+  runtime_t runtime;
   // Process identity
   pid_t pid;
   pid_t ppid;
-  char exe[posix::path_max + 1];      // resolved /proc/PID/exe symlink
+  char exe[posix::path_max + 1];
 };
 
 namespace __impl

@@ -292,31 +292,8 @@ __dr_longjmp(void **, int) noexcept      // rdi holds the buffer and esi holds t
                    : "memory");
 }
 
-struct __dr_sigcontext {
-  u64 r8, r9, r10, r11, r12, r13, r14, r15;
-  u64 rdi, rsi, rbp, rbx, rdx, rax, rcx, rsp;
-  u64 rip, eflags;
-  u16 cs, gs, fs, ss;      // ss occupies what used to be padding
-  u64 err, trapno, oldmask, cr2;
-  const void *fpstate;      // null if the kernel saved no floating point state
-  u64 __reserved[8];
-};
-
-struct __dr_ucontext {
-  u64 uc_flags;
-  void *uc_link;
-  u64 __uc_stack[3];      // keep the stack descriptor opaque
-  __dr_sigcontext mc;
-  u64 sigmask;
-};
-
-static_assert(sizeof(__dr_sigcontext) == 256);
-static_assert(__builtin_offsetof(__dr_sigcontext, rip) == 128);
-static_assert(__builtin_offsetof(__dr_sigcontext, cs) == 144);
-static_assert(__builtin_offsetof(__dr_sigcontext, err) == 152);
-static_assert(__builtin_offsetof(__dr_sigcontext, fpstate) == 184);
-static_assert(__builtin_offsetof(__dr_ucontext, mc) == 40);
-static_assert(__builtin_offsetof(__dr_ucontext, sigmask) == 296);
+using __dr_sigcontext = micron::posix::__fault_regs;
+using __dr_ucontext = micron::posix::__fault_context;
 #else
 constexpr static const bool __crash_safe_on = false;      // only amd64 has a guarded sweep
 #endif
@@ -1549,10 +1526,10 @@ __dump_sched_sig_context(const u64 *at_fault) noexcept
     __d("               blocked  ");
   } else
     __d("  sigmask      blocked  ");
-  __d_sigset64(blocked.__val[0]);
+  __d_sigset64(blocked.__val[0] | (u64(blocked.__val[1]) << 32));
   __d_nl();
   __d("               pending  ");
-  __d_sigset64(pending.__val[0]);
+  __d_sigset64(pending.__val[0] | (u64(pending.__val[1]) << 32));
   __d_nl();
 }
 
@@ -2009,15 +1986,15 @@ __d_fault_regs(const __dr_ucontext &u) noexcept
   __d_nl();
   __d("    trapno ");
   __d_u(m.trapno);
-  if ( m.trapno == 13 )
+  if ( m.trapno == 9 )
     __d(" (#GP)");
-  else if ( m.trapno == 14 )
+  else if ( m.trapno == 12 )
     __d(" (#PF)");
-  else if ( m.trapno == 17 )
+  else if ( m.trapno == 14 )
     __d(" (#AC)");
   __d("  err ");
   __d_hex64(m.err);
-  if ( m.trapno == 14 ) {      // page fault error code
+  if ( m.trapno == 12 ) {      // page fault error code
     __d(" (");
     __d(m.err & 4 ? "user" : "kernel");
     __d((m.err & 16) ? " ifetch" : ((m.err & 2) ? " write" : " read"));
@@ -2026,14 +2003,10 @@ __d_fault_regs(const __dr_ucontext &u) noexcept
     if ( m.err & 32 ) __d(", pkey");
     __d(")");
   }
-  __d("  cr2 ");
-  __d_hex64(m.cr2);
+  __d("  addr ");
+  __d_hex64(m.addr);
   __d_nl();
-  __d("    oldmask ");
-  __d_hex64(m.oldmask);
-  __d("  fpstate ");
-  __d(m.fpstate ? "present" : "(null)");
-  __d_nl();
+
 }
 #endif
 
@@ -2062,7 +2035,7 @@ __report_hw_fault(int sig, const void *addr, const void *uctx) noexcept
     __d_nl();
 #if defined(__micron_arch_amd64)
     const __dr_ucontext *uc = static_cast<const __dr_ucontext *>(uctx);
-    const u64 fmask = uc ? uc->sigmask : 0;
+    const u64 fmask = uc ? uc->sigmask.__val[0] | (u64(uc->sigmask.__val[1]) << 32) : 0;
     __dump_sched_sig_context(uc ? &fmask : nullptr);
     if ( uc ) __d_fault_regs(*uc);
 #else

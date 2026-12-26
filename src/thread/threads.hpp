@@ -44,7 +44,6 @@ namespace micron
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // availability
 //
-// WARNING: do not rehandroll this by probing /proc/self/auxv
 // if chroot()ed or in a container with no /proc, probing is a false negative that disables threading for no reason
 [[nodiscard]] inline bool
 threads_available(void) noexcept

@@ -26,8 +26,7 @@ namespace __impl
 inline int
 __dup_cloexec(int fd, int minimum)
 {
-  constexpr int dupfd_cloexec = 1030;      // F_DUPFD_CLOEXEC
-  return posix::fcntl(fd, dupfd_cloexec, minimum);
+  return posix::fcntl(fd, posix::f_dupfd_cloexec, minimum);
 }
 
 // An action must never close, overwrite or accidentally inherit the reporting pipe.

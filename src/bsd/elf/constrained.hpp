@@ -181,7 +181,7 @@ validate(const u8 *bytes, usize size, layout &out, const limits &limit = {})
   if ( !file_at(candidate, dynamic.vaddr, dynamic.filesz, offset) || offset != dynamic.offset ) return status::invalid;
   if ( have_relro ) {
     if ( !cover(candidate, relro.vaddr, relro.memsz, pf_r | pf_w) ) return status::invalid;
-    // Linux RELRO rounds its end down: bytes beyond it may contain mutable data.
+    // RELRO rounds its end down: bytes beyond it may contain mutable data.
     candidate.relro_begin = floor(relro.vaddr);
     candidate.relro_end = floor(relro.vaddr + relro.memsz);
   }

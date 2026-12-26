@@ -299,7 +299,7 @@ readlink(const io::path_t &p)
 }
 
 inline max_t
-chmod(const io::path_t &p, const io::linux_permissions &perms)
+chmod(const io::path_t &p, const io::bsd_permissions &perms)
 {
   return posix::chmod(p.c_str(), perms.full_mode());
 }

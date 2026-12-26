@@ -120,6 +120,10 @@ get_affinity(pid_t pid, cpu_set_t &mask) -> i32
 inline auto
 set_attrs(pid_t pid, sched_attr &mask, int options) -> i32
 {
+  if ( mask.size > sizeof(mask) ) {
+    mask.size = sizeof(mask);
+    return -E2BIG;
+  }
   if ( options || mask.sched_flag || mask.sched_runtime || mask.sched_deadline || mask.sched_period ) return -error::op_not_supported;
   sched_param p{ static_cast<int>(mask.sched_priority) };
   return sched_setscheduler(pid, mask.sched_policy, p);

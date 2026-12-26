@@ -876,13 +876,13 @@ struct dir: public os_file {
     return posix::__impl::__fstatat(__handle, name, b) ? b.st_size : -1;
   }
 
-  linux_permissions
+  bsd_permissions
   child_permissions(const char *name) const
   {
     __alive_dir();
     stat_t b{};
-    if ( !posix::__impl::__fstatat(__handle, name, b) ) return linux_permissions::none();
-    linux_permissions p = linux_permissions::from_mode(b.st_mode);
+    if ( !posix::__impl::__fstatat(__handle, name, b) ) return bsd_permissions::none();
+    bsd_permissions p = bsd_permissions::from_mode(b.st_mode);
     p.setuid = (b.st_mode & posix::s_isuid) != 0;
     p.setgid = (b.st_mode & posix::s_isgid) != 0;
     p.sticky = (b.st_mode & posix::s_isvtx) != 0;
@@ -897,7 +897,7 @@ struct dir: public os_file {
   }
 
   template<is_string T>
-  linux_permissions
+  bsd_permissions
   child_permissions(const T &s) const
   {
     return child_permissions(s.c_str());
@@ -918,7 +918,7 @@ struct dir: public os_file {
   }
 
   i32
-  make_child_dir(const char *name, const linux_permissions &p = perm_dir_default)
+  make_child_dir(const char *name, const bsd_permissions &p = perm_dir_default)
   {
     __alive();
     i32 r = posix::mkdir_at(__handle, name, p.to_mode());
@@ -954,7 +954,7 @@ struct dir: public os_file {
   }
 
   i32
-  chmod_child(const char *name, const linux_permissions &p)
+  chmod_child(const char *name, const bsd_permissions &p)
   {
     __alive();
     return (posix::fchmodat(__handle, name, p.full_mode(), 0));
@@ -995,7 +995,7 @@ struct dir: public os_file {
 
   template<is_string T>
   i32
-  make_child_dir(const T &n, const linux_permissions &p = perm_dir_default)
+  make_child_dir(const T &n, const bsd_permissions &p = perm_dir_default)
   {
     return make_child_dir(n.c_str(), p);
   }
@@ -1023,7 +1023,7 @@ struct dir: public os_file {
 
   template<is_string T>
   i32
-  chmod_child(const T &n, const linux_permissions &p)
+  chmod_child(const T &n, const bsd_permissions &p)
   {
     return chmod_child(n.c_str(), p);
   }
@@ -1064,7 +1064,7 @@ struct dir: public os_file {
   }
 
   static dir
-  create(const char *path, const linux_permissions &p = perm_dir_default)
+  create(const char *path, const bsd_permissions &p = perm_dir_default)
   {
     posix::mkdir(path, p.to_mode());
     return dir{ path };
@@ -1072,13 +1072,13 @@ struct dir: public os_file {
 
   template<is_string T>
   static dir
-  create(const T &path, const linux_permissions &p = perm_dir_default)
+  create(const T &path, const bsd_permissions &p = perm_dir_default)
   {
     return create(path.c_str(), p);
   }
 
   static dir
-  create_all(const char *path, const linux_permissions &p = perm_dir_default)
+  create_all(const char *path, const bsd_permissions &p = perm_dir_default)
   {
     posix::mkdir_p(path, p.to_mode());
     return dir{ path };
@@ -1086,7 +1086,7 @@ struct dir: public os_file {
 
   template<is_string T>
   static dir
-  create_all(const T &path, const linux_permissions &p = perm_dir_default)
+  create_all(const T &path, const bsd_permissions &p = perm_dir_default)
   {
     return create_all(path.c_str(), p);
   }
@@ -1142,27 +1142,27 @@ open_dir(const T &path)
 }
 
 inline dir
-create_dir(const char *path, const linux_permissions &p = perm_dir_default)
+create_dir(const char *path, const bsd_permissions &p = perm_dir_default)
 {
   return dir::create(path, p);
 }
 
 template<is_string T>
 inline dir
-create_dir(const T &path, const linux_permissions &p = perm_dir_default)
+create_dir(const T &path, const bsd_permissions &p = perm_dir_default)
 {
   return dir::create(path.c_str(), p);
 }
 
 inline dir
-create_dirs(const char *path, const linux_permissions &p = perm_dir_default)
+create_dirs(const char *path, const bsd_permissions &p = perm_dir_default)
 {
   return dir::create_all(path, p);
 }
 
 template<is_string T>
 inline dir
-create_dirs(const T &path, const linux_permissions &p = perm_dir_default)
+create_dirs(const T &path, const bsd_permissions &p = perm_dir_default)
 {
   return dir::create_all(path.c_str(), p);
 }

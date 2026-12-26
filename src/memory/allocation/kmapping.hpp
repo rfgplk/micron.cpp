@@ -8,7 +8,7 @@
 #include "kmemory.hpp"
 
 #if defined(__micron_arch_wasm32)
-#error "micron: Linux virtual-memory mappings are unavailable on WebAssembly"
+#error "micron: FreeBSD virtual-memory mappings are unavailable on WebAssembly"
 #else
 #include "../mman.hpp"
 

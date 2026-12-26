@@ -85,12 +85,12 @@ constexpr static const u32 sa_stack = sa_onstack;
 
 constexpr static const u64 __kernel_sigset_bytes = 16;
 
-constexpr static const int __sigwords = static_cast<int>(__kernel_sigset_bytes / sizeof(unsigned long int));
+constexpr static const int __sigwords = static_cast<int>(__kernel_sigset_bytes / sizeof(u32));
 
 constexpr static const int __sigsize = __sigwords;
 
 struct sigset_t {
-  unsigned long int __val[__sigsize];
+  u32 __val[__sigsize];
 };
 
 union sigval_t {
@@ -99,6 +99,24 @@ union sigval_t {
 };
 
 typedef void (*sighandler_t)(int);
+
+#if defined(__micron_arch_amd64)
+// Prefixes of mcontext_t and ucontext_t used by the allocator fault reporters.
+struct __fault_regs {
+  u64 onstack, rdi, rsi, rdx, rcx, r8, r9, rax, rbx, rbp, r10, r11, r12, r13, r14, r15;
+  u32 trapno;
+  u16 fs, gs;
+  u64 addr;
+  u32 flags;
+  u16 es, ds;
+  u64 err, rip, cs, eflags, rsp, ss;
+};
+struct __fault_context {
+  sigset_t sigmask;
+  __fault_regs mc;
+};
+static_assert(__builtin_offsetof(__fault_regs, rip) == 160 && __builtin_offsetof(__fault_context, mc) == 16);
+#endif
 
 struct siginfo_t {
   int si_signo, si_errno, si_code;
@@ -120,22 +138,20 @@ struct sigaction_t {
   u32 sa_flags;
   posix::sigset_t sa_mask;
 };
-static_assert(sizeof(sigaction_t) == 32);
+static_assert(sizeof(sigaction_t) == 32 && __builtin_offsetof(sigaction_t, sa_mask) == 12);
 
 // start funcs
 
-// returns a sigset_t word, so it is typed as one -- the shift is already reduced modulo the word
-// width, which is 32 bits on a width-32 target
 inline constexpr unsigned long int
 sigmask(const u64 mask)
 {
-  return (1UL << (((mask)-1) % (8 * sizeof(unsigned long))));
+  return (1UL << (((mask)-1) % (8 * sizeof(u32))));
 }
 
 inline constexpr int
 sigword(const int mask)
 {
-  return mask > 0 ? (mask - 1) / static_cast<int>(8 * sizeof(unsigned long)) : 0;
+  return mask > 0 ? (mask - 1) / static_cast<int>(8 * sizeof(u32)) : 0;
 }
 
 inline void
@@ -150,7 +166,7 @@ sigfillset(posix::sigset_t &set)
 {
   sigemptyset(set);
   auto cnt = __sigwords;
-  while ( --cnt >= 0 ) set.__val[cnt] = ~0UL;
+  while ( --cnt >= 0 ) set.__val[cnt] = ~0u;
 }
 
 inline int
@@ -207,15 +223,11 @@ sigdelset(posix::sigset_t &a, int sig)
   a.__val[word] &= ~mask;
 }
 
-constexpr usize __sig_syscall_size = __kernel_sigset_bytes;      // size_t-typed: 1 syscall slot on arm32 (a u64 would be 2)
-
 // start of syscalls
 inline int
 sigprocmask(int how, const posix::sigset_t &set, posix::sigset_t *old)
 {
   int rc = static_cast<int>(micron::syscall(SYS_sigprocmask, how, &set, old));
-  if ( rc == 0 && old )
-    for ( int i = __sigwords; i < __sigsize; ++i ) old->__val[i] = 0;
   return rc;
 }
 
@@ -268,8 +280,6 @@ inline int
 sigpending(posix::sigset_t &set)
 {
   int rc = static_cast<int>(micron::syscall(SYS_sigpending, &set));
-  if ( rc == 0 )
-    for ( int i = __sigwords; i < __sigsize; ++i ) set.__val[i] = 0;
   return rc;
 }
 

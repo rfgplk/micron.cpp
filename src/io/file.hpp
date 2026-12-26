@@ -662,7 +662,7 @@ public:
 
     micron::sstr<max_name> tmp_name(fname);
     tmp_name += ".tmp.";
-    // u32 on purpose: linux pids fit, and u64 divmod emits libgcc calls on 32-bit targets
+    // u32 on purpose: FreeBSD pids fit, and u64 divmod emits libgcc calls on 32-bit targets
     u32 pid = static_cast<u32>(posix::getpid());
     char pid_buf[24];
     usize pi = 0;

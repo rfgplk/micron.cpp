@@ -577,12 +577,12 @@ public:
     return st.st_gid;
   }
 
-  io::linux_permissions
+  io::bsd_permissions
   permissions(const io::path_t &p) const
   {
     stat_t st{};
-    if ( posix::stat(p.c_str(), st) != 0 ) return io::linux_permissions::none();
-    io::linux_permissions perms = io::linux_permissions::from_mode(st.st_mode);
+    if ( posix::stat(p.c_str(), st) != 0 ) return io::bsd_permissions::none();
+    io::bsd_permissions perms = io::bsd_permissions::from_mode(st.st_mode);
     perms.setuid = (st.st_mode & posix::s_isuid) != 0;
     perms.setgid = (st.st_mode & posix::s_isgid) != 0;
     perms.sticky = (st.st_mode & posix::s_isvtx) != 0;
@@ -590,13 +590,13 @@ public:
   }
 
   max_t
-  set_permissions(const io::path_t &p, const io::linux_permissions &perms)
+  set_permissions(const io::path_t &p, const io::bsd_permissions &perms)
   {
     return posix::chmod(p.c_str(), perms.full_mode());
   }
 
   max_t
-  chmod(const io::path_t &p, const io::linux_permissions &perms)
+  chmod(const io::path_t &p, const io::bsd_permissions &perms)
   {
     return set_permissions(p, perms);
   }
@@ -1078,7 +1078,7 @@ public:
   }
 
   max_t
-  chmod(const io::path_t &rel, const io::linux_permissions &perms)
+  chmod(const io::path_t &rel, const io::bsd_permissions &perms)
   {
     return posix::fchmodat(__root.fd, rel.c_str(), perms.full_mode(), 0);
   }

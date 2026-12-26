@@ -12,7 +12,7 @@
 #error "micron: use the native wasm32-unknown-unknown target"
 #endif
 #if defined(MICRON_PORT_KERNEL) || defined(MICRON_PORT_METAL) || defined(MICRON_ENABLE_ATTACH) || defined(MICRON_ATTACH_MODULE)
-#error "micron: native WebAssembly cannot use a Linux, metal or ELF module runtime"
+#error "micron: native WebAssembly cannot use a FreeBSD, metal or ELF module runtime"
 #endif
 #if defined(__FAST_MATH__)
 #error "micron: the WebAssembly numeric backend requires strict floating-point compilation"

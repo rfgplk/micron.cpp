@@ -9,8 +9,6 @@
 
 namespace micron
 {
-// TODO: think about renaming all posix namespaces to linux (as in reality it references modern linux impl. not the posix
-// spec)
 namespace posix
 {
 using idtype_t = __u32_type;

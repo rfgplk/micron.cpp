@@ -402,7 +402,7 @@ copy_fd(fd_t out_fd, fd_t in_fd, usize count)
 {
   usize done = 0;
   while ( done < count ) {
-    max_t r = posix::sendfile(out_fd.fd, in_fd.fd, nullptr, count - done);
+    max_t r = posix::copy_file_range(in_fd.fd, nullptr, out_fd.fd, nullptr, count - done, 0);
     if ( r < 0 ) {
       if ( r == -error::interrupted ) continue;      // retry on EINTR
       return r;

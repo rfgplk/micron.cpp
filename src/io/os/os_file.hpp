@@ -22,7 +22,7 @@
 
 //^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 // posix files
-// functions for handling posix/linux files
+// functions for handling FreeBSD files
 // part of the platform layer
 // code in here is allowed to directly hook into syscalls and the like
 namespace micron
@@ -159,66 +159,66 @@ struct ipermissions {
   }
 };
 
-struct linux_permissions {
+struct bsd_permissions {
   ipermissions owner;
   ipermissions group;
   ipermissions others;
 
-  static constexpr linux_permissions
+  static constexpr bsd_permissions
   none() noexcept
   {
     return { ipermissions::none(), ipermissions::none(), ipermissions::none() };
   }
 
-  static constexpr linux_permissions
+  static constexpr bsd_permissions
   all() noexcept
   {
     return { ipermissions::all(), ipermissions::all(), ipermissions::all() };
   }
 
-  static constexpr linux_permissions
+  static constexpr bsd_permissions
   file_default() noexcept      // 0644
   {
     return { ipermissions::rw(), ipermissions::ro(), ipermissions::ro() };
   }
 
-  static constexpr linux_permissions
+  static constexpr bsd_permissions
   exec_default() noexcept      // 0755
   {
     return { ipermissions::all(), ipermissions::rx(), ipermissions::rx() };
   }
 
-  static constexpr linux_permissions
+  static constexpr bsd_permissions
   dir_default() noexcept      // 0755
   {
     return exec_default();
   }
 
-  static constexpr linux_permissions
+  static constexpr bsd_permissions
   private_file() noexcept      // 0600
   {
     return { ipermissions::rw(), ipermissions::none(), ipermissions::none() };
   }
 
-  static constexpr linux_permissions
+  static constexpr bsd_permissions
   private_exec() noexcept      // 0700
   {
     return { ipermissions::all(), ipermissions::none(), ipermissions::none() };
   }
 
-  static constexpr linux_permissions
+  static constexpr bsd_permissions
   world_readable() noexcept      // 0644
   {
     return file_default();
   }
 
-  static constexpr linux_permissions
+  static constexpr bsd_permissions
   world_readable_exec() noexcept      // 0755
   {
     return exec_default();
   }
 
-  static constexpr linux_permissions
+  static constexpr bsd_permissions
   from_mode(unsigned mode) noexcept
   {
     return { ipermissions::from_octal((mode >> 6) & 7u), ipermissions::from_octal((mode >> 3) & 7u), ipermissions::from_octal(mode & 7u) };
@@ -253,62 +253,62 @@ struct linux_permissions {
            | (sticky ? static_cast<unsigned>(posix::s_isvtx) : 0u);
   }
 
-  constexpr linux_permissions
+  constexpr bsd_permissions
   with_owner(ipermissions p) const noexcept
   {
     return { p, group, others, setuid, setgid, sticky };
   }
 
-  constexpr linux_permissions
+  constexpr bsd_permissions
   with_group(ipermissions p) const noexcept
   {
     return { owner, p, others, setuid, setgid, sticky };
   }
 
-  constexpr linux_permissions
+  constexpr bsd_permissions
   with_others(ipermissions p) const noexcept
   {
     return { owner, group, p, setuid, setgid, sticky };
   }
 
-  constexpr linux_permissions
+  constexpr bsd_permissions
   with_setuid(bool v = true) const noexcept
   {
     return { owner, group, others, v, setgid, sticky };
   }
 
-  constexpr linux_permissions
+  constexpr bsd_permissions
   with_setgid(bool v = true) const noexcept
   {
     return { owner, group, others, setuid, v, sticky };
   }
 
-  constexpr linux_permissions
+  constexpr bsd_permissions
   with_sticky(bool v = true) const noexcept
   {
     return { owner, group, others, setuid, setgid, v };
   }
 
   constexpr bool
-  operator==(const linux_permissions &o) const noexcept
+  operator==(const bsd_permissions &o) const noexcept
   {
     return owner == o.owner && group == o.group && others == o.others && setuid == o.setuid && setgid == o.setgid && sticky == o.sticky;
   }
 
   constexpr bool
-  operator!=(const linux_permissions &o) const noexcept
+  operator!=(const bsd_permissions &o) const noexcept
   {
     return !(*this == o);
   }
 };
 
-inline constexpr linux_permissions perm_none = linux_permissions::none();
-inline constexpr linux_permissions perm_all = linux_permissions::all();
-inline constexpr linux_permissions perm_file_default = linux_permissions::file_default();
-inline constexpr linux_permissions perm_exec_default = linux_permissions::exec_default();
-inline constexpr linux_permissions perm_dir_default = linux_permissions::dir_default();
-inline constexpr linux_permissions perm_private_file = linux_permissions::private_file();
-inline constexpr linux_permissions perm_private_exec = linux_permissions::private_exec();
+inline constexpr bsd_permissions perm_none = bsd_permissions::none();
+inline constexpr bsd_permissions perm_all = bsd_permissions::all();
+inline constexpr bsd_permissions perm_file_default = bsd_permissions::file_default();
+inline constexpr bsd_permissions perm_exec_default = bsd_permissions::exec_default();
+inline constexpr bsd_permissions perm_dir_default = bsd_permissions::dir_default();
+inline constexpr bsd_permissions perm_private_file = bsd_permissions::private_file();
+inline constexpr bsd_permissions perm_private_exec = bsd_permissions::private_exec();
 
 enum class permission_types : int {
   owner_read,
@@ -403,7 +403,7 @@ compose_open_flags(const modes mode, const open_opts &o) noexcept
 class os_file
 {
 protected:
-  // accepted inode types for __open_linux's post-open fstat guard (bitmask); subclasses opening
+  // accepted inode types for __open_bsd's post-open fstat guard (bitmask); subclasses opening
   // non-regular nodes (dir/fifo/blk/...) pass their own mask via the protected tagged ctor.
   static constexpr u32 __nt_reg = 1u, __nt_chr = 2u, __nt_dir = 4u, __nt_fifo = 8u, __nt_blk = 16u, __nt_sock = 32u, __nt_lnk = 64u;
   static constexpr u32 __nt_default = __nt_reg | __nt_chr;
@@ -447,7 +447,7 @@ protected:
 
   template<typename T>
   inline __attribute__((always_inline)) void
-  __open_linux(const T &str, const modes mode, u32 __accept = __nt_default, const open_opts &opts = {})
+  __open_bsd(const T &str, const modes mode, u32 __accept = __nt_default, const open_opts &opts = {})
   {
     if ( !posix::verify(str) ) exc<except::io_error>("error in creating micron::os_file, malformed string.");
 
@@ -500,7 +500,7 @@ protected:
   // subclasses opening non-regular nodes call this with their accepted-type mask
   template<typename T> os_file(const T &str, const modes mode, u32 __accept, const open_opts &opts = {})
   {
-    __open_linux(str, mode, __accept, opts);
+    __open_bsd(str, mode, __accept, opts);
   }
 
 public:
@@ -517,19 +517,19 @@ public:
   // recorded_name is bookkeeping only - no open/stat is performed
   os_file(fd_t adopt, const char *recorded_name) : fname(recorded_name), __handle(adopt), sd() { }
 
-  os_file(const char *str) { __open_linux(str, modes::read); }
+  os_file(const char *str) { __open_bsd(str, modes::read); }
 
-  os_file(const micron::sstr<max_name> &str) { __open_linux(str, modes::read); }
+  os_file(const micron::sstr<max_name> &str) { __open_bsd(str, modes::read); }
 
-  os_file(const micron::string &str) { __open_linux(str, modes::read); }
+  os_file(const micron::string &str) { __open_bsd(str, modes::read); }
 
-  os_file(const char *str, const modes mode, const open_opts &opts = {}) { __open_linux(str, mode, __nt_default, opts); }
+  os_file(const char *str, const modes mode, const open_opts &opts = {}) { __open_bsd(str, mode, __nt_default, opts); }
 
-  os_file(const micron::sstr<max_name> &str, const modes mode, const open_opts &opts = {}) { __open_linux(str, mode, __nt_default, opts); }
+  os_file(const micron::sstr<max_name> &str, const modes mode, const open_opts &opts = {}) { __open_bsd(str, mode, __nt_default, opts); }
 
-  template<is_string T> os_file(const T &str) { __open_linux(str, modes::read); }
+  template<is_string T> os_file(const T &str) { __open_bsd(str, modes::read); }
 
-  template<is_string T> os_file(const T &str, const modes mode, const open_opts &opts = {}) { __open_linux(str, mode, __nt_default, opts); }
+  template<is_string T> os_file(const T &str, const modes mode, const open_opts &opts = {}) { __open_bsd(str, mode, __nt_default, opts); }
 
   os_file(const os_file &o) : fname(o.fname), __handle(posix::invalid_fd), sd(o.sd)
   {
@@ -689,11 +689,11 @@ public:
     return sd.st_mtime;
   }
 
-  inline linux_permissions
+  inline bsd_permissions
   permissions(void)
   {
     stat();
-    linux_permissions perms = linux_permissions::from_mode(sd.st_mode);
+    bsd_permissions perms = bsd_permissions::from_mode(sd.st_mode);
     perms.setuid = (sd.st_mode & posix::s_isuid) != 0;
     perms.setgid = (sd.st_mode & posix::s_isgid) != 0;
     perms.sticky = (sd.st_mode & posix::s_isvtx) != 0;
@@ -701,7 +701,7 @@ public:
   }
 
   inline void
-  set_permissions(const linux_permissions &perms)
+  set_permissions(const bsd_permissions &perms)
   {
     if ( __check() != 0 ) [[unlikely]]
       return;
@@ -1283,7 +1283,7 @@ public:
   }
 
   i32
-  chmod(const linux_permissions &p)
+  chmod(const bsd_permissions &p)
   {
     return chmod(p.full_mode());
   }
@@ -1904,11 +1904,11 @@ public:
     return _st.st_size;
   }
 
-  linux_permissions
+  bsd_permissions
   permissions(void) const
   {
     _load_stat();
-    linux_permissions p = linux_permissions::from_mode(_st.st_mode);
+    bsd_permissions p = bsd_permissions::from_mode(_st.st_mode);
     p.setuid = (_st.st_mode & posix::s_isuid) != 0;
     p.setgid = (_st.st_mode & posix::s_isgid) != 0;
     p.sticky = (_st.st_mode & posix::s_isvtx) != 0;
@@ -2022,14 +2022,14 @@ struct directory_file: public os_file {
   }
 
   i32
-  make_child_dir(const char *name, const linux_permissions &p = perm_dir_default)
+  make_child_dir(const char *name, const bsd_permissions &p = perm_dir_default)
   {
     return posix::mkdir_at(__handle, name, p.to_mode());
   }
 
   template<is_string T>
   i32
-  make_child_dir(const T &name, const linux_permissions &p = perm_dir_default)
+  make_child_dir(const T &name, const bsd_permissions &p = perm_dir_default)
   {
     return make_child_dir(name.c_str(), p);
   }
@@ -2126,7 +2126,7 @@ struct directory_file: public os_file {
   }
 
   static directory_file
-  create(const char *path, const linux_permissions &p = perm_dir_default)
+  create(const char *path, const bsd_permissions &p = perm_dir_default)
   {
     posix::mkdir(path, p.to_mode());
     return directory_file{ path };
@@ -2134,13 +2134,13 @@ struct directory_file: public os_file {
 
   template<is_string T>
   static directory_file
-  create(const T &path, const linux_permissions &p = perm_dir_default)
+  create(const T &path, const bsd_permissions &p = perm_dir_default)
   {
     return create(path.c_str(), p);
   }
 
   static directory_file
-  create_all(const char *path, const linux_permissions &p = perm_dir_default)
+  create_all(const char *path, const bsd_permissions &p = perm_dir_default)
   {
     posix::mkdir_p(path, p.to_mode());
     return directory_file{ path };
@@ -2148,7 +2148,7 @@ struct directory_file: public os_file {
 
   template<is_string T>
   static directory_file
-  create_all(const T &path, const linux_permissions &p = perm_dir_default)
+  create_all(const T &path, const bsd_permissions &p = perm_dir_default)
   {
     return create_all(path.c_str(), p);
   }
@@ -2163,7 +2163,7 @@ struct fifo_file: public os_file {
   template<is_string T> explicit fifo_file(const T &path, const modes mode = modes::read) : os_file(path.c_str(), mode, __nt_fifo) { }
 
   static fifo_file
-  create(const char *path, const linux_permissions &p = perm_file_default)
+  create(const char *path, const bsd_permissions &p = perm_file_default)
   {
     posix::mkfifo(path, p.to_posix_mode());
     return fifo_file{ path, modes::readwrite };
@@ -2171,7 +2171,7 @@ struct fifo_file: public os_file {
 
   template<is_string T>
   static fifo_file
-  create(const T &path, const linux_permissions &p = perm_file_default)
+  create(const T &path, const bsd_permissions &p = perm_file_default)
   {
     return create(path.c_str(), p);
   }
@@ -2252,7 +2252,7 @@ struct device_file: public os_file {
   }
 
   static i32
-  create_node(const char *path, bool block, u32 major_n, u32 minor_n, const linux_permissions &p = linux_permissions::from_mode(0600))
+  create_node(const char *path, bool block, u32 major_n, u32 minor_n, const bsd_permissions &p = bsd_permissions::from_mode(0600))
   {
     posix::dev_t dev = posix::makedev(major_n, minor_n);
     u32 type = block ? static_cast<u32>(posix::inode_blck) : static_cast<u32>(posix::inode_char);
@@ -2261,7 +2261,7 @@ struct device_file: public os_file {
 
   template<is_string T>
   static i32
-  create_node(const T &path, bool block, u32 major_n, u32 minor_n, const linux_permissions &p = linux_permissions::from_mode(0600))
+  create_node(const T &path, bool block, u32 major_n, u32 minor_n, const bsd_permissions &p = bsd_permissions::from_mode(0600))
   {
     return create_node(path.c_str(), block, major_n, minor_n, p);
   }
@@ -2334,14 +2334,14 @@ public:
     return posix::get_gid(__path);
   }
 
-  linux_permissions
+  bsd_permissions
   permissions(void) const
   {
-    return linux_permissions::from_mode(posix::get_permissions(__path));
+    return bsd_permissions::from_mode(posix::get_permissions(__path));
   }
 
   i32
-  chmod(const linux_permissions &p)
+  chmod(const bsd_permissions &p)
   {
     return (posix::chmod(__path, p.to_mode()));
   }

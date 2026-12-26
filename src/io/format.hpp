@@ -461,23 +461,23 @@ in_group(const T &s, posix::gid_t g) noexcept
   return posix::is_in_group(s.c_str(), g);
 }
 
-inline linux_permissions
+inline bsd_permissions
 permissions(const char *s)
 {
-  return linux_permissions::from_mode(posix::get_permissions(s));
+  return bsd_permissions::from_mode(posix::get_permissions(s));
 }
 
-inline linux_permissions
+inline bsd_permissions
 permissions(const path_t &s)
 {
-  return linux_permissions::from_mode(posix::get_permissions(s.c_str()));
+  return bsd_permissions::from_mode(posix::get_permissions(s.c_str()));
 }
 
 template<is_string T>
-inline linux_permissions
+inline bsd_permissions
 permissions(const T &s)
 {
-  return linux_permissions::from_mode(posix::get_permissions(s.c_str()));
+  return bsd_permissions::from_mode(posix::get_permissions(s.c_str()));
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

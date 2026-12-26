@@ -95,7 +95,7 @@ suspend_until(const posix::sigset_t &mask)
   posix::sigset_t m = mask;
   posix::sigdelset(m, 32);
   micron::__testcancel();
-  micron::syscall(SYS_sigsuspend, &m, posix::__sig_syscall_size);
+  micron::syscall(SYS_sigsuspend, &m);
   micron::__testcancel();
 }
 

@@ -340,12 +340,12 @@ public:
     return sd.st_mode;
   }
 
-  inline linux_permissions
+  inline bsd_permissions
   permissions(void)
   {
     __alive();
     stat();
-    linux_permissions perms = linux_permissions::from_mode(sd.st_mode);
+    bsd_permissions perms = bsd_permissions::from_mode(sd.st_mode);
     perms.setuid = (sd.st_mode & posix::s_isuid) != 0;
     perms.setgid = (sd.st_mode & posix::s_isgid) != 0;
     perms.sticky = (sd.st_mode & posix::s_isvtx) != 0;
@@ -353,7 +353,7 @@ public:
   }
 
   inline void
-  set_permissions(const linux_permissions &perms)
+  set_permissions(const bsd_permissions &perms)
   {
     __alive();
     posix::fchmod(__handle, perms.full_mode());

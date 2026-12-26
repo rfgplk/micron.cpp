@@ -39,7 +39,8 @@ template<class Fn> struct [[nodiscard]] operation {
     __io_wait waiter(fd, mask);
     const u64 start = __now();
     for ( ;; ) {
-      if ( token.cancelled() ) co_return -error::operation_canceled;
+      if ( token.cancelled() || (__global_engine && __global_engine->cancel_io.get(memory_order_acquire)) )
+        co_return -error::operation_canceled;
       const int events = waiter.ready();
       if ( events < 0 && events != -error::interrupted ) co_return events;
       if ( events > 0 ) co_return fn(events);

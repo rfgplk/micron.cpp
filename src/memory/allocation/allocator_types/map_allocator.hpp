@@ -8,7 +8,7 @@
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // map_allocator
 //
-// use for large or independently releasable regions that should bypass abcmalloc and map directly through Linux; every allocation is
+// use for large or independently releasable regions that should bypass abcmalloc and map directly through FreeBSD; every allocation is
 // page-rounded; over-page alignment is supported by trimming a larger mapping; destroy returns the whole region with munmap
 
 namespace micron

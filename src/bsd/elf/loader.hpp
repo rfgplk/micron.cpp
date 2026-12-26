@@ -515,7 +515,6 @@ struct load_opts_t {
 // load a single .so by absolute path
 // DOES NOT recursively load DT_NEEDED: host libc/libpthread/etc. are expected to be already mapped by the runtime
 // if running in freestanding mode nothing will be loaded, so you need to load it manually (if required)
-// TODO: should extend via proper /proc/self/maps walking and loading all depend separately
 inline module_t
 __load_module_from_path(const char *path, const load_opts_t &opts = {})
 {
