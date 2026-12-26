@@ -521,10 +521,16 @@ run_adversarial(void)
   }
   end_test_case();
 
-  test_case("hs try_reserve shrink-request throws");
+  test_case("hs try_reserve below current length preserves storage and contents");
   {
     S s("abcdef");
-    expect_throw_type<micron::except::memory_error>([&] { s.try_reserve(1); });
+    const auto *data = s.data();
+    const auto capacity = s.max_size();
+    s.try_reserve(1);
+    require(s.data() == data);
+    require(s.max_size(), capacity);
+    require(s.size(), 6u);
+    for ( usize i = 0; i <= s.size(); ++i ) require(s.data()[i], "abcdef"[i]);
   }
   end_test_case();
 

@@ -63,7 +63,17 @@ adopt(usize bytes)
   const usize actual = thread.stack_size(), sp = thread.template result<usize>();
   sb::require(mc::until_timeout(5000.0, [&] { return thread.can_join() == 1; }));
   sb::require(thread.can_join() == 1);
+#if defined(__micron_freestanding)
   sb::require(thread.try_join() == 0 && thread.join() == 0);
+#else
+  // The hosted thread ID can disappear before pthread_tryjoin_np completes.
+  int status;
+  sb::require(mc::until_timeout(5000.0, [&] {
+    status = thread.try_join();
+    return status != mc::error::busy;
+  }));
+  sb::require(status == 0 && thread.join() == 0);
+#endif
   sb::require(sp > low && sp < low + bytes);
   sb::require(actual == bytes);
   sb::require(!mapped(base) && !mapped(last));
