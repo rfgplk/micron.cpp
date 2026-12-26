@@ -1393,8 +1393,11 @@ public:
     return write(static_cast<const void *>(lit), N && !lit[N - 1] ? N - 1 : N);
   }
 
+  // Keep the bound for arrays, including literals with embedded NULs.
+  template<typename P>
+    requires(micron::is_same_v<P, const char *> || micron::is_same_v<P, char *>)
   max_t
-  write(const char *cstr)
+  write(P cstr)
   {
     usize n = 0;
     if ( !cstr ) return -error::invalid_arg;
@@ -1408,6 +1411,7 @@ public:
   max_t
   write(const T &obj)
   {
+    if constexpr ( micron::is_null_pointer_v<T> ) return -error::invalid_arg;
     return write(static_cast<const void *>(micron::addressof(obj)), sizeof(T));
   }
 

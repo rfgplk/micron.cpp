@@ -128,6 +128,23 @@ pipe_checks()
   sb::require(fifo.write(reinterpret_cast<const byte *>(text), sizeof(text)).bytes == sizeof(text));
   sb::require(fifo.read_all(wide, 1) == sizeof(text) && wide.size() == 3 && wide[2] == 'c');
   sb::end_test_case();
+
+  sb::test_case("FIFO cleanup leaves replacement paths intact");
+  const auto replaced = temp_path(".replaced");
+  {
+    mio::npipe first{ micron::string(replaced) };
+    mio::npipe owner(micron::move(first));
+    sb::require(mio::unlink(replaced) == 0);
+    sb::require(mio::write_file(replaced, micron::string("keep")) == 4);
+  }
+  sb::require(mio::file_size(replaced) == 4 && mio::unlink(replaced) == 0);
+  {
+    mio::npipe first{ micron::string(replaced) };
+    sb::require(mio::unlink(replaced) == 0);
+    sb::require(micron::mkfifo(replaced.c_str(), 0600) == 0);
+  }
+  sb::require(px::is_fifo(replaced.c_str()) && mio::unlink(replaced) == 0);
+  sb::end_test_case();
 }
 
 static void
@@ -136,24 +153,25 @@ ring_checks(mf::engine &eng)
   const auto src = temp_path(".source");
   const auto link = temp_path(".alias");
   const auto dst = temp_path(".dest");
-  const micron::string body(12001, 'q');
-  sb::require(mio::write_file(src, body) == 12001);
+  constexpr usize body_len = 65537;      // exceeds a 64 KiB initial buffer on arm64
+  const micron::string body(body_len, 'q');
+  sb::require(mio::write_file(src, body) == body_len);
   sb::require(mio::hardlink(src, link) == 0);
-  sb::require(mio::write_file(dst, micron::string(50000, 't')) == 50000);
+  sb::require(mio::write_file(dst, micron::string(body_len * 2, 't')) == body_len * 2);
 
   sb::test_case("flash copy and modify preserve unrelated bytes");
   sb::require(mf::copy(src, link, eng) == -micron::error::invalid_arg);
-  sb::require(mf::file_size(src, eng) == 12001);
-  sb::require(mf::copy(src, dst, eng) == 12001 && mf::file_size(dst, eng) == 12001);
+  sb::require(mf::file_size(src, eng) == body_len);
+  sb::require(mf::copy(src, dst, eng) == body_len && mf::file_size(dst, eng) == body_len);
   {
     auto f = mf::open_file(dst, mio::modes::appendread, {}, eng);
     sb::require(f.modify([](micron::string) { return micron::string("bad"); }) == -micron::error::invalid_arg);
-    sb::require(f.size() == 12001);
+    sb::require(f.size() == body_len);
   }
   {
     auto f = mf::open_file(dst, mio::modes::readwrite, {}, eng);
     f.seek(30);
-    sb::require(f.modify([](micron::string in) { return in.size() == 12001 ? micron::string("full") : micron::string("short"); }) == 4);
+    sb::require(f.modify([](micron::string in) { return in.size() == body_len ? micron::string("full") : micron::string("short"); }) == 4);
     sb::require(f.size() == 4);
   }
   micron::sstr<4> fixed;
@@ -164,6 +182,12 @@ ring_checks(mf::engine &eng)
   sb::require(short_batch.size() == 1 && !short_batch[0].is_first());
   auto buf_batch = mf::read_files<micron::buffer>(paths, eng);
   sb::require(buf_batch.size() == 1 && buf_batch[0].is_first() && buf_batch[0].cast<micron::buffer>()[3] == 'l');
+  {
+    auto f = mf::open_file(dst, mio::modes::readwrite, {}, eng);
+    const char raw[]{ 'a', 'b', 'c' };
+    sb::require(f.write(raw) == 3 && f.write("a\0b") == 3);
+    sb::require(f.write(static_cast<const char *>(nullptr)) == -micron::error::invalid_arg);
+  }
   sb::end_test_case();
 
   sb::test_case("queued completions survive synchronous work and engine reuse");
@@ -172,7 +196,7 @@ ring_checks(mf::engine &eng)
     byte b = 0;
     sb::require(mf::queue_read(eng, f.raw_fd(), &b, 1, 0, 937u) == 0);
     sb::require(mf::submit_wait(eng, 1) >= 0);
-    sb::require(f.size() == 12001);
+    sb::require(f.size() == body_len);
     micron::uring::cqe c{};
     sb::require(mf::reap(eng, c) && c.user_data == 937u && c.res == 1 && b == 'q');
     auto pool = mf::acquire_buf(eng);
@@ -199,13 +223,16 @@ ring_checks(mf::engine &eng)
     sb::require(f.valid() && f.as_path() == path);
     micron::buffer target(1);
     sb::require(target.size() < body.size());
-    sb::require(co::sync_wait(cio::read_file(path, target)) == 12001);
-    sb::require(target.size() >= body.size() && target[12000] == 'q');
+    sb::require(co::sync_wait(cio::read_file(path, target)) == body_len);
+    sb::require(target.size() >= body.size() && target[body_len - 1] == 'q');
     auto result = co::sync_wait(cio::read_file<micron::buffer>(path));
-    sb::require(result.is_first() && result.cast<micron::buffer>()[12000] == 'q');
+    sb::require(result.is_first() && result.cast<micron::buffer>()[body_len - 1] == 'q');
     sb::require(co::sync_wait(cio::read_file(dst, fixed)) == -micron::error::file_too_big);
     sb::require(co::sync_wait(cio::copy(src, link)) == -micron::error::invalid_arg);
-    sb::require(co::sync_wait(cio::file_size(src)) == 12001);
+    sb::require(co::sync_wait(cio::file_size(src)) == body_len);
+    const char raw[]{ 'x', 'y', 'z' };
+    sb::require(co::sync_wait(cio::write_file(dst, raw)) == 3 && mio::file_size(dst) == 3);
+    sb::require(co::sync_wait(cio::write_file(dst, "ok")) == 2 && mio::file_size(dst) == 2);
     sb::require(mio::unlink(path) == 0);
   }
   co::stop_coroutine_runtime();

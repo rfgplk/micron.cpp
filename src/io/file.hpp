@@ -219,6 +219,7 @@ public:
   max_t
   write(const T &obj)
   {
+    if constexpr ( micron::is_null_pointer_v<T> ) return -error::invalid_arg;
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
     return __write_loop(micron::addressof(obj), sizeof(T));
@@ -231,11 +232,14 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return __write_loop(lit, N ? N - 1 : 0);
+    return __write_loop(lit, N && !lit[N - 1] ? N - 1 : N);
   }
 
+  // Keep the bound for arrays, including literals with embedded NULs.
+  template<typename P>
+    requires(micron::is_same_v<P, const char *> || micron::is_same_v<P, char *>)
   max_t
-  write(const char *cstr)
+  write(P cstr)
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;

@@ -313,7 +313,7 @@ public:
   {
     if ( i32 e = __check() ) [[unlikely]]
       co_return e;
-    max_t w = co_await __impl::__write_full(__handle.fd, lit, N ? N - 1 : 0, __woff());
+    max_t w = co_await __impl::__write_full(__handle.fd, lit, N && !lit[N - 1] ? N - 1 : N, __woff());
     if ( w > 0 && !__append ) __cursor += static_cast<u64>(w);
     co_return w;
   }

@@ -606,26 +606,39 @@ class npipe
   int _fd;
   bool _open;
   bool _owns_file;
+  u64 _dev = 0, _ino = 0;
 
   static constexpr usize _chunk = 4096u;
+
+  void
+  __unlink_owned() noexcept
+  {
+    if ( !_owns_file ) return;
+    posix::stat_t st{};
+    if ( posix::__impl::__lstat(pipe_name.c_str(), st) && posix::__impl::stat_is_fifo(st) && st.st_dev == _dev && st.st_ino == _ino )
+      posix::unlink(pipe_name.c_str());
+    _owns_file = false;
+  }
 
 public:
   ~npipe()
   {
-    if ( _open ) {
-      posix::close(_fd);
-      _open = false;
-    }
-    if ( _owns_file ) posix::unlink(pipe_name.c_str());
+    __unlink_owned();
+    close();
   }
 
   npipe(const micron::string &str, int perms = 0666) : pipe_name(str), _fd(-1), _open(false), _owns_file(true)
   {
     if ( micron::mkfifo(pipe_name.c_str(), static_cast<posix::mode_t>(perms)) < 0 )
       exc<except::io_error>("micron::npipe(mkfifo) failed to create pipe (EEXIST = path already exists)");
+    posix::stat_t st{};
+    if ( !posix::__impl::__lstat(pipe_name.c_str(), st) || !posix::__impl::stat_is_fifo(st) )
+      exc<except::io_error>("micron::npipe failed to identify created FIFO");
+    _dev = st.st_dev;
+    _ino = st.st_ino;
     _fd = static_cast<int>(posix::open(pipe_name.c_str(), posix::o_rdwr));
     if ( _fd < 0 ) {
-      posix::unlink(pipe_name.c_str());
+      __unlink_owned();
       exc<except::io_error>("micron::npipe(open) failed to open pipe file");
     }
     _open = true;
@@ -641,7 +654,8 @@ public:
 
   npipe(const npipe &o) = delete;      // owns fd + FIFO path -> move-only (copy double-closed / double-unlinked)
 
-  npipe(npipe &&o) noexcept : pipe_name(micron::move(o.pipe_name)), _fd(o._fd), _open(o._open), _owns_file(o._owns_file)
+  npipe(npipe &&o) noexcept
+      : pipe_name(micron::move(o.pipe_name)), _fd(o._fd), _open(o._open), _owns_file(o._owns_file), _dev(o._dev), _ino(o._ino)
   {
     o._fd = -1;
     o._open = false;
@@ -654,12 +668,14 @@ public:
   operator=(npipe &&o) noexcept
   {
     if ( this == &o ) return *this;
-    if ( _open ) posix::close(_fd);
-    if ( _owns_file ) posix::unlink(pipe_name.c_str());
+    __unlink_owned();
+    close();
     pipe_name = micron::move(o.pipe_name);
     _fd = o._fd;
     _open = o._open;
     _owns_file = o._owns_file;
+    _dev = o._dev;
+    _ino = o._ino;
     o._fd = -1;
     o._open = false;
     o._owns_file = false;
@@ -697,10 +713,8 @@ public:
   void
   unlink()
   {
-    if ( !pipe_name.empty() ) {
-      posix::unlink(pipe_name.c_str());
-      _owns_file = false;
-    }
+    if ( _owns_file ) return __unlink_owned();
+    if ( !pipe_name.empty() ) posix::unlink(pipe_name.c_str());
   }
 
   void

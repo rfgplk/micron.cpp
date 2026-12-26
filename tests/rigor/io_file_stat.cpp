@@ -160,6 +160,15 @@ main()
   sb::require(f.clear(), 0);
   sb::require(f.size(), 0);
 
+  const char plain[]{ 'x', 'y', 'z' };
+  const char *ptr = "ok";
+  sb::require(f.write(plain), 3);
+  sb::require(f.write("a\0b"), 3);
+  sb::require(f.write(ptr), 2);
+  sb::require(f.write(nullptr), -micron::error::invalid_arg);
+  sb::require(f.size(), 8);
+  sb::require(f.clear(), 0);
+  f.rewind();
   io::os_file &base = f;
   sb::require(base.write(data), 17);
   sb::require(f.size(), 17);

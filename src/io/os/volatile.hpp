@@ -495,8 +495,9 @@ public:
   pread(T &buf, usize len, posix::off64_t offset) const
   {
     if ( __handle.invalid() ) return -error::bad_file_number;
-    if ( len > __read_capacity(buf) ) return -error::invalid_arg;
-    return __read_count(buf, micron::pread(__handle.fd, buf.data(), len, offset));
+    void *p = __io_storage<false>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return __read_count(buf, micron::pread(__handle.fd, p, len, offset));
   }
 
   template<is_iterable_container T>
@@ -504,22 +505,29 @@ public:
   pwrite(const T &buf, usize len, posix::off64_t offset)
   {
     if ( __handle.invalid() ) return -error::bad_file_number;
-    if ( len > buf.size() * sizeof(typename T::value_type) ) return -error::invalid_arg;
-    return __wrote(micron::pwrite(__handle.fd, buf.data(), len, offset));
+    void *p = __io_storage<true>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return __wrote(micron::pwrite(__handle.fd, p, len, offset));
   }
 
   template<typename T>
   max_t
   pread(T &buf, usize len, posix::off64_t offset) const
   {
-    return micron::pread(__handle.fd, micron::voidify(buf), len, offset);
+    if ( __handle.invalid() ) return -error::bad_file_number;
+    void *p = __io_storage<false>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return micron::pread(__handle.fd, p, len, offset);
   }
 
   template<typename T>
   max_t
   pwrite(const T &buf, usize len, posix::off64_t offset)
   {
-    return __wrote(micron::pwrite(__handle.fd, micron::voidify(buf), len, offset));
+    if ( __handle.invalid() ) return -error::bad_file_number;
+    void *p = __io_storage<true>(buf, len);
+    if ( !p && len ) return -error::invalid_arg;
+    return __wrote(micron::pwrite(__handle.fd, p, len, offset));
   }
 
   posix::off64_t
@@ -660,15 +668,14 @@ public:
   max_t
   sendfile_to(i32 dst_fd, usize count, posix::off64_t *offset = nullptr) const
   {
-    __alive();
+    if ( __handle.invalid() ) return -error::bad_file_number;
     return posix::sendfile(dst_fd, __handle.fd, offset, count);
   }
 
   max_t
   sendfile_to(fd_t dst, usize count, posix::off64_t *offset = nullptr) const
   {
-    __alive();
-    return posix::sendfile(dst.fd, __handle.fd, offset, count);
+    return sendfile_to(dst.fd, count, offset);
   }
 
   max_t
@@ -682,7 +689,7 @@ public:
   max_t
   sendfile_all_to(i32 dst_fd) const
   {
-    __alive();
+    if ( __handle.invalid() ) return -error::bad_file_number;
     posix::off64_t off = 0;
     const auto bytes = size();
     while ( off < bytes ) {
@@ -713,7 +720,7 @@ public:
   max_t
   sendfile_from(i32 src_fd, usize count, posix::off64_t *offset = nullptr)
   {
-    __alive();
+    if ( __handle.invalid() ) return -error::bad_file_number;
     return __wrote(posix::sendfile(__handle.fd, src_fd, offset, count));
   }
 
@@ -732,7 +739,7 @@ public:
   max_t
   splice_to(i32 dst_fd, usize count, posix::off64_t *src_off = nullptr, posix::off64_t *dst_off = nullptr, u32 flags = 0) const
   {
-    __alive();
+    if ( __handle.invalid() ) return -error::bad_file_number;
     return micron::splice(__handle.fd, src_off, dst_fd, dst_off, count, flags);
   }
 
@@ -753,7 +760,7 @@ public:
   max_t
   splice_from(i32 src_fd, usize count, posix::off64_t *src_off = nullptr, posix::off64_t *dst_off = nullptr, u32 flags = 0)
   {
-    __alive();
+    if ( __handle.invalid() ) return -error::bad_file_number;
     return __wrote(micron::splice(src_fd, src_off, __handle.fd, dst_off, count, flags));
   }
 
