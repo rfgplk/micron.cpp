@@ -19,6 +19,7 @@ template<fft_scalar F> class __engine
   static usize
   __radix(usize n) noexcept
   {
+    if ( n >= 32 && !(n & (n - 1)) && (__builtin_ctzll(n) & 1) ) return 2;
     if ( n == 8 ) return 8;
     for ( usize r : { usize(4), usize(2), usize(3), usize(5), usize(7) } )
       if ( n % r == 0 ) return r;
@@ -86,11 +87,49 @@ template<fft_scalar F> class __engine
     __combine_stage<Inverse>(out, stage, 0, m);
   }
 
+  // powers of four end in a fixed block of 16 points
+  template<bool Inverse>
+  static void
+  __power4(const complex<F> *__restrict in, complex<F> *__restrict out, const complex<F> *__restrict tw, usize n, usize stride) noexcept
+  {
+    using P = __complex_packet<F>;
+    static_assert(4 % P::width == 0);
+    const usize m = n / 4;
+    if ( m == 4 ) {
+      __leaf<4, Inverse>(in, out, 4 * stride);
+      __leaf<4, Inverse>(in + stride, out + 4, 4 * stride);
+      __leaf<4, Inverse>(in + 2 * stride, out + 8, 4 * stride);
+      __leaf<4, Inverse>(in + 3 * stride, out + 12, 4 * stride);
+      for ( usize k = 0; k < 4; k += P::width ) __stage_packet<4, Inverse, P>(out, tw, 4, k);
+      return;
+    }
+    for ( usize j = 0; j < 4; ++j ) __power4<Inverse>(in + j * stride, out + m * j, tw + 3 * m, m, 4 * stride);
+    for ( usize k = 0; k < m; k += P::width ) __stage_packet<4, Inverse, P>(out, tw, m, k);
+  }
+
+  // NOTE: split odd powers of two once at radix two
+  // both halves then finish in full packets without reloading scalar leaves
+  template<bool Inverse>
+  static void
+  __power2(const complex<F> *in, complex<F> *out, const complex<F> *tw, usize n, usize stride, usize radix) noexcept
+  {
+    if ( radix == 4 ) return __power4<Inverse>(in, out, tw, n, stride);
+    const usize m = n / 2;
+    __power4<Inverse>(in, out, tw + m, m, 2 * stride);
+    __power4<Inverse>(in + stride, out + m, tw + m, m, 2 * stride);
+    using P = __complex_packet<F>;
+    for ( usize k = 0; k < m; k += P::width ) __stage_packet<2, Inverse, P>(out, tw, m, k);
+  }
+
   void
   __smooth(const complex<F> *in, complex<F> *out, usize n, usize stride, bool inverse) const noexcept
   {
     usize stage = 0;
     while ( __sizes[stage] != n ) ++stage;
+    if ( n >= 16 && !(n & (n - 1)) ) {
+      const auto *tw = __twiddles.data() + __twiddle_offsets[stage];
+      return inverse ? __power2<true>(in, out, tw, n, stride, __radices[stage]) : __power2<false>(in, out, tw, n, stride, __radices[stage]);
+    }
     if ( inverse )
       __smooth_stage<true>(in, out, stage, stride);
     else
@@ -114,7 +153,7 @@ template<fft_scalar F> class __engine
       __smooth(in, out, __m, 1, inverse);
       return;
     }
-    usize r = __radix(__m), m = __m / r;
+    usize r = __radices[0], m = __m / r;
     runner(r, out, 0, [&](usize j, complex<F> *) noexcept { __smooth(in + j, out + j * m, m, r, inverse); });
     constexpr usize block = 64;
     runner((m + block - 1) / block, out, 0, [&](usize j, complex<F> *) noexcept {
@@ -130,7 +169,14 @@ public:
     usize remaining = n;
     for ( usize r : { usize(2), usize(3), usize(5), usize(7) } )
       while ( remaining % r == 0 ) remaining /= r;
-    __m = remaining == 1 ? n : next_fast_len(__add(n, n) - 1);
+    __m = n;
+    if ( remaining != 1 ) {
+      __m = next_fast_len(__add(n, n) - 1);
+      // allow at most one sixteenth more padding for a power of two
+      usize power = 1;
+      while ( power < __m ) power *= 2;
+      if ( power - __m <= __m / 16 ) __m = power;
+    }
     usize offset = 0;
     for ( usize size = __m; size > 1; ) {
       usize radix = __radix(size);
@@ -142,15 +188,15 @@ public:
     }
     __sizes.push_back(1);
     __twiddles.resize(offset);
-    // The first radix-four row already contains a complete quadrant.
-    // Reuse it for all subsequent rows and stages without extra storage.
-    const usize quarter = __m > 1 && __radices[0] == 4 ? __m / 4 : 0;
+    // radix two and four leave room in the first row for a full quadrant
+    // the standalone eight point leaf has only unit twiddles
+    const usize quarter = __m != 8 && __m % 4 == 0 ? __m / 4 : 0;
     if ( quarter ) root_prefix(__twiddles.data(), quarter, __m);
     for ( usize stage = 0; stage < __radices.size(); ++stage ) {
       usize r = __radices[stage], m = __sizes[stage + 1], step = __m / __sizes[stage];
       auto *tw = __twiddles.data() + __twiddle_offsets[stage];
-      for ( usize j = !stage && quarter ? 2 : 1; j < r; ++j )
-        for ( usize k = 0; k < m; ++k ) {
+      for ( usize j = 1; j < r; ++j )
+        for ( usize k = !stage && j == 1 ? quarter : 0; k < m; ++k ) {
           const usize phase = j * k * step;
           auto &w = tw[(j - 1) * m + k];
           if ( !quarter )
@@ -158,10 +204,18 @@ public:
           else {
             const auto z = __twiddles[phase % quarter];
             switch ( phase / quarter ) {
-            case 0: w = z; break;
-            case 1: w = { z.imag, -z.real }; break;
-            case 2: w = -z; break;
-            default: w = { -z.imag, z.real }; break;
+            case 0:
+              w = z;
+              break;
+            case 1:
+              w = { z.imag, -z.real };
+              break;
+            case 2:
+              w = -z;
+              break;
+            default:
+              w = { -z.imag, z.real };
+              break;
             }
           }
         }
@@ -225,14 +279,14 @@ public:
   }
 
   void
-  execute(const complex<F> *in, complex<F> *out, complex<F> *scratch, bool inverse) const noexcept
+  execute(const complex<F> *in, complex<F> *out, complex<F> *scratch, bool inverse, usize stride = 1) const noexcept
   {
     if ( __m == __n ) {
-      __smooth(in, out, __n, 1, inverse);
+      __smooth(in, out, __n, stride, inverse);
       return;
     }
     auto *a = scratch, *b = scratch + __m;
-    for ( usize k = 0; k < __m; ++k ) a[k] = k < __n ? (inverse ? conj(in[k]) : in[k]) * __chirp[k] : complex<F>{};
+    for ( usize k = 0; k < __m; ++k ) a[k] = k < __n ? (inverse ? conj(in[k * stride]) : in[k * stride]) * __chirp[k] : complex<F>{};
     __smooth(a, b, __m, 1, false);
     __multiply(b, __kernel.data(), __m);
     __smooth(b, a, __m, 1, true);

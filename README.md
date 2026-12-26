@@ -13,6 +13,7 @@ compile-time interface to the target environment.
 </div>
 
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
+![Version](https://img.shields.io/badge/version-1.11.2.0-green)
 ![C++23+](https://img.shields.io/badge/C%2B%2B-23%2B-blue.svg)
 [![Boost License](https://img.shields.io/badge/License-Boost_1_0-lightblue.svg)](LICENSE_1_0.txt)
 
@@ -32,6 +33,7 @@ compile-time interface to the target environment.
 - No libc, STL, or third-party runtime dependency in micron itself.
 - One compile-time operating-system seam: `micron::port`.
 - A scalar SIMD tier for targets where vector registers are unavailable.
+- Hosted BLAS and FFT routines, including Hartley transforms and FFTW and FFTPACK half-complex layouts.
 - A small barebones allocator, `micron::bb`, for kernel and metal builds.
 - Direct support for amd64, i386, ARMv7-A, AArch64, and ARMv7-M Cortex-M subtargets.
 - The Duck build tool for GCC and Clang, with compile matrices and target-specific recipes.

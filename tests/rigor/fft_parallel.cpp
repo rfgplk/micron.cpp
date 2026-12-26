@@ -95,7 +95,7 @@ main()
   }
   sb::require_true(reject.calls > 0 && partial.calls > 0);
   sb::end_test_case();
-  sb::test_case("Parallel packed real and separable DCT/DST");
+  sb::test_case("Parallel packed real, DCT/DST, Hartley and mixed half-complex axes");
   ft::descriptor<double> d({ 9, 16 });
   d.batches = 2;
   d.kind = ft::domain::real_forward;
@@ -118,6 +118,16 @@ main()
   sb::require_true(rw.execute(r, in.data(), freq.data(), partial) > 0);
   sb::require_true(rw.execute(r, freq.data(), back.data(), partial, ft::direction::backward) > 0);
   for ( usize i = 0; i < in.size(); ++i ) check(back[i], in[i], 1e-12L);
+  ft::plan<double> hartley(d);
+  ft::parallel_workspace<double> hw(hartley, 3);
+  sb::require_true(hw.execute_hartley(hartley, in.data(), freq.data(), partial) > 0);
+  sb::require_true(hw.execute_hartley(hartley, freq.data(), back.data(), partial, ft::direction::backward) > 0);
+  for ( usize i = 0; i < in.size(); ++i ) check(back[i], in[i], 1e-12L);
+  ft::r2r_plan<double> hc(d, { ft::r2r_kind::halfcomplex_fftpack, ft::r2r_kind::halfcomplex_fftw });
+  ft::parallel_workspace<double> chw(hc, 3);
+  sb::require_true(chw.execute(hc, in.data(), freq.data(), partial) > 0);
+  sb::require_true(chw.execute(hc, freq.data(), freq.data(), partial, ft::direction::backward) > 0);
+  for ( usize i = 0; i < in.size(); ++i ) check(freq[i], in[i], 1e-12L);
   sb::end_test_case();
 
   sb::test_case("Parallel convolution, long DCT, split and in-place adapters");
@@ -130,13 +140,15 @@ main()
   sb::require_true(cw.execute(cp, in.data(), conv.data(), partial) > 0);
   cp.execute(in.data(), conv_ref.data(), serial.view());
   for ( usize k = 0; k < conv.size(); ++k ) check(conv[k], conv_ref[k], 1e-11L);
-  ft::r2r_plan<double> large(1024, ft::r2r_kind::dct_iv);
+  ft::r2r_plan<double> large(4096, ft::r2r_kind::dct_iv);
   ft::parallel_workspace<double> lw(large, 4);
-  buffer<double> lx(1024), ly(1024), lz(1024);
+  buffer<double> lx(large.size()), ly(large.size()), lz(large.size());
   for ( auto &x : lx ) x = double(sample());
+  const usize submissions = partial.calls;
   sb::require_true(lw.execute(large, lx.data(), ly.data(), partial) > 0);
+  sb::require_true(partial.calls > submissions);
   sb::require_true(lw.execute(large, ly.data(), lz.data(), partial, ft::direction::backward) > 0);
-  for ( usize k = 0; k < 1024; ++k ) check(lz[k], lx[k], 1e-12L);
+  for ( usize k = 0; k < lx.size(); ++k ) check(lz[k], lx[k], 1e-12L);
   ft::plan<double> sp(32);
   ft::parallel_workspace<double> sw(sp, 3);
   double re[32]{}, im[32]{}, ore[32]{}, oim[32]{};

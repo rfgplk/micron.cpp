@@ -17,7 +17,7 @@ constexpr static const int MICRON_ABI = 9;
 // One hexadecimal digit each for major, minor, patch and hotfix.
 constexpr static const int MICRON_VERSION_MAJOR = 0x1000;
 constexpr static const int MICRON_VERSION_MINOR = 0x0B00;
-constexpr static const int MICRON_VERSION_PATCH = 0x0010;
+constexpr static const int MICRON_VERSION_PATCH = 0x0020;
 constexpr static const int MICRON_VERSION_HOTFIX = 0x0000;
 
 enum kernel_support : int { kernel_linux = 0, kernel_darwin = 1, kernel_obsd, kernel_netbsd, kernel_freebsd, kernel_none };

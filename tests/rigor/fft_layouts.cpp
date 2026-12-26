@@ -84,6 +84,99 @@ layouts()
 }
 
 static void
+strided_columns()
+{
+  constexpr long double tau = 6.283185307179586476925286766559005768L;
+  for ( usize rows : { 1u, 5u, 11u, 16u, 32u } ) {
+    ft::descriptor<double> d({ 2, rows, 12 });
+    d.axes = { 1 };
+    d.batches = 2;
+    ft::plan<double> plan(d);
+    ft::workspace<double> work(plan);
+    buffer<complex<double>> x(plan.input_size()), y(x.size());
+    for ( auto &z : x ) z = { double(sample()), double(sample()) };
+    sb::require_true(plan.execute(x.data(), y.data(), work.view()) == max_t(x.size() * sizeof(complex<double>)));
+    for ( usize group = 0; group < 4; ++group )
+      for ( usize col = 0; col < 12; ++col ) {
+        usize base = group * rows * 12 + col;
+        for ( usize k = 0; k < rows; ++k ) {
+          complex<long double> expected{};
+          for ( usize j = 0; j < rows; ++j ) {
+            long double a = -tau * ((j * k) % rows) / rows;
+            expected += complex<long double>(x[base + 12 * j]) * complex<long double>{ cosine(a), sine(a) };
+          }
+          check(y[base + 12 * k].real, expected.real, 1e-12L);
+          check(y[base + 12 * k].imag, expected.imag, 1e-12L);
+        }
+      }
+    sb::require_true(plan.execute(y.data(), y.data(), work.view(), ft::direction::backward) > 0);
+    for ( usize i = 0; i < x.size(); ++i ) {
+      check(y[i].real, x[i].real, 1e-12L);
+      check(y[i].imag, x[i].imag, 1e-12L);
+    }
+  }
+}
+
+static void
+hartley_and_halfcomplex()
+{
+  constexpr long double tau = 6.283185307179586476925286766559005768L;
+  ft::descriptor<double> d({ 3, 5 });
+  d.batches = 2;
+  d.input.strides = d.output.strides = { 10, -2 };
+  d.input.offset = d.output.offset = 9;
+  d.input.distance = d.output.distance = 1;
+  d.forward_scale = 2;
+  d.backward_scale = 0.5;
+  ft::plan<double> p(d);
+  ft::workspace<double> w(p);
+  ft::r2r_plan<double> r(d, { ft::r2r_kind::hartley, ft::r2r_kind::hartley });
+  ft::workspace<double> rw(r);
+  double input[32], genuine[32], separable[32];
+  for ( auto &x : input ) x = double(sample());
+  auto index = [](usize i, usize j, usize b) { return 9 + 10 * i - 2 * j + b; };
+  genuine[0] = genuine[31] = separable[0] = separable[31] = 123;
+  sb::require_true(p.execute_hartley(input, genuine, w.view()) == 30 * sizeof(double));
+  sb::require_true(r.execute(input, separable, rw.view()) == 30 * sizeof(double));
+  auto cas = [](long double t) { return cosine(t) + sine(t); };
+  for ( usize b = 0; b < 2; ++b )
+    for ( usize u = 0; u < 3; ++u )
+      for ( usize v = 0; v < 5; ++v ) {
+        long double direct = 0, product = 0;
+        for ( usize i = 0; i < 3; ++i )
+          for ( usize j = 0; j < 5; ++j ) {
+            long double a = tau * i * u / 3, c = tau * j * v / 5;
+            direct += input[index(i, j, b)] * cas(a + c);
+            product += input[index(i, j, b)] * cas(a) * cas(c);
+          }
+        check(genuine[index(u, v, b)], 2 * direct, 1e-12L);
+        check(separable[index(u, v, b)], 2 * product, 1e-12L);
+      }
+  sb::require_true(p.execute_hartley(genuine, genuine, w.view(), ft::direction::backward) > 0);
+  sb::require_true(r.execute(separable, separable, rw.view(), ft::direction::backward) > 0);
+  for ( usize i = 1; i < 31; ++i ) {
+    check(genuine[i], input[i], 1e-12L);
+    check(separable[i], input[i], 1e-12L);
+  }
+  sb::require_true(genuine[0] == 123 && genuine[31] == 123 && separable[0] == 123 && separable[31] == 123);
+  sb::require_true(p.execute_hartley(nullptr, genuine, w.view()) == -22);
+  sb::require_true(p.execute_hartley(input, genuine, { w.view().data, w.size() - 1 }) == -105);
+  sb::require_true(r.execute(input, separable, { rw.view().data, rw.size() - 1 }) == -105);
+
+  for ( usize n : { 1u, 2u, 6u, 7u, 13u, 16u, 30u } ) {
+    auto h = ft::dht(input, n);
+    auto back = ft::dht(h.data(), n, ft::normalization::backward, ft::direction::backward);
+    for ( usize i = 0; i < n; ++i ) check(back[i], input[i], 1e-12L);
+    for ( auto layout : { ft::halfcomplex_layout::fftw, ft::halfcomplex_layout::fftpack } ) {
+      auto hc = ft::r2hc(input, n, layout);
+      sb::require_true(hc.size() == n);
+      auto restored = ft::hc2r(hc.data(), n, layout);
+      for ( usize i = 0; i < n; ++i ) check(restored[i], input[i], 1e-12L);
+    }
+  }
+}
+
+static void
 real_nd()
 {
   for ( usize last : { usize(5), usize(6) } )
@@ -286,7 +379,17 @@ helpers_and_errors()
   } catch ( ... ) {
     ++caught;
   }
-  sb::require_true(caught == 7);
+  try {
+    ft::r2r_plan<double> bad(4, ft::r2r_kind(99));
+  } catch ( ... ) {
+    ++caught;
+  }
+  try {
+    (void)ft::r2hc<double>(nullptr, 4, ft::halfcomplex_layout(99));
+  } catch ( ... ) {
+    ++caught;
+  }
+  sb::require_true(caught == 9);
 #endif
 }
 
@@ -299,6 +402,8 @@ allocation_contract()
   ft::workspace<double> w(p);
   ft::r2r_plan<double> r(37, ft::r2r_kind::dst_iv);
   ft::workspace<double> rw(r);
+  ft::r2r_plan<double> h(37, ft::r2r_kind::hartley), hc(37, ft::r2r_kind::halfcomplex_fftpack);
+  ft::workspace<double> hw(h), work(hc);
   double input[37]{}, kernel[3] = { 1, 2, 1 }, output[39]{};
   complex<double> spectrum[19];
   ft::convolution_plan<double> c(ft::convolution_descriptor(37, 3), kernel);
@@ -307,6 +412,9 @@ allocation_contract()
   for ( unsigned i = 0; i < 5; ++i ) {
     p.execute(input, spectrum, w.view());
     r.execute(input, output, rw.view());
+    h.execute(input, output, hw.view());
+    hc.execute(input, output, work.view());
+    hc.execute(output, output, work.view(), ft::direction::backward);
     c.execute(input, output, cw.view());
   }
   auto after = abc::stats();
@@ -336,6 +444,10 @@ main()
 {
   sb::test_case("Signed strides, interleaved batches, axes, split storage, scales and workspace contracts");
   layouts();
+  strided_columns();
+  sb::end_test_case();
+  sb::test_case("Genuine and separable Hartley signs, strided batches and half-complex conveniences");
+  hartley_and_halfcomplex();
   sb::end_test_case();
   sb::test_case("ND packed spectra, selected-axis Hermitian reconstruction and padded in-place real storage");
   real_nd();

@@ -10,6 +10,8 @@ test tests/rigor/math_portable.cpp -i . --std c++23 --clang -O1 -k -s --start st
 test tests/rigor/math_portable.cpp -i . --std c++23 --clang -O1 -k -s --start start --i386 --no-lto --timeout 150 -i src -i tests -o bin/math-portable/i386
 test tests/rigor/math_portable.cpp -i . --std c++23 --clang -O1 -k -s --start start --arm --no-lto --timeout 150 -i src -i tests -o bin/math-portable/arm
 test tests/rigor/math_portable.cpp -i . --std c++23 --clang -O1 -k -s --start start --arm64 --no-lto --timeout 150 -i src -i tests -o bin/math-portable/arm64
+test tests/rigor/math_activation.cpp -i . --std c++23 --gcc -O2 -k -s --start start --arm64 --no-lto --timeout 150 -i src -i tests -o bin/math-portable/arm64
+test tests/rigor/math_activation.cpp -i . --std c++23 --gcc -O2 -k -s --start start --i386 --no-lto --timeout 150 -i src -i tests -o bin/math-portable/i386
 test tests/rigor/math_portable.cpp -i . --std c++23 --wasm32 --start start -O2 --wasm-ubsan-traps --timeout 120 -i src -i tests -o bin/math-portable/wasm
 test tests/rigor/math_portable.cpp -i . --std c++23 --wasm32 --start start -O3 --wasm-ubsan-traps --timeout 120 -i src -i tests -o bin/math-portable/wasm-opt
 test tests/rigor/math_portable.cpp -i . --std c++23 --wasm32 --start start -O2 --wasm-simd128 --wasm-ubsan-traps --timeout 120 -i src -i tests -o bin/math-portable/wasm-simd

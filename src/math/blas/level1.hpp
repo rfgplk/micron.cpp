@@ -79,11 +79,26 @@ dot_packed_f64(const __packed_f64 *__restrict__ x, const __packed_f64 *__restric
   __m256d s2 = simd::avx::zero_f64();
   __m256d s3 = simd::avx::zero_f64();
   usize i = 0;
-  for ( ; i + 16 <= n; i += 16 ) {
+  if ( n >= 32 ) {
+    __m256d sums[8]{};
+    for ( ; i + 32 <= n; i += 32 ) {
+#pragma GCC unroll 8
+      for ( usize j = 0; j < 8; ++j ) {
+        const usize pos = i + 4 * j;
+        sums[j] = simd::fma::fma_f64(simd::avx::loadu_f64(x + pos), simd::avx::loadu_f64(y + pos), sums[j]);
+      }
+    }
+    s0 = simd::avx::add_f64(sums[0], sums[4]);
+    s1 = simd::avx::add_f64(sums[1], sums[5]);
+    s2 = simd::avx::add_f64(sums[2], sums[6]);
+    s3 = simd::avx::add_f64(sums[3], sums[7]);
+  }
+  if ( i + 16 <= n ) {
     s0 = simd::fma::fma_f64(simd::avx::loadu_f64(x + i + 0), simd::avx::loadu_f64(y + i + 0), s0);
     s1 = simd::fma::fma_f64(simd::avx::loadu_f64(x + i + 4), simd::avx::loadu_f64(y + i + 4), s1);
     s2 = simd::fma::fma_f64(simd::avx::loadu_f64(x + i + 8), simd::avx::loadu_f64(y + i + 8), s2);
     s3 = simd::fma::fma_f64(simd::avx::loadu_f64(x + i + 12), simd::avx::loadu_f64(y + i + 12), s3);
+    i += 16;
   }
   // 4-wide tail
   for ( ; i + 4 <= n; i += 4 ) s0 = simd::fma::fma_f64(simd::avx::loadu_f64(x + i), simd::avx::loadu_f64(y + i), s0);
@@ -107,13 +122,37 @@ dot_packed_f32(const __packed_f32 *__restrict__ x, const __packed_f32 *__restric
   __m256 s2 = simd::avx::zero_f32();
   __m256 s3 = simd::avx::zero_f32();
   usize i = 0;
+  // bound the length of each single precision reduction chain
+  while ( n - i >= 256 ) {
+    const usize end = n - i > 4096 ? i + 4096 : n;
+    __m256 sums[8]{};
+    for ( ; i + 64 <= end; i += 64 ) {
+#pragma GCC unroll 8
+      for ( usize j = 0; j < 8; ++j ) {
+        const usize pos = i + 8 * j;
+        sums[j] = simd::fma::fma_f32(simd::avx::loadu_f32(x + pos), simd::avx::loadu_f32(y + pos), sums[j]);
+      }
+    }
+    s0 = simd::avx::add_f32(s0, simd::avx::add_f32(sums[0], sums[4]));
+    s1 = simd::avx::add_f32(s1, simd::avx::add_f32(sums[1], sums[5]));
+    s2 = simd::avx::add_f32(s2, simd::avx::add_f32(sums[2], sums[6]));
+    s3 = simd::avx::add_f32(s3, simd::avx::add_f32(sums[3], sums[7]));
+  }
   for ( ; i + 32 <= n; i += 32 ) {
     s0 = simd::fma::fma_f32(simd::avx::loadu_f32(x + i + 0), simd::avx::loadu_f32(y + i + 0), s0);
     s1 = simd::fma::fma_f32(simd::avx::loadu_f32(x + i + 8), simd::avx::loadu_f32(y + i + 8), s1);
     s2 = simd::fma::fma_f32(simd::avx::loadu_f32(x + i + 16), simd::avx::loadu_f32(y + i + 16), s2);
     s3 = simd::fma::fma_f32(simd::avx::loadu_f32(x + i + 24), simd::avx::loadu_f32(y + i + 24), s3);
   }
-  for ( ; i + 8 <= n; i += 8 ) s0 = simd::fma::fma_f32(simd::avx::loadu_f32(x + i), simd::avx::loadu_f32(y + i), s0);
+  if ( i + 16 <= n ) {
+    s0 = simd::fma::fma_f32(simd::avx::loadu_f32(x + i), simd::avx::loadu_f32(y + i), s0);
+    s1 = simd::fma::fma_f32(simd::avx::loadu_f32(x + i + 8), simd::avx::loadu_f32(y + i + 8), s1);
+    i += 16;
+  }
+  if ( i + 8 <= n ) {
+    s0 = simd::fma::fma_f32(simd::avx::loadu_f32(x + i), simd::avx::loadu_f32(y + i), s0);
+    i += 8;
+  }
   __m256 sum = simd::avx::add_f32(simd::avx::add_f32(s0, s1), simd::avx::add_f32(s2, s3));
   __m128 hi = simd::avx::extract_f128_f32<1>(sum);
   __m128 lo = simd::avx::cast_f32_to_lo128(sum);
@@ -1054,14 +1093,45 @@ asum(const vec_view<T> &x) noexcept
   return asum<T>(x.n, x.data, x.inc);
 }
 
+namespace __impl_level1
+{
+// binary64 can square every finite binary32 value without range loss
+template<ieee754_floating F>
+[[nodiscard, gnu::always_inline]] inline constexpr double
+sum_squares(usize n, const F *x, ssize_t incx) noexcept
+{
+  double sums[16]{};
+  usize i = 0;
+  for ( ; i + 16 <= n; i += 16 ) {
+#pragma GCC unroll 16
+    for ( usize j = 0; j < 16; ++j ) {
+      const double v = double(ref(x, i + j, incx));
+      sums[j] += v * v;
+    }
+  }
+  for ( usize j = 0; j < 8; ++j ) sums[j] += sums[j + 8];
+  for ( usize j = 0; j < 4; ++j ) sums[j] += sums[j + 4];
+  double sum = (sums[0] + sums[1]) + (sums[2] + sums[3]);
+  for ( ; i < n; ++i ) {
+    const double v = double(ref(x, i, incx));
+    sum += v * v;
+  }
+  return sum;
+}
+
 template<ieee754_floating F>
 [[nodiscard, gnu::flatten]] inline constexpr F
-nrm2(const F *first, const F *last) noexcept
+nrm2_scaled(usize n, const F *x, ssize_t incx) noexcept
 {
   F scale = F(0);
   F ssq = F(1);
-  for ( const F *p = first; p != last; ++p ) {
-    const F ax = mk::manip::fabs<F>(*p);
+  for ( usize i = 0; i < n; ++i ) {
+    const F ax = mk::manip::fabs<F>(ref(x, i, incx));
+    if ( ieee::is_nan(ax) ) return ax;
+    if ( ieee::is_inf(ax) ) {
+      scale = ax;
+      continue;
+    }
     if ( ax != F(0) ) {
       if ( scale < ax ) {
         const F r = scale / ax;
@@ -1077,23 +1147,48 @@ nrm2(const F *first, const F *last) noexcept
 }
 
 template<ieee754_floating F>
+[[nodiscard, gnu::always_inline]] inline constexpr F
+norm(usize n, const F *x, ssize_t incx) noexcept
+{
+  if constexpr ( sizeof(F) == 4 ) {
+    return F(mk::pow_ns::sqrt<double>(sum_squares(n, x, incx)));
+  } else if constexpr ( sizeof(F) == 8 ) {
+    // keep nonzero squares normal and leave sixty four bits of exponent headroom for the sum
+    constexpr u64 lower = ieee::to_bits(0x1p-511), upper = ieee::to_bits(0x1p479);
+    constexpr usize block = 1024;
+    double sum = 0;
+    for ( usize i = 0; i < n; i += block ) {
+      const usize count = n - i < block ? n - i : block;
+      const F *p = x + ssize_t(i) * incx;
+      u64 outside = 0;
+      for ( usize j = 0; j < count; ++j ) {
+        const u64 mag = ieee::to_bits(ref(p, j, incx)) & ~ieee::traits<F>::sign_mask;
+        // the high bit records unsigned underflow on either side of the safe interval
+        outside |= (mag == 0 ? 0 : mag - lower) | (upper - mag);
+      }
+      if ( outside >> 63 ) return nrm2_scaled(n, x, incx);
+      sum += sum_squares(count, p, incx);
+    }
+    return F(mk::pow_ns::sqrt<double>(sum));
+  } else {
+    return nrm2_scaled(n, x, incx);
+  }
+}
+};
+
+template<ieee754_floating F>
+[[nodiscard, gnu::flatten]] inline constexpr F
+nrm2(const F *first, const F *last) noexcept
+{
+  return __impl_level1::norm(usize(last - first), first, 1);
+}
+
+template<ieee754_floating F>
 [[nodiscard, gnu::flatten]] inline constexpr F
 nrm2(usize n, const F *x, ssize_t incx) noexcept
 {
   if ( incx == 1 ) return nrm2<F>(x, x + n);
-  if ( n == 0 ) return F(0);
-  F mx = F(0);
-  for ( usize i = 0; i < n; ++i ) {
-    const F a = mk::manip::fabs<F>(__impl_level1::ref(x, i, incx));
-    if ( a > mx ) mx = a;
-  }
-  if ( mx == F(0) ) return F(0);
-  F s = F(0);
-  for ( usize i = 0; i < n; ++i ) {
-    const F r = __impl_level1::ref(x, i, incx) / mx;
-    s = math::fma<F>(r, r, s);
-  }
-  return mx * mk::pow_ns::sqrt<F>(s);
+  return __impl_level1::norm(n, x, incx);
 }
 
 template<ieee754_floating F>
@@ -1354,13 +1449,20 @@ dot(const T *__restrict__ x, const T *__restrict__ x_end, const T *__restrict__ 
 }
 
 template<typename T>
-[[nodiscard, gnu::flatten]] inline constexpr T
+[[nodiscard, gnu::always_inline]] inline constexpr T
 dot(usize n, const T *x, ssize_t incx, const T *y, ssize_t incy) noexcept
 {
   if ( incx == 1 && incy == 1 ) return dot<T>(x, x + n, y);
   if constexpr ( ieee754_floating<T> ) {
-    T s = T(0);
-    for ( usize i = 0; i < n; ++i ) s = math::fma<T>(__impl_level1::ref(x, i, incx), __impl_level1::ref(y, i, incy), s);
+    T sums[8]{};
+    usize i = 0;
+    for ( ; i + 8 <= n; i += 8 ) {
+#pragma GCC unroll 8
+      for ( usize j = 0; j < 8; ++j )
+        sums[j] = math::fma<T>(__impl_level1::ref(x, i + j, incx), __impl_level1::ref(y, i + j, incy), sums[j]);
+    }
+    T s = ((sums[0] + sums[1]) + (sums[2] + sums[3])) + ((sums[4] + sums[5]) + (sums[6] + sums[7]));
+    for ( ; i < n; ++i ) s = math::fma<T>(__impl_level1::ref(x, i, incx), __impl_level1::ref(y, i, incy), s);
     return s;
   } else {
     T s{ 0 };

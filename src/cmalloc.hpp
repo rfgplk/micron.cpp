@@ -13,6 +13,9 @@
 #else
 // only if we're not already including abcmalloc externally
 #if defined(__micron_abcmalloc_present)
+#if defined(MICRON_MEMTRACE)
+#include "memory/allocation/memtrace.hpp"
+#endif
 #include "memory/allocation/abcmalloc/__abc.hpp"
 #include "memory/allocation/abcmalloc/__sys.hpp"
 #include "memory/allocation/abcmalloc/malloc.hpp"

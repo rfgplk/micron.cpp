@@ -9,7 +9,8 @@
 
 #include "../concepts.hpp"
 #include "../types.hpp"
-#if !defined(MICRON_NO_SIMD) && !defined(__micron_simd_generic)                                                                            \
+// x87 evaluates the scalar polynomial in extended precision
+#if !defined(MICRON_NO_SIMD) && !defined(__micron_simd_generic) && (!defined(__FLT_EVAL_METHOD__) || __FLT_EVAL_METHOD__ != 2)             \
     && (defined(__micron_x86_sse2) || (defined(__micron_arm_neon) && defined(__micron_arch_arm64)))
 #include "../simd/simd.hpp"
 #define MICRON_ACTIVATION_PACKETS
@@ -150,7 +151,8 @@ gelu_central(const F *in, F *out) noexcept
   // so both respect the translation unit's contraction policy.
   using lanes = P::bit_width;
   const auto broadcast = [](f64 v) -> lanes { return P(static_cast<double>(v)); };
-  const lanes square = x * x;
+  const lanes values = x;
+  const lanes square = values * values;
   lanes num = broadcast(pp[4]), den = broadcast(qq[5]);
   den = broadcast(qq[4]) + square * den;
   for ( int j = 3; j >= 0; --j ) {

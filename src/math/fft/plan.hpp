@@ -69,6 +69,32 @@ __dense(const buffer<usize> &shape, const layout &l) noexcept
   return true;
 }
 
+// one complex fft carries the even and odd samples
+// paired bins share a sum and twiddle product; dc and nyquist share the first pair
+template<bool Inverse, fft_scalar F, typename Read, typename Write>
+void
+__real_pairs(usize h, const complex<F> *roots, Read read, Write write) noexcept
+{
+  if constexpr ( Inverse ) {
+    auto x = read(0), y = conj(read(h));
+    auto d = x - y;
+    write(0, (x + y + complex<F>{ -d.imag, d.real }) * F(0.5));
+  } else {
+    auto x = read(0);
+    write(0, complex<F>{ x.real + x.imag });
+    write(h, complex<F>{ x.real - x.imag });
+  }
+  for ( usize k = 1; k < (h + 1) / 2; ++k ) {
+    auto x = read(k), y = conj(read(h - k));
+    auto sum = (x + y) * F(0.5);
+    auto d = (x - y) * (Inverse ? conj(roots[k]) : roots[k]);
+    auto rotation = complex<F>{ d.imag, -d.real } * (Inverse ? F(-0.5) : F(0.5));
+    write(k, sum + rotation);
+    write(h - k, conj(sum - rotation));
+  }
+  if ( !(h & 1) ) write(h / 2, conj(read(h / 2)));
+}
+
 template<fft_scalar F> struct __serial {
   usize workers{ 1 };
 
@@ -137,8 +163,8 @@ public:
       bool half = d.kind != domain::complex && axis == __packed_axis && n % 2 == 0;
       __engines.push_back(__impl::__engine<F>(half ? n / 2 : n));
       if ( half ) {
-        __real_twiddles.resize(n / 2 + 1);
-        __impl::root_prefix(__real_twiddles.data(), n / 2 + 1, n);
+        __real_twiddles.resize(n / 4 + 1);
+        __impl::root_prefix(__real_twiddles.data(), __real_twiddles.size(), n);
       }
       if ( n > __line_size ) __line_size = n;
       usize scratch = __engines[i].scratch_size();
@@ -246,6 +272,16 @@ public:
           for ( usize j = 0; j < n; ++j ) line[j] = scratch[j];
           return;
         }
+        if ( __desc.kind == domain::complex && stride % 4 == 0 ) {
+          // four adjacent columns stay within a row
+          // read strided inputs directly and write back four values together
+          auto *base = data + (4 * group / stride) * (stride * n) + 4 * group % stride;
+          for ( usize lane = 0; lane < 4; ++lane )
+            __engines[a].execute(base + lane, scratch + lane * n, scratch + 4 * n, dir == direction::backward, stride);
+          for ( usize j = 0; j < n; ++j )
+            for ( usize lane = 0; lane < 4; ++lane ) base[j * stride + lane] = scratch[lane * n + j];
+          return;
+        }
         usize count = lines - group * tile < tile ? lines - group * tile : tile;
         usize bases[4];
         for ( usize lane = 0; lane < count; ++lane ) {
@@ -266,19 +302,15 @@ public:
                 __engines[a].execute_parallel(in, out, temp, false, runner);
               else
                 __engines[a].execute(in, out, temp, false);
-              for ( usize k = 0; k <= h; ++k ) {
-                auto x = out[k % h], y = conj(out[(h - k) % h]);
-                auto difference = (x - y) * __real_twiddles[k];
-                auto z = (x + y + complex<F>{ difference.imag, -difference.real }) * F(0.5);
-                in[k] = z;
-                if ( k && k < h ) in[n - k] = conj(z);
-              }
+              __impl::__real_pairs<false>(
+                  h, __real_twiddles.data(), [&](usize k) { return out[k]; },
+                  [&](usize k, complex<F> z) {
+                    in[k] = z;
+                    if ( k && k < h ) in[n - k] = conj(z);
+                  });
             } else {
-              for ( usize k = 0; k < h; ++k ) {
-                auto x = data[base + k * stride], y = conj(data[base + (h - k) * stride]);
-                auto difference = (x - y) * conj(__real_twiddles[k]);
-                in[k] = (x + y + complex<F>{ -difference.imag, difference.real }) * F(0.5);
-              }
+              __impl::__real_pairs<true>(
+                  h, __real_twiddles.data(), [&](usize k) { return data[base + k * stride]; }, [&](usize k, complex<F> z) { in[k] = z; });
               if ( lines == 1 )
                 __engines[a].execute_parallel(in, out, temp, true, runner);
               else
@@ -319,6 +351,26 @@ public:
         store(index, data[b * __volume + source] * scale);
       }
     return max_t(output_size() * (__desc.kind == domain::real_backward ? sizeof(F) : sizeof(complex<F>)));
+  }
+
+  // NOTE: subtract the imaginary part only after all fourier axes
+  // the inverse uses the same hartley kernel
+  template<typename Runner>
+  max_t
+  __execute_hartley(const F *in, F *out, workspace_view<F> work, direction dir, Runner &runner) const noexcept
+  {
+    if ( __desc.kind != domain::complex || (__desc.batches && (!in || !out)) ) return -22;
+    auto bytes = __execute([&](ssize_t i) { return complex<F>{ in[i] }; },
+                           [&](ssize_t i, complex<F> z) { out[i] = dir == direction::forward ? z.real - z.imag : z.real + z.imag; }, work,
+                           dir, runner);
+    return bytes < 0 ? bytes : max_t(__data_size * sizeof(F));
+  }
+
+  max_t
+  execute_hartley(const F *in, F *out, workspace_view<F> work, direction dir = direction::forward) const noexcept
+  {
+    __impl::__serial<F> runner;
+    return __execute_hartley(in, out, work, dir, runner);
   }
 
   max_t
@@ -372,11 +424,8 @@ public:
       if ( n % 2 == 0 ) {
         for ( usize j = 0; j < h; ++j ) packed[j] = { in[2 * j], in[2 * j + 1] };
         __engines[0].execute(packed, spectrum, temp, false);
-        for ( usize k = 0; k <= h; ++k ) {
-          auto x = spectrum[k == h ? 0 : k], y = conj(spectrum[k ? h - k : 0]);
-          auto difference = (x - y) * __real_twiddles[k];
-          out[k] = (x + y + complex<F>{ difference.imag, -difference.real }) * (F(0.5) * scale);
-        }
+        __impl::__real_pairs<false>(
+            h, __real_twiddles.data(), [&](usize k) { return spectrum[k]; }, [&](usize k, complex<F> z) { out[k] = z * scale; });
       } else {
         for ( usize j = 0; j < n; ++j ) packed[j] = { in[j] };
         __engines[0].execute(packed, spectrum, temp, false);
@@ -401,11 +450,8 @@ public:
       usize n = __volume, h = n / 2;
       F scale = __impl::__scale<F>(__desc.norm, direction::backward, n) * __desc.backward_scale;
       if ( n % 2 == 0 ) {
-        for ( usize k = 0; k < h; ++k ) {
-          auto x = in[k], y = conj(in[h - k]);
-          auto difference = (x - y) * conj(__real_twiddles[k]);
-          packed[k] = (x + y + complex<F>{ -difference.imag, difference.real }) * F(0.5);
-        }
+        __impl::__real_pairs<true>(
+            h, __real_twiddles.data(), [&](usize k) { return in[k]; }, [&](usize k, complex<F> z) { packed[k] = z; });
         __engines[0].execute(packed, time, temp, true);
         for ( usize k = 0; k < h; ++k ) {
           out[2 * k] = time[k].real * (F(2) * scale);

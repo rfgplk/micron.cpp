@@ -9,6 +9,11 @@ container.
 
 The ordinary abcmalloc-backed allocators (`allocator_serial`, `allocator_small`, `allocator_constrained`, and `allocator_exact`) use abcmalloc's native block alignment directly through 32 bytes in a normal build. Larger alignments carry one pointer-sized recovery prefix. `MICRON_ALLOCATOR_CHECKS` adds adapter postcondition checks for trusted built-ins; custom allocators are checked without the macro.
 
+On hosted Linux with abcmalloc, build every translation unit with `--def MICRON_MEMTRACE`
+and keep the executable's symbols to trace allocator calls. This preserves the allocator
+entry points and emits a `.micron.memtrace` marker. The barebones and WebAssembly allocators
+are unaffected.
+
 ## Explicit arenas
 
 A local arena can own upstream blocks:
