@@ -580,6 +580,78 @@ integral(const cubic_spline_1d<F> &s, F a, F b) noexcept
   return sign * sum;
 }
 
+// Integrate from a fixed lower bound. The buffers may be identical or
+// disjoint. Ordered upper bounds share the scalar sum and its compensation
+// up to the start of the active segment. A partial interval never changes it.
+template<ieee754_floating F>
+inline void
+integral(const cubic_spline_1d<F> &s, F a, const F *upper, F *out, usize count) noexcept
+{
+  const usize n = s.xs.size();
+  if ( !count ) return;
+  const F *xs = s.xs.data();
+  if ( count == 1 || n < 2 || !(a >= xs[0] && a < xs[n - 1]) || upper[count - 1] > xs[n - 1]
+       || !__impl_splines_bits::is_sorted_nondecreasing(upper, count) ) {
+    for ( usize i = 0; i < count; ++i ) out[i] = integral<F>(s, a, upper[i]);
+    return;
+  }
+
+  // Reversed intervals must still accumulate in increasing knot order.
+  usize q = 0;
+  while ( q < count && upper[q] <= a ) {
+    out[q] = integral<F>(s, a, upper[q]);
+    ++q;
+  }
+  if ( q == count ) return;
+  usize i = __impl_splines_bits::locate_segment(xs, n, a, s.last_hit);
+  if ( a == xs[i + 1] ) ++i;
+  F sum = 0, residual = 0, lo = a;
+  for ( ; i < n - 1; ++i ) {
+    const auto &p = s.seg[i];
+    const F t = lo - xs[i], hi = xs[i + 1];
+    // The mean over [lo, lo + width] is itself a cubic in width. Form it
+    // once per segment, retaining the scalar evaluation near narrow bounds.
+    const poly_coeffs<F, 3> mean{ { __impl_splines_bits::eval_cubic_local<F>(p, t),
+                                    __impl_splines_bits::eval_cubic_deriv1_local<F>(p, t) / F(2), math::fma<F>(p[3], t, p[2] / F(3)),
+                                    p[3] / F(4) } };
+    const usize begin = q;
+    while ( q < count && upper[q] <= hi ) ++q;
+    for ( usize first = begin; first < q; ) {
+      F values[64];
+      const usize block = q - first < 64 ? q - first : 64;
+      // Only select packed Horner where each multiply-add is fused.
+#if defined(__micron_x86_fma) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon))
+      __spline_arch::cubic_horner_batch(mean, lo, upper + first, values, block);
+#else
+      __spline_arch::cubic_horner_batch<F>(mean, lo, upper + first, values, block);
+#endif
+      for ( usize j = 0; j < block; ++j ) {
+        const F width = upper[first + j] - lo;
+        const F term = width * values[j] - residual;
+        out[first + j] = sum + term;
+      }
+      first += block;
+    }
+    if ( q == count ) {
+      s.last_hit = i;
+      return;
+    }
+    const F width = hi - lo;
+    const F term = width * __impl_splines_bits::eval_cubic_local<F>(mean, width) - residual;
+    const F next = sum + term;
+    residual = (next - sum) - term;
+    sum = next;
+    lo = hi;
+  }
+}
+
+template<ieee754_floating F>
+inline void
+integral(const cubic_spline_1d<F> &s, F a, raw_slice<F> upper) noexcept
+{
+  integral<F>(s, a, upper.ptr, upper.ptr, upper.len);
+}
+
 };      // namespace splines
 };      // namespace math
 };      // namespace micron
