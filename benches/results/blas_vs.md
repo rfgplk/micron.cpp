@@ -1,6 +1,91 @@
 # Micron BLAS on Haswell
 
 Single thread, Intel Core i7-5960X, GCC 16.2.1, 2026-12-26.
+
+## Updated kernels and paired measurements
+
+**At f32 128³, row-major NN increased from 67.07 to 107.49 GFLOP/s.** The same run measured 96.95 for BLIS and 96.34 for OpenBLAS. The new path uses 154,667 cycles per product, down from 248,210. These are warm, single-thread measurements on the i7-5960X. The [original survey](#original-survey) below describes the implementation before these changes.
+
+[All GEMM measurements](blas_haswell_gemm.csv) · [All DOT and NRM2 measurements](blas_haswell_reductions.csv) · [Reproduce the comparison](#reproduce-the-comparison)
+
+### Single precision GEMM
+
+The table gives GFLOP/s through the public API at 128³. Speedup is the ratio of old to new median cycles. NN, NT, TN and TT use row-major data with the indicated transposes. The scaled product uses α = 0.75 and β = −0.5. The column-major case uses NN.
+
+| Product | Before | Micron | BLIS | OpenBLAS | Speedup |
+|---|---:|---:|---:|---:|---:|
+| NN | 67.07 | 107.49 | 96.95 | 96.34 | 1.60× |
+| NT | 64.51 | 103.79 | 68.44 | 92.57 | 1.61× |
+| TN | 69.62 | 100.14 | 71.48 | 95.24 | 1.43× |
+| TT | 66.24 | 93.17 | 93.93 | 91.10 | 1.40× |
+| NN scaled | 66.85 | 105.36 | 97.52 | 94.92 | 1.58× |
+| Column-major NN | 52.50 | 107.82 | 96.46 | 95.06 | 2.06× |
+
+[Dispatch](../../src/math/blas/bits/impl.hpp#L1077) accepts f32 and native float with M, N and K each in 8…256. It treats column-major C as the transposed product with operands reversed. After this step C must have unit column stride, an even row count and a column count divisible by the SIMD width. Other cases retain the existing paths. At 128³, the raw row call reached 107.38 GFLOP/s, native float 106.86, and the forced blocked control 70.13.
+
+[The kernel](../../src/math/blas/bits/impl.hpp#L994) packs a strip of B into at most 16 KiB on the stack and reads A directly. Each full Haswell tile covers 6×16 outputs. Two or four remaining rows and one remaining eight-column vector use narrower instantiations. NEON uses 6×8 and four-column tails. With nonunit A column stride and K above 96, [the driver](../../src/math/blas/bits/impl.hpp#L1062) uses depths of 48 to improve cache reuse. Only the first block applies β. The [scalar packed fallback](../../src/math/matrix/pack.hpp#L394) also skips the old C value for β = 0, including when it contains NaNs.
+
+GCC emits two vector loads, six broadcasts and twelve vector FMAs per full K step, with no accumulator spills in the NN loop. The counters below cover the entire call including packing. The reduction in instructions and lower back-end stall fraction explain the gain even as the front-end fraction rises. Port counts are executed micro-operations per cycle summed over each pair of ports.
+
+| f32 NN 128³ | FLOP/cycle | Instructions per call | Front-end bound | Back-end bound | Retiring | Ports 0 + 1 | Ports 2 + 3 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Before | 16.90 | 785k | 1.5% | 19.6% | 77.2% | 1.14 | 1.55 |
+| Micron | 27.12 | 547k | 6.9% | 5.4% | 86.3% | 1.71 | 1.19 |
+| BLIS | 24.49 | 545k | 2.0% | 18.3% | 78.4% | 1.51 | 1.20 |
+| OpenBLAS | 24.18 | 573k | 1.9% | 14.6% | 83.4% | 1.55 | 1.29 |
+
+The one-vector tail raises 8×8×256 from 4.67 to 42.54 GFLOP/s and 120³ from 67.32 to 105.21. NN at 256³ reaches 109.55. The 255³ and 257³ fallbacks remain close to their original 52 and 55 GFLOP/s. At 256³, TN and TT lose about 2% compared with the old driver. TT at 128³ is within 1% of BLIS. Larger strided products are the clearest reason to revisit the crossover.
+
+### Level 1 reductions
+
+The table gives cycles per element. Smaller is better. The stride-two test passes constant increments to Micron, while CBLAS receives runtime arguments. The effect of inlining is part of this comparison. The NRM2 rows use the range-safe public function. The separate `fast` control in the CSV is unchanged.
+
+| Operation | Elements | Before | Micron | BLIS | OpenBLAS | Speedup |
+|---|---:|---:|---:|---:|---:|---:|
+| f32 DOT | 1,024 | 0.160 | 0.150 | 0.338 | 0.193 | 1.07× |
+| f32 DOT | 4,194,304 | 1.716 | 1.707 | 1.724 | 1.722 | 1.01× |
+| f32 DOT stride 2 | 1,024 | 4.892 | 0.624 | 3.159 | 1.734 | 7.84× |
+| f32 NRM2 | 1,024 | 7.037 | 0.424 | 3.155 | 0.912 | 16.59× |
+| f32 NRM2 | 4,194,304 | 7.359 | 1.273 | 3.441 | 1.565 | 5.78× |
+| f64 DOT | 1,024 | 0.314 | 0.267 | 0.482 | 0.356 | 1.18× |
+| f64 DOT | 4,194,304 | 3.639 | 3.683 | 3.620 | 3.619 | 0.99× |
+| f64 DOT stride 2 | 1,024 | 4.905 | 1.031 | 3.204 | 1.488 | 4.76× |
+| f64 NRM2 | 1,024 | 8.930 | 1.078 | 10.633 | 1.045 | 8.29× |
+| f64 NRM2 | 4,194,304 | 8.835 | 2.575 | 22.087 | 2.757 | 3.43× |
+
+[Contiguous DOT](../../src/math/blas/level1.hpp#L75) uses eight independent AVX2 FMA chains for sufficiently long inputs. The f32 path folds partial results every 4,096 elements. Its relative error at 4,194,304 elements dropped from 1.93 × 10⁻⁵ to 3.00 × 10⁻⁶ on this seed. [Strided DOT](../../src/math/blas/level1.hpp#L1453) also uses eight partial sums, breaking the single dependent chain. The gains depend on size. At 128 elements, contiguous f32 took 0.204 cycles per element versus 0.190 originally, about two extra cycles per call. Contiguous f64 at 16 elements rose from 0.649 to 0.673 cycles per element. A separate nine-round repeat confirmed both small regressions. At 4,194,304 elements both precisions spend over 90% of slots back-end bound and throughput barely changes.
+
+[NRM2](../../src/math/blas/level1.hpp#L1151) widens f32 to double before squaring. GCC vectorizes the independent sums using `vcvtps2pd` and packed double FMAs. For f64, a magnitude check on each group of 1,024 values lets the common case avoid division. Any nonzero magnitude outside 2⁻⁵¹¹…2⁴⁷⁹, infinity or NaN selects the scaled algorithm for the whole input. This protects both the square and the sum. Extreme inputs can therefore cost more than the random samples here.
+
+At 4,194,304 f32 elements, the original norm missed the independent integer-based reference by 0.1414%. The new relative error was 2.44 × 10⁻⁸, the same as BLIS and OpenBLAS. The reduction order changed, so individual floating-point results can differ. The error depends on the input.
+
+### Reproduce the comparison
+
+The updated kernels are in `5965bdab` and `17bdd1c5`. The two CSVs pair them with the original adapter from `df94dc84` as `baseline`. We used the [same reference revisions and build flags](#reproduction-and-limitations) as the survey. The driver rotates the programs on logical CPU 7 and rejects counter batches with less than 95% of reference clocks spent without an active SMT sibling. GEMM uses seven rounds and reductions six, with five samples per round. Counter fractions are estimates from separate event groups. Across the 271 GEMM and 148 reduction measurements, the median reported MAD was 0.95% and 0.64% respectively. Four reduction rows exceeded 5%, including the old 128-element f64 DOT and the corresponding OpenBLAS control.
+
+The 888 strict output checks covered 252 distinct cases. All 54 f32 GEMM outputs from the public entry point matched OpenBLAS on these seeded inputs. The paired run permits a warning only for the historical f32 NRM2 discrepancy in the explicitly supplied baseline. Adding `--strict` to that comparison rejects the old binary.
+
+```sh
+scripts/build_blas_vs.sh
+prior=$(mktemp -d "${TMPDIR:-/var/tmp}/blas-before.XXXXXXXX")
+git archive df94dc84 src benches/versus/v_blas_micron.cpp benches/versus/v_blas.hpp | tar -xf - -C "$prior"
+ln -s "$PWD/external" "$prior/external"
+ln -s src "$prior/micron"
+mkdir "$prior/bin"
+bin/duck build "$prior/benches/versus/v_blas_micron.cpp" --std c++23 --perf --fp --no-ssp --no-lto \
+  -i "$prior" -i "$prior/src" -o "$prior/bin"
+baseline="$prior/bin/v_blas_micron"
+python3 scripts/compare_blas.py --cpu 3 --strict --check
+coresched new -- python3 scripts/compare_blas.py --cpu 7 --min-solo 0.95 --samples 5 --baseline "$baseline" \
+  --pipeline --precision f32 --ops nn nt tn tt beta col > /var/tmp/blas_haswell_gemm.csv
+coresched new -- python3 scripts/compare_blas.py --cpu 7 --min-solo 0.95 --samples 5 --baseline "$baseline" \
+  --perf --rounds 6 --ops dot dot2 nrm2 > /var/tmp/blas_haswell_reductions.csv
+```
+
+## Original survey
+
+The remainder describes the pre-optimization source. Use `df94dc84` for the original driver, line numbers and experiments.
+
 [All 830 measurements](blas_vs.csv) cover 234 combinations of operation, dimensions and precision, including 128 additional Micron controls. The library sources were unchanged. [Reproduction and limitations](#reproduction-and-limitations) are below.
 
 [GEMM results](#gemm-through-the-public-entry-points) · [Dispatch](#library-front-end) · [Packing and kernels](#gemm-back-end) · [CPU counters](#cpu-front-end-and-execution-ports) · [Level 1](#level-1) · [Level 2](#level-2) · [Structured level 3](#structured-level-3)

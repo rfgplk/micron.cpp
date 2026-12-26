@@ -35,7 +35,8 @@ DETAIL = (
 
 def cases(precision):
     for op in L1:
-        for n in (16, 1024, 65536, 4194304):
+        sizes = (16, 128, 1024, 4096, 65536, 4194304) if op in ("dot", "dot2", "nrm2") else (16, 1024, 65536, 4194304)
+        for n in sizes:
             if op == "dot2" and n > 65536:
                 continue
             yield op, 1, n, 1
@@ -50,7 +51,7 @@ def cases(precision):
                   (32, 512, 256), (512, 32, 256), (72, 256, 256), (6 if precision == "f64" else 8, 8, 256)):
         yield "nn", *shape
     for op in ("nt", "tn", "tt", "beta", "col"):
-        for n in (32, 128, 512):
+        for n in ((32, 96, 128, 192, 256, 512) if op in ("tn", "tt") and precision == "f32" else (32, 128, 512)):
             yield op, n, n, n
         yield op, 73, 129, 65
     for op in ("syrk", "syr2k", "symm", "trmm", "trsm"):
@@ -129,7 +130,7 @@ def validate(case, precision, jobs, strict):
         if err > tolerance:
             message = f"{case} {precision} {name} relative error {err:.6g}"
             if (not strict and case == ("nrm2", 1, 4194304, 1) and precision == "f32"
-                    and name in ("micron", "candidate") and err < 0.0015):
+                    and name == "baseline" and err < 0.0015):
                 print("accuracy warning", message, file=sys.stderr)
             else:
                 raise ValueError(message)
@@ -200,8 +201,10 @@ def main():
     parser.add_argument("--rounds", type=int, help="defaults to one counter rotation or three timing rounds")
     parser.add_argument("--ops", nargs="+", choices=sorted({case[0] for case in cases("f64")}))
     parser.add_argument("--precision", choices=("f32", "f64"))
-    parser.add_argument("--strict", action="store_true", help="fail on the known long single precision norm discrepancy")
-    parser.add_argument("--candidate", help="also check and measure a second build of the Micron adapter")
+    parser.add_argument("--strict", action="store_true", help="also enforce the long single precision norm tolerance on old baselines")
+    other = parser.add_mutually_exclusive_group()
+    other.add_argument("--candidate", help="also check and measure a second build of the Micron adapter")
+    other.add_argument("--baseline", help="compare with a pre-fix Micron adapter and warn for its known long norm error")
     parser.add_argument("--min-solo", type=float, default=0, help="minimum fraction with idle SMT sibling per perf group")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--perf", action="store_true", help="rotate three Haswell counter groups")
@@ -243,6 +246,8 @@ def main():
             jobs = programs(case, precision)
             if args.candidate:
                 jobs["candidate"] = [args.candidate, *jobs["micron"][1:]]
+            if args.baseline:
+                jobs["baseline"] = [args.baseline, *jobs["micron"][1:]]
             errors = validate(case, precision, jobs, args.strict)
             times = {name: [] for name in jobs}
             events = {name: [] for name in jobs}
