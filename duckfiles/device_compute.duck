@@ -1,0 +1,2 @@
+# compile the shader with glslc before running this recipe
+test tests/rigor/device_compute.cpp -i . --std c++26 --lib :libvulkan.so.1 --lib OpenCL -o bin -O2 --no-lto --timeout 120

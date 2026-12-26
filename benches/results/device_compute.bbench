@@ -1,0 +1,5 @@
+api       adapter                                                                             calls           ns/op
+vulkan    AMD Radeon RX 7600 XT (RADV NAVI33)                                                    64       79810.188
+opencl    AMD Radeon RX 7600 XT (radeonsi, navi33, ACO, DRM 3.64, 7.3.10-300.fc45.x86_64)        64      124042.734
+vulkan    llvmpipe (LLVM 23.1.6, 256 bits)                                                       64      125517.109
+opencl    cpu-haswell-Intel(R) Core(TM) i7-5960X CPU @ 3.00GHz                                   64       57774.688

@@ -1,0 +1,36 @@
+{
+  "records": [
+    {
+      "api": "vulkan",
+      "adapter": "AMD Radeon RX 7600 XT (RADV NAVI33)",
+      "calls": 64,
+      "elements": 1024,
+      "ns": 5107852,
+      "ns_per_op": 79810.1875
+    },
+    {
+      "api": "opencl",
+      "adapter": "AMD Radeon RX 7600 XT (radeonsi, navi33, ACO, DRM 3.64, 7.3.10-300.fc45.x86_64)",
+      "calls": 64,
+      "elements": 1024,
+      "ns": 7938735,
+      "ns_per_op": 124042.734375
+    },
+    {
+      "api": "vulkan",
+      "adapter": "llvmpipe (LLVM 23.1.6, 256 bits)",
+      "calls": 64,
+      "elements": 1024,
+      "ns": 8033095,
+      "ns_per_op": 125517.109375
+    },
+    {
+      "api": "opencl",
+      "adapter": "cpu-haswell-Intel(R) Core(TM) i7-5960X CPU @ 3.00GHz",
+      "calls": 64,
+      "elements": 1024,
+      "ns": 3697580,
+      "ns_per_op": 57774.6875
+    }
+  ]
+}
