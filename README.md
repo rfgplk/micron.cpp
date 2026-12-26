@@ -11,8 +11,9 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 
 </div>
 
-[![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)](#)
-![Version](https://img.shields.io/badge/version-1.11.0.0-green)
+[![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)](#architecture-support)
+[![FreeBSD on the bsd branch](https://img.shields.io/badge/FreeBSD-bsd-AB2B28?logo=freebsd&logoColor=white)](https://github.com/rfgplk/micron.cpp/tree/bsd)
+![Version](https://img.shields.io/badge/version-1.11.1.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 
@@ -24,6 +25,8 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 <br/>
 
 > [!NOTE]
+> the FreeBSD implementation of *micron* lives on the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd).
+>
 > the baremetal micron implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
 
 #### Features
@@ -159,13 +162,13 @@ Yes, *micron* relies on no external code other than what is included in this rep
 
 | Support | Architectures | Status |
 |------|---------------|--------|
-| 🟢 **Full** | `amd64` / `x86_64`, `arm32` / `armv7-a` | Fully supported and tested. |
-| 🟡 **Effective** | `arm64` / `aarch64`, `i386` / `x86` | Compiles properly, untested. (you may run into bugs!) |
+| 🟢 **Full** | `amd64` / `x86_64`, `arm64` / `aarch64` | Linux on `master` and FreeBSD 15.2 on [`bsd`](https://github.com/rfgplk/micron.cpp/tree/bsd). |
+| 🟢 **Full** | `i386` / `x86`, `arm32` / `armv7-a` | Linux on `master`. |
 | 🟢 **Browser** | `wasm32` (WebAssembly) | Tested freestanding backend with optional SIMD128, worker threads, and C++ exceptions. |
 | 🔵 **Future** | `RISC-V`, `POWER` (`ppc64`) | Planned in the future. No backend present today. |
 
 > [!IMPORTANT]
-> Native OS support is specific to **Linux** and uses its syscall ABI and kernel conventions. The WebAssembly backend runs through micron's JavaScript host. We will release a dedicated macOS version eventually.
+> The `master` branch uses the **Linux** syscall ABI. For **FreeBSD**, use the headers and startup code from the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd). The WebAssembly backend runs through micron's JavaScript host.
 
 
 ##### Threading & Concurrency
