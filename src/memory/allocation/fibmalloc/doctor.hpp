@@ -901,13 +901,13 @@ admit_remote(byte *ptr, usize len, bool retire) noexcept
 inline void
 record_remote_free(byte *ptr, usize len) noexcept
 {
-  (void)admit_remote(ptr, len, false);
+  static_cast<void>(admit_remote(ptr, len, false));
 }
 
 inline void
 record_remote_tombstone(byte *ptr) noexcept
 {
-  (void)admit_remote(ptr, 0, true);
+  static_cast<void>(admit_remote(ptr, 0, true));
 }
 
 // queries and reports
@@ -1817,14 +1817,14 @@ __sweep_all_locked(const char *cause, bool verbose) noexcept
     __d(" more not shown)");
   }
   __d_nl();
-  (void)verbose;
+  static_cast<void>(verbose);
   return ctx.anomalies + ctx.repairs;
 }
 
 inline void
 __run_sweep_locked(const char *cause) noexcept
 {
-  (void)__sweep_all_locked(cause, false);
+  static_cast<void>(__sweep_all_locked(cause, false));
 }
 
 // rescue
@@ -2087,7 +2087,7 @@ __report_hw_fault(int sig, const void *addr, const void *uctx) noexcept
     __dump_sched_sig_context(uc ? &fmask : nullptr);
     if ( uc ) __d_fault_regs(*uc);
 #else
-    (void)uctx;
+    static_cast<void>(uctx);
     __dump_sched_sig_context(nullptr);
 #endif
     __splat_fault_memory(addr);
@@ -2153,9 +2153,9 @@ __report_hw_fault(int sig, const void *addr, const void *uctx) noexcept
     }
     __d("  action       doctor note emitted; chaining to the previous handler (normal crash proceeds)\n\n");
   } else {
-    (void)sig;
-    (void)addr;
-    (void)uctx;
+    static_cast<void>(sig);
+    static_cast<void>(addr);
+    static_cast<void>(uctx);
   }
 }
 
@@ -2248,7 +2248,7 @@ rejected_free(byte *ptr, const char *file, int line) noexcept
     duplicate = s && s->state != __rec_state::live;
   }
   if ( duplicate )
-    (void)on_double_free(ptr, file, line);
+    static_cast<void>(on_double_free(ptr, file, line));
   else
     on_free_result(ptr, false, file, line);
 }
@@ -2408,7 +2408,7 @@ __selftest_crash_safe(void) noexcept
     __install_fault_handler();
     volatile int sink = 0;
     const bool completed = __guard_read([&] { sink = *reinterpret_cast<volatile int *>(0x10); });
-    (void)sink;
+    static_cast<void>(sink);
     return !completed;
   }
 }

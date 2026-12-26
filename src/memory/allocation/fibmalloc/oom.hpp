@@ -35,11 +35,10 @@ check_oom(void) -> bool
       return false;
     __oom_budget = 0;
     micron::resources rs;
-    usize total_ram = rs.total_memory;
-    usize free_ram = rs.free_memory;
-    if ( ((float)free_ram / (float)total_ram) <= __default_oom_limit_error ) {
+    const float fraction = static_cast<float>(rs.free_memory) / static_cast<float>(rs.total_memory);
+    if ( fraction <= __default_oom_limit_error ) {
       return true;
-    } else if ( ((float)free_ram / (float)total_ram) <= __default_oom_limit_warn ) {
+    } else if ( fraction <= __default_oom_limit_warn ) {
       // NOTE: crossing the warning threshold alone still allows the allocation
       return false;
     }

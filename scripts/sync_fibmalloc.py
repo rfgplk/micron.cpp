@@ -8,7 +8,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 DEST = ROOT / "src/memory/allocation/fibmalloc"
-REVISION = "787e0d5b6b9391657bcbfba2f07479cd549c560d"
+REVISION = "41c5f49aaf0657e06531c97bbdd242c1b0740944"
 INCLUDE = re.compile(rb'^(\s*#\s*include\s*)<micron/([^>]+)>', re.MULTILINE)
 
 

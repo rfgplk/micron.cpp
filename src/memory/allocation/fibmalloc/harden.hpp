@@ -222,7 +222,7 @@ check_ptr_valid(const byte *ptr)
 {
   if ( !ptr ) [[unlikely]]
     return false;
-  if ( ptr == (const byte *)-1 ) [[unlikely]] {
+  if ( ptr == reinterpret_cast<const byte *>(-1) ) [[unlikely]] {
     __debug_print("check_ptr_valid(): sentinel pointer (-1) passed to free path", 0);
     return false;
   }

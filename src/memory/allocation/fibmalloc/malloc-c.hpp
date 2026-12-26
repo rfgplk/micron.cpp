@@ -42,7 +42,7 @@ __c_result(void *p, int error = micron::error::out_of_memory) noexcept
   if ( !p ) [[unlikely]]
     *__errno_location() = error;
 #else
-  (void)error;
+  static_cast<void>(error);
 #endif
   return p;
 }
@@ -68,6 +68,22 @@ __c_aligned(usize alignment, usize size) noexcept
   if ( !alignment || (alignment & (alignment - 1)) ) [[unlikely]]
     return __c_result(nullptr, micron::error::invalid_arg);
   return __c_result(aligned_balloc(alignment, __c_size(size)).ptr);
+}
+
+inline int
+__c_posix_memalign(void **out, usize alignment, usize size) noexcept
+{
+  if ( out == nullptr ) return 22;      // invalid argument
+  // posix requires a power of two and a multiple of the pointer size
+  if ( alignment < sizeof(void *) || (alignment & (alignment - 1)) != 0 ) return 22;
+  if ( size == 0 ) {
+    *out = nullptr;
+    return 0;
+  }
+  void *mem = reinterpret_cast<void *>(abc::aligned_balloc(alignment, size).ptr);
+  if ( mem == nullptr ) return 12;      // out of memory
+  *out = mem;
+  return 0;
 }
 }      // namespace abc
 
@@ -142,17 +158,7 @@ aligned_alloc(usize alignment, usize size) noexcept
 extern "C" __MICRON_C_ALLOC_INTERPOSE int
 posix_memalign(void **out, usize alignment, usize size) noexcept
 {
-  if ( out == nullptr ) return 22;      // invalid argument
-  // posix requires a power of two and a multiple of the pointer size
-  if ( alignment < sizeof(void *) || (alignment & (alignment - 1)) != 0 ) return 22;
-  if ( size == 0 ) {
-    *out = nullptr;
-    return 0;
-  }
-  void *mem = reinterpret_cast<void *>(abc::aligned_balloc(alignment, size).ptr);
-  if ( mem == nullptr ) return 12;      // out of memory
-  *out = mem;
-  return 0;
+  return abc::__c_posix_memalign(out, alignment, size);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *

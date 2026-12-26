@@ -127,12 +127,12 @@ public:
       } else {
         const usize seq = c.seq.get(micron::memory_order_acquire);
         // compare at the tag width so a full ring stays full across wraparound
-        const usize diff = seq - usize(tail);
+        const usize diff = seq - static_cast<usize>(tail);
         if ( diff == 0 ) {
           if ( __tail.compare_exchange_weak(tail, tail + 1u, micron::memory_order_relaxed, micron::memory_order_relaxed) ) {
             c.payload.ptr = p;
             c.payload.size = sz;
-            c.seq.store(tail + 1u, micron::memory_order_release);
+            c.seq.store(seq + 1u, micron::memory_order_release);
             return true;
           }
         } else if ( diff > (~usize{} >> 1) ) [[unlikely]] {

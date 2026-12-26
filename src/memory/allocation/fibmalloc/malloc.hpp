@@ -35,7 +35,7 @@ namespace abc
 static inline bool
 __is_sentinel(const byte *ptr) noexcept
 {
-  return ptr == (const byte *)-1;
+  return ptr == reinterpret_cast<const byte *>(-1);
 }
 
 // test for a live allocation at this address
@@ -232,8 +232,7 @@ dealloc(byte *ptr)
   // ignore foreign pointers here since we have no way to recover their allocator
   if ( !__route_dealloc(ptr, 0) ) [[unlikely]] {
     ABC_DOCTOR(doctor::rejected_free(ptr, __FILE__, __LINE__); if constexpr ( __default_doctor_rescue ) return;)
-    if constexpr ( __default_enforce_provenance ) (void)fail_state();
-    (void)ptr;
+    if constexpr ( __default_enforce_provenance ) static_cast<void>(fail_state());
   }
 }
 

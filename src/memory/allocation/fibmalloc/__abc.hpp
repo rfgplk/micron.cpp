@@ -46,7 +46,7 @@ struct __abc_allocator {
       return { ptr, n };
     } else {
       auto mem = abc::fetch(n);
-      if ( mem.ptr == nullptr || mem.ptr == (void *)-1 )
+      if ( !mem.ptr || __is_sentinel(mem.ptr) )
         micron::exc<micron::except::critical_error>("abc_allocator::calloc(): arena failed to satisfy request");
       return mem;
     }
@@ -62,7 +62,7 @@ struct __abc_allocator {
       return ptr;
     } else {
       T *ptr = reinterpret_cast<T *>(abc::alloc(n));
-      if ( ptr == nullptr || ptr == (T *)-1 )
+      if ( ptr == nullptr || ptr == reinterpret_cast<T *>(-1) )
         micron::exc<micron::except::critical_error>("abc_allocator::alloc(): arena failed to satisfy request");
       return ptr;
     }
@@ -96,7 +96,7 @@ struct __abc_allocator {
   {
     if ( mem == nullptr ) micron::exc<micron::except::critical_error>("abc_allocator::dealloc(): nullptr was provided");
     if constexpr ( __fib_sanitizer_heap ) {
-      (void)len;
+      static_cast<void>(len);
       ::free(mem);
     } else {
       abc::dealloc(mem, len);
@@ -119,7 +119,7 @@ struct __abc_allocator {
   {
     if ( mem == nullptr ) return;
     if constexpr ( __fib_sanitizer_heap ) {
-      (void)alignment;
+      static_cast<void>(alignment);
       byte *raw = *reinterpret_cast<byte **>(reinterpret_cast<byte *>(mem) - sizeof(byte *));
       ::free(raw);
     } else {

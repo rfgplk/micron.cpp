@@ -119,7 +119,7 @@ __arena::__doctor_check_struct(C &ctx) noexcept
           mask |= 1u << node.rank;
           if ( !w->frozen ) ++bins[node.rank];
         }
-        id += 2 * units - 1;
+        id = static_cast<u16>(id + 2 * units - 1);
       }
     }
     if ( runs != w->runs_in_use || pages != w->pages_in_use || (w->trim && objects != w->live_objects) ) {
@@ -201,7 +201,7 @@ __arena::__doctor_check_struct(C &ctx) noexcept
           auto &r = w->runs[node.start];
           unsigned live = 0;
           for ( unsigned slot = 0; slot < r.slots; ++slot ) live += r.has(slot);
-          r.used = live;
+          r.used = static_cast<u16>(live);
         }
       }
       if ( !w->frozen ) sync_ranks(*w, 0, tree.mask);

@@ -211,6 +211,10 @@ concurrent_freeze()
     phase.store(2 * i + 1, micron::memory_order_release);
     do {
       auto *p = abc::alloc(96);
+      if ( !p ) {
+        result = 22;
+        continue;
+      }
       p[95] = 42;
       abc::dealloc(p, 96);
     } while ( phase.get(micron::memory_order_acquire) != 2 * i + 2 );

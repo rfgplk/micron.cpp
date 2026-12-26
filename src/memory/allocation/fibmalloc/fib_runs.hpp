@@ -30,10 +30,11 @@ inline constexpr auto __fib_pages_by_rank = [] {
   struct table {
     __fib_interval requests[__fib_rank_count]{};
   } result;
-  for ( unsigned i = 1; i <= __fib_direct_limit / __fib_unit; ++i ) {
+  constexpr u32 unit{ __fib_unit };
+  for ( u32 i = 1; i <= __fib_direct_limit / unit; ++i ) {
     auto &entry = result.requests[__fib_ranks.entries[i]];
-    if ( !entry.first ) entry.first = i == 1 ? __fib_unit : (i - 1) * __fib_unit + 1;
-    entry.span = i * __fib_unit - entry.first;
+    if ( !entry.first ) entry.first = i == 1 ? unit : (i - 1) * unit + 1;
+    entry.span = i * unit - entry.first;
   }
   return result;
 }();
@@ -336,7 +337,7 @@ template<> struct __fib_magazine<true> {
 #endif
     if ( !bits ) {
       *this = { &r, rest, index };
-      r.used += micron::popcount(rest);
+      r.used = static_cast<u16>(r.used + micron::popcount(rest));
       r.vacant_bits[index] = 0;
     } else
       r.vacant_bits[index] = rest;
@@ -348,7 +349,7 @@ template<> struct __fib_magazine<true> {
   {
     if ( bits && inside(run) ) {
       run->vacant_bits[word] |= bits;
-      run->used -= micron::popcount(bits);
+      run->used = static_cast<u16>(run->used - micron::popcount(bits));
       *this = {};
     }
   }
