@@ -13,7 +13,7 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 
 [![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)](#architecture-support)
 [![FreeBSD on the bsd branch](https://img.shields.io/badge/FreeBSD-bsd-AB2B28?logo=freebsd&logoColor=white)](https://github.com/rfgplk/micron.cpp/tree/bsd)
-![Version](https://img.shields.io/badge/version-1.11.1.0-green)
+![Version](https://img.shields.io/badge/version-1.11.2.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 
