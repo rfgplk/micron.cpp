@@ -43,6 +43,15 @@ static_assert(!valid_static_mpmc_capacity<3>);
 static_assert(!valid_chase_capacity<0>);
 static_assert(!valid_lambda_capacity<0>);
 
+using tickets = micron::__lambda_tickets<5>;
+static_assert(tickets::period % 5 == 0);
+static_assert(tickets::advance(tickets::period - 1) == 0);
+static_assert(tickets::advance(tickets::period - 5, 5) == 0);
+static_assert(tickets::advance(tickets::period - 1, 5) == 4);
+static_assert(tickets::distance(2, tickets::period - 3) == 5);
+static_assert(micron::__lambda_tickets<6>::advance(micron::__lambda_tickets<6>::period - 1, 6) == 5);
+static_assert(micron::__lambda_tickets<8>::advance(static_cast<usize>(-1)) == 0);
+
 template<typename Q, usize Max>
 void
 validate_owning(const Q &queue, const qf::fifo_oracle<int, Max> &want)
@@ -152,11 +161,51 @@ exercise_capacity_one(Queue &queue, Push push, Pop pop)
   }
 }
 
+template<template<typename, usize, typename> class Queue>
+void
+exercise_aliases()
+{
+  Queue<int, 8, micron::allocator_serial<>> numbers;
+  const usize n = numbers.max_size();
+  for ( usize i = 0; i < n; ++i ) numbers.push(static_cast<int>(i));
+  numbers.pop().pop();
+  numbers.push(numbers.last());
+  if ( numbers.front() != 2 || numbers.last() != 2 ) throw "queue alias lost during compaction";
+
+  using value = qf::owning_value;
+  Queue<value, 8, micron::allocator_serial<>> owners;
+  const usize count = owners.max_size();
+  for ( usize i = 0; i < count; ++i ) owners.push(value(static_cast<int>(i)));
+  owners.push(owners.last());
+  if ( owners.front().value() != 0 || owners.last().value() != 0 ) throw "queue copy alias lost during growth";
+  while ( owners.size() < owners.max_size() ) owners.push(value(42));
+  owners.pop();
+  owners.push(micron::move(owners.last()));
+  if ( owners.front().value() != 1 || owners.last().owned ) throw "queue move alias lost during compaction";
+}
+
 }      // namespace
 
 int
 main()
 {
+  snowball::test_case("queue references survive compaction and growth during push");
+  {
+    exercise_aliases<micron::queue>();
+    exercise_aliases<micron::conqueue>();
+    if ( qf::owning_value::live ) throw "queue aliased input lifetime";
+    micron::conqueue<int, 8> q;
+    const usize n = q.max_size();
+    for ( usize i = 0; i < n; ++i ) q.push(static_cast<int>(i));
+    q.pop().pop();
+    if ( q.push_batch(q.begin(), 2) != 2 || q.front() != 3 ) throw "conqueue batch alias during compaction";
+    if ( q.push_batch(q.begin(), 2) != 2 || q.front() != 3 ) throw "conqueue batch alias during growth";
+    int data[3]{};
+    if ( q.pop_batch(data, 3) != 3 || data[0] != 2 || data[1] != 3 || data[2] != 4 ) throw "conqueue partial batch";
+    if ( q.last() != 5 || q.size() != n - 1 ) throw "conqueue partial batch cursor";
+  }
+  snowball::end_test_case();
+
   sbf::check_property("queue owning/self-referential relocation fuzz", fuzz_dynamic_owning, { .seed = 0xC001D00D00000001ULL, .count = 96 },
                       sbf::spec<u64>{});
   sbf::check_property("conqueue owning relocation/copy/reserve fuzz", fuzz_conqueue_owning, { .seed = 0xC001D00D00000002ULL, .count = 96 },
@@ -213,6 +262,22 @@ main()
           crossbeam, [](auto &q, const auto &v) { return q.push(v); }, [](auto &q, auto &v) { return q.pop(v); });
     }
     if ( qf::no_move_assign::live != 0 ) throw "deleted-move lifetime imbalance";
+  }
+  snowball::end_test_case();
+
+  snowball::test_case("irregular lambda capacity preserves tickets across clear and reuse");
+  {
+    micron::lambda_queue<5> queue;
+    int total = 0;
+    for ( int block = 0; block < 500; ++block ) {
+      for ( int i = 1; i <= 5; ++i ) queue.push([&, i] { total += i; });
+      if ( queue.size() != 5 ) throw "irregular lambda capacity";
+      queue.execute();
+      queue.execute();
+      if ( queue.size() != 3 || total != 3 * (block + 1) ) throw "irregular lambda order";
+      queue.clear();
+      if ( !queue.empty() ) throw "irregular lambda reuse";
+    }
   }
   snowball::end_test_case();
 

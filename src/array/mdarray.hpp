@@ -40,17 +40,41 @@ class mdarray
   }
 
   void
-  __alloc(usize total)
+  __alloc_storage(usize total)
   {
     if constexpr ( alignof(T) > __STDCPP_DEFAULT_NEW_ALIGNMENT__ )
       __data = static_cast<T *>(::operator new(sizeof(T) * total, static_cast<std::align_val_t>(alignof(T))));
     else
       __data = static_cast<T *>(::operator new(sizeof(T) * total));
     __total = total;
+  }
+
+  void
+  __alloc(usize total)
+  {
+    __alloc_storage(total);
     if constexpr ( !micron::is_trivially_constructible_v<T> ) {
       for ( usize i = 0; i < total; ++i ) new (__data + i) T();
     } else {
       micron::memset(reinterpret_cast<byte *>(__data), 0u, total * sizeof(T));
+    }
+  }
+
+  void
+  __copy_from(const mdarray &o)
+  {
+    if ( !o.__data ) return;
+    for ( usize i = 0; i < __R; ++i ) __shape[i] = o.__shape[i];
+    for ( usize i = 0; i < __R; ++i ) __strides[i] = o.__strides[i];
+    // NOTE: Only skip the initial zero fill when the copy overwrites every byte
+    if constexpr ( micron::is_trivially_constructible_v<T> && micron::is_trivially_copyable_v<T> )
+      __alloc_storage(o.__total);
+    else
+      __alloc(o.__total);
+    if constexpr ( micron::is_trivially_copyable_v<T> ) {
+      micron::memcpy(reinterpret_cast<byte *>(__data), reinterpret_cast<const byte *>(o.__data), o.__total * sizeof(T));
+    } else {
+      for ( usize i = 0; i < o.__total; ++i ) __data[i] = o.__data[i];
     }
   }
 
@@ -241,18 +265,7 @@ public:
     __alloc(total);
   }
 
-  mdarray(const mdarray &o)
-  {
-    if ( !o.__data ) return;
-    for ( usize i = 0; i < __R; ++i ) __shape[i] = o.__shape[i];
-    for ( usize i = 0; i < __R; ++i ) __strides[i] = o.__strides[i];
-    __alloc(o.__total);
-    if constexpr ( micron::is_trivially_copyable_v<T> ) {
-      micron::memcpy(reinterpret_cast<byte *>(__data), reinterpret_cast<const byte *>(o.__data), o.__total * sizeof(T));
-    } else {
-      for ( usize i = 0; i < o.__total; ++i ) __data[i] = o.__data[i];
-    }
-  }
+  mdarray(const mdarray &o) { __copy_from(o); }
 
   mdarray(mdarray &&o) noexcept : __data(o.__data), __total(o.__total)
   {
@@ -271,15 +284,7 @@ public:
   {
     if ( this == &o ) return *this;
     __free();
-    if ( !o.__data ) return *this;
-    for ( usize i = 0; i < __R; ++i ) __shape[i] = o.__shape[i];
-    for ( usize i = 0; i < __R; ++i ) __strides[i] = o.__strides[i];
-    __alloc(o.__total);
-    if constexpr ( micron::is_trivially_copyable_v<T> ) {
-      micron::memcpy(reinterpret_cast<byte *>(__data), reinterpret_cast<const byte *>(o.__data), o.__total * sizeof(T));
-    } else {
-      for ( usize i = 0; i < o.__total; ++i ) __data[i] = o.__data[i];
-    }
+    __copy_from(o);
     return *this;
   }
 

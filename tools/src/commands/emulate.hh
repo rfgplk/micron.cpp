@@ -43,7 +43,7 @@ build_and_emulate(const recipes::gnu::config_t &conf)
     auto command = recipes::gnu::batch(conf);
     mc::console("with command: ", command);
     mc::set_color(mc::color::reset);
-    r = mc::wexitstatus(recipes::gnu::execute_batch<mc::exec_wait>(conf, command));
+    r = recipes::gnu::verdict_of(recipes::gnu::execute_batch<mc::exec_wait>(conf, command));
   };
   auto end = mc::now();
   mc::set_color(mc::color::yellow);
@@ -56,8 +56,8 @@ build_and_emulate(const recipes::gnu::config_t &conf)
 
   if ( r != 0 ) {
     mc::console("Compilation failed with error code: ", r);
-    mc::set_color(mc::color::reset);      // don't leave the terminal stained yellow on abort
-    mc::abort();
+    mc::set_color(mc::color::reset);
+    return r;
   }
   mc::set_color(mc::color::reset);
   mc::console("Emulating: ", conf.target_out);

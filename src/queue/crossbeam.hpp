@@ -54,13 +54,28 @@ class crossbeam
   static constexpr usize __cell_align = alignof(T) > __cache_line ? alignof(T) : __cache_line;
   using __diff = make_signed_t<usize>;
 
-  enum __cell_state : u8 { __free = 0, __ready = 1, __cancelled = 2, __running = 3 };
+  enum __cell_state : u8 { __free = 0, __ready = 1, __cancelled = 2 };
 
   struct alignas(__cell_align) __cell {
     micron::atomic_token<usize> seq;
     micron::atomic_token<u8> state;
     alignas(T) byte storage[sizeof(T)];
+
+    explicit __cell(usize pos) noexcept : seq(pos), state(__capacity == 1 ? __free : __ready) { }
   };
+
+  [[gnu::always_inline]] static inline void
+  __reopen(__cell &cell, usize pos, bool cancelled) noexcept
+  {
+    if constexpr ( __capacity == 1 ) {
+      // NOTE: a second sequence store could overwrite the next publication
+      cell.state.store(__free, memory_order_release);
+    } else {
+      if ( cancelled ) [[unlikely]]
+        cell.state.store(__ready, memory_order_relaxed);
+      cell.seq.store(pos + __capacity, memory_order_release);
+    }
+  }
 
   static_assert(sizeof(__diff) == sizeof(usize), "crossbeam: tag difference must match counter width");
   static_assert(__capacity <= (static_cast<usize>(-1) - (__cell_align - 1)) / sizeof(__cell),
@@ -115,7 +130,7 @@ class crossbeam
 #if !defined(__micron_freestanding) || defined(__micron_eh)
           try {
 #endif
-            new (micron::addr(*__value(cell))) T(micron::forward<Args>(args)...);
+            new (cell.storage) T(micron::forward<Args>(args)...);
 #if !defined(__micron_freestanding) || defined(__micron_eh)
           } catch ( ... ) {
             cell.state.store(__cancelled, memory_order_relaxed);
@@ -123,7 +138,7 @@ class crossbeam
             throw;
           }
 #endif
-          cell.state.store(__ready, memory_order_relaxed);
+          if constexpr ( __capacity == 1 ) cell.state.store(__ready, memory_order_relaxed);
           cell.seq.store(pos + 1u, memory_order_release);
           return true;
         }
@@ -148,9 +163,9 @@ class crossbeam
       const __diff dif = static_cast<__diff>(seq - (pos + 1u));
       if ( dif == 0 ) {
         if ( __head.compare_exchange_weak(pos, pos + 1u, memory_order_relaxed, memory_order_relaxed) ) {
-          if ( cell.state.get(memory_order_relaxed) == __ready ) __value(cell)->~T();
-          cell.state.store(__free, memory_order_release);
-          cell.seq.store(pos + __capacity, memory_order_release);
+          const bool cancelled = cell.state.get(memory_order_relaxed) == __cancelled;
+          if ( !cancelled ) __value(cell)->~T();
+          __reopen(cell, pos, cancelled);
           return true;
         }
         backoff = __spin_backoff(backoff);
@@ -177,23 +192,20 @@ public:
   {
     __block = __allocator_create<Alloc, __cell_align>(allocation_multiply_or_throw(sizeof(__cell), __capacity));
     __cells = micron::ptr_cast<__cell *>(__block.ptr);
-    for ( usize i = 0; i < __capacity; ++i ) {
-      new (&__cells[i]) __cell;
-      __cells[i].state.store(__free, memory_order_relaxed);
-      __cells[i].seq.store(i, memory_order_relaxed);
-    }
+    for ( usize i = 0; i < __capacity; ++i ) new (__cells + i) __cell(i);
   }
 
   // WARNING: no concurrent producers or consumers may be running
   ~crossbeam()
   {
     if ( __cells ) {
-      const usize h = __head.get(memory_order_acquire);
-      const usize t = __tail.get(memory_order_acquire);
-      for ( usize s = h; s != t; ++s ) {
-        const usize idx = s & __mask;
-        __cell &cell = __cells[idx];
-        if ( cell.seq.get(memory_order_acquire) == s + 1u && cell.state.get(memory_order_relaxed) == __ready ) __value(cell)->~T();
+      if constexpr ( !micron::is_trivially_destructible_v<T> ) {
+        const usize h = __head.get(memory_order_acquire);
+        const usize t = __tail.get(memory_order_acquire);
+        for ( usize s = h; s != t; ++s ) {
+          __cell &cell = __cells[s & __mask];
+          if ( cell.seq.get(memory_order_acquire) == s + 1u && cell.state.get(memory_order_relaxed) == __ready ) __value(cell)->~T();
+        }
       }
       for ( usize i = 0; i < __capacity; ++i ) __cells[i].~__cell();
       __allocator_destroy<Alloc, __cell_align>(__block);
@@ -272,14 +284,12 @@ public:
       const __diff dif = static_cast<__diff>(seq - (pos + 1u));
       if ( dif == 0 ) {
         if ( __head.compare_exchange_weak(pos, pos + 1u, memory_order_relaxed, memory_order_relaxed) ) {
-          if ( cell.state.get(memory_order_relaxed) == __cancelled ) {
-            cell.state.store(__free, memory_order_release);
-            cell.seq.store(pos + __capacity, memory_order_release);
+          if ( cell.state.get(memory_order_relaxed) == __cancelled ) [[unlikely]] {
+            __reopen(cell, pos, true);
             pos = __head.get(memory_order_relaxed);
             backoff = 1u;
             continue;
           }
-          cell.state.store(__running, memory_order_relaxed);
           T *value = __value(cell);
 #if !defined(__micron_freestanding) || defined(__micron_eh)
           try {
@@ -288,14 +298,12 @@ public:
 #if !defined(__micron_freestanding) || defined(__micron_eh)
           } catch ( ... ) {
             value->~T();
-            cell.state.store(__free, memory_order_release);
-            cell.seq.store(pos + __capacity, memory_order_release);
+            __reopen(cell, pos, false);
             throw;
           }
 #endif
           value->~T();
-          cell.state.store(__free, memory_order_release);
-          cell.seq.store(pos + __capacity, memory_order_release);
+          __reopen(cell, pos, false);
           return true;
         }
         backoff = __spin_backoff(backoff);

@@ -362,19 +362,19 @@ public:
   iterator
   end(void)
   {
-    return micron::real_addr_as<T>(stack[length]);
+    return stack + length;
   }
 
   const_iterator
   end(void) const
   {
-    return micron::real_addr_as<T>(stack[length]);
+    return stack + length;
   }
 
   const_iterator
   cend(void) const
   {
-    return micron::real_addr_as<T>(stack[length]);
+    return stack + length;
   }
 
   // full when no more elements can be appended (length == N)
@@ -523,7 +523,7 @@ public:
       for ( size_type i = n; i + 1 < length; ++i ) stack[i] = micron::move(stack[i + 1]);
       stack[length - 1].~T();
     } else {
-      micron::memmove(micron::real_addr_as<T>(stack[n]), micron::real_addr_as<T>(stack[n + 1]), (length - n - 1));
+      micron::memmove(stack + n, stack + n + 1, length - n - 1);
     }
     --length;
     return *this;
@@ -558,7 +558,7 @@ public:
       for ( size_type i = 0; i + to < length; ++i ) stack[from + i] = micron::move(stack[to + i]);
       for ( size_type i = length - count; i < length; ++i ) stack[i].~T();
     } else {
-      micron::memmove(micron::real_addr_as<T>(stack[from]), micron::real_addr_as<T>(stack[to]), (length - to));
+      micron::memmove(stack + from, stack + to, length - to);
     }
     length -= count;
     return *this;

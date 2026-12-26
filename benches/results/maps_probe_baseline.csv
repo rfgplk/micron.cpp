@@ -1,0 +1,6 @@
+workload,slots,unit,operations,observations,cycles_change_pct,cycles_before,cycles_after,instructions_before,instructions_after,idq_undelivered_before,idq_undelivered_after,resource_stalls_before,resource_stalls_after,cycles_mad_before,cycles_mad_after,branch_observations,branches_before,branches_after,branch_misses_before,branch_misses_after,branch_pass_cycles_before,branch_pass_cycles_after,branch_pass_cycles_mad_before,branch_pass_cycles_mad_after
+hit,2048,lookup,4194304,13,2.31,38.1769,39.06,42.3495,36.5412,10.5426,16.9311,4.5518,2.9536,2.1298,5.538,5,5.9378,6.1886,0.6907,0.6964,36.0556,33.2783,0.9031,0.3956
+miss,2048,lookup,4194304,13,-37.48,75.1309,46.9688,247.7647,145.3232,5.2165,3.4996,18.1287,17.2899,2.7904,1.9358,5,44.1348,41.1939,0.0043,0.0195,108.6109,50.7534,4.6951,3.6403
+mixed,2048,lookup,4194304,13,-23.83,59.6933,45.4706,143.5946,90.1722,7.3273,7.8922,12.7691,13.5501,0.4882,0.5855,5,24.7626,23.4421,0.5183,0.5292,66.4863,50.2732,1.0007,0.3948
+churn,2048,erase_insert_pair,4194304,13,-11.87,118.8151,104.7085,330.2443,231.6298,13.6365,18.9289,18.4634,26.3105,1.2133,1.0545,5,51.986,50.9196,0.8631,0.9741,140.9622,108.6686,14.8926,0.6298
+small,256,lookup,4194304,13,-17.74,57.5812,47.3687,142.939,95.9115,6.4546,7.9653,12.1774,12.8017,0.1795,0.2189,5,24.6435,23.5519,0.5103,0.6037,60.5965,47.9885,1.7955,0.4113

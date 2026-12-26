@@ -6,6 +6,7 @@
 #include "../../src/vector/convector.hpp"
 #include "../../src/vector/fvector.hpp"
 #include "../../src/vector/ivector.hpp"
+#include "../../src/vector/svector.hpp"
 #include "../../src/vector/vector.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -28,12 +29,128 @@ struct low_byte {
     return (v & 0xffu) == (o.v & 0xffu);
   }
 };
+
+template<bool Copy> struct removal_value {
+  struct counters {
+    usize comparisons, moves, destroyed, fail_at;
+  };
+
+  static inline counters stats{};
+  int value;
+
+  removal_value(int n = 0) : value(n) { }
+
+  removal_value(const removal_value &)
+    requires(Copy)
+  = default;
+  removal_value &operator=(const removal_value &)
+    requires(Copy)
+  = default;
+  removal_value(removal_value &&) noexcept = default;
+
+  ~removal_value() { ++stats.destroyed; }
+
+  removal_value *operator&() = delete;
+  const removal_value *operator&() const = delete;
+
+  operator int() const { return value; }
+
+  bool
+  operator==(const removal_value &other) const
+  {
+    if ( ++stats.comparisons == stats.fail_at ) throw 7;
+    return value == other.value;
+  }
+
+  removal_value &
+  operator=(removal_value &&other)
+  {
+    ++stats.moves;
+    value = other.value;
+    other.value = -1;
+    return *this;
+  }
+};
+
+template<typename V>
+void
+verify_remove()
+{
+  using T = typename V::value_type;
+  V v;
+  v.reserve(8);
+  const auto capacity = v.max_size();
+  const auto *const storage = v.data();
+  v.remove(0);
+  for ( unsigned mask = 0; mask < 256; ++mask ) {
+    v.clear();
+    int expected[8];
+    usize kept = 0, moves = 0;
+    for ( usize i = 0; i < 8; ++i ) {
+      const int value = mask & (1u << i) ? 0 : int(i + 1);
+      v.emplace_back(value);
+      if ( value ) {
+        moves += kept != i;
+        expected[kept++] = value;
+      }
+    }
+
+    T::stats = {};
+    v.remove(0);
+    require_true(v.size() == kept && v.max_size() == capacity && v.data() == storage);
+    require_true(T::stats.comparisons == 8 && T::stats.moves == moves && T::stats.destroyed == 8 - kept + 1);
+    for ( usize i = 0; i < kept; ++i ) require(v[i].value, expected[i]);
+  }
+
+  v.clear();
+  for ( int x : { 1, 0, 3, 4 } ) v.emplace_back(x);
+  T::stats = { 0, 0, 0, 4 };
+  bool threw = false;
+  try {
+    v.remove(0);
+  } catch ( int code ) {
+    threw = code == 7;
+  }
+  T::stats.fail_at = 0;
+  require_true(threw && v.size() == 4 && v[0].value == 1 && v[1].value == 3 && v[2].value == -1 && v[3].value == 4);
+}
 };      // namespace
 
 int
 main()
 {
   print("=== VECTOR DEFECT REGRESSIONS ===");
+
+  test_case("svector end and tail erasure at capacity");
+  {
+    constexpr usize n = 64;
+    micron::svector<removal_value<true>, n> objects;
+    const auto &view = objects;
+    for ( usize i = 0; i < n; ++i ) objects.emplace_back(int(i));
+    require_true(objects.end() == objects.data() + n && view.end() == view.cend() && view.cend() == view.data() + n);
+
+    micron::svector<int, 3> values;
+    for ( int i : { 1, 2, 3 } ) values.push_back(i);
+    values.erase(usize{ 2 });
+    require_true(values.size() == 2 && values.back() == 2);
+    values.push_back(4);
+    values.erase(usize{ 1 }, usize{ 3 });
+    require_true(values.size() == 1 && values.front() == 1);
+  }
+  end_test_case();
+
+  test_case("remove preserves element order and partial progress");
+  {
+    verify_remove<micron::vector<removal_value<true>>>();
+    verify_remove<micron::vector<removal_value<false>>>();
+    verify_remove<micron::fvector<removal_value<true>>>();
+    verify_remove<micron::convector<removal_value<true>>>();
+
+    micron::vector<int> v{ 7, 9, 7, 2, 9, 7 };
+    v.remove(v[0], v[1]);
+    require_true(v.size() == 2 && v[0] == 9 && v[1] == 9);
+  }
+  end_test_case();
 
   test_case("circle_vector::pop() survives an over-pop");
   {

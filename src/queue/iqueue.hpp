@@ -74,16 +74,20 @@ class immutable_queue
     return n;
   }
 
-  static inline void
-  __release(__node *n) noexcept
+  [[gnu::noinline]] static void
+  __release_chain(__node *n) noexcept
   {
-    while ( n ) [[likely]] {
-      if ( --n->refs != 0 ) [[likely]]
-        break;
+    do {
       __node *nxt = n->next;
       __dealloc_node(n);
       n = nxt;
-    }
+    } while ( n && --n->refs == 0 );
+  }
+
+  static inline void
+  __release(__node *n) noexcept
+  {
+    if ( n && --n->refs == 0 ) __release_chain(n);
   }
 
   //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -278,6 +282,7 @@ class immutable_queue
   __check(__node *f, usize fl, __node *r, usize rl, __rot state, __node *mid, usize ml)
   {
     if ( rl <= fl ) [[likely]] {
+      if ( state.phase == __idle ) return immutable_queue(f, fl, r, rl, state, mid, ml);
       return __exec_twice(f, fl, r, rl, state, mid, ml);
     } else {
       //  invariant violated: begin rotation
@@ -581,7 +586,7 @@ public:
 
     const usize count = __rotation_rear_len + __r_len;
     if ( count == 0 ) return;
-    auto *buf = static_cast<const __node **>(::operator new(count * sizeof(const __node *)));
+    auto *buf = static_cast<const __node **>(::operator new(allocation_multiply_or_throw(count, sizeof(const __node *))));
     usize base = 0;
     cur = __rotation_rear;
     for ( usize i = 0; i < __rotation_rear_len; ++i, cur = cur->next ) buf[base + __rotation_rear_len - i - 1] = cur;
@@ -603,10 +608,15 @@ public:
 
   class const_iterator
   {
-    struct __backing {
-      mutable u32 refs;
+    struct alignas(const __node *) __backing {
+      usize refs;
       usize count;
-      const __node *nodes[1];
+
+      const __node **
+      nodes() noexcept
+      {
+        return reinterpret_cast<const __node **>(this + 1);
+      }
     };
 
     const __node *__cur;
@@ -618,14 +628,15 @@ public:
     {
       const usize count = ml + rl;
       if ( count == 0 ) return nullptr;
-      const usize bytes = sizeof(__backing) + (count - 1) * sizeof(const __node *);
-      auto *back = static_cast<__backing *>(::operator new(bytes));
-      back->refs = 1;
-      back->count = count;
+      if ( count > (static_cast<usize>(-1) - sizeof(__backing)) / sizeof(const __node *) ) [[unlikely]]
+        exc<except::length_error>("micron::immutable_queue iterator capacity overflow");
+      const usize bytes = sizeof(__backing) + count * sizeof(const __node *);
+      auto *back = new (::operator new(bytes)) __backing{ 1, count };
+      auto **nodes = back->nodes();
       const __node *node = mid;
-      for ( usize i = 0; i < ml; ++i, node = node->next ) back->nodes[ml - i - 1] = node;
+      for ( usize i = 0; i < ml; ++i, node = node->next ) nodes[ml - i - 1] = node;
       node = rear;
-      for ( usize i = 0; i < rl; ++i, node = node->next ) back->nodes[ml + rl - i - 1] = node;
+      for ( usize i = 0; i < rl; ++i, node = node->next ) nodes[ml + rl - i - 1] = node;
       return back;
     }
 
@@ -646,7 +657,7 @@ public:
     __node_at() const noexcept
     {
       if ( __cur ) return __cur;
-      return __back && __index < __back->count ? __back->nodes[__index] : nullptr;
+      return __back && __index < __back->count ? __back->nodes()[__index] : nullptr;
     }
 
   public:

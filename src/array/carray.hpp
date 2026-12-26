@@ -95,10 +95,6 @@ class carray
   static constexpr usize __vtail = N - __vbulk;
   static constexpr bool __use_simd = __vbulk > 0;
 
-  // only prefetch when array spans enough cache lines
-  static constexpr bool __use_prefetch = (N * sizeof(T)) > 4096;
-  static constexpr usize __prefetch_dist = 256 / sizeof(T);      // 4 cache lines ahead (64bytes per line usually)
-
   // index_sequence unroll threshold
   static constexpr usize __unroll_threshold = 32;
   static constexpr bool __use_unroll = !__use_simd && N <= __unroll_threshold;
@@ -236,16 +232,10 @@ class carray
 #if defined(__micron_arch_x86_any) && __micron_x86_simd_width >= 128
     if constexpr ( __v256 && __is_f32 ) {
       __m256 sv = _mm256_set1_ps(scalar);
-      for ( usize i = 0; i < __vbulk; i += __velems ) {
-        if constexpr ( __use_prefetch ) __builtin_prefetch(stack + i + __prefetch_dist, 0, 1);
-        _mm256_store_ps(stack + i, _mm256_add_ps(_mm256_load_ps(stack + i), sv));
-      }
+      for ( usize i = 0; i < __vbulk; i += __velems ) _mm256_store_ps(stack + i, _mm256_add_ps(_mm256_load_ps(stack + i), sv));
     } else if constexpr ( __v256 && __is_f64 ) {
       __m256d sv = _mm256_set1_pd(scalar);
-      for ( usize i = 0; i < __vbulk; i += __velems ) {
-        if constexpr ( __use_prefetch ) __builtin_prefetch(stack + i + __prefetch_dist, 0, 1);
-        _mm256_store_pd(stack + i, _mm256_add_pd(_mm256_load_pd(stack + i), sv));
-      }
+      for ( usize i = 0; i < __vbulk; i += __velems ) _mm256_store_pd(stack + i, _mm256_add_pd(_mm256_load_pd(stack + i), sv));
     } else if constexpr ( __v256 && __is_i32 ) {
       __m256i sv = _mm256_set1_epi32(static_cast<int>(scalar));
       for ( usize i = 0; i < __vbulk; i += __velems )
@@ -741,19 +731,19 @@ public:
   [[nodiscard]] iterator
   end() noexcept
   {
-    return micron::addr(stack[N]);
+    return stack + N;
   }
 
   [[nodiscard]] const_iterator
   end() const noexcept
   {
-    return micron::addr(stack[N]);
+    return stack + N;
   }
 
   [[nodiscard]] const_iterator
   cend() const noexcept
   {
-    return micron::addr(stack[N]);
+    return stack + N;
   }
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

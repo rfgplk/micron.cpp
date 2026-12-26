@@ -11,6 +11,7 @@
 #include "../../src/queue/crossbeam.hpp"
 #include "../../src/queue/disruptor.hpp"
 #include "../../src/queue/iqueue.hpp"
+#include "../../src/queue/lambda_queue.hpp"
 #include "../../src/queue/queue.hpp"
 #include "../../src/queue/spsc_queue.hpp"
 #include "../../src/queue/static_mpmc.hpp"
@@ -26,6 +27,24 @@ main()
 
 namespace
 {
+
+struct throwing_callable {
+  static inline bool throw_move = false;
+
+  throwing_callable() = default;
+  throwing_callable(const throwing_callable &) = delete;
+
+  throwing_callable(throwing_callable &&)
+  {
+    if ( throw_move ) throw 7;
+  }
+
+  void
+  operator()()
+  {
+    throw 9;
+  }
+};
 
 template<typename T>
 void
@@ -278,6 +297,34 @@ main()
   }
   snowball::end_test_case();
 
+  snowball::test_case("lambda cancellation behind a live ticket is reusable after pop and clear");
+  {
+    micron::lambda_queue<3> queue;
+    throwing_callable callable;
+    throwing_callable::throw_move = true;
+    int calls = 0;
+    for ( int block = 0; block < 20; ++block ) {
+      queue.push([&] { ++calls; });
+      bool caught = false;
+      try {
+        queue.push(micron::move(callable));
+      } catch ( int value ) {
+        caught = value == 7;
+      }
+      if ( !caught ) throw "lambda cancellation was not propagated";
+      queue.push([&] { ++calls; });
+      if ( block % 2 ) {
+        queue.execute();
+        queue.execute();
+      } else {
+        queue.clear();
+      }
+      if ( !queue.empty() ) throw "lambda cancellation was not retired";
+    }
+    if ( calls != 20 ) throw "lambda cancelled ticket executed";
+  }
+  snowball::end_test_case();
+
   snowball::test_case("crossbeam cancellation and throwing consumption make progress");
   {
     using construct_t = mtest::Throwing<mtest::throw_on::move_ctor, 40>;
@@ -296,6 +343,24 @@ main()
       if ( !caught ) throw "crossbeam construction exception not propagated";
       if ( queue.pop(output) ) throw "crossbeam cancellation became a value";
       if ( !queue.push(construct_t(8)) || !queue.pop(output) || output.v != 8 ) throw "crossbeam wedged after cancellation";
+
+      micron::crossbeam<construct_t, 2> ring;
+      for ( int block = 0; block < 20; ++block ) {
+        construct_t::arm(0);
+        caught = false;
+        try {
+          ring.push(micron::move(input));
+        } catch ( ... ) {
+          caught = true;
+        }
+        construct_t::disarm();
+        if ( !caught || !ring.push(construct_t(20)) ) throw "crossbeam cancellation setup";
+        if ( block % 2 )
+          ring.clear();
+        else if ( !ring.pop(output) || output.v != 20 )
+          throw "crossbeam cancellation skipped the next value";
+        if ( !ring.push(construct_t(21)) || !ring.pop(output) || output.v != 21 ) throw "crossbeam cancelled slot was not recycled";
+      }
     }
     require_balanced<construct_t>("crossbeam cancellation lifetime imbalance");
 

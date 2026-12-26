@@ -27,6 +27,40 @@ main()
 {
   print("=== NUMERIC TESTS ===");
 
+  test_case("bounded integer powers honor arbitrary maxima and decimal lengths include the signed minimum");
+  {
+    static_assert(digits(-9223372036854775807ll - 1) == 19);
+    static_assert(bounded_power(0, 0, 1).value == 1 && bounded_power(0, 0, 0).overflow);
+    static_assert(bounded_power(2, 63, ~u64(0)).value == u64(1) << 63);
+    static_assert(bounded_power(2, 64, ~u64(0)).overflow && bounded_power(~u64(0), 2, ~u64(0)).overflow);
+    require(digits(i32(-2147483647 - 1)) == 10 && digits(i8(-128)) == 3 && digits(u64(0)) == 1);
+    require(bounded_power(0, ~u64(0), 0).value == 0 && !bounded_power(0, ~u64(0), 0).overflow);
+    require(bounded_power(1, ~u64(0), 1).value == 1 && bounded_power(1, ~u64(0), 0).overflow);
+    for ( u64 x = 0; x <= 260; ++x ) {
+      u64 expected = 1;
+      for ( u64 p = 0; p <= 64; ++p ) {
+        const auto exact = bounded_power(x, p, expected);
+        require(!exact.overflow && exact.value == expected);
+        if ( expected ) require(bounded_power(x, p, expected - 1).overflow);
+        if ( x && expected > ~u64(0) / x ) {
+          require(bounded_power(x, p + 1, ~u64(0)).overflow);
+          break;
+        }
+        expected *= x;
+      }
+    }
+  }
+  end_test_case();
+
+  test_case("fabsmax compares magnitudes and clears the sign of zero");
+  {
+    require(fabsmax(f32(-5), f32(3)) == f32(5));
+    require(fabsmax(f64(3), f64(-5)) == f64(5));
+    require(ieee::to_bits(fabsmax(f32(-0.), f32(-0.))) == 0);
+    require(ieee::to_bits(fabsmax(f64(-0x1p-1074), f64(0))) == 1);
+  }
+  end_test_case();
+
   test_case("polyval — Horner");
   {
     // p(x) = 2 + 3x + x²

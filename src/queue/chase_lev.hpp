@@ -75,7 +75,8 @@ __cl_dec_bottom_load_top(micron::atomic_token<__idx> &__bottom, micron::atomic_t
   __bottom.store(__b, memory_order_seq_cst);      // stlr
   return __top.get(memory_order_seq_cst);         // ldar
 #else
-  __bottom.store(__b, memory_order_relaxed);
+  // NOTE: a thief can observe this cursor instead of the original push
+  __bottom.store(__b, memory_order_release);
   micron::atom::thread_fence(atomic_seq_cst);
   return __top.get(memory_order_relaxed);
 #endif
@@ -129,7 +130,7 @@ class chase_lev
         __got = true;
       }
     }
-    __bottom.store(__b + 1, memory_order_relaxed);
+    __bottom.store(__b + 1, memory_order_release);
     return __got;
   }
 
@@ -218,9 +219,10 @@ public:
   pop_bottom(T &out) noexcept
   {
     const __idx b = __bottom.get(memory_order_relaxed) - 1;
+    const auto &slot = __slots[b & __mask];
     const __idx t = __cl_impl::__cl_dec_bottom_load_top(__bottom, __top, b);
     if ( __sdiff(b, t) > 0 ) [[likely]] {
-      out = __slots[b & __mask].get(memory_order_relaxed);
+      out = slot.get(memory_order_relaxed);
       return true;
     }
     return __pop_cold(out, b, t);
@@ -376,7 +378,7 @@ class chase_lev_grow
         __got = true;
       }
     }
-    __bottom.store(__b + 1, memory_order_relaxed);
+    __bottom.store(__b + 1, memory_order_release);
     return __got;
   }
 

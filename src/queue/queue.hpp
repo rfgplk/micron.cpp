@@ -41,8 +41,7 @@ class queue: public __mutable_memory_resource<T, Alloc>
   {
     __checked_elements(requested);
     const usize count = __mem::length;
-    chunk<byte> block = __allocator_create<Alloc, alignof(T)>(allocation_multiply_or_throw(requested, sizeof(T)));
-    __mem replacement(micron::move(block));
+    __mem replacement(requested);
     T *fresh = replacement.memory;
 
     if constexpr ( micron::is_trivially_copyable_v<T> ) {
@@ -60,11 +59,11 @@ class queue: public __mutable_memory_resource<T, Alloc>
         }
 #if !defined(__micron_freestanding) || defined(__micron_eh)
       } catch ( ... ) {
-        __impl_container::destroy(fresh, made);
+        __impl_container::destroy_fast(fresh, made);
         throw;
       }
 #endif
-      if ( count ) __impl_container::destroy(micron::addr(__mem::memory[head]), count);
+      if ( count ) __impl_container::destroy_fast(__mem::memory + head, count);
     }
 
     __mem::swap(replacement);
@@ -90,11 +89,28 @@ class queue: public __mutable_memory_resource<T, Alloc>
     __relocate(__mem::recommended_capacity(__mem::capacity, __mem::capacity + 1));
   }
 
+  template<typename U>
   [[gnu::always_inline]] inline void
-  __ensure_tail_space()
+  __push(U &&value)
   {
-    if ( head <= __mem::capacity && __mem::length == __mem::capacity - head ) [[unlikely]]
-      __make_tail_space();
+    if constexpr ( micron::is_scalar_v<T> ) {
+      const usize length = __mem::length;
+      const T copy = value;
+      if ( head + length == __mem::capacity ) [[unlikely]]
+        __make_tail_space();
+      __mem::memory[head + length] = copy;
+      __mem::length = length + 1;
+    } else {
+      auto *item = micron::addressof(value);
+      if ( head + __mem::length == __mem::capacity ) [[unlikely]] {
+        // NOTE: an input in the active range moves with the queue
+        const usize offset = reinterpret_cast<uintptr_t>(item) - reinterpret_cast<uintptr_t>(__mem::memory) - head * sizeof(T);
+        __make_tail_space();
+        if ( offset < __mem::length * sizeof(T) ) item = __mem::memory + offset / sizeof(T);
+      }
+      new (__mem::memory + head + __mem::length) T{ micron::forward<U>(*item) };
+      ++__mem::length;
+    }
   }
 
 public:
@@ -186,12 +202,7 @@ public:
   operator=(queue &&o)
   {
     if ( this == &o ) return *this;
-    // release destination first: clear() runs element dtors (as ~queue does) and
-    // __mem::free() releases the old buffer; the base move-assign does not free.
-    if ( __mem::memory ) {
-      clear();
-      __mem::free();
-    }
+    clear();
     __mem::operator=(micron::move(o));
     head = o.head;
     o.head = 0;
@@ -305,39 +316,24 @@ public:
   inline queue &
   push(void)
   {
-    __ensure_tail_space();
-    if constexpr ( micron::is_class_v<T> or !micron::is_trivially_constructible_v<T> ) {
-      new (micron::addr(__mem::memory[head + __mem::length])) T{};
-    } else {
-      __mem::memory[head + __mem::length] = T{};
-    }
-    __mem::length++;
+    if ( head + __mem::length == __mem::capacity ) [[unlikely]]
+      __make_tail_space();
+    new (__mem::memory + head + __mem::length) T{};
+    ++__mem::length;
     return *this;
   }
 
   inline queue &
   push(T &&val)
   {
-    __ensure_tail_space();
-    if constexpr ( micron::is_class_v<T> or !micron::is_trivially_constructible_v<T> ) {
-      new (micron::addr(__mem::memory[head + __mem::length])) T{ micron::move(val) };
-    } else {
-      __mem::memory[head + __mem::length] = micron::move(val);
-    }
-    __mem::length++;
+    __push(micron::move(val));
     return *this;
   }
 
   inline queue &
   push(const T &val)
   {
-    __ensure_tail_space();
-    if constexpr ( micron::is_class_v<T> or !micron::is_trivially_constructible_v<T> ) {
-      new (micron::addr(__mem::memory[head + __mem::length])) T{ val };
-    } else {
-      __mem::memory[head + __mem::length] = val;
-    }
-    __mem::length++;
+    __push(val);
     return *this;
   }
 
