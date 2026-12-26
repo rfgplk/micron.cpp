@@ -93,8 +93,8 @@ template<typename F>
 void
 large_transforms()
 {
-  for ( usize n : { usize(256), usize(343), usize(512), usize(625), usize(1000), usize(1009), usize(1024), usize(1536), usize(4093),
-                    usize(4096), usize(16384), usize(65536) } ) {
+  for ( usize n : { usize(239), usize(241), usize(256), usize(343), usize(512), usize(625), usize(1000), usize(1009), usize(1024),
+                    usize(1536), usize(2048), usize(4093), usize(4096), usize(16384), usize(65536) } ) {
     ft::plan<F> p(n);
     ft::workspace<F> w(p);
     buffer<complex<F>> x(n + 1), y(n + 1), back(n + 1);
@@ -161,6 +161,8 @@ main()
   check_type<long double>();
   sb::end_test_case();
   sb::test_case("FFT large smooth/prime lengths and offset buffers");
+  sb::require_true(ft::__impl::__engine<double>(239).scratch_size() == 2 * 480);
+  sb::require_true(ft::__impl::__engine<double>(241).scratch_size() == 2 * 512);
   large_transforms<float>();
   large_transforms<double>();
   sb::end_test_case();
