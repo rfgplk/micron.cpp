@@ -13,6 +13,8 @@
 #if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
 #include "../../simd/aliases.hpp"
 #include "../../simd/arch/types_amd64.hpp"
+#elif defined(__micron_x86_sse2)
+#include "../../simd/aliases/sse.hpp"
 #endif
 
 #if defined(__micron_arch_arm_any) && defined(__micron_arm_neon)
@@ -2514,6 +2516,73 @@ __tls_pack_b() noexcept
   return __pack_workspace<T>().b.data();
 }
 
+#if defined(__micron_x86_sse2) && !defined(__micron_x86_fma)
+// Exact products make separate multiply and add equivalent to the fused update.
+// Require at most 26 significant bits per double (12 per float), and leave
+// exponent headroom at both ends. Test each packed block including its zero pad.
+template<ieee754_floating T>
+[[nodiscard]] inline bool
+short_significands(const T *p, usize count) noexcept
+{
+  for ( usize i = 0; i < count; ++i ) {
+    if constexpr ( sizeof(T) == 8 ) {
+      const u64 bits = __builtin_bit_cast(u64, p[i]) & 0x7fffffffffffffffull;
+      if ( (bits & 0x7ffffff) || (bits && ((bits >> 52) - (1023 - 450) > 900)) ) return false;
+    } else {
+      const u32 bits = __builtin_bit_cast(u32, p[i]) & 0x7fffffffu;
+      if ( (bits & 0xfff) || (bits && ((bits >> 23) - (127 - 50) > 100)) ) return false;
+    }
+  }
+  return true;
+}
+
+template<ieee754_floating T>
+[[gnu::noinline]] inline bool
+try_exact_gemm_4x4(usize m, usize n, usize k, const T *Ap, const T *Bp, T alpha, T beta, T *C, ssize_t rs, ssize_t cs) noexcept
+{
+  if ( !short_significands(Ap, ((m + 3) / 4) * 4 * k) || !short_significands(Bp, ((n + 3) / 4) * 4 * k) ) return false;
+  namespace sse = simd::sse;
+  for ( usize j = 0; j < n; j += 4 ) {
+    const T *b = Bp + j * k;
+    for ( usize i = 0; i < m; i += 4 ) {
+      const T *a = Ap + i * k;
+      T tile[4][4];
+      if constexpr ( sizeof(T) == 8 ) {
+        // Eight independent chains, each in the original reduction order.
+        __m128d acc[4][2]{};
+        for ( usize p = 0; p < k; ++p ) {
+          __m128d row[2];
+          __builtin_memcpy(row, b + p * 4, sizeof(row));
+          for ( usize r = 0; r < 4; ++r ) {
+            const auto x = sse::splat_f64(a[p * 4 + r]);
+            acc[r][0] = sse::add_f64(acc[r][0], sse::mul_f64(x, row[0]));
+            acc[r][1] = sse::add_f64(acc[r][1], sse::mul_f64(x, row[1]));
+          }
+        }
+        __builtin_memcpy(tile, acc, sizeof(tile));
+      } else {
+        __m128 acc[4]{};
+        for ( usize p = 0; p < k; ++p ) {
+          __m128 row;
+          __builtin_memcpy(&row, b + p * 4, sizeof(row));
+          for ( usize r = 0; r < 4; ++r )
+            acc[r] = sse::add_f32(acc[r], sse::mul_f32(sse::splat_f32(a[p * 4 + r]), row));
+        }
+        __builtin_memcpy(tile, acc, sizeof(tile));
+      }
+      // Only packed inputs have padding. Preserve arbitrary output strides,
+      // including partial tiles, and never read C when beta is zero.
+      for ( usize r = 0; r < 4 && i + r < m; ++r )
+        for ( usize c = 0; c < 4 && j + c < n; ++c ) {
+          T &out = C[ssize_t(i + r) * rs + ssize_t(j + c) * cs];
+          out = beta == T(0) ? alpha * tile[r][c] : math::fma<T>(alpha, tile[r][c], beta * out);
+        }
+    }
+  }
+  return true;
+}
+#endif
+
 template<typename T>
 [[gnu::flatten]] inline void
 gemm_blocked_aligned(usize m, usize n, usize k, T alpha, const T *A, ssize_t a_rs, ssize_t a_cs, const T *B, ssize_t b_rs, ssize_t b_cs,
@@ -2541,6 +2610,12 @@ gemm_blocked_aligned(usize m, usize n, usize k, T alpha, const T *A, ssize_t a_r
         const usize mc = ((m - ic) < Mc) ? (m - ic) : Mc;
         const T *A_block = A + ssize_t(ic) * a_rs + ssize_t(pc) * a_cs;
         pack_a_panel<MR, T>(A_block, a_rs, a_cs, mc, kc, Ap);
+#if defined(__micron_x86_sse2) && !defined(__micron_x86_fma)
+        if constexpr ( MR == 4 && NR == 4 && ieee754_floating<T> && (sizeof(T) == 8 || sizeof(T) == 4) ) {
+          if ( try_exact_gemm_4x4(mc, nc, kc, Ap, Bp, alpha, beta_eff, C + ssize_t(ic) * rs_C + ssize_t(jc) * cs_C, rs_C, cs_C) )
+            continue;
+        }
+#endif
 
         for ( usize jr = 0; jr < nc; jr += NR ) {
           const usize nr_eff = ((nc - jr) < NR) ? (nc - jr) : NR;
@@ -2780,6 +2855,12 @@ __gemm_blocked_into(usize m, usize n, usize k, T alpha, const T *A, ssize_t a_rs
         const usize mc = ((m - ic) < Mc) ? (m - ic) : Mc;
         const T *A_block = A + ssize_t(ic) * a_rs + ssize_t(pc) * a_cs;
         pack_a_panel<MR, T>(A_block, a_rs, a_cs, mc, kc, Ap);
+#if defined(__micron_x86_sse2) && !defined(__micron_x86_fma)
+        if constexpr ( MR == 4 && NR == 4 && ieee754_floating<T> && (sizeof(T) == 8 || sizeof(T) == 4) ) {
+          if ( try_exact_gemm_4x4(mc, nc, kc, Ap, Bp, alpha, beta_eff, C + ssize_t(ic) * rs_C + ssize_t(jc) * cs_C, rs_C, cs_C) )
+            continue;
+        }
+#endif
 
         for ( usize jr = 0; jr < nc; jr += NR ) {
           const usize nr_eff = ((nc - jr) < NR) ? (nc - jr) : NR;
