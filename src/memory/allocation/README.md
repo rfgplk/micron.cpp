@@ -21,6 +21,10 @@ Fibmalloc uses Fibonacci page runs and per-worker caches. A cross-thread release
 until the owner processes its queue. Its ELF inspection descriptor is `.micron.fibmalloc` (FIBI v2).
 Select the legacy allocator for tools that require `.micron.abcmalloc` (ABCI v1).
 
+For allocation tracing, keep the executable's symbols and build every translation unit with
+`--def MICRON_MEMTRACE`. This preserves calls to native allocator entry points, including
+the worker path used by `abc::fetch<T>()`, and emits a `.micron.memtrace` marker.
+
 Use `--def ABCMALLOC_DOCTOR_HELP --fp` with Duck to enable the allocation ledger, heap sweeps
 and fault diagnostics. Run `python3 scripts/check_allocator_doctor.py` from the checkout root to
 exercise the default allocator's diagnostics, or add `--clang` for the Clang build.
@@ -29,6 +33,8 @@ The [import script](../../../scripts/sync_fibmalloc.py) pins the upstream revisi
 `python3 scripts/sync_fibmalloc.py --check` with a sibling fibmalloc checkout to verify the headers.
 Use `--upstream <path>` for another checkout and `--write` to refresh the snapshot. The import
 rewrites Micron includes to relative paths and leaves out the standalone umbrella.
+It reapplies the FreeBSD changes from merge `b8756e92` before checking or writing the
+headers. Keep that merge and its second parent available in the local Git history.
 
 ## Allocator types
 

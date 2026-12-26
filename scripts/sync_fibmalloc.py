@@ -5,11 +5,27 @@ import argparse
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 DEST = ROOT / "src/memory/allocation/fibmalloc"
-REVISION = "41c5f49aaf0657e06531c97bbdd242c1b0740944"
+REVISION = "a21b134af1ea4c6d9bfa6a73d8bb09c2795185b6"
+BSD_MERGE = "b8756e92b136ba4d3b285d57bf6a5ccc41e573ba"
 INCLUDE = re.compile(rb'^(\s*#\s*include\s*)<micron/([^>]+)>', re.MULTILINE)
+
+
+def apply_freebsd_port(files):
+    # replay only the port changes relative to the linux parent of the merge
+    directory = DEST.relative_to(ROOT)
+    patch = subprocess.check_output([
+        "git", "-C", ROOT, "diff", "--no-ext-diff", "--no-color", "--default-prefix",
+        f"--relative={directory}", f"{BSD_MERGE}^2", BSD_MERGE, "--", directory,
+    ])
+    with tempfile.TemporaryDirectory() as work:
+        for name, content in files.items():
+            (Path(work) / name).write_bytes(content)
+        subprocess.run(["git", "--git-dir", ROOT / ".git", "--work-tree", work, "apply"], cwd=work, input=patch, check=True)
+        return {p.name: p.read_bytes() for p in Path(work).iterdir()}
 
 
 def main():
@@ -30,6 +46,7 @@ def main():
             original = git("show", f"{REVISION}:src/{name}")
             files[name] = INCLUDE.sub(rb'\1"../../../\2"', original)
 
+    files = apply_freebsd_port(files)
     if args.write:
         DEST.mkdir(exist_ok=True)
         for name, content in files.items():

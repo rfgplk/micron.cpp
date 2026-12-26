@@ -13,7 +13,7 @@
 
 [![FreeBSD](https://img.shields.io/badge/FreeBSD-15.2-AB2B28?logo=freebsd&logoColor=white)](docs/FREEBSD.md)
 [![bsd branch](https://img.shields.io/badge/branch-bsd-blue)](https://github.com/rfgplk/micron.cpp/tree/bsd)
-![Version](https://img.shields.io/badge/version-1.11.1.0-green)
+![Version](https://img.shields.io/badge/version-1.11.2.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 
@@ -241,7 +241,7 @@ All headers live under `src/` and may be included directly. Each top-level modul
 - **`math/distributions.hpp`**, **`math/discrete_distributions.hpp`**, **`math/inference.hpp`** -- normal, lognormal, exponential, Weibull, binomial and Poisson probabilities and quantiles, one-sample z tests and confidence intervals
 - **`math/decimal.hpp`**, **`math/round_decimal.hpp`** -- exact and rounded decimal output, fixed precision, grouping and decimal grid rounding
 - **`math/blas/`** -- BLAS levels 1–3 with extensions and tag-based dispatch
-- **`math/fft/`** -- planned arbitrary-length real/complex FFTs, ND layouts, DCT/DST, convolution, and explicit executors
+- **`math/fft/`** -- planned arbitrary-length real/complex FFTs, FFTW and FFTPACK half-complex layouts, Hartley transforms, DCT/DST, multidimensional layouts, convolution, and explicit executors
 - **`math/arbint/`** -- arbitrary precision integer support and associated utilities
 - **`math/linalg/`** -- linear algebra (decompositions, polynomials, Householder, pseudoinverse, Schur)
 - **`math/matrix/`** -- fixed- and dynamic-shape matrices with packed and viewed forms

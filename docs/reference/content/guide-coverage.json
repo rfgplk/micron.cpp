@@ -804,6 +804,7 @@
       "micron::math::fft::direction",
       "micron::math::fft::domain",
       "micron::math::fft::fft_scalar",
+      "micron::math::fft::halfcomplex_layout",
       "micron::math::fft::layout",
       "micron::math::fft::normalization",
       "micron::math::fft::r2r_kind",

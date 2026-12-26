@@ -183,15 +183,25 @@
 <span id="L173" class="source-line"><a class="line-number" href="#L173">173</a> </span>
 <span id="L174" class="source-line"><a class="line-number" href="#L174">174</a>   template&lt;typename Executor&gt;</span>
 <span id="L175" class="source-line"><a class="line-number" href="#L175">175</a>   max_t</span>
-<span id="L176" class="source-line"><a class="line-number" href="#L176">176</a>   execute(const r2r_plan&lt;F&gt; &amp;p, const F *in, F *out, Executor &amp;executor, direction dir = direction::forward) noexcept</span>
+<span id="L176" class="source-line"><a class="line-number" href="#L176">176</a>   execute_hartley(const plan&lt;F&gt; &amp;p, const F *in, F *out, Executor &amp;executor, direction dir = direction::forward) noexcept</span>
 <span id="L177" class="source-line"><a class="line-number" href="#L177">177</a>   {</span>
 <span id="L178" class="source-line"><a class="line-number" href="#L178">178</a>     static_assert(noexcept(executor.submit(static_cast&lt;void (*)(void *) noexcept&gt;(nullptr), nullptr)),</span>
 <span id="L179" class="source-line"><a class="line-number" href="#L179">179</a>                   &quot;FFT executor submit must be noexcept&quot;);</span>
 <span id="L180" class="source-line"><a class="line-number" href="#L180">180</a>     __runner&lt;Executor&gt; runner{ *this, executor, workers() };</span>
-<span id="L181" class="source-line"><a class="line-number" href="#L181">181</a>     return p.__execute(in, out, __work.view(), dir, runner);</span>
+<span id="L181" class="source-line"><a class="line-number" href="#L181">181</a>     return p.__execute_hartley(in, out, __work.view(), dir, runner);</span>
 <span id="L182" class="source-line"><a class="line-number" href="#L182">182</a>   }</span>
-<span id="L183" class="source-line"><a class="line-number" href="#L183">183</a> };</span>
-<span id="L184" class="source-line"><a class="line-number" href="#L184">184</a> </span>
-<span id="L185" class="source-line"><a class="line-number" href="#L185">185</a> }      // namespace micron::math::fft</span></pre><div class="visualClear"></div></div></div></div>
+<span id="L183" class="source-line"><a class="line-number" href="#L183">183</a> </span>
+<span id="L184" class="source-line"><a class="line-number" href="#L184">184</a>   template&lt;typename Executor&gt;</span>
+<span id="L185" class="source-line"><a class="line-number" href="#L185">185</a>   max_t</span>
+<span id="L186" class="source-line"><a class="line-number" href="#L186">186</a>   execute(const r2r_plan&lt;F&gt; &amp;p, const F *in, F *out, Executor &amp;executor, direction dir = direction::forward) noexcept</span>
+<span id="L187" class="source-line"><a class="line-number" href="#L187">187</a>   {</span>
+<span id="L188" class="source-line"><a class="line-number" href="#L188">188</a>     static_assert(noexcept(executor.submit(static_cast&lt;void (*)(void *) noexcept&gt;(nullptr), nullptr)),</span>
+<span id="L189" class="source-line"><a class="line-number" href="#L189">189</a>                   &quot;FFT executor submit must be noexcept&quot;);</span>
+<span id="L190" class="source-line"><a class="line-number" href="#L190">190</a>     __runner&lt;Executor&gt; runner{ *this, executor, workers() };</span>
+<span id="L191" class="source-line"><a class="line-number" href="#L191">191</a>     return p.__execute(in, out, __work.view(), dir, runner);</span>
+<span id="L192" class="source-line"><a class="line-number" href="#L192">192</a>   }</span>
+<span id="L193" class="source-line"><a class="line-number" href="#L193">193</a> };</span>
+<span id="L194" class="source-line"><a class="line-number" href="#L194">194</a> </span>
+<span id="L195" class="source-line"><a class="line-number" href="#L195">195</a> }      // namespace micron::math::fft</span></pre><div class="visualClear"></div></div></div></div>
 <div id="cpp-footer-base"><div id="footer"><p>micron reference · <a href="../../../about.html">Attribution and licenses</a> · <a href="../../../index.html">Contents</a></p></div></div>
 </body></html>

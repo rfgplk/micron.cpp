@@ -84,6 +84,18 @@ real_oracle(const buffer<double> &x, usize k, ft::r2r_kind kind)
     case ft::r2r_kind::dst_iv:
       a = pi * (j + .5L) * (k + .5L) / n;
       break;
+    case ft::r2r_kind::hartley:
+      a = 2 * pi * j * k / n;
+      y += x[j] * (cosine(a) + sine(a));
+      continue;
+    case ft::r2r_kind::halfcomplex_fftw:
+      a = 2 * pi * j * (k <= n / 2 ? k : n - k) / n;
+      y += x[j] * (k <= n / 2 ? cosine(a) : -sine(a));
+      continue;
+    case ft::r2r_kind::halfcomplex_fftpack:
+      a = 2 * pi * j * ((k + 1) / 2) / n;
+      y += x[j] * (!k || k % 2 ? cosine(a) : -sine(a));
+      continue;
     }
     y += w * x[j] * (unsigned(kind) < 4 ? cosine(a) : sine(a));
   }
@@ -106,7 +118,7 @@ real_transforms()
       check(spectrum[k].imag, ref[k].imag, 1e-11L);
     }
     for ( usize j = 0; j < n; ++j ) check(back[j], in[j], 1e-12L);
-    for ( unsigned t = 0; t < 8; ++t ) {
+    for ( unsigned t = 0; t <= unsigned(ft::r2r_kind::halfcomplex_fftpack); ++t ) {
       if ( n == 1 && t == 0 ) continue;
       auto kind = ft::r2r_kind(t);
       for ( auto mode : { ft::normalization::backward, ft::normalization::ortho, ft::normalization::none, ft::normalization::forward } ) {
@@ -114,7 +126,7 @@ real_transforms()
         ft::workspace<double> w(p);
         buffer<double> out(n), restored(n);
         sb::require_true(p.execute(in.data(), out.data(), w.view()) > 0);
-        usize logical = t == 0 ? 2 * (n - 1) : t == 4 ? 2 * (n + 1) : 2 * n;
+        usize logical = kind >= ft::r2r_kind::hartley ? n : t == 0 ? 2 * (n - 1) : t == 4 ? 2 * (n + 1) : 2 * n;
         if ( mode != ft::normalization::ortho )
           for ( usize k = 0; k < n; ++k )
             check(out[k], real_oracle(in, k, kind) / (mode == ft::normalization::forward ? logical : 1), 1e-10L);
@@ -154,7 +166,7 @@ real_precision()
       check(spectrum[k].imag, full[k].imag, tolerance);
     }
     for ( usize j = 0; j < n; ++j ) check(back[j], x[j], tolerance);
-    for ( unsigned t = 0; t < 8; ++t ) {
+    for ( unsigned t = 0; t <= unsigned(ft::r2r_kind::halfcomplex_fftpack); ++t ) {
       if ( !t && n == 1 ) continue;
       auto result = ft::real_transform(x.data(), n, ft::r2r_kind(t));
       for ( usize k = 0; k < n; ++k ) check(result[k], real_oracle(reference, k, ft::r2r_kind(t)), tolerance);
@@ -170,7 +182,7 @@ main()
   complex_transforms<double>();
   complex_transforms<long double>();
   sb::end_test_case();
-  sb::test_case("Packed real, all DCT/DST definitions and orthonormal energy");
+  sb::test_case("Real, DCT/DST, Hartley and both half-complex layouts against direct sums and orthonormal energy");
   real_transforms();
   real_precision<float>();
   real_precision<long double>();

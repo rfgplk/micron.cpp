@@ -250,7 +250,13 @@ __free_arena(void) noexcept
   return a;
 }
 
+#if defined(MICRON_MEMTRACE) && defined(__micron_compiler_gcc)
+[[gnu::noipa]] static inline micron::__chunk<byte>
+#elif defined(MICRON_MEMTRACE)
+[[gnu::noinline]] static inline micron::__chunk<byte>
+#else
 [[gnu::always_inline]] static inline micron::__chunk<byte>
+#endif
 __worker_alloc(usize size) noexcept
 {
   if ( auto *a = __current_arena() ) return a->push(size);

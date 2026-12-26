@@ -11,6 +11,9 @@
 #include "memory/allocation/wasmalloc/malloc-c.hpp"
 #include "memory/allocation/wasmalloc/wasmalloc.hpp"
 #elif defined(MICRON_ABCMALLOC_STD) && !defined(MICRON_ABCMALLOC_DISABLE_STD)
+#if defined(MICRON_MEMTRACE)
+#include "memory/allocation/memtrace.hpp"
+#endif
 // Both native allocators implement the abc interface and export the same weak C symbols.
 #if defined(MICRON_MALLOC_IMPL_LEGACY)
 #include "memory/allocation/abcmalloc/__abc.hpp"

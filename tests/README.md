@@ -112,6 +112,18 @@ ISA and package requirements before running the larger manifests. Use `bin/duck 
 to inspect commands. The checked-in benchmark results and the pinned bbench executable
 come from the original host environment. Collect new baselines on the target machine.
 
+## Vulkan and OpenCL compute
+
+The device test needs both loaders and a working device for each API. It checks buffer
+bounds and compares 64 dispatches against CPU results on each adapter. Run it from
+the checkout root with the FreeBSD libraries installed under `/usr/local/lib`.
+
+```sh
+glslc -O tests/rigor/device_compute.comp -o bin/device_compute.spv
+bin/duck batch duckfiles/device_compute.duck
+python3 scripts/bench_device_compute.py
+```
+
 ## Vulkan ray queries
 
 The default smoke suite checks the packed 64-byte instance on the host. The

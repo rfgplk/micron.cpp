@@ -173,6 +173,16 @@ public:
 
   template<typename Executor>
   max_t
+  execute_hartley(const plan<F> &p, const F *in, F *out, Executor &executor, direction dir = direction::forward) noexcept
+  {
+    static_assert(noexcept(executor.submit(static_cast<void (*)(void *) noexcept>(nullptr), nullptr)),
+                  "FFT executor submit must be noexcept");
+    __runner<Executor> runner{ *this, executor, workers() };
+    return p.__execute_hartley(in, out, __work.view(), dir, runner);
+  }
+
+  template<typename Executor>
+  max_t
   execute(const r2r_plan<F> &p, const F *in, F *out, Executor &executor, direction dir = direction::forward) noexcept
   {
     static_assert(noexcept(executor.submit(static_cast<void (*)(void *) noexcept>(nullptr), nullptr)),

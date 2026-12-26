@@ -395,7 +395,9 @@ micro_kernel_scalar(const T *Ap, const T *Bp, usize k, T alpha, T beta, T *C, ss
   for ( usize i = 0; i < MR; ++i ) {
     for ( usize j = 0; j < NR; ++j ) {
       T &cij = C[ssize_t(i) * rs_C + ssize_t(j) * cs_C];
-      if constexpr ( ieee754_floating<T> ) {
+      if ( beta == T(0) ) {
+        cij = alpha * acc[i][j];
+      } else if constexpr ( ieee754_floating<T> ) {
         cij = math::fma<T>(alpha, acc[i][j], beta * cij);
       } else {
         cij = alpha * acc[i][j] + beta * cij;

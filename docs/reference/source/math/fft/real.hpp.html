@@ -20,299 +20,440 @@
 <span id="L10" class="source-line"><a class="line-number" href="#L10">10</a> namespace micron::math::fft</span>
 <span id="L11" class="source-line"><a class="line-number" href="#L11">11</a> {</span>
 <span id="L12" class="source-line"><a class="line-number" href="#L12">12</a> </span>
-<span id="L13" class="source-line"><a class="line-number" href="#L13">13</a> enum class r2r_kind { dct_i, dct_ii, dct_iii, dct_iv, dst_i, dst_ii, dst_iii, dst_iv };</span>
+<span id="L13" class="source-line"><a class="line-number" href="#L13">13</a> enum class r2r_kind { dct_i, dct_ii, dct_iii, dct_iv, dst_i, dst_ii, dst_iii, dst_iv, hartley, halfcomplex_fftw, halfcomplex_fftpack };</span>
 <span id="L14" class="source-line"><a class="line-number" href="#L14">14</a> </span>
-<span id="L15" class="source-line"><a class="line-number" href="#L15">15</a> namespace __impl</span>
-<span id="L16" class="source-line"><a class="line-number" href="#L16">16</a> {</span>
-<span id="L17" class="source-line"><a class="line-number" href="#L17">17</a> inline r2r_kind</span>
-<span id="L18" class="source-line"><a class="line-number" href="#L18">18</a> __inverse_kind(r2r_kind kind) noexcept</span>
-<span id="L19" class="source-line"><a class="line-number" href="#L19">19</a> {</span>
-<span id="L20" class="source-line"><a class="line-number" href="#L20">20</a>   switch ( kind ) {</span>
-<span id="L21" class="source-line"><a class="line-number" href="#L21">21</a>   case r2r_kind::dct_ii:</span>
-<span id="L22" class="source-line"><a class="line-number" href="#L22">22</a>     return r2r_kind::dct_iii;</span>
-<span id="L23" class="source-line"><a class="line-number" href="#L23">23</a>   case r2r_kind::dct_iii:</span>
-<span id="L24" class="source-line"><a class="line-number" href="#L24">24</a>     return r2r_kind::dct_ii;</span>
-<span id="L25" class="source-line"><a class="line-number" href="#L25">25</a>   case r2r_kind::dst_ii:</span>
-<span id="L26" class="source-line"><a class="line-number" href="#L26">26</a>     return r2r_kind::dst_iii;</span>
-<span id="L27" class="source-line"><a class="line-number" href="#L27">27</a>   case r2r_kind::dst_iii:</span>
-<span id="L28" class="source-line"><a class="line-number" href="#L28">28</a>     return r2r_kind::dst_ii;</span>
-<span id="L29" class="source-line"><a class="line-number" href="#L29">29</a>   default:</span>
-<span id="L30" class="source-line"><a class="line-number" href="#L30">30</a>     return kind;</span>
-<span id="L31" class="source-line"><a class="line-number" href="#L31">31</a>   }</span>
-<span id="L32" class="source-line"><a class="line-number" href="#L32">32</a> }</span>
-<span id="L33" class="source-line"><a class="line-number" href="#L33">33</a> </span>
-<span id="L34" class="source-line"><a class="line-number" href="#L34">34</a> inline usize</span>
-<span id="L35" class="source-line"><a class="line-number" href="#L35">35</a> __logical_size(usize n, r2r_kind kind)</span>
-<span id="L36" class="source-line"><a class="line-number" href="#L36">36</a> {</span>
-<span id="L37" class="source-line"><a class="line-number" href="#L37">37</a>   if ( !n || (kind == r2r_kind::dct_i &amp;&amp; n &lt; 2) ) exc&lt;except::invalid_argument&gt;(&quot;fft: invalid real transform length&quot;);</span>
-<span id="L38" class="source-line"><a class="line-number" href="#L38">38</a>   if ( kind == r2r_kind::dct_i ) return __mul(2, n - 1);</span>
-<span id="L39" class="source-line"><a class="line-number" href="#L39">39</a>   if ( kind == r2r_kind::dst_i ) return __mul(2, __add(n, 1));</span>
-<span id="L40" class="source-line"><a class="line-number" href="#L40">40</a>   return __mul(2, n);</span>
-<span id="L41" class="source-line"><a class="line-number" href="#L41">41</a> }</span>
-<span id="L42" class="source-line"><a class="line-number" href="#L42">42</a> </span>
-<span id="L43" class="source-line"><a class="line-number" href="#L43">43</a> inline usize</span>
-<span id="L44" class="source-line"><a class="line-number" href="#L44">44</a> __embedding_size(usize n, r2r_kind kind)</span>
-<span id="L45" class="source-line"><a class="line-number" href="#L45">45</a> {</span>
-<span id="L46" class="source-line"><a class="line-number" href="#L46">46</a>   usize logical = __logical_size(n, kind);</span>
-<span id="L47" class="source-line"><a class="line-number" href="#L47">47</a>   return kind == r2r_kind::dct_iv || kind == r2r_kind::dst_iv ? __mul(4, logical) : logical;</span>
-<span id="L48" class="source-line"><a class="line-number" href="#L48">48</a> }</span>
-<span id="L49" class="source-line"><a class="line-number" href="#L49">49</a> </span>
-<span id="L50" class="source-line"><a class="line-number" href="#L50">50</a> template&lt;fft_scalar F&gt; class __real_engine</span>
-<span id="L51" class="source-line"><a class="line-number" href="#L51">51</a> {</span>
-<span id="L52" class="source-line"><a class="line-number" href="#L52">52</a>   usize __n, __logical, __length;</span>
-<span id="L53" class="source-line"><a class="line-number" href="#L53">53</a>   r2r_kind __kind;</span>
-<span id="L54" class="source-line"><a class="line-number" href="#L54">54</a>   __engine&lt;F&gt; __fft;</span>
-<span id="L55" class="source-line"><a class="line-number" href="#L55">55</a>   buffer&lt;complex&lt;F&gt;&gt; __phase;</span>
-<span id="L56" class="source-line"><a class="line-number" href="#L56">56</a> </span>
-<span id="L57" class="source-line"><a class="line-number" href="#L57">57</a> public:</span>
-<span id="L58" class="source-line"><a class="line-number" href="#L58">58</a>   __real_engine(usize n, r2r_kind kind)</span>
-<span id="L59" class="source-line"><a class="line-number" href="#L59">59</a>       : __n(n), __logical(__logical_size(n, kind)), __length(__embedding_size(n, kind)), __kind(kind), __fft(__length), __phase(n + 1)</span>
-<span id="L60" class="source-line"><a class="line-number" href="#L60">60</a>   {</span>
-<span id="L61" class="source-line"><a class="line-number" href="#L61">61</a>     if ( unsigned(kind) &gt; unsigned(r2r_kind::dst_iv) ) exc&lt;except::invalid_argument&gt;(&quot;fft: invalid real transform kind&quot;);</span>
-<span id="L62" class="source-line"><a class="line-number" href="#L62">62</a>     for ( usize k = 0; k &lt;= n; ++k ) __phase[k] = __root&lt;F&gt;(k, 4 * n);</span>
-<span id="L63" class="source-line"><a class="line-number" href="#L63">63</a>   }</span>
+<span id="L15" class="source-line"><a class="line-number" href="#L15">15</a> // fftw stores real parts first and imaginary parts in reverse</span>
+<span id="L16" class="source-line"><a class="line-number" href="#L16">16</a> // fftpack interleaves both after dc; neither stores imaginary dc or nyquist</span>
+<span id="L17" class="source-line"><a class="line-number" href="#L17">17</a> enum class halfcomplex_layout { fftw, fftpack };</span>
+<span id="L18" class="source-line"><a class="line-number" href="#L18">18</a> </span>
+<span id="L19" class="source-line"><a class="line-number" href="#L19">19</a> namespace __impl</span>
+<span id="L20" class="source-line"><a class="line-number" href="#L20">20</a> {</span>
+<span id="L21" class="source-line"><a class="line-number" href="#L21">21</a> inline r2r_kind</span>
+<span id="L22" class="source-line"><a class="line-number" href="#L22">22</a> __halfcomplex_kind(halfcomplex_layout layout)</span>
+<span id="L23" class="source-line"><a class="line-number" href="#L23">23</a> {</span>
+<span id="L24" class="source-line"><a class="line-number" href="#L24">24</a>   if ( layout == halfcomplex_layout::fftw ) return r2r_kind::halfcomplex_fftw;</span>
+<span id="L25" class="source-line"><a class="line-number" href="#L25">25</a>   if ( layout == halfcomplex_layout::fftpack ) return r2r_kind::halfcomplex_fftpack;</span>
+<span id="L26" class="source-line"><a class="line-number" href="#L26">26</a>   exc&lt;except::invalid_argument&gt;(&quot;fft: invalid half-complex layout&quot;);</span>
+<span id="L27" class="source-line"><a class="line-number" href="#L27">27</a> }</span>
+<span id="L28" class="source-line"><a class="line-number" href="#L28">28</a> </span>
+<span id="L29" class="source-line"><a class="line-number" href="#L29">29</a> inline r2r_kind</span>
+<span id="L30" class="source-line"><a class="line-number" href="#L30">30</a> __inverse_kind(r2r_kind kind) noexcept</span>
+<span id="L31" class="source-line"><a class="line-number" href="#L31">31</a> {</span>
+<span id="L32" class="source-line"><a class="line-number" href="#L32">32</a>   switch ( kind ) {</span>
+<span id="L33" class="source-line"><a class="line-number" href="#L33">33</a>   case r2r_kind::dct_ii:</span>
+<span id="L34" class="source-line"><a class="line-number" href="#L34">34</a>     return r2r_kind::dct_iii;</span>
+<span id="L35" class="source-line"><a class="line-number" href="#L35">35</a>   case r2r_kind::dct_iii:</span>
+<span id="L36" class="source-line"><a class="line-number" href="#L36">36</a>     return r2r_kind::dct_ii;</span>
+<span id="L37" class="source-line"><a class="line-number" href="#L37">37</a>   case r2r_kind::dst_ii:</span>
+<span id="L38" class="source-line"><a class="line-number" href="#L38">38</a>     return r2r_kind::dst_iii;</span>
+<span id="L39" class="source-line"><a class="line-number" href="#L39">39</a>   case r2r_kind::dst_iii:</span>
+<span id="L40" class="source-line"><a class="line-number" href="#L40">40</a>     return r2r_kind::dst_ii;</span>
+<span id="L41" class="source-line"><a class="line-number" href="#L41">41</a>   default:</span>
+<span id="L42" class="source-line"><a class="line-number" href="#L42">42</a>     return kind;</span>
+<span id="L43" class="source-line"><a class="line-number" href="#L43">43</a>   }</span>
+<span id="L44" class="source-line"><a class="line-number" href="#L44">44</a> }</span>
+<span id="L45" class="source-line"><a class="line-number" href="#L45">45</a> </span>
+<span id="L46" class="source-line"><a class="line-number" href="#L46">46</a> inline usize</span>
+<span id="L47" class="source-line"><a class="line-number" href="#L47">47</a> __logical_size(usize n, r2r_kind kind)</span>
+<span id="L48" class="source-line"><a class="line-number" href="#L48">48</a> {</span>
+<span id="L49" class="source-line"><a class="line-number" href="#L49">49</a>   if ( unsigned(kind) &gt; unsigned(r2r_kind::halfcomplex_fftpack) ) exc&lt;except::invalid_argument&gt;(&quot;fft: invalid real transform kind&quot;);</span>
+<span id="L50" class="source-line"><a class="line-number" href="#L50">50</a>   if ( !n || (kind == r2r_kind::dct_i &amp;&amp; n &lt; 2) ) exc&lt;except::invalid_argument&gt;(&quot;fft: invalid real transform length&quot;);</span>
+<span id="L51" class="source-line"><a class="line-number" href="#L51">51</a>   if ( kind == r2r_kind::dct_i ) return __mul(2, n - 1);</span>
+<span id="L52" class="source-line"><a class="line-number" href="#L52">52</a>   if ( kind == r2r_kind::dst_i ) return __mul(2, __add(n, 1));</span>
+<span id="L53" class="source-line"><a class="line-number" href="#L53">53</a>   return kind &gt;= r2r_kind::hartley ? n : __mul(2, n);</span>
+<span id="L54" class="source-line"><a class="line-number" href="#L54">54</a> }</span>
+<span id="L55" class="source-line"><a class="line-number" href="#L55">55</a> </span>
+<span id="L56" class="source-line"><a class="line-number" href="#L56">56</a> template&lt;fft_scalar F&gt; class __real_engine</span>
+<span id="L57" class="source-line"><a class="line-number" href="#L57">57</a> {</span>
+<span id="L58" class="source-line"><a class="line-number" href="#L58">58</a>   usize __n, __logical, __length;</span>
+<span id="L59" class="source-line"><a class="line-number" href="#L59">59</a>   r2r_kind __kind;</span>
+<span id="L60" class="source-line"><a class="line-number" href="#L60">60</a>   __engine&lt;F&gt; __fft;</span>
+<span id="L61" class="source-line"><a class="line-number" href="#L61">61</a>   buffer&lt;complex&lt;F&gt;&gt; __phase, __roots;</span>
+<span id="L62" class="source-line"><a class="line-number" href="#L62">62</a> </span>
+<span id="L63" class="source-line"><a class="line-number" href="#L63">63</a>   static constexpr F __sqrt2 = F(1.414213562373095048801688724209698078569671875376948073L);</span>
 <span id="L64" class="source-line"><a class="line-number" href="#L64">64</a> </span>
-<span id="L65" class="source-line"><a class="line-number" href="#L65">65</a>   usize</span>
-<span id="L66" class="source-line"><a class="line-number" href="#L66">66</a>   logical_size() const noexcept</span>
-<span id="L67" class="source-line"><a class="line-number" href="#L67">67</a>   {</span>
-<span id="L68" class="source-line"><a class="line-number" href="#L68">68</a>     return __logical;</span>
-<span id="L69" class="source-line"><a class="line-number" href="#L69">69</a>   }</span>
-<span id="L70" class="source-line"><a class="line-number" href="#L70">70</a> </span>
-<span id="L71" class="source-line"><a class="line-number" href="#L71">71</a>   usize</span>
-<span id="L72" class="source-line"><a class="line-number" href="#L72">72</a>   scratch_size() const noexcept</span>
-<span id="L73" class="source-line"><a class="line-number" href="#L73">73</a>   {</span>
-<span id="L74" class="source-line"><a class="line-number" href="#L74">74</a>     return 2 * __length + __fft.scratch_size();</span>
-<span id="L75" class="source-line"><a class="line-number" href="#L75">75</a>   }</span>
-<span id="L76" class="source-line"><a class="line-number" href="#L76">76</a> </span>
-<span id="L77" class="source-line"><a class="line-number" href="#L77">77</a>   template&lt;typename Runner&gt;</span>
-<span id="L78" class="source-line"><a class="line-number" href="#L78">78</a>   void</span>
-<span id="L79" class="source-line"><a class="line-number" href="#L79">79</a>   execute(const complex&lt;F&gt; *input, complex&lt;F&gt; *output, complex&lt;F&gt; *scratch, bool inverse, bool ortho, Runner &amp;runner,</span>
-<span id="L80" class="source-line"><a class="line-number" href="#L80">80</a>           bool parallel) const noexcept</span>
-<span id="L81" class="source-line"><a class="line-number" href="#L81">81</a>   {</span>
-<span id="L82" class="source-line"><a class="line-number" href="#L82">82</a>     r2r_kind kind = inverse ? __inverse_kind(__kind) : __kind;</span>
-<span id="L83" class="source-line"><a class="line-number" href="#L83">83</a>     auto *time = scratch, *freq = time + __length, *temp = freq + __length;</span>
-<span id="L84" class="source-line"><a class="line-number" href="#L84">84</a>     for ( usize i = 0; i &lt; __length; ++i ) time[i] = {};</span>
-<span id="L85" class="source-line"><a class="line-number" href="#L85">85</a>     F root2 = __sqrt(F(2));</span>
-<span id="L86" class="source-line"><a class="line-number" href="#L86">86</a>     for ( usize j = 0; j &lt; __n; ++j ) {</span>
-<span id="L87" class="source-line"><a class="line-number" href="#L87">87</a>       F x = input[j].real;</span>
-<span id="L88" class="source-line"><a class="line-number" href="#L88">88</a>       if ( ortho</span>
-<span id="L89" class="source-line"><a class="line-number" href="#L89">89</a>            &amp;&amp; ((kind == r2r_kind::dct_i &amp;&amp; (j == 0 || j + 1 == __n)) || (kind == r2r_kind::dct_iii &amp;&amp; j == 0)</span>
-<span id="L90" class="source-line"><a class="line-number" href="#L90">90</a>                || (kind == r2r_kind::dst_iii &amp;&amp; j + 1 == __n)) )</span>
-<span id="L91" class="source-line"><a class="line-number" href="#L91">91</a>         x *= root2;</span>
-<span id="L92" class="source-line"><a class="line-number" href="#L92">92</a>       switch ( kind ) {</span>
-<span id="L93" class="source-line"><a class="line-number" href="#L93">93</a>       case r2r_kind::dct_i:</span>
-<span id="L94" class="source-line"><a class="line-number" href="#L94">94</a>         time[j] = { x };</span>
-<span id="L95" class="source-line"><a class="line-number" href="#L95">95</a>         if ( j &amp;&amp; j + 1 &lt; __n ) time[__length - j] = { x };</span>
-<span id="L96" class="source-line"><a class="line-number" href="#L96">96</a>         break;</span>
-<span id="L97" class="source-line"><a class="line-number" href="#L97">97</a>       case r2r_kind::dct_ii:</span>
-<span id="L98" class="source-line"><a class="line-number" href="#L98">98</a>         time[j] = { x };</span>
-<span id="L99" class="source-line"><a class="line-number" href="#L99">99</a>         time[__length - 1 - j] = { x };</span>
-<span id="L100" class="source-line"><a class="line-number" href="#L100">100</a>         break;</span>
-<span id="L101" class="source-line"><a class="line-number" href="#L101">101</a>       case r2r_kind::dct_iii:</span>
-<span id="L102" class="source-line"><a class="line-number" href="#L102">102</a>         time[j] = conj(__phase[j]) * x;</span>
-<span id="L103" class="source-line"><a class="line-number" href="#L103">103</a>         if ( j ) time[__length - j] = conj(time[j]);</span>
-<span id="L104" class="source-line"><a class="line-number" href="#L104">104</a>         break;</span>
-<span id="L105" class="source-line"><a class="line-number" href="#L105">105</a>       case r2r_kind::dct_iv:</span>
-<span id="L106" class="source-line"><a class="line-number" href="#L106">106</a>         time[2 * j + 1] = { x };</span>
-<span id="L107" class="source-line"><a class="line-number" href="#L107">107</a>         time[__length - (2 * j + 1)] = { x };</span>
-<span id="L108" class="source-line"><a class="line-number" href="#L108">108</a>         break;</span>
-<span id="L109" class="source-line"><a class="line-number" href="#L109">109</a>       case r2r_kind::dst_i:</span>
-<span id="L110" class="source-line"><a class="line-number" href="#L110">110</a>         time[j + 1] = { x };</span>
-<span id="L111" class="source-line"><a class="line-number" href="#L111">111</a>         time[__length - j - 1] = { -x };</span>
-<span id="L112" class="source-line"><a class="line-number" href="#L112">112</a>         break;</span>
-<span id="L113" class="source-line"><a class="line-number" href="#L113">113</a>       case r2r_kind::dst_ii:</span>
-<span id="L114" class="source-line"><a class="line-number" href="#L114">114</a>         time[j] = { x };</span>
-<span id="L115" class="source-line"><a class="line-number" href="#L115">115</a>         time[__length - 1 - j] = { -x };</span>
-<span id="L116" class="source-line"><a class="line-number" href="#L116">116</a>         break;</span>
-<span id="L117" class="source-line"><a class="line-number" href="#L117">117</a>       case r2r_kind::dst_iii:</span>
-<span id="L118" class="source-line"><a class="line-number" href="#L118">118</a>         time[j + 1] = complex&lt;F&gt;{ 0, -x } * conj(__phase[j + 1]);</span>
-<span id="L119" class="source-line"><a class="line-number" href="#L119">119</a>         if ( j + 1 &lt; __n ) time[__length - j - 1] = conj(time[j + 1]);</span>
-<span id="L120" class="source-line"><a class="line-number" href="#L120">120</a>         break;</span>
-<span id="L121" class="source-line"><a class="line-number" href="#L121">121</a>       case r2r_kind::dst_iv:</span>
-<span id="L122" class="source-line"><a class="line-number" href="#L122">122</a>         time[2 * j + 1] = { x };</span>
-<span id="L123" class="source-line"><a class="line-number" href="#L123">123</a>         time[__length - (2 * j + 1)] = { -x };</span>
-<span id="L124" class="source-line"><a class="line-number" href="#L124">124</a>         break;</span>
-<span id="L125" class="source-line"><a class="line-number" href="#L125">125</a>       }</span>
-<span id="L126" class="source-line"><a class="line-number" href="#L126">126</a>     }</span>
-<span id="L127" class="source-line"><a class="line-number" href="#L127">127</a>     if ( parallel )</span>
-<span id="L128" class="source-line"><a class="line-number" href="#L128">128</a>       __fft.execute_parallel(time, freq, temp, kind == r2r_kind::dct_iii || kind == r2r_kind::dst_iii, runner);</span>
-<span id="L129" class="source-line"><a class="line-number" href="#L129">129</a>     else</span>
-<span id="L130" class="source-line"><a class="line-number" href="#L130">130</a>       __fft.execute(time, freq, temp, kind == r2r_kind::dct_iii || kind == r2r_kind::dst_iii);</span>
-<span id="L131" class="source-line"><a class="line-number" href="#L131">131</a>     for ( usize k = 0; k &lt; __n; ++k ) {</span>
-<span id="L132" class="source-line"><a class="line-number" href="#L132">132</a>       F x{};</span>
-<span id="L133" class="source-line"><a class="line-number" href="#L133">133</a>       switch ( kind ) {</span>
-<span id="L134" class="source-line"><a class="line-number" href="#L134">134</a>       case r2r_kind::dct_i:</span>
-<span id="L135" class="source-line"><a class="line-number" href="#L135">135</a>       case r2r_kind::dct_iii:</span>
-<span id="L136" class="source-line"><a class="line-number" href="#L136">136</a>       case r2r_kind::dst_iii:</span>
-<span id="L137" class="source-line"><a class="line-number" href="#L137">137</a>         x = freq[k].real;</span>
-<span id="L138" class="source-line"><a class="line-number" href="#L138">138</a>         break;</span>
-<span id="L139" class="source-line"><a class="line-number" href="#L139">139</a>       case r2r_kind::dct_ii:</span>
-<span id="L140" class="source-line"><a class="line-number" href="#L140">140</a>         x = (freq[k] * __phase[k]).real;</span>
-<span id="L141" class="source-line"><a class="line-number" href="#L141">141</a>         break;</span>
-<span id="L142" class="source-line"><a class="line-number" href="#L142">142</a>       case r2r_kind::dct_iv:</span>
-<span id="L143" class="source-line"><a class="line-number" href="#L143">143</a>         x = freq[2 * k + 1].real;</span>
-<span id="L144" class="source-line"><a class="line-number" href="#L144">144</a>         break;</span>
-<span id="L145" class="source-line"><a class="line-number" href="#L145">145</a>       case r2r_kind::dst_i:</span>
-<span id="L146" class="source-line"><a class="line-number" href="#L146">146</a>         x = -freq[k + 1].imag;</span>
-<span id="L147" class="source-line"><a class="line-number" href="#L147">147</a>         break;</span>
-<span id="L148" class="source-line"><a class="line-number" href="#L148">148</a>       case r2r_kind::dst_ii:</span>
-<span id="L149" class="source-line"><a class="line-number" href="#L149">149</a>         x = -(freq[k + 1] * __phase[k + 1]).imag;</span>
-<span id="L150" class="source-line"><a class="line-number" href="#L150">150</a>         break;</span>
-<span id="L151" class="source-line"><a class="line-number" href="#L151">151</a>       case r2r_kind::dst_iv:</span>
-<span id="L152" class="source-line"><a class="line-number" href="#L152">152</a>         x = -freq[2 * k + 1].imag;</span>
-<span id="L153" class="source-line"><a class="line-number" href="#L153">153</a>         break;</span>
-<span id="L154" class="source-line"><a class="line-number" href="#L154">154</a>       }</span>
-<span id="L155" class="source-line"><a class="line-number" href="#L155">155</a>       if ( ortho</span>
-<span id="L156" class="source-line"><a class="line-number" href="#L156">156</a>            &amp;&amp; ((kind == r2r_kind::dct_i &amp;&amp; (k == 0 || k + 1 == __n)) || (kind == r2r_kind::dct_ii &amp;&amp; k == 0)</span>
-<span id="L157" class="source-line"><a class="line-number" href="#L157">157</a>                || (kind == r2r_kind::dst_ii &amp;&amp; k + 1 == __n)) )</span>
-<span id="L158" class="source-line"><a class="line-number" href="#L158">158</a>         x /= root2;</span>
-<span id="L159" class="source-line"><a class="line-number" href="#L159">159</a>       output[k] = { x };</span>
-<span id="L160" class="source-line"><a class="line-number" href="#L160">160</a>     }</span>
-<span id="L161" class="source-line"><a class="line-number" href="#L161">161</a>   }</span>
-<span id="L162" class="source-line"><a class="line-number" href="#L162">162</a> };</span>
-<span id="L163" class="source-line"><a class="line-number" href="#L163">163</a> }      // namespace __impl</span>
-<span id="L164" class="source-line"><a class="line-number" href="#L164">164</a> </span>
-<span id="L165" class="source-line"><a class="line-number" href="#L165">165</a> template&lt;fft_scalar F&gt; class r2r_plan</span>
-<span id="L166" class="source-line"><a class="line-number" href="#L166">166</a> {</span>
-<span id="L167" class="source-line"><a class="line-number" href="#L167">167</a>   descriptor&lt;F&gt; __desc;</span>
-<span id="L168" class="source-line"><a class="line-number" href="#L168">168</a>   buffer&lt;__impl::__real_engine&lt;F&gt;&gt; __engines;</span>
-<span id="L169" class="source-line"><a class="line-number" href="#L169">169</a>   buffer&lt;usize&gt; __steps;</span>
-<span id="L170" class="source-line"><a class="line-number" href="#L170">170</a>   usize __volume{}, __logical{ 1 }, __line_size{}, __scratch_size{}, __data_size{};</span>
-<span id="L171" class="source-line"><a class="line-number" href="#L171">171</a> </span>
-<span id="L172" class="source-line"><a class="line-number" href="#L172">172</a> public:</span>
-<span id="L173" class="source-line"><a class="line-number" href="#L173">173</a>   r2r_plan(usize n, r2r_kind kind, normalization norm = normalization::backward)</span>
-<span id="L174" class="source-line"><a class="line-number" href="#L174">174</a>       : r2r_plan(</span>
-<span id="L175" class="source-line"><a class="line-number" href="#L175">175</a>             [&amp;] {</span>
-<span id="L176" class="source-line"><a class="line-number" href="#L176">176</a>               descriptor&lt;F&gt; d(n);</span>
-<span id="L177" class="source-line"><a class="line-number" href="#L177">177</a>               d.norm = norm;</span>
-<span id="L178" class="source-line"><a class="line-number" href="#L178">178</a>               return d;</span>
-<span id="L179" class="source-line"><a class="line-number" href="#L179">179</a>             }(),</span>
-<span id="L180" class="source-line"><a class="line-number" href="#L180">180</a>             buffer&lt;r2r_kind&gt;{ kind })</span>
-<span id="L181" class="source-line"><a class="line-number" href="#L181">181</a>   {</span>
-<span id="L182" class="source-line"><a class="line-number" href="#L182">182</a>   }</span>
-<span id="L183" class="source-line"><a class="line-number" href="#L183">183</a> </span>
-<span id="L184" class="source-line"><a class="line-number" href="#L184">184</a>   r2r_plan(const descriptor&lt;F&gt; &amp;d, const buffer&lt;r2r_kind&gt; &amp;kinds) : __desc(d)</span>
-<span id="L185" class="source-line"><a class="line-number" href="#L185">185</a>   {</span>
-<span id="L186" class="source-line"><a class="line-number" href="#L186">186</a>     if ( unsigned(d.norm) &gt; unsigned(normalization::ortho) ) exc&lt;except::invalid_argument&gt;(&quot;fft: invalid normalization&quot;);</span>
-<span id="L187" class="source-line"><a class="line-number" href="#L187">187</a>     if ( d.shape.empty() || d.kind != domain::complex ) exc&lt;except::invalid_argument&gt;(&quot;fft: invalid real transform descriptor&quot;);</span>
-<span id="L188" class="source-line"><a class="line-number" href="#L188">188</a>     __volume = __impl::__product(d.shape);</span>
-<span id="L189" class="source-line"><a class="line-number" href="#L189">189</a>     if ( __desc.axes.empty() )</span>
-<span id="L190" class="source-line"><a class="line-number" href="#L190">190</a>       for ( usize i = 0; i &lt; d.shape.size(); ++i ) __desc.axes.push_back(i);</span>
-<span id="L191" class="source-line"><a class="line-number" href="#L191">191</a>     if ( kinds.size() != __desc.axes.size() ) exc&lt;except::invalid_argument&gt;(&quot;fft: one real transform kind per axis required&quot;);</span>
-<span id="L192" class="source-line"><a class="line-number" href="#L192">192</a>     usize engine_scratch = 0;</span>
-<span id="L193" class="source-line"><a class="line-number" href="#L193">193</a>     for ( usize i = 0; i &lt; __desc.axes.size(); ++i ) {</span>
-<span id="L194" class="source-line"><a class="line-number" href="#L194">194</a>       usize axis = __desc.axes[i];</span>
-<span id="L195" class="source-line"><a class="line-number" href="#L195">195</a>       if ( axis &gt;= d.shape.size() ) exc&lt;except::invalid_argument&gt;(&quot;fft: axis out of range&quot;);</span>
-<span id="L196" class="source-line"><a class="line-number" href="#L196">196</a>       for ( usize j = 0; j &lt; i; ++j )</span>
-<span id="L197" class="source-line"><a class="line-number" href="#L197">197</a>         if ( __desc.axes[j] == axis ) exc&lt;except::invalid_argument&gt;(&quot;fft: duplicate axis&quot;);</span>
-<span id="L198" class="source-line"><a class="line-number" href="#L198">198</a>       __engines.push_back(__impl::__real_engine&lt;F&gt;(d.shape[axis], kinds[i]));</span>
-<span id="L199" class="source-line"><a class="line-number" href="#L199">199</a>       __logical = __impl::__mul(__logical, __engines[i].logical_size());</span>
-<span id="L200" class="source-line"><a class="line-number" href="#L200">200</a>       if ( __engines[i].scratch_size() &gt; engine_scratch ) engine_scratch = __engines[i].scratch_size();</span>
-<span id="L201" class="source-line"><a class="line-number" href="#L201">201</a>       if ( d.shape[axis] &gt; __line_size ) __line_size = d.shape[axis];</span>
-<span id="L202" class="source-line"><a class="line-number" href="#L202">202</a>     }</span>
-<span id="L203" class="source-line"><a class="line-number" href="#L203">203</a>     __scratch_size = __impl::__add(__impl::__mul(2, __line_size), engine_scratch);</span>
-<span id="L204" class="source-line"><a class="line-number" href="#L204">204</a>     __data_size = __impl::__mul(__volume, d.batches);</span>
-<span id="L205" class="source-line"><a class="line-number" href="#L205">205</a>     __steps.resize(d.shape.size());</span>
-<span id="L206" class="source-line"><a class="line-number" href="#L206">206</a>     usize step = 1;</span>
-<span id="L207" class="source-line"><a class="line-number" href="#L207">207</a>     for ( usize i = d.shape.size(); i-- &gt; 0; ) {</span>
-<span id="L208" class="source-line"><a class="line-number" href="#L208">208</a>       __steps[i] = step;</span>
-<span id="L209" class="source-line"><a class="line-number" href="#L209">209</a>       step *= d.shape[i];</span>
-<span id="L210" class="source-line"><a class="line-number" href="#L210">210</a>     }</span>
-<span id="L211" class="source-line"><a class="line-number" href="#L211">211</a>     __impl::__mul(__impl::__add(__impl::__complete_layout(__desc.input, d.shape, d.batches), 1), sizeof(F));</span>
-<span id="L212" class="source-line"><a class="line-number" href="#L212">212</a>     __impl::__mul(__impl::__add(__impl::__complete_layout(__desc.output, d.shape, d.batches), 1), sizeof(F));</span>
-<span id="L213" class="source-line"><a class="line-number" href="#L213">213</a>     __impl::__mul(workspace_size(), sizeof(complex&lt;F&gt;));</span>
-<span id="L214" class="source-line"><a class="line-number" href="#L214">214</a>   }</span>
-<span id="L215" class="source-line"><a class="line-number" href="#L215">215</a> </span>
-<span id="L216" class="source-line"><a class="line-number" href="#L216">216</a>   const descriptor&lt;F&gt; &amp;</span>
-<span id="L217" class="source-line"><a class="line-number" href="#L217">217</a>   configuration() const noexcept</span>
-<span id="L218" class="source-line"><a class="line-number" href="#L218">218</a>   {</span>
-<span id="L219" class="source-line"><a class="line-number" href="#L219">219</a>     return __desc;</span>
-<span id="L220" class="source-line"><a class="line-number" href="#L220">220</a>   }</span>
-<span id="L221" class="source-line"><a class="line-number" href="#L221">221</a> </span>
-<span id="L222" class="source-line"><a class="line-number" href="#L222">222</a>   usize</span>
-<span id="L223" class="source-line"><a class="line-number" href="#L223">223</a>   size() const noexcept</span>
-<span id="L224" class="source-line"><a class="line-number" href="#L224">224</a>   {</span>
-<span id="L225" class="source-line"><a class="line-number" href="#L225">225</a>     return __data_size;</span>
-<span id="L226" class="source-line"><a class="line-number" href="#L226">226</a>   }</span>
-<span id="L227" class="source-line"><a class="line-number" href="#L227">227</a> </span>
-<span id="L228" class="source-line"><a class="line-number" href="#L228">228</a>   usize</span>
-<span id="L229" class="source-line"><a class="line-number" href="#L229">229</a>   workspace_size(usize workers = 1) const</span>
-<span id="L230" class="source-line"><a class="line-number" href="#L230">230</a>   {</span>
-<span id="L231" class="source-line"><a class="line-number" href="#L231">231</a>     if ( !workers ) exc&lt;except::invalid_argument&gt;(&quot;fft: zero workers&quot;);</span>
-<span id="L232" class="source-line"><a class="line-number" href="#L232">232</a>     return __impl::__add(__data_size, __impl::__mul(workers, __scratch_size));</span>
-<span id="L233" class="source-line"><a class="line-number" href="#L233">233</a>   }</span>
-<span id="L234" class="source-line"><a class="line-number" href="#L234">234</a> </span>
-<span id="L235" class="source-line"><a class="line-number" href="#L235">235</a>   usize</span>
-<span id="L236" class="source-line"><a class="line-number" href="#L236">236</a>   workspace_bytes(usize workers = 1) const</span>
-<span id="L237" class="source-line"><a class="line-number" href="#L237">237</a>   {</span>
-<span id="L238" class="source-line"><a class="line-number" href="#L238">238</a>     return __impl::__mul(workspace_size(workers), sizeof(complex&lt;F&gt;));</span>
-<span id="L239" class="source-line"><a class="line-number" href="#L239">239</a>   }</span>
-<span id="L240" class="source-line"><a class="line-number" href="#L240">240</a> </span>
-<span id="L241" class="source-line"><a class="line-number" href="#L241">241</a>   template&lt;typename Runner&gt;</span>
-<span id="L242" class="source-line"><a class="line-number" href="#L242">242</a>   max_t</span>
-<span id="L243" class="source-line"><a class="line-number" href="#L243">243</a>   __execute(const F *input, F *output, workspace_view&lt;F&gt; work, direction dir, Runner &amp;runner) const noexcept</span>
-<span id="L244" class="source-line"><a class="line-number" href="#L244">244</a>   {</span>
-<span id="L245" class="source-line"><a class="line-number" href="#L245">245</a>     if ( dir != direction::forward &amp;&amp; dir != direction::backward ) return -22;</span>
-<span id="L246" class="source-line"><a class="line-number" href="#L246">246</a>     if ( !__desc.batches ) return 0;</span>
-<span id="L247" class="source-line"><a class="line-number" href="#L247">247</a>     if ( !input || !output ) return -22;</span>
-<span id="L248" class="source-line"><a class="line-number" href="#L248">248</a>     if ( !runner.workers || runner.workers &gt; (__impl::__limit - __data_size) / __scratch_size || !work.data</span>
-<span id="L249" class="source-line"><a class="line-number" href="#L249">249</a>          || work.size &lt; __data_size + runner.workers * __scratch_size )</span>
-<span id="L250" class="source-line"><a class="line-number" href="#L250">250</a>       return -105;</span>
-<span id="L251" class="source-line"><a class="line-number" href="#L251">251</a>     auto *data = work.data;</span>
-<span id="L252" class="source-line"><a class="line-number" href="#L252">252</a>     for ( usize b = 0; b &lt; __desc.batches; ++b )</span>
-<span id="L253" class="source-line"><a class="line-number" href="#L253">253</a>       for ( usize k = 0; k &lt; __volume; ++k ) data[b * __volume + k] = { input[__impl::__offset(k, __desc.shape, __desc.input, b)] };</span>
-<span id="L254" class="source-line"><a class="line-number" href="#L254">254</a>     for ( usize a = 0; a &lt; __desc.axes.size(); ++a ) {</span>
-<span id="L255" class="source-line"><a class="line-number" href="#L255">255</a>       usize axis = __desc.axes[a], n = __desc.shape[axis], stride = __steps[axis];</span>
-<span id="L256" class="source-line"><a class="line-number" href="#L256">256</a>       runner(__data_size / n, data + __data_size, __scratch_size, [&amp;](usize line, complex&lt;F&gt; *scratch) noexcept {</span>
-<span id="L257" class="source-line"><a class="line-number" href="#L257">257</a>         usize base = (line / stride) * (stride * n) + line % stride;</span>
-<span id="L258" class="source-line"><a class="line-number" href="#L258">258</a>         auto *in = scratch, *out = scratch + __line_size, *temp = out + __line_size;</span>
-<span id="L259" class="source-line"><a class="line-number" href="#L259">259</a>         for ( usize j = 0; j &lt; n; ++j ) in[j] = data[base + j * stride];</span>
-<span id="L260" class="source-line"><a class="line-number" href="#L260">260</a>         __engines[a].execute(in, out, temp, dir == direction::backward, __desc.norm == normalization::ortho, runner, __data_size / n == 1);</span>
-<span id="L261" class="source-line"><a class="line-number" href="#L261">261</a>         for ( usize j = 0; j &lt; n; ++j ) data[base + j * stride] = out[j];</span>
-<span id="L262" class="source-line"><a class="line-number" href="#L262">262</a>       });</span>
-<span id="L263" class="source-line"><a class="line-number" href="#L263">263</a>     }</span>
-<span id="L264" class="source-line"><a class="line-number" href="#L264">264</a>     F scale = __impl::__scale&lt;F&gt;(__desc.norm, dir, __logical) * (dir == direction::forward ? __desc.forward_scale : __desc.backward_scale);</span>
-<span id="L265" class="source-line"><a class="line-number" href="#L265">265</a>     for ( usize b = 0; b &lt; __desc.batches; ++b )</span>
-<span id="L266" class="source-line"><a class="line-number" href="#L266">266</a>       for ( usize k = 0; k &lt; __volume; ++k )</span>
-<span id="L267" class="source-line"><a class="line-number" href="#L267">267</a>         output[__impl::__offset(k, __desc.shape, __desc.output, b)] = data[b * __volume + k].real * scale;</span>
-<span id="L268" class="source-line"><a class="line-number" href="#L268">268</a>     return max_t(__data_size * sizeof(F));</span>
-<span id="L269" class="source-line"><a class="line-number" href="#L269">269</a>   }</span>
-<span id="L270" class="source-line"><a class="line-number" href="#L270">270</a> </span>
-<span id="L271" class="source-line"><a class="line-number" href="#L271">271</a>   max_t</span>
-<span id="L272" class="source-line"><a class="line-number" href="#L272">272</a>   execute(const F *input, F *output, workspace_view&lt;F&gt; work, direction dir = direction::forward) const noexcept</span>
-<span id="L273" class="source-line"><a class="line-number" href="#L273">273</a>   {</span>
-<span id="L274" class="source-line"><a class="line-number" href="#L274">274</a>     __impl::__serial&lt;F&gt; runner;</span>
-<span id="L275" class="source-line"><a class="line-number" href="#L275">275</a>     return __execute(input, output, work, dir, runner);</span>
-<span id="L276" class="source-line"><a class="line-number" href="#L276">276</a>   }</span>
-<span id="L277" class="source-line"><a class="line-number" href="#L277">277</a> };</span>
-<span id="L278" class="source-line"><a class="line-number" href="#L278">278</a> </span>
-<span id="L279" class="source-line"><a class="line-number" href="#L279">279</a> template&lt;fft_scalar F&gt;</span>
-<span id="L280" class="source-line"><a class="line-number" href="#L280">280</a> buffer&lt;F&gt;</span>
-<span id="L281" class="source-line"><a class="line-number" href="#L281">281</a> real_transform(const F *input, usize n, r2r_kind kind, direction dir = direction::forward, normalization norm = normalization::backward)</span>
-<span id="L282" class="source-line"><a class="line-number" href="#L282">282</a> {</span>
-<span id="L283" class="source-line"><a class="line-number" href="#L283">283</a>   r2r_plan&lt;F&gt; p(n, kind, norm);</span>
-<span id="L284" class="source-line"><a class="line-number" href="#L284">284</a>   workspace&lt;F&gt; work(p);</span>
-<span id="L285" class="source-line"><a class="line-number" href="#L285">285</a>   buffer&lt;F&gt; out(n);</span>
-<span id="L286" class="source-line"><a class="line-number" href="#L286">286</a>   if ( p.execute(input, out.data(), work.view(), dir) &lt; 0 ) exc&lt;except::invalid_argument&gt;(&quot;fft: invalid real transform input&quot;);</span>
-<span id="L287" class="source-line"><a class="line-number" href="#L287">287</a>   return out;</span>
-<span id="L288" class="source-line"><a class="line-number" href="#L288">288</a> }</span>
-<span id="L289" class="source-line"><a class="line-number" href="#L289">289</a> </span>
-<span id="L290" class="source-line"><a class="line-number" href="#L290">290</a> template&lt;fft_scalar F&gt;</span>
-<span id="L291" class="source-line"><a class="line-number" href="#L291">291</a> buffer&lt;F&gt;</span>
-<span id="L292" class="source-line"><a class="line-number" href="#L292">292</a> dct(const F *input, usize n, unsigned type = 2, normalization norm = normalization::backward, direction dir = direction::forward)</span>
-<span id="L293" class="source-line"><a class="line-number" href="#L293">293</a> {</span>
-<span id="L294" class="source-line"><a class="line-number" href="#L294">294</a>   if ( type &lt; 1 || type &gt; 4 ) exc&lt;except::invalid_argument&gt;(&quot;fft: DCT type must be 1..4&quot;);</span>
-<span id="L295" class="source-line"><a class="line-number" href="#L295">295</a>   return real_transform(input, n, r2r_kind(type - 1), dir, norm);</span>
-<span id="L296" class="source-line"><a class="line-number" href="#L296">296</a> }</span>
-<span id="L297" class="source-line"><a class="line-number" href="#L297">297</a> </span>
-<span id="L298" class="source-line"><a class="line-number" href="#L298">298</a> template&lt;fft_scalar F&gt;</span>
-<span id="L299" class="source-line"><a class="line-number" href="#L299">299</a> buffer&lt;F&gt;</span>
-<span id="L300" class="source-line"><a class="line-number" href="#L300">300</a> dst(const F *input, usize n, unsigned type = 2, normalization norm = normalization::backward, direction dir = direction::forward)</span>
-<span id="L301" class="source-line"><a class="line-number" href="#L301">301</a> {</span>
-<span id="L302" class="source-line"><a class="line-number" href="#L302">302</a>   if ( type &lt; 1 || type &gt; 4 ) exc&lt;except::invalid_argument&gt;(&quot;fft: DST type must be 1..4&quot;);</span>
-<span id="L303" class="source-line"><a class="line-number" href="#L303">303</a>   return real_transform(input, n, r2r_kind(type + 3), dir, norm);</span>
-<span id="L304" class="source-line"><a class="line-number" href="#L304">304</a> }</span>
-<span id="L305" class="source-line"><a class="line-number" href="#L305">305</a> </span>
-<span id="L306" class="source-line"><a class="line-number" href="#L306">306</a> };      // namespace micron::math::fft</span></pre><div class="visualClear"></div></div></div></div>
+<span id="L65" class="source-line"><a class="line-number" href="#L65">65</a>   // type ii orders even samples first then reversed odd samples</span>
+<span id="L66" class="source-line"><a class="line-number" href="#L66">66</a>   // type iii undoes this permutation</span>
+<span id="L67" class="source-line"><a class="line-number" href="#L67">67</a>   usize</span>
+<span id="L68" class="source-line"><a class="line-number" href="#L68">68</a>   __index(usize j) const noexcept</span>
+<span id="L69" class="source-line"><a class="line-number" href="#L69">69</a>   {</span>
+<span id="L70" class="source-line"><a class="line-number" href="#L70">70</a>     return 2 * j &lt; __n ? 2 * j : 2 * (__n - j) - 1;</span>
+<span id="L71" class="source-line"><a class="line-number" href="#L71">71</a>   }</span>
+<span id="L72" class="source-line"><a class="line-number" href="#L72">72</a> </span>
+<span id="L73" class="source-line"><a class="line-number" href="#L73">73</a>   template&lt;typename Transform, typename Read, typename Write&gt;</span>
+<span id="L74" class="source-line"><a class="line-number" href="#L74">74</a>   void</span>
+<span id="L75" class="source-line"><a class="line-number" href="#L75">75</a>   __forward(complex&lt;F&gt; *time, complex&lt;F&gt; *freq, Transform run, Read read, Write write) const noexcept</span>
+<span id="L76" class="source-line"><a class="line-number" href="#L76">76</a>   {</span>
+<span id="L77" class="source-line"><a class="line-number" href="#L77">77</a>     if ( __length &amp; 1 ) {</span>
+<span id="L78" class="source-line"><a class="line-number" href="#L78">78</a>       for ( usize j = 0; j &lt; __length; ++j ) time[j] = { read(j) };</span>
+<span id="L79" class="source-line"><a class="line-number" href="#L79">79</a>       run(false);</span>
+<span id="L80" class="source-line"><a class="line-number" href="#L80">80</a>       for ( usize k = 0; k &lt;= __length / 2; ++k ) write(k, freq[k]);</span>
+<span id="L81" class="source-line"><a class="line-number" href="#L81">81</a>     } else {</span>
+<span id="L82" class="source-line"><a class="line-number" href="#L82">82</a>       usize h = __length / 2;</span>
+<span id="L83" class="source-line"><a class="line-number" href="#L83">83</a>       for ( usize j = 0; j &lt; h; ++j ) time[j] = { read(2 * j), read(2 * j + 1) };</span>
+<span id="L84" class="source-line"><a class="line-number" href="#L84">84</a>       run(false);</span>
+<span id="L85" class="source-line"><a class="line-number" href="#L85">85</a>       __real_pairs&lt;false&gt;(h, __roots.data(), [&amp;](usize k) { return freq[k]; }, write);</span>
+<span id="L86" class="source-line"><a class="line-number" href="#L86">86</a>     }</span>
+<span id="L87" class="source-line"><a class="line-number" href="#L87">87</a>   }</span>
+<span id="L88" class="source-line"><a class="line-number" href="#L88">88</a> </span>
+<span id="L89" class="source-line"><a class="line-number" href="#L89">89</a>   template&lt;typename Transform, typename Read, typename Write&gt;</span>
+<span id="L90" class="source-line"><a class="line-number" href="#L90">90</a>   void</span>
+<span id="L91" class="source-line"><a class="line-number" href="#L91">91</a>   __backward(complex&lt;F&gt; *time, complex&lt;F&gt; *freq, Transform run, Read read, Write write) const noexcept</span>
+<span id="L92" class="source-line"><a class="line-number" href="#L92">92</a>   {</span>
+<span id="L93" class="source-line"><a class="line-number" href="#L93">93</a>     usize h = __n / 2;</span>
+<span id="L94" class="source-line"><a class="line-number" href="#L94">94</a>     if ( __n &amp; 1 ) {</span>
+<span id="L95" class="source-line"><a class="line-number" href="#L95">95</a>       for ( usize k = 0; k &lt;= h; ++k ) time[k] = read(k);</span>
+<span id="L96" class="source-line"><a class="line-number" href="#L96">96</a>       for ( usize k = h + 1; k &lt; __n; ++k ) time[k] = conj(time[__n - k]);</span>
+<span id="L97" class="source-line"><a class="line-number" href="#L97">97</a>       run(true);</span>
+<span id="L98" class="source-line"><a class="line-number" href="#L98">98</a>       for ( usize j = 0; j &lt; __n; ++j ) write(j, freq[j].real);</span>
+<span id="L99" class="source-line"><a class="line-number" href="#L99">99</a>     } else {</span>
+<span id="L100" class="source-line"><a class="line-number" href="#L100">100</a>       __real_pairs&lt;true&gt;(h, __roots.data(), read, [&amp;](usize k, complex&lt;F&gt; z) { time[k] = z; });</span>
+<span id="L101" class="source-line"><a class="line-number" href="#L101">101</a>       run(true);</span>
+<span id="L102" class="source-line"><a class="line-number" href="#L102">102</a>       for ( usize j = 0; j &lt; h; ++j ) {</span>
+<span id="L103" class="source-line"><a class="line-number" href="#L103">103</a>         write(2 * j, F(2) * freq[j].real);</span>
+<span id="L104" class="source-line"><a class="line-number" href="#L104">104</a>         write(2 * j + 1, F(2) * freq[j].imag);</span>
+<span id="L105" class="source-line"><a class="line-number" href="#L105">105</a>       }</span>
+<span id="L106" class="source-line"><a class="line-number" href="#L106">106</a>     }</span>
+<span id="L107" class="source-line"><a class="line-number" href="#L107">107</a>   }</span>
+<span id="L108" class="source-line"><a class="line-number" href="#L108">108</a> </span>
+<span id="L109" class="source-line"><a class="line-number" href="#L109">109</a>   template&lt;typename Transform&gt;</span>
+<span id="L110" class="source-line"><a class="line-number" href="#L110">110</a>   void</span>
+<span id="L111" class="source-line"><a class="line-number" href="#L111">111</a>   __type_iv(complex&lt;F&gt; *data, complex&lt;F&gt; *time, complex&lt;F&gt; *freq, Transform run) const noexcept</span>
+<span id="L112" class="source-line"><a class="line-number" href="#L112">112</a>   {</span>
+<span id="L113" class="source-line"><a class="line-number" href="#L113">113</a>     // pair opposite samples; the rotated fft gives even coefficients in the real part</span>
+<span id="L114" class="source-line"><a class="line-number" href="#L114">114</a>     // and reversed odd coefficients in the negative imaginary part</span>
+<span id="L115" class="source-line"><a class="line-number" href="#L115">115</a>     const bool sine = __kind == r2r_kind::dst_iv;</span>
+<span id="L116" class="source-line"><a class="line-number" href="#L116">116</a>     usize m = __fft.size();</span>
+<span id="L117" class="source-line"><a class="line-number" href="#L117">117</a>     if ( !(__n &amp; 1) ) {</span>
+<span id="L118" class="source-line"><a class="line-number" href="#L118">118</a>       for ( usize j = 0; j &lt; m; ++j ) {</span>
+<span id="L119" class="source-line"><a class="line-number" href="#L119">119</a>         F x = data[2 * j].real, y = data[__n - 1 - 2 * j].real;</span>
+<span id="L120" class="source-line"><a class="line-number" href="#L120">120</a>         time[j] = (sine ? complex&lt;F&gt;{ y, x } : complex&lt;F&gt;{ x, y }) * __phase[j];</span>
+<span id="L121" class="source-line"><a class="line-number" href="#L121">121</a>       }</span>
+<span id="L122" class="source-line"><a class="line-number" href="#L122">122</a>       run(false);</span>
+<span id="L123" class="source-line"><a class="line-number" href="#L123">123</a>       for ( usize k = 0; k &lt; m; ++k ) {</span>
+<span id="L124" class="source-line"><a class="line-number" href="#L124">124</a>         auto z = freq[k] * __phase[m + k];</span>
+<span id="L125" class="source-line"><a class="line-number" href="#L125">125</a>         data[2 * k] = { F(2) * z.real };</span>
+<span id="L126" class="source-line"><a class="line-number" href="#L126">126</a>         data[__n - 1 - 2 * k] = { (sine ? F(2) : F(-2)) * z.imag };</span>
+<span id="L127" class="source-line"><a class="line-number" href="#L127">127</a>       }</span>
+<span id="L128" class="source-line"><a class="line-number" href="#L128">128</a>     } else {</span>
+<span id="L129" class="source-line"><a class="line-number" href="#L129">129</a>       // doubling indices modulo odd n visits every bin</span>
+<span id="L130" class="source-line"><a class="line-number" href="#L130">130</a>       // reflect the upper half of the odd extension at both ends</span>
+<span id="L131" class="source-line"><a class="line-number" href="#L131">131</a>       for ( usize j = 0; j &lt; __n; ++j ) {</span>
+<span id="L132" class="source-line"><a class="line-number" href="#L132">132</a>         usize index = __index(j);</span>
+<span id="L133" class="source-line"><a class="line-number" href="#L133">133</a>         F x = data[sine ? __n - 1 - index : index].real;</span>
+<span id="L134" class="source-line"><a class="line-number" href="#L134">134</a>         time[j] = __phase[j] * (2 * j &lt; __n ? x : -x);</span>
+<span id="L135" class="source-line"><a class="line-number" href="#L135">135</a>       }</span>
+<span id="L136" class="source-line"><a class="line-number" href="#L136">136</a>       run(false);</span>
+<span id="L137" class="source-line"><a class="line-number" href="#L137">137</a>       for ( usize k = 0; k &lt; __n; ++k ) {</span>
+<span id="L138" class="source-line"><a class="line-number" href="#L138">138</a>         bool high = 2 * k &gt;= __n;</span>
+<span id="L139" class="source-line"><a class="line-number" href="#L139">139</a>         auto z = freq[high ? 2 * k - __n : 2 * k] * __phase[m + k];</span>
+<span id="L140" class="source-line"><a class="line-number" href="#L140">140</a>         data[__index(k)] = { (high &amp;&amp; !sine ? F(-2) : F(2)) * z.real };</span>
+<span id="L141" class="source-line"><a class="line-number" href="#L141">141</a>       }</span>
+<span id="L142" class="source-line"><a class="line-number" href="#L142">142</a>     }</span>
+<span id="L143" class="source-line"><a class="line-number" href="#L143">143</a>   }</span>
+<span id="L144" class="source-line"><a class="line-number" href="#L144">144</a> </span>
+<span id="L145" class="source-line"><a class="line-number" href="#L145">145</a> public:</span>
+<span id="L146" class="source-line"><a class="line-number" href="#L146">146</a>   __real_engine(usize n, r2r_kind kind)</span>
+<span id="L147" class="source-line"><a class="line-number" href="#L147">147</a>       : __n(n), __logical(__logical_size(n, kind)), __length(kind == r2r_kind::dct_i || kind == r2r_kind::dst_i ? __logical : n),</span>
+<span id="L148" class="source-line"><a class="line-number" href="#L148">148</a>         __kind(kind), __fft(__length &amp; 1 ? __length : __length / 2)</span>
+<span id="L149" class="source-line"><a class="line-number" href="#L149">149</a>   {</span>
+<span id="L150" class="source-line"><a class="line-number" href="#L150">150</a>     if ( kind == r2r_kind::dct_iv || kind == r2r_kind::dst_iv ) {</span>
+<span id="L151" class="source-line"><a class="line-number" href="#L151">151</a>       usize m = __fft.size();</span>
+<span id="L152" class="source-line"><a class="line-number" href="#L152">152</a>       __phase.resize(2 * m);</span>
+<span id="L153" class="source-line"><a class="line-number" href="#L153">153</a>       root_prefix(__phase.data(), m, 2 * n);</span>
+<span id="L154" class="source-line"><a class="line-number" href="#L154">154</a>       auto shift = __root&lt;F&gt;(1, 8 * n);</span>
+<span id="L155" class="source-line"><a class="line-number" href="#L155">155</a>       for ( usize k = 0; k &lt; m; ++k ) __phase[m + k] = __phase[k] * shift;</span>
+<span id="L156" class="source-line"><a class="line-number" href="#L156">156</a>       return;</span>
+<span id="L157" class="source-line"><a class="line-number" href="#L157">157</a>     }</span>
+<span id="L158" class="source-line"><a class="line-number" href="#L158">158</a>     if ( !(__length &amp; 1) ) {</span>
+<span id="L159" class="source-line"><a class="line-number" href="#L159">159</a>       __roots.resize(__length / 4 + 1);</span>
+<span id="L160" class="source-line"><a class="line-number" href="#L160">160</a>       root_prefix(__roots.data(), __roots.size(), __length);</span>
+<span id="L161" class="source-line"><a class="line-number" href="#L161">161</a>     }</span>
+<span id="L162" class="source-line"><a class="line-number" href="#L162">162</a>     if ( kind == r2r_kind::dct_ii || kind == r2r_kind::dct_iii || kind == r2r_kind::dst_ii || kind == r2r_kind::dst_iii ) {</span>
+<span id="L163" class="source-line"><a class="line-number" href="#L163">163</a>       __phase.resize(n / 2 + 1);</span>
+<span id="L164" class="source-line"><a class="line-number" href="#L164">164</a>       root_prefix(__phase.data(), __phase.size(), 4 * n);</span>
+<span id="L165" class="source-line"><a class="line-number" href="#L165">165</a>     }</span>
+<span id="L166" class="source-line"><a class="line-number" href="#L166">166</a>   }</span>
+<span id="L167" class="source-line"><a class="line-number" href="#L167">167</a> </span>
+<span id="L168" class="source-line"><a class="line-number" href="#L168">168</a>   usize</span>
+<span id="L169" class="source-line"><a class="line-number" href="#L169">169</a>   logical_size() const noexcept</span>
+<span id="L170" class="source-line"><a class="line-number" href="#L170">170</a>   {</span>
+<span id="L171" class="source-line"><a class="line-number" href="#L171">171</a>     return __logical;</span>
+<span id="L172" class="source-line"><a class="line-number" href="#L172">172</a>   }</span>
+<span id="L173" class="source-line"><a class="line-number" href="#L173">173</a> </span>
+<span id="L174" class="source-line"><a class="line-number" href="#L174">174</a>   usize</span>
+<span id="L175" class="source-line"><a class="line-number" href="#L175">175</a>   scratch_size() const noexcept</span>
+<span id="L176" class="source-line"><a class="line-number" href="#L176">176</a>   {</span>
+<span id="L177" class="source-line"><a class="line-number" href="#L177">177</a>     return 2 * __fft.size() + __fft.scratch_size();</span>
+<span id="L178" class="source-line"><a class="line-number" href="#L178">178</a>   }</span>
+<span id="L179" class="source-line"><a class="line-number" href="#L179">179</a> </span>
+<span id="L180" class="source-line"><a class="line-number" href="#L180">180</a>   template&lt;typename Runner&gt;</span>
+<span id="L181" class="source-line"><a class="line-number" href="#L181">181</a>   void</span>
+<span id="L182" class="source-line"><a class="line-number" href="#L182">182</a>   execute(complex&lt;F&gt; *data, complex&lt;F&gt; *scratch, bool inverse, bool ortho, Runner &amp;runner, bool parallel) const noexcept</span>
+<span id="L183" class="source-line"><a class="line-number" href="#L183">183</a>   {</span>
+<span id="L184" class="source-line"><a class="line-number" href="#L184">184</a>     auto kind = inverse ? __inverse_kind(__kind) : __kind;</span>
+<span id="L185" class="source-line"><a class="line-number" href="#L185">185</a>     auto *time = scratch, *freq = time + __fft.size(), *temp = freq + __fft.size();</span>
+<span id="L186" class="source-line"><a class="line-number" href="#L186">186</a>     auto run = [&amp;](bool backward) {</span>
+<span id="L187" class="source-line"><a class="line-number" href="#L187">187</a>       if ( parallel )</span>
+<span id="L188" class="source-line"><a class="line-number" href="#L188">188</a>         __fft.execute_parallel(time, freq, temp, backward, runner);</span>
+<span id="L189" class="source-line"><a class="line-number" href="#L189">189</a>       else</span>
+<span id="L190" class="source-line"><a class="line-number" href="#L190">190</a>         __fft.execute(time, freq, temp, backward);</span>
+<span id="L191" class="source-line"><a class="line-number" href="#L191">191</a>     };</span>
+<span id="L192" class="source-line"><a class="line-number" href="#L192">192</a>     if ( kind == r2r_kind::dct_iv || kind == r2r_kind::dst_iv ) return __type_iv(data, time, freq, run);</span>
+<span id="L193" class="source-line"><a class="line-number" href="#L193">193</a>     if ( kind == r2r_kind::dct_i ) {</span>
+<span id="L194" class="source-line"><a class="line-number" href="#L194">194</a>       __forward(</span>
+<span id="L195" class="source-line"><a class="line-number" href="#L195">195</a>           time, freq, run,</span>
+<span id="L196" class="source-line"><a class="line-number" href="#L196">196</a>           [&amp;](usize j) {</span>
+<span id="L197" class="source-line"><a class="line-number" href="#L197">197</a>             F x = data[j &lt; __n ? j : __length - j].real;</span>
+<span id="L198" class="source-line"><a class="line-number" href="#L198">198</a>             return ortho &amp;&amp; (j == 0 || j == __n - 1) ? x * __sqrt2 : x;</span>
+<span id="L199" class="source-line"><a class="line-number" href="#L199">199</a>           },</span>
+<span id="L200" class="source-line"><a class="line-number" href="#L200">200</a>           [&amp;](usize k, complex&lt;F&gt; z) { data[k] = { ortho &amp;&amp; (k == 0 || k == __n - 1) ? z.real / __sqrt2 : z.real }; });</span>
+<span id="L201" class="source-line"><a class="line-number" href="#L201">201</a>     } else if ( kind == r2r_kind::dst_i ) {</span>
+<span id="L202" class="source-line"><a class="line-number" href="#L202">202</a>       __forward(</span>
+<span id="L203" class="source-line"><a class="line-number" href="#L203">203</a>           time, freq, run,</span>
+<span id="L204" class="source-line"><a class="line-number" href="#L204">204</a>           [&amp;](usize j) {</span>
+<span id="L205" class="source-line"><a class="line-number" href="#L205">205</a>             if ( !j || j == __n + 1 ) return F(0);</span>
+<span id="L206" class="source-line"><a class="line-number" href="#L206">206</a>             return j &lt;= __n ? data[j - 1].real : -data[__length - j - 1].real;</span>
+<span id="L207" class="source-line"><a class="line-number" href="#L207">207</a>           },</span>
+<span id="L208" class="source-line"><a class="line-number" href="#L208">208</a>           [&amp;](usize k, complex&lt;F&gt; z) {</span>
+<span id="L209" class="source-line"><a class="line-number" href="#L209">209</a>             if ( k &amp;&amp; k &lt;= __n ) data[k - 1] = { -z.imag };</span>
+<span id="L210" class="source-line"><a class="line-number" href="#L210">210</a>           });</span>
+<span id="L211" class="source-line"><a class="line-number" href="#L211">211</a>     } else if ( kind == r2r_kind::dct_ii || kind == r2r_kind::dst_ii ) {</span>
+<span id="L212" class="source-line"><a class="line-number" href="#L212">212</a>       const bool sine = kind == r2r_kind::dst_ii;</span>
+<span id="L213" class="source-line"><a class="line-number" href="#L213">213</a>       __forward(</span>
+<span id="L214" class="source-line"><a class="line-number" href="#L214">214</a>           time, freq, run,</span>
+<span id="L215" class="source-line"><a class="line-number" href="#L215">215</a>           [&amp;](usize j) {</span>
+<span id="L216" class="source-line"><a class="line-number" href="#L216">216</a>             usize index = __index(j);</span>
+<span id="L217" class="source-line"><a class="line-number" href="#L217">217</a>             F x = data[index].real;</span>
+<span id="L218" class="source-line"><a class="line-number" href="#L218">218</a>             return sine &amp;&amp; (index &amp; 1) ? -x : x;</span>
+<span id="L219" class="source-line"><a class="line-number" href="#L219">219</a>           },</span>
+<span id="L220" class="source-line"><a class="line-number" href="#L220">220</a>           [&amp;](usize k, complex&lt;F&gt; z) {</span>
+<span id="L221" class="source-line"><a class="line-number" href="#L221">221</a>             auto t = z * __phase[k];</span>
+<span id="L222" class="source-line"><a class="line-number" href="#L222">222</a>             data[sine ? __n - 1 - k : k] = { ortho &amp;&amp; !k ? __sqrt2 * t.real : F(2) * t.real };</span>
+<span id="L223" class="source-line"><a class="line-number" href="#L223">223</a>             if ( k &amp;&amp; 2 * k != __n ) data[sine ? k - 1 : __n - k] = { F(-2) * t.imag };</span>
+<span id="L224" class="source-line"><a class="line-number" href="#L224">224</a>           });</span>
+<span id="L225" class="source-line"><a class="line-number" href="#L225">225</a>     } else if ( kind == r2r_kind::dct_iii || kind == r2r_kind::dst_iii ) {</span>
+<span id="L226" class="source-line"><a class="line-number" href="#L226">226</a>       const bool sine = kind == r2r_kind::dst_iii;</span>
+<span id="L227" class="source-line"><a class="line-number" href="#L227">227</a>       __backward(</span>
+<span id="L228" class="source-line"><a class="line-number" href="#L228">228</a>           time, freq, run,</span>
+<span id="L229" class="source-line"><a class="line-number" href="#L229">229</a>           [&amp;](usize k) {</span>
+<span id="L230" class="source-line"><a class="line-number" href="#L230">230</a>             F x = data[sine ? __n - 1 - k : k].real;</span>
+<span id="L231" class="source-line"><a class="line-number" href="#L231">231</a>             if ( !k ) return complex&lt;F&gt;{ ortho ? x * __sqrt2 : x };</span>
+<span id="L232" class="source-line"><a class="line-number" href="#L232">232</a>             return complex&lt;F&gt;{ x, -data[sine ? k - 1 : __n - k].real } * conj(__phase[k]);</span>
+<span id="L233" class="source-line"><a class="line-number" href="#L233">233</a>           },</span>
+<span id="L234" class="source-line"><a class="line-number" href="#L234">234</a>           [&amp;](usize j, F x) {</span>
+<span id="L235" class="source-line"><a class="line-number" href="#L235">235</a>             usize index = __index(j);</span>
+<span id="L236" class="source-line"><a class="line-number" href="#L236">236</a>             data[index] = { sine &amp;&amp; (index &amp; 1) ? -x : x };</span>
+<span id="L237" class="source-line"><a class="line-number" href="#L237">237</a>           });</span>
+<span id="L238" class="source-line"><a class="line-number" href="#L238">238</a>     } else if ( kind == r2r_kind::hartley ) {</span>
+<span id="L239" class="source-line"><a class="line-number" href="#L239">239</a>       __forward(</span>
+<span id="L240" class="source-line"><a class="line-number" href="#L240">240</a>           time, freq, run, [&amp;](usize j) { return data[j].real; },</span>
+<span id="L241" class="source-line"><a class="line-number" href="#L241">241</a>           [&amp;](usize k, complex&lt;F&gt; z) {</span>
+<span id="L242" class="source-line"><a class="line-number" href="#L242">242</a>             data[k] = { z.real - z.imag };</span>
+<span id="L243" class="source-line"><a class="line-number" href="#L243">243</a>             if ( k &amp;&amp; 2 * k != __n ) data[__n - k] = { z.real + z.imag };</span>
+<span id="L244" class="source-line"><a class="line-number" href="#L244">244</a>           });</span>
+<span id="L245" class="source-line"><a class="line-number" href="#L245">245</a>     } else {</span>
+<span id="L246" class="source-line"><a class="line-number" href="#L246">246</a>       const bool interleaved = kind == r2r_kind::halfcomplex_fftpack;</span>
+<span id="L247" class="source-line"><a class="line-number" href="#L247">247</a>       auto re = [&amp;](usize k) { return interleaved &amp;&amp; k ? 2 * k - 1 : k; };</span>
+<span id="L248" class="source-line"><a class="line-number" href="#L248">248</a>       auto im = [&amp;](usize k) { return interleaved ? 2 * k : __n - k; };</span>
+<span id="L249" class="source-line"><a class="line-number" href="#L249">249</a>       if ( inverse ) {</span>
+<span id="L250" class="source-line"><a class="line-number" href="#L250">250</a>         __backward(</span>
+<span id="L251" class="source-line"><a class="line-number" href="#L251">251</a>             time, freq, run,</span>
+<span id="L252" class="source-line"><a class="line-number" href="#L252">252</a>             [&amp;](usize k) {</span>
+<span id="L253" class="source-line"><a class="line-number" href="#L253">253</a>               if ( !k || 2 * k == __n ) return complex&lt;F&gt;{ data[re(k)].real };</span>
+<span id="L254" class="source-line"><a class="line-number" href="#L254">254</a>               complex&lt;F&gt; z{ data[re(k)].real, data[im(k)].real };</span>
+<span id="L255" class="source-line"><a class="line-number" href="#L255">255</a>               return ortho ? z / __sqrt2 : z;</span>
+<span id="L256" class="source-line"><a class="line-number" href="#L256">256</a>             },</span>
+<span id="L257" class="source-line"><a class="line-number" href="#L257">257</a>             [&amp;](usize j, F x) { data[j] = { x }; });</span>
+<span id="L258" class="source-line"><a class="line-number" href="#L258">258</a>       } else {</span>
+<span id="L259" class="source-line"><a class="line-number" href="#L259">259</a>         __forward(</span>
+<span id="L260" class="source-line"><a class="line-number" href="#L260">260</a>             time, freq, run, [&amp;](usize j) { return data[j].real; },</span>
+<span id="L261" class="source-line"><a class="line-number" href="#L261">261</a>             [&amp;](usize k, complex&lt;F&gt; z) {</span>
+<span id="L262" class="source-line"><a class="line-number" href="#L262">262</a>               if ( k &amp;&amp; 2 * k != __n ) {</span>
+<span id="L263" class="source-line"><a class="line-number" href="#L263">263</a>                 if ( ortho ) z *= __sqrt2;</span>
+<span id="L264" class="source-line"><a class="line-number" href="#L264">264</a>                 data[im(k)] = { z.imag };</span>
+<span id="L265" class="source-line"><a class="line-number" href="#L265">265</a>               }</span>
+<span id="L266" class="source-line"><a class="line-number" href="#L266">266</a>               data[re(k)] = { z.real };</span>
+<span id="L267" class="source-line"><a class="line-number" href="#L267">267</a>             });</span>
+<span id="L268" class="source-line"><a class="line-number" href="#L268">268</a>       }</span>
+<span id="L269" class="source-line"><a class="line-number" href="#L269">269</a>     }</span>
+<span id="L270" class="source-line"><a class="line-number" href="#L270">270</a>   }</span>
+<span id="L271" class="source-line"><a class="line-number" href="#L271">271</a> };</span>
+<span id="L272" class="source-line"><a class="line-number" href="#L272">272</a> }      // namespace __impl</span>
+<span id="L273" class="source-line"><a class="line-number" href="#L273">273</a> </span>
+<span id="L274" class="source-line"><a class="line-number" href="#L274">274</a> template&lt;fft_scalar F&gt; class r2r_plan</span>
+<span id="L275" class="source-line"><a class="line-number" href="#L275">275</a> {</span>
+<span id="L276" class="source-line"><a class="line-number" href="#L276">276</a>   descriptor&lt;F&gt; __desc;</span>
+<span id="L277" class="source-line"><a class="line-number" href="#L277">277</a>   buffer&lt;__impl::__real_engine&lt;F&gt;&gt; __engines;</span>
+<span id="L278" class="source-line"><a class="line-number" href="#L278">278</a>   buffer&lt;usize&gt; __steps;</span>
+<span id="L279" class="source-line"><a class="line-number" href="#L279">279</a>   usize __volume{}, __logical{ 1 }, __line_size{}, __scratch_size{}, __data_size{};</span>
+<span id="L280" class="source-line"><a class="line-number" href="#L280">280</a> </span>
+<span id="L281" class="source-line"><a class="line-number" href="#L281">281</a> public:</span>
+<span id="L282" class="source-line"><a class="line-number" href="#L282">282</a>   r2r_plan(usize n, r2r_kind kind, normalization norm = normalization::backward)</span>
+<span id="L283" class="source-line"><a class="line-number" href="#L283">283</a>       : r2r_plan(</span>
+<span id="L284" class="source-line"><a class="line-number" href="#L284">284</a>             [&amp;] {</span>
+<span id="L285" class="source-line"><a class="line-number" href="#L285">285</a>               descriptor&lt;F&gt; d(n);</span>
+<span id="L286" class="source-line"><a class="line-number" href="#L286">286</a>               d.norm = norm;</span>
+<span id="L287" class="source-line"><a class="line-number" href="#L287">287</a>               return d;</span>
+<span id="L288" class="source-line"><a class="line-number" href="#L288">288</a>             }(),</span>
+<span id="L289" class="source-line"><a class="line-number" href="#L289">289</a>             buffer&lt;r2r_kind&gt;{ kind })</span>
+<span id="L290" class="source-line"><a class="line-number" href="#L290">290</a>   {</span>
+<span id="L291" class="source-line"><a class="line-number" href="#L291">291</a>   }</span>
+<span id="L292" class="source-line"><a class="line-number" href="#L292">292</a> </span>
+<span id="L293" class="source-line"><a class="line-number" href="#L293">293</a>   r2r_plan(const descriptor&lt;F&gt; &amp;d, const buffer&lt;r2r_kind&gt; &amp;kinds) : __desc(d)</span>
+<span id="L294" class="source-line"><a class="line-number" href="#L294">294</a>   {</span>
+<span id="L295" class="source-line"><a class="line-number" href="#L295">295</a>     if ( unsigned(d.norm) &gt; unsigned(normalization::ortho) ) exc&lt;except::invalid_argument&gt;(&quot;fft: invalid normalization&quot;);</span>
+<span id="L296" class="source-line"><a class="line-number" href="#L296">296</a>     if ( d.shape.empty() || d.kind != domain::complex ) exc&lt;except::invalid_argument&gt;(&quot;fft: invalid real transform descriptor&quot;);</span>
+<span id="L297" class="source-line"><a class="line-number" href="#L297">297</a>     __volume = __impl::__product(d.shape);</span>
+<span id="L298" class="source-line"><a class="line-number" href="#L298">298</a>     if ( __desc.axes.empty() )</span>
+<span id="L299" class="source-line"><a class="line-number" href="#L299">299</a>       for ( usize i = 0; i &lt; d.shape.size(); ++i ) __desc.axes.push_back(i);</span>
+<span id="L300" class="source-line"><a class="line-number" href="#L300">300</a>     if ( kinds.size() != __desc.axes.size() ) exc&lt;except::invalid_argument&gt;(&quot;fft: one real transform kind per axis required&quot;);</span>
+<span id="L301" class="source-line"><a class="line-number" href="#L301">301</a>     usize engine_scratch = 0;</span>
+<span id="L302" class="source-line"><a class="line-number" href="#L302">302</a>     for ( usize i = 0; i &lt; __desc.axes.size(); ++i ) {</span>
+<span id="L303" class="source-line"><a class="line-number" href="#L303">303</a>       usize axis = __desc.axes[i];</span>
+<span id="L304" class="source-line"><a class="line-number" href="#L304">304</a>       if ( axis &gt;= d.shape.size() ) exc&lt;except::invalid_argument&gt;(&quot;fft: axis out of range&quot;);</span>
+<span id="L305" class="source-line"><a class="line-number" href="#L305">305</a>       for ( usize j = 0; j &lt; i; ++j )</span>
+<span id="L306" class="source-line"><a class="line-number" href="#L306">306</a>         if ( __desc.axes[j] == axis ) exc&lt;except::invalid_argument&gt;(&quot;fft: duplicate axis&quot;);</span>
+<span id="L307" class="source-line"><a class="line-number" href="#L307">307</a>       __engines.push_back(__impl::__real_engine&lt;F&gt;(d.shape[axis], kinds[i]));</span>
+<span id="L308" class="source-line"><a class="line-number" href="#L308">308</a>       __logical = __impl::__mul(__logical, __engines[i].logical_size());</span>
+<span id="L309" class="source-line"><a class="line-number" href="#L309">309</a>       if ( __engines[i].scratch_size() &gt; engine_scratch ) engine_scratch = __engines[i].scratch_size();</span>
+<span id="L310" class="source-line"><a class="line-number" href="#L310">310</a>       if ( d.shape[axis] &gt; __line_size ) __line_size = d.shape[axis];</span>
+<span id="L311" class="source-line"><a class="line-number" href="#L311">311</a>     }</span>
+<span id="L312" class="source-line"><a class="line-number" href="#L312">312</a>     __scratch_size = __impl::__add(__line_size, engine_scratch);</span>
+<span id="L313" class="source-line"><a class="line-number" href="#L313">313</a>     __data_size = __impl::__mul(__volume, d.batches);</span>
+<span id="L314" class="source-line"><a class="line-number" href="#L314">314</a>     __steps.resize(d.shape.size());</span>
+<span id="L315" class="source-line"><a class="line-number" href="#L315">315</a>     usize step = 1;</span>
+<span id="L316" class="source-line"><a class="line-number" href="#L316">316</a>     for ( usize i = d.shape.size(); i-- &gt; 0; ) {</span>
+<span id="L317" class="source-line"><a class="line-number" href="#L317">317</a>       __steps[i] = step;</span>
+<span id="L318" class="source-line"><a class="line-number" href="#L318">318</a>       step *= d.shape[i];</span>
+<span id="L319" class="source-line"><a class="line-number" href="#L319">319</a>     }</span>
+<span id="L320" class="source-line"><a class="line-number" href="#L320">320</a>     __impl::__mul(__impl::__add(__impl::__complete_layout(__desc.input, d.shape, d.batches), 1), sizeof(F));</span>
+<span id="L321" class="source-line"><a class="line-number" href="#L321">321</a>     __impl::__mul(__impl::__add(__impl::__complete_layout(__desc.output, d.shape, d.batches), 1), sizeof(F));</span>
+<span id="L322" class="source-line"><a class="line-number" href="#L322">322</a>     __impl::__mul(workspace_size(), sizeof(complex&lt;F&gt;));</span>
+<span id="L323" class="source-line"><a class="line-number" href="#L323">323</a>   }</span>
+<span id="L324" class="source-line"><a class="line-number" href="#L324">324</a> </span>
+<span id="L325" class="source-line"><a class="line-number" href="#L325">325</a>   const descriptor&lt;F&gt; &amp;</span>
+<span id="L326" class="source-line"><a class="line-number" href="#L326">326</a>   configuration() const noexcept</span>
+<span id="L327" class="source-line"><a class="line-number" href="#L327">327</a>   {</span>
+<span id="L328" class="source-line"><a class="line-number" href="#L328">328</a>     return __desc;</span>
+<span id="L329" class="source-line"><a class="line-number" href="#L329">329</a>   }</span>
+<span id="L330" class="source-line"><a class="line-number" href="#L330">330</a> </span>
+<span id="L331" class="source-line"><a class="line-number" href="#L331">331</a>   usize</span>
+<span id="L332" class="source-line"><a class="line-number" href="#L332">332</a>   size() const noexcept</span>
+<span id="L333" class="source-line"><a class="line-number" href="#L333">333</a>   {</span>
+<span id="L334" class="source-line"><a class="line-number" href="#L334">334</a>     return __data_size;</span>
+<span id="L335" class="source-line"><a class="line-number" href="#L335">335</a>   }</span>
+<span id="L336" class="source-line"><a class="line-number" href="#L336">336</a> </span>
+<span id="L337" class="source-line"><a class="line-number" href="#L337">337</a>   usize</span>
+<span id="L338" class="source-line"><a class="line-number" href="#L338">338</a>   workspace_size(usize workers = 1) const</span>
+<span id="L339" class="source-line"><a class="line-number" href="#L339">339</a>   {</span>
+<span id="L340" class="source-line"><a class="line-number" href="#L340">340</a>     if ( !workers ) exc&lt;except::invalid_argument&gt;(&quot;fft: zero workers&quot;);</span>
+<span id="L341" class="source-line"><a class="line-number" href="#L341">341</a>     return __impl::__add(__data_size, __impl::__mul(workers, __scratch_size));</span>
+<span id="L342" class="source-line"><a class="line-number" href="#L342">342</a>   }</span>
+<span id="L343" class="source-line"><a class="line-number" href="#L343">343</a> </span>
+<span id="L344" class="source-line"><a class="line-number" href="#L344">344</a>   usize</span>
+<span id="L345" class="source-line"><a class="line-number" href="#L345">345</a>   workspace_bytes(usize workers = 1) const</span>
+<span id="L346" class="source-line"><a class="line-number" href="#L346">346</a>   {</span>
+<span id="L347" class="source-line"><a class="line-number" href="#L347">347</a>     return __impl::__mul(workspace_size(workers), sizeof(complex&lt;F&gt;));</span>
+<span id="L348" class="source-line"><a class="line-number" href="#L348">348</a>   }</span>
+<span id="L349" class="source-line"><a class="line-number" href="#L349">349</a> </span>
+<span id="L350" class="source-line"><a class="line-number" href="#L350">350</a>   template&lt;typename Runner&gt;</span>
+<span id="L351" class="source-line"><a class="line-number" href="#L351">351</a>   max_t</span>
+<span id="L352" class="source-line"><a class="line-number" href="#L352">352</a>   __execute(const F *input, F *output, workspace_view&lt;F&gt; work, direction dir, Runner &amp;runner) const noexcept</span>
+<span id="L353" class="source-line"><a class="line-number" href="#L353">353</a>   {</span>
+<span id="L354" class="source-line"><a class="line-number" href="#L354">354</a>     if ( dir != direction::forward &amp;&amp; dir != direction::backward ) return -22;</span>
+<span id="L355" class="source-line"><a class="line-number" href="#L355">355</a>     if ( !__desc.batches ) return 0;</span>
+<span id="L356" class="source-line"><a class="line-number" href="#L356">356</a>     if ( !input || !output ) return -22;</span>
+<span id="L357" class="source-line"><a class="line-number" href="#L357">357</a>     if ( !runner.workers || runner.workers &gt; (__impl::__limit - __data_size) / __scratch_size || !work.data</span>
+<span id="L358" class="source-line"><a class="line-number" href="#L358">358</a>          || work.size &lt; __data_size + runner.workers * __scratch_size )</span>
+<span id="L359" class="source-line"><a class="line-number" href="#L359">359</a>       return -105;</span>
+<span id="L360" class="source-line"><a class="line-number" href="#L360">360</a>     F scale = __impl::__scale&lt;F&gt;(__desc.norm, dir, __logical) * (dir == direction::forward ? __desc.forward_scale : __desc.backward_scale);</span>
+<span id="L361" class="source-line"><a class="line-number" href="#L361">361</a>     if ( __desc.shape.size() == 1 &amp;&amp; __desc.batches == 1 &amp;&amp; __desc.input.strides[0] == 1 &amp;&amp; __desc.output.strides[0] == 1 ) {</span>
+<span id="L362" class="source-line"><a class="line-number" href="#L362">362</a>       input += __desc.input.offset;</span>
+<span id="L363" class="source-line"><a class="line-number" href="#L363">363</a>       output += __desc.output.offset;</span>
+<span id="L364" class="source-line"><a class="line-number" href="#L364">364</a>       for ( usize j = 0; j &lt; __volume; ++j ) work.data[j] = { input[j] };</span>
+<span id="L365" class="source-line"><a class="line-number" href="#L365">365</a>       __engines[0].execute(work.data, work.data + __volume, dir == direction::backward, __desc.norm == normalization::ortho, runner, true);</span>
+<span id="L366" class="source-line"><a class="line-number" href="#L366">366</a>       for ( usize j = 0; j &lt; __volume; ++j ) output[j] = work.data[j].real * scale;</span>
+<span id="L367" class="source-line"><a class="line-number" href="#L367">367</a>       return max_t(__volume * sizeof(F));</span>
+<span id="L368" class="source-line"><a class="line-number" href="#L368">368</a>     }</span>
+<span id="L369" class="source-line"><a class="line-number" href="#L369">369</a>     auto *data = work.data;</span>
+<span id="L370" class="source-line"><a class="line-number" href="#L370">370</a>     for ( usize b = 0; b &lt; __desc.batches; ++b )</span>
+<span id="L371" class="source-line"><a class="line-number" href="#L371">371</a>       for ( usize k = 0; k &lt; __volume; ++k ) data[b * __volume + k] = { input[__impl::__offset(k, __desc.shape, __desc.input, b)] };</span>
+<span id="L372" class="source-line"><a class="line-number" href="#L372">372</a>     for ( usize a = 0; a &lt; __desc.axes.size(); ++a ) {</span>
+<span id="L373" class="source-line"><a class="line-number" href="#L373">373</a>       usize axis = __desc.axes[a], n = __desc.shape[axis], stride = __steps[axis];</span>
+<span id="L374" class="source-line"><a class="line-number" href="#L374">374</a>       runner(__data_size / n, data + __data_size, __scratch_size, [&amp;](usize line, complex&lt;F&gt; *scratch) noexcept {</span>
+<span id="L375" class="source-line"><a class="line-number" href="#L375">375</a>         usize base = (line / stride) * (stride * n) + line % stride;</span>
+<span id="L376" class="source-line"><a class="line-number" href="#L376">376</a>         auto *row = stride == 1 ? data + base : scratch;</span>
+<span id="L377" class="source-line"><a class="line-number" href="#L377">377</a>         if ( stride != 1 )</span>
+<span id="L378" class="source-line"><a class="line-number" href="#L378">378</a>           for ( usize j = 0; j &lt; n; ++j ) row[j] = data[base + j * stride];</span>
+<span id="L379" class="source-line"><a class="line-number" href="#L379">379</a>         __engines[a].execute(row, scratch + __line_size, dir == direction::backward, __desc.norm == normalization::ortho, runner,</span>
+<span id="L380" class="source-line"><a class="line-number" href="#L380">380</a>                              __data_size / n == 1);</span>
+<span id="L381" class="source-line"><a class="line-number" href="#L381">381</a>         if ( stride != 1 )</span>
+<span id="L382" class="source-line"><a class="line-number" href="#L382">382</a>           for ( usize j = 0; j &lt; n; ++j ) data[base + j * stride] = row[j];</span>
+<span id="L383" class="source-line"><a class="line-number" href="#L383">383</a>       });</span>
+<span id="L384" class="source-line"><a class="line-number" href="#L384">384</a>     }</span>
+<span id="L385" class="source-line"><a class="line-number" href="#L385">385</a>     for ( usize b = 0; b &lt; __desc.batches; ++b )</span>
+<span id="L386" class="source-line"><a class="line-number" href="#L386">386</a>       for ( usize k = 0; k &lt; __volume; ++k )</span>
+<span id="L387" class="source-line"><a class="line-number" href="#L387">387</a>         output[__impl::__offset(k, __desc.shape, __desc.output, b)] = data[b * __volume + k].real * scale;</span>
+<span id="L388" class="source-line"><a class="line-number" href="#L388">388</a>     return max_t(__data_size * sizeof(F));</span>
+<span id="L389" class="source-line"><a class="line-number" href="#L389">389</a>   }</span>
+<span id="L390" class="source-line"><a class="line-number" href="#L390">390</a> </span>
+<span id="L391" class="source-line"><a class="line-number" href="#L391">391</a>   max_t</span>
+<span id="L392" class="source-line"><a class="line-number" href="#L392">392</a>   execute(const F *input, F *output, workspace_view&lt;F&gt; work, direction dir = direction::forward) const noexcept</span>
+<span id="L393" class="source-line"><a class="line-number" href="#L393">393</a>   {</span>
+<span id="L394" class="source-line"><a class="line-number" href="#L394">394</a>     __impl::__serial&lt;F&gt; runner;</span>
+<span id="L395" class="source-line"><a class="line-number" href="#L395">395</a>     return __execute(input, output, work, dir, runner);</span>
+<span id="L396" class="source-line"><a class="line-number" href="#L396">396</a>   }</span>
+<span id="L397" class="source-line"><a class="line-number" href="#L397">397</a> };</span>
+<span id="L398" class="source-line"><a class="line-number" href="#L398">398</a> </span>
+<span id="L399" class="source-line"><a class="line-number" href="#L399">399</a> template&lt;fft_scalar F&gt;</span>
+<span id="L400" class="source-line"><a class="line-number" href="#L400">400</a> buffer&lt;F&gt;</span>
+<span id="L401" class="source-line"><a class="line-number" href="#L401">401</a> real_transform(const F *input, usize n, r2r_kind kind, direction dir = direction::forward, normalization norm = normalization::backward)</span>
+<span id="L402" class="source-line"><a class="line-number" href="#L402">402</a> {</span>
+<span id="L403" class="source-line"><a class="line-number" href="#L403">403</a>   r2r_plan&lt;F&gt; p(n, kind, norm);</span>
+<span id="L404" class="source-line"><a class="line-number" href="#L404">404</a>   workspace&lt;F&gt; work(p);</span>
+<span id="L405" class="source-line"><a class="line-number" href="#L405">405</a>   buffer&lt;F&gt; out(n);</span>
+<span id="L406" class="source-line"><a class="line-number" href="#L406">406</a>   if ( p.execute(input, out.data(), work.view(), dir) &lt; 0 ) exc&lt;except::invalid_argument&gt;(&quot;fft: invalid real transform input&quot;);</span>
+<span id="L407" class="source-line"><a class="line-number" href="#L407">407</a>   return out;</span>
+<span id="L408" class="source-line"><a class="line-number" href="#L408">408</a> }</span>
+<span id="L409" class="source-line"><a class="line-number" href="#L409">409</a> </span>
+<span id="L410" class="source-line"><a class="line-number" href="#L410">410</a> template&lt;fft_scalar F&gt;</span>
+<span id="L411" class="source-line"><a class="line-number" href="#L411">411</a> buffer&lt;F&gt;</span>
+<span id="L412" class="source-line"><a class="line-number" href="#L412">412</a> dht(const F *input, usize n, normalization norm = normalization::backward, direction dir = direction::forward)</span>
+<span id="L413" class="source-line"><a class="line-number" href="#L413">413</a> {</span>
+<span id="L414" class="source-line"><a class="line-number" href="#L414">414</a>   return real_transform(input, n, r2r_kind::hartley, dir, norm);</span>
+<span id="L415" class="source-line"><a class="line-number" href="#L415">415</a> }</span>
+<span id="L416" class="source-line"><a class="line-number" href="#L416">416</a> </span>
+<span id="L417" class="source-line"><a class="line-number" href="#L417">417</a> template&lt;fft_scalar F&gt;</span>
+<span id="L418" class="source-line"><a class="line-number" href="#L418">418</a> buffer&lt;F&gt;</span>
+<span id="L419" class="source-line"><a class="line-number" href="#L419">419</a> r2hc(const F *input, usize n, halfcomplex_layout layout = halfcomplex_layout::fftw, normalization norm = normalization::backward)</span>
+<span id="L420" class="source-line"><a class="line-number" href="#L420">420</a> {</span>
+<span id="L421" class="source-line"><a class="line-number" href="#L421">421</a>   return real_transform(input, n, __impl::__halfcomplex_kind(layout), direction::forward, norm);</span>
+<span id="L422" class="source-line"><a class="line-number" href="#L422">422</a> }</span>
+<span id="L423" class="source-line"><a class="line-number" href="#L423">423</a> </span>
+<span id="L424" class="source-line"><a class="line-number" href="#L424">424</a> template&lt;fft_scalar F&gt;</span>
+<span id="L425" class="source-line"><a class="line-number" href="#L425">425</a> buffer&lt;F&gt;</span>
+<span id="L426" class="source-line"><a class="line-number" href="#L426">426</a> hc2r(const F *input, usize n, halfcomplex_layout layout = halfcomplex_layout::fftw, normalization norm = normalization::backward)</span>
+<span id="L427" class="source-line"><a class="line-number" href="#L427">427</a> {</span>
+<span id="L428" class="source-line"><a class="line-number" href="#L428">428</a>   return real_transform(input, n, __impl::__halfcomplex_kind(layout), direction::backward, norm);</span>
+<span id="L429" class="source-line"><a class="line-number" href="#L429">429</a> }</span>
+<span id="L430" class="source-line"><a class="line-number" href="#L430">430</a> </span>
+<span id="L431" class="source-line"><a class="line-number" href="#L431">431</a> template&lt;fft_scalar F&gt;</span>
+<span id="L432" class="source-line"><a class="line-number" href="#L432">432</a> buffer&lt;F&gt;</span>
+<span id="L433" class="source-line"><a class="line-number" href="#L433">433</a> dct(const F *input, usize n, unsigned type = 2, normalization norm = normalization::backward, direction dir = direction::forward)</span>
+<span id="L434" class="source-line"><a class="line-number" href="#L434">434</a> {</span>
+<span id="L435" class="source-line"><a class="line-number" href="#L435">435</a>   if ( type &lt; 1 || type &gt; 4 ) exc&lt;except::invalid_argument&gt;(&quot;fft: DCT type must be 1..4&quot;);</span>
+<span id="L436" class="source-line"><a class="line-number" href="#L436">436</a>   return real_transform(input, n, r2r_kind(type - 1), dir, norm);</span>
+<span id="L437" class="source-line"><a class="line-number" href="#L437">437</a> }</span>
+<span id="L438" class="source-line"><a class="line-number" href="#L438">438</a> </span>
+<span id="L439" class="source-line"><a class="line-number" href="#L439">439</a> template&lt;fft_scalar F&gt;</span>
+<span id="L440" class="source-line"><a class="line-number" href="#L440">440</a> buffer&lt;F&gt;</span>
+<span id="L441" class="source-line"><a class="line-number" href="#L441">441</a> dst(const F *input, usize n, unsigned type = 2, normalization norm = normalization::backward, direction dir = direction::forward)</span>
+<span id="L442" class="source-line"><a class="line-number" href="#L442">442</a> {</span>
+<span id="L443" class="source-line"><a class="line-number" href="#L443">443</a>   if ( type &lt; 1 || type &gt; 4 ) exc&lt;except::invalid_argument&gt;(&quot;fft: DST type must be 1..4&quot;);</span>
+<span id="L444" class="source-line"><a class="line-number" href="#L444">444</a>   return real_transform(input, n, r2r_kind(type + 3), dir, norm);</span>
+<span id="L445" class="source-line"><a class="line-number" href="#L445">445</a> }</span>
+<span id="L446" class="source-line"><a class="line-number" href="#L446">446</a> </span>
+<span id="L447" class="source-line"><a class="line-number" href="#L447">447</a> };      // namespace micron::math::fft</span></pre><div class="visualClear"></div></div></div></div>
 <div id="cpp-footer-base"><div id="footer"><p>micron reference · <a href="../../../about.html">Attribution and licenses</a> · <a href="../../../index.html">Contents</a></p></div></div>
 </body></html>

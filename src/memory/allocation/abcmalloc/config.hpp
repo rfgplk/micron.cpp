@@ -54,3 +54,11 @@
 #if defined(ABCMALLOC_DOCTOR_HELP)
 #include "doctor_fwd.hpp"
 #endif
+
+#if defined(MICRON_MEMTRACE) && defined(__micron_compiler_gcc)
+#define ABC_PUSH_FN(T) [[gnu::noipa]] hot_fn(T)
+#elif defined(MICRON_MEMTRACE)
+#define ABC_PUSH_FN(T) [[gnu::noinline]] hot_fn(T)
+#else
+#define ABC_PUSH_FN(T) hot_fn(T)
+#endif
