@@ -5,6 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../types.hpp"
+
 // ECMA-48 std compliant list of terminal escape codes
 // NOTE: all strings which accept a var/input currently use format style '{}' pattern matching, sed to %d if printf style is needed
 

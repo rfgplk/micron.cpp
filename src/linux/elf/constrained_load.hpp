@@ -96,7 +96,7 @@ public:
     const auto checked = validate(bytes, size, admitted, limit);
     if ( checked != status::ok ) return fail(checked, phase::validation);
     if ( micron::getpagesizelive() != 4096 ) return fail(status::unsupported, phase::validation);
-    module next;
+    auto next = module{};
     auto *mapped = micron::mmap(nullptr, admitted.bytes, prot_read | prot_write, map_private | map_anonymous, -1, 0);
     if ( micron::mmap_failed(mapped) ) return fail(status::io, phase::reserve, -static_cast<int>(reinterpret_cast<intptr_t>(mapped)));
     next.__base = reinterpret_cast<u8 *>(mapped);
