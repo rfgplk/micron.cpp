@@ -1,9 +1,9 @@
-# Cross-compiler startup and TLS checks using static Linux binaries.
-test tests/rigor/crt_tls_boot.cpp --gcc --x86 --isa base -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/cross/gcc/amd64
-test tests/rigor/crt_tls_boot.cpp --gcc --i386 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/cross/gcc/i386
-test tests/rigor/crt_tls_boot.cpp --gcc --arm -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/cross/gcc/arm32
-test tests/rigor/crt_tls_boot.cpp --gcc --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/cross/gcc/arm64
-test tests/rigor/crt_tls_boot.cpp --clang --x86 --isa base -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/cross/clang/amd64
-test tests/rigor/crt_tls_boot.cpp --clang --i386 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/cross/clang/i386
-test tests/rigor/crt_tls_boot.cpp --clang --arm -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/cross/clang/arm32
-test tests/rigor/crt_tls_boot.cpp --clang --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests --timeout 120 -o bin/cross/clang/arm64
+# Build static binaries for full-system FreeBSD guests.
+build tests/rigor/freebsd.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
+build tests/rigor/crt_tls_boot.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
+build tests/rigor/thread_stack_tls.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
+build tests/rigor/signals.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
+build tests/rigor/freebsd.cpp --clang --std c++23 --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/arm64
+build tests/rigor/crt_tls_boot.cpp --clang --std c++23 --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/arm64
+build tests/rigor/thread_stack_tls.cpp --clang --std c++23 --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/arm64
+build tests/rigor/signals.cpp --clang --std c++23 --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/arm64

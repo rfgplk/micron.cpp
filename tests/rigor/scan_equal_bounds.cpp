@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #include "../../src/algorithm/find.hpp"
-#include "../../src/linux/sys/sysinfo.hpp"
+#include "../../src/bsd/sys/sysinfo.hpp"
 #include "../../src/memory/mman.hpp"
 
 #include "../snowball/snowball.hpp"

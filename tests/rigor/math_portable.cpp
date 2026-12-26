@@ -4,7 +4,7 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-// No Linux harness here. The same test runs under the wasm32 Node host.
+// No FreeBSD harness here. The same test runs under the wasm32 Node host.
 #include "../../src/array/array.hpp"
 #include "../../src/math/activation.hpp"
 #include "../../src/math/blas/level1.hpp"

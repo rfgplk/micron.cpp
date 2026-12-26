@@ -1,7 +1,7 @@
 #!/bin/sh
 
 SRC="./src"
-DEFAULT_DEST="/usr/include/micron"
+DEFAULT_DEST="/usr/local/include/micron"
 
 if [ "$#" -ge 1 ]; then
     DEST="$1"

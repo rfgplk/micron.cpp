@@ -14,6 +14,4 @@ test tests/rigor/rigor_format_zmij.cpp --def MICRON_USE_RYU -O2 -i . -i src -i t
 test tests/rigor/rigor_format_zmij.cpp --asan -i . -i src -i tests -o bin/format/asan --timeout 600 -f
 test tests/rigor/rigor_format_zmij.cpp --ubsan -i . -i src -i tests -o bin/format/ubsan --timeout 600 -f
 
-test tests/rigor/rigor_format_zmij.cpp --i386 -O2 -i . -i src -i tests -o bin/format/i386 --timeout 300 -f
-test tests/rigor/rigor_format_zmij.cpp --arm -O2 -i . -i src -i tests -o bin/format/arm32 --timeout 300 -f
 test tests/rigor/rigor_format_zmij.cpp --arm64 -O2 -i . -i src -i tests -o bin/format/arm64 --timeout 300 -f

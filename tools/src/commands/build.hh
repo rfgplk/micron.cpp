@@ -1,12 +1,12 @@
 #pragma once
 
-#include "linux/process/exec.hpp"
+#include "bsd/process/exec.hpp"
 
 #include "chrono.hpp"
 
 #include "io/console.hpp"
 
-#include "linux/std.hpp"
+#include "bsd/std.hpp"
 #include "std.hpp"
 
 #include "../recipe.hh"

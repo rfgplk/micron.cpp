@@ -14,8 +14,8 @@
 #endif
 
 #include "../../src/allocator.hpp"
-#include "../../src/linux/process/fork.hpp"
-#include "../../src/linux/process/wait.hpp"
+#include "../../src/bsd/process/fork.hpp"
+#include "../../src/bsd/process/wait.hpp"
 
 #include "../snowball/snowball.hpp"
 

@@ -10,10 +10,7 @@ test tests/rigor/math_arbint_fft.cpp --std c++23 -O2 --no-lto --def MICRON_ARBIN
 test tests/rigor/math_arbint_fft.cpp --std c++23 -O2 --no-lto --def MICRON_ARBINT_NO_FFT -i . -i ./src -i tests -o bin/arbint/fft/disabled --timeout 180
 test tests/rigor/math_arbint_fft.cpp --std c++23 -O2 --no-lto --def MICRON_NO_FP -i . -i ./src -i tests -o bin/arbint/fft/nofp --timeout 180
 test tests/rigor/math_arbint_fft.cpp --std c++23 -O2 --no-lto --def MICRON_ARBINT_MUL_TIER_CAP=5 --def MICRON_ARBINT_SQR_TIER_CAP=5 -i . -i ./src -i tests -o bin/arbint/fft/cap --timeout 180
-test tests/rigor/math_arbint_fft.cpp --std c++23 --i386 --isa base -O2 --no-lto -k --start ./start --def ARBINT_RIGOR_LITE -i . -i ./src -i tests -o bin/arbint/fft/i386 --timeout 180
-test tests/rigor/math_arbint_fft.cpp --std c++23 --arm -O2 --no-lto -k --start ./start --def ARBINT_RIGOR_LITE -i . -i ./src -i tests -o bin/arbint/fft/arm --timeout 300
 test tests/rigor/math_arbint_fft.cpp --std c++23 --arm64 -O2 --no-lto -k --start ./start --def ARBINT_RIGOR_LITE -i . -i ./src -i tests -o bin/arbint/fft/arm64 --timeout 300
-test tests/rigor/math_arbint_fft.cpp --clang --std c++23 --arm -O2 --no-lto -k --start ./start --def ARBINT_RIGOR_LITE -i . -i ./src -i tests -o bin/arbint/fft/clang-arm --timeout 300
 test tests/rigor/math_arbint_fft.cpp --clang --std c++23 --arm64 -O2 --no-lto -k --start ./start --def ARBINT_RIGOR_LITE -i . -i ./src -i tests -o bin/arbint/fft/clang-arm64 --timeout 300
 test tests/rigor/math_arbint_fft.cpp --std c++23 -O2 -k --start ./start -i . -i ./src -i tests -o bin/arbint/fft/free-k --timeout 180
 test tests/rigor/math_arbint_fft.cpp --clang --std c++23 -O2 -ke --start ./start -i . -i ./src -i tests -o bin/arbint/fft/free-ke --timeout 180

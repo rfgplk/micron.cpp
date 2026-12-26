@@ -4,28 +4,12 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/linux/io/ext.hpp"
-#include "../../src/linux/sys/statfs.hpp"
+#include "../../src/bsd/io/ext.hpp"
+#include "../../src/bsd/sys/statfs.hpp"
 #include "../../src/memory/mman.hpp"
 
 namespace mc = micron;
 namespace px = micron::posix;
-
-static void
-fd_path(char (&path)[32], int fd)
-{
-  unsigned end = 14;
-  do {
-    path[end++] = static_cast<char>('0' + fd % 10);
-    fd /= 10;
-  } while ( fd );
-  path[end] = 0;
-  for ( unsigned i = 14, j = end - 1; i < j; ++i, --j ) {
-    const char tmp = path[i];
-    path[i] = path[j];
-    path[j] = tmp;
-  }
-}
 
 int
 main()
@@ -49,7 +33,7 @@ main()
   for ( unsigned i = 0; i < count; ++i )
     if ( px::readdir_r(a.fd, ctx).at_end() ) return 6;
   if ( !px::readdir_r(a.fd, ctx).at_end() ) return 6;
-  const px::__linux_kernel_dirent64 *entry = nullptr;
+  const px::__bsd_dirent64 *entry = nullptr;
   if ( px::__dirent64_validate(nullptr, 0, 32, entry) || px::__dirent64_validate(ctx.buf, 1, 32, entry) ) return 6;
   if ( px::__dirent64_validate(ctx.buf, ~usize(1), ~usize(0), entry) ) return 6;
   px::statfs_t fs{};
@@ -60,11 +44,14 @@ main()
   if ( px::mkdir_p(over) != -ENAMETOOLONG || px::mkdir_p(nullptr) != -EFAULT || px::mkdir_p("") != -ENOENT ) return 6;
   if ( px::mkdir_p("tests/smoke/") != 0 || px::mkdir_p("tests/smoke/array.cpp") != -EEXIST ) return 6;
 
-  px::auto_fd src{ mc::memfd_create("source", 0) }, dst{ mc::memfd_create("target", 0) };
+  const char *source = "bsd-bounds.source", *dest = "bsd-bounds.target";
+  const auto flags = px::o_rdwr | px::o_create | px::o_excl;
+  px::auto_fd src{ px::open(source, flags, 0600) }, dst{ px::open(dest, flags, 0600) };
+  struct cleanup {
+    const char *a, *b;
+    ~cleanup() { if ( a ) px::unlink(a); if ( b ) px::unlink(b); }
+  } files{ src ? source : nullptr, dst ? dest : nullptr };
   if ( !src || !dst ) return 6;
-  char source[32] = "/proc/self/fd/", dest[32] = "/proc/self/fd/";
-  fd_path(source, src.raw());
-  fd_path(dest, dst.raw());
   const char *input = "abcdef";
   if ( px::write_all(src.fd, input, 3) != 3 || px::write_all(dst.fd, input, 6) != 6 ) return 6;
   if ( px::copy_file(source, source) != -EINVAL || px::file_size(src.fd) != 3 ) return 6;

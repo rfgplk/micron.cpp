@@ -1,17 +1,7 @@
-# GCC uses the host CRT. Clang exercises the Micron CRT. ARM execution requires QEMU.
-test tests/rigor/process_runtime.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
-test tests/rigor/process_syscalls.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
-test tests/rigor/process_runtime.cpp --gcc --std c++23 --i386 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/i386
-test tests/rigor/process_syscalls.cpp --gcc --std c++23 --i386 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/i386
-test tests/rigor/process_runtime.cpp --gcc --std c++23 --arm -O2 --no-lto -i . -i src -i tests --timeout 180 -s -o bin/process/gcc/arm32
-test tests/rigor/process_syscalls.cpp --gcc --std c++23 --arm -O2 --no-lto -i . -i src -i tests --timeout 180 -s -o bin/process/gcc/arm32
-test tests/rigor/process_runtime.cpp --gcc --std c++23 --arm64 -O2 --no-lto -i . -i src -i tests --timeout 180 -s -o bin/process/gcc/arm64
-test tests/rigor/process_syscalls.cpp --gcc --std c++23 --arm64 -O2 --no-lto -i . -i src -i tests --timeout 180 -s -o bin/process/gcc/arm64
-test tests/rigor/process_runtime.cpp --clang --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/process/clang/amd64
-test tests/rigor/process_syscalls.cpp --clang --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/process/clang/amd64
-test tests/rigor/process_runtime.cpp --clang --std c++23 --i386 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/process/clang/i386
-test tests/rigor/process_syscalls.cpp --clang --std c++23 --i386 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/process/clang/i386
-test tests/rigor/process_runtime.cpp --clang --std c++23 --arm -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/process/clang/arm32
-test tests/rigor/process_syscalls.cpp --clang --std c++23 --arm -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/process/clang/arm32
-test tests/rigor/process_runtime.cpp --clang --std c++23 --arm64 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/process/clang/arm64
-test tests/rigor/process_syscalls.cpp --clang --std c++23 --arm64 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/process/clang/arm64
+# Build static binaries for full-system FreeBSD guests.
+build tests/rigor/process_runtime.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/process_cross/x86
+build tests/rigor/process_syscalls.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/process_cross/x86
+build tests/rigor/child_spawn.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/process_cross/x86
+build tests/rigor/process_runtime.cpp --clang --std c++23 --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/process_cross/arm64
+build tests/rigor/process_syscalls.cpp --clang --std c++23 --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/process_cross/arm64
+build tests/rigor/child_spawn.cpp --clang --std c++23 --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/process_cross/arm64

@@ -47,14 +47,14 @@ names()
   const int rc = mt::get_name(tid, name, sizeof(name));
   const int rc2 = mt::get_name(tid, small, 3);
 
-  // The maximum Linux name length, followed immediately by an unreadable page.
+  // A null-terminated name, followed immediately by an unreadable page.
   constexpr usize page = 65536;
   auto *mem = mc::mmap(nullptr, 2 * page, mc::prot_read | mc::prot_write, mc::map_anonymous | mc::map_private, -1, 0);
   sb::require(!mc::mmap_failed(mem));
   auto *end = reinterpret_cast<char *>(mem) + page;
   sb::require(mc::mprotect(end, page, mc::prot_none) == 0);
-  __builtin_memcpy(end - 15, renamed, 15);
-  mt::set_name(tid, end - 15);
+  __builtin_memcpy(end - sizeof(renamed), renamed, sizeof(renamed));
+  mt::set_name(tid, end - sizeof(renamed));
   sb::require(mc::munmap(mem, 2 * page) == 0);
   const int rc3 = mt::get_name(tid, full, sizeof(full));
   s.go.store(1, mc::memory_order_release);
@@ -101,15 +101,16 @@ empty()
 void
 payloads()
 {
-  int live = 0, ctid = 77;
+  int live = 0;
+  long ctid = 77;
   {
     tracked arg(live);
     sb::require(mt::spawn<callback>(nullptr, 0, 0, &ctid, arg, arg) == mt::thread_failed);
     sb::require(live == 1 && !ctid);
-    using box = mc::posix::__clone_payload<callback, tracked, tracked>;
+    using box = mc::posix::__thr_payload<callback, tracked, tracked>;
     auto *p = box::make(arg, arg);
     sb::require(live == 3 && box::thunk(p) == 42 && live == 1);
-    using zero = mc::posix::__clone_payload<empty>;
+    using zero = mc::posix::__thr_payload<empty>;
     sb::require(zero::thunk(zero::make()) == 5);
 #if defined(__cpp_exceptions)
     tracked bad(live, true);
@@ -129,10 +130,10 @@ payloads()
 int
 main()
 {
-  sb::test_case("clone payloads release every constructed argument, including partial launches");
+  sb::test_case("thread payloads release every constructed argument, including partial launches");
   payloads();
   sb::end_test_case();
-  sb::test_case("Linux worker names use the requested kernel tid and respect both bounds");
+  sb::test_case("FreeBSD worker names use the requested kernel tid and respect both bounds");
   names();
   sb::end_test_case();
   return 1;

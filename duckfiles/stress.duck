@@ -6,7 +6,6 @@
 # finish inside --timeout 300; the soak cells below raise it.
 
 test tests/stress/ -i . -i src -i tests -o bin/stress/x64 --timeout 300
-test tests/stress/ --arm   -i . -i src -i tests -o bin/stress/arm   --timeout 900
 test tests/stress/ --arm64 -i . -i src -i tests -o bin/stress/arm64 --timeout 900
 test tests/stress/lock_adversarial.cpp   --def STRESS_SCALE=4  -i . -i src -i tests -o bin/stress/soak --timeout 1800
 test tests/stress/lock_deadlock_fuzz.cpp --def STRESS_SCALE=10 -i . -i src -i tests -o bin/stress/soak --timeout 1800
@@ -16,7 +15,6 @@ test tests/stress/coro_sched_adversarial.cpp --def STRESS_SCALE=10 -i . -i src -
 test tests/stress/coro_io_nonblock.cpp       --def STRESS_SCALE=10 -i . -i src -i tests -o bin/stress/soak --timeout 1800
 test tests/stress/thr_lifecycle_recycle.cpp  --def STRESS_SCALE=10 -i . -i src -i tests -o bin/stress/soak --timeout 1800
 test tests/stress/coro_frame_lifetime.cpp    --def STRESS_SCALE=10 -i . -i src -i tests -o bin/stress/soak --timeout 1800
-test tests/stress/coro_io_nonblock.cpp --def MICRON_CORO_URING_ENTRIES=16u -i . -i src -i tests -o bin/stress/sqfull --timeout 600
 test tests/stress/coro_sched_adversarial.cpp --def MICRON_CORO_FIXED_DEQUE --def MICRON_CORO_DEQUE_CAP=8 -i . -i src -i tests -o bin/stress/dequefull --timeout 600
 test tests/stress/coro_lifecycle_recycle.cpp --def MICRON_CORO_STATS -i . -i src -i tests -o bin/stress/stats --timeout 600
 build tests/stress/thr_tls_adversarial.cpp -k  --def MICRON_TDTOR_CAP=8 -i . -i src -i tests -o bin/stress/tdtor_k --start ./start

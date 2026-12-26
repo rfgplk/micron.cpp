@@ -1,11 +1,8 @@
 #!/bin/sh
 # Build the dlopen fixture modules.
 #
-#   sh tests/support/dl/build.sh              # native (amd64)
-#   sh tests/support/dl/build.sh i386
-#   sh tests/support/dl/build.sh arm
-#   sh tests/support/dl/build.sh arm64
-#
+#   sh tests/support/dl/build.sh [amd64|arm64]
+
 # duck cannot emit a shared object yet (tools/src/recipes/gnu/config.hh:305, "TODO: implement shared
 # outs"), so this is a plain sh script rather than a .duck manifest. The suites that need these
 # fixtures skip with a printed reason when they are absent, so a tree without them still grades PASS.
@@ -16,14 +13,12 @@
 
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-arch=${1:-x64}
-
+arch=${1:-$(uname -m)}
+CC=${CC:-clang}
 case "$arch" in
-  x64|amd64|x86_64) CC="gcc"; FLAGS="-m64"; out="$here/x64" ;;
-  i386|x86)         CC="gcc"; FLAGS="-m32"; out="$here/i386" ;;
-  arm|arm32)        CC="/usr/gcc-linaro/bin/arm-none-linux-gnueabihf-gcc"; FLAGS=""; out="$here/arm" ;;
-  arm64|aarch64)    CC="/usr/gcc-linaro-aarch64/bin/aarch64-none-linux-gnu-gcc"; FLAGS=""; out="$here/arm64" ;;
-  *) echo "unknown arch '$arch' (x64|i386|arm|arm64)" >&2; exit 2 ;;
+  x64|amd64|x86_64) FLAGS="--target=x86_64-unknown-freebsd15.2 -fuse-ld=lld"; out="$here/x64" ;;
+  arm64|aarch64) FLAGS="--target=aarch64-unknown-freebsd15.2 -fuse-ld=lld"; out="$here/arm64" ;;
+  *) echo "unknown arch '$arch' (amd64|arm64)" >&2; exit 2 ;;
 esac
 
 if ! command -v "$CC" >/dev/null 2>&1 && [ ! -x "$CC" ]; then
@@ -59,9 +54,7 @@ $CC $FLAGS $common -Wl,-soname,libmc_dl_dia.so.1 -Wl,-rpath,'$ORIGIN' \
 # range and fails the load under reloc_mode_t::strict. This is the librxe-rdmav59.so shape,
 # reproduced without needing libibverbs to be installed.
 #
-# --hash-style=gnu is MANDATORY, not decoration: the Linaro arm/arm64 toolchains default to 'both',
-# and a present DT_HASH sends count_dynsyms down the nchain path where the bug does not appear. The
-# fixture would then pass on two of the four targets for the wrong reason.
+# Omit DT_HASH so the fixture exercises GNU hash symbol counting.
 $CC $FLAGS $common -Wl,--hash-style=gnu -Wl,--version-script,"$here/local.map" \
     -Wl,-soname,libmc_dl_void.so.1 -Wl,-rpath,'$ORIGIN' \
     -o "$out/libmc_dl_void.so.1" "$here/dl_void.c" "$out/libmc_dl_leaf.so.1"
@@ -91,5 +84,5 @@ done
 
 # Freestanding host resolver and dynamic TLS fixture.
 if [ "$arch" = x64 ] || [ "$arch" = amd64 ] || [ "$arch" = x86_64 ]; then
-  "$CC" $FLAGS -shared -fPIC -ffreestanding -nostdlib -fno-stack-protector -mtls-dialect=gnu "$here/host.c" -o "$out/libmc_dl_host.so"
+  "$CC" $FLAGS -shared -fPIC -ffreestanding -nostdlib -fno-stack-protector "$here/host.c" -o "$out/libmc_dl_host.so"
 fi

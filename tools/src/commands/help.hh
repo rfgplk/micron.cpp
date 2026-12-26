@@ -43,8 +43,7 @@ help(void)
   mc::console("    run        build a single source then exec the resulting binary,");
   mc::console("               replacing the duck process (one source only)");
   mc::console("    emulate    build a single source then run it under user-mode qemu (one source only)");
-  mc::console("               requires a cross target: --arm (qemu-arm-static) or --arm64");
-  mc::console("               (qemu-aarch64-static). exits with the target's exit code");
+  mc::console("               requires a FreeBSD user-mode emulator for the other architecture");
   mc::console("    test       build sources, run each (under qemu when cross-targeted)");
   mc::console("               `test parallel` builds then runs everything concurrently");
   mc::console("               targets whose cross toolchain or qemu is absent are skipped, not failed");
@@ -104,8 +103,8 @@ help(void)
   mc::set_color(mc::color::yellow);
   mc::console("FLAGS:  toolchain");
   mc::set_color(mc::color::reset);
-  mc::console("    --gcc             use gcc / g++                            (default)");
-  mc::console("    --clang           use clang / clang++");
+  mc::console("    --gcc             use native gcc / g++");
+  mc::console("    --clang           use clang / clang++ (default)");
   mc::console("    --wasm32          native browser WebAssembly, Clang + LLD, freestanding; default -O3");
   mc::console("    --wasm-simd128    enable SIMD128 (default --wasm-scalar)");
   mc::console("    --wasm-threads    shared linear memory and dedicated workers; no-EH or -ke");
@@ -125,13 +124,9 @@ help(void)
   mc::set_color(mc::color::yellow);
   mc::console("FLAGS:  architecture");
   mc::set_color(mc::color::reset);
-  mc::console("    --x86             target x86/amd64                          (default)");
-  mc::console("    --i386            target 32-bit x86         (== --x86 -32; runs natively)");
-  mc::console("    --arm             target ARM (Linaro GCC, or Clang with its runtime/sysroot)");
-  mc::console("                      (armv7-a, NEON, hard-float); run via `emulate`/`test`");
-  mc::console("    --arm64           target AArch64 (Linaro GCC, or Clang cross driver; armv8-a)");
+  mc::console("    --x86             target FreeBSD amd64");
+  mc::console("    --arm64           target FreeBSD arm64");
   mc::console("    --aarch64         alias for --arm64");
-  mc::console("    -32               32-bit ABI                  (-m32 on x86)");
   mc::console("    -64               64-bit ABI                  (-m64 on x86, default)");
   mc::console("");
 
@@ -191,7 +186,7 @@ help(void)
   mc::console("                      implies -k, and disables the default LTO mode");
   mc::console("    --start <dir>     where the micron crt lives: the _start stub, start.cpp and");
   mc::console("                      (under -ke) eh_runtime.cpp. Order: --start, else $MICRON_START,");
-  mc::console("                      else /usr/src/mc_start. Put one there with");
+  mc::console("                      else /usr/local/libexec/micron. Put one there with");
   mc::console("                      scripts/install_start.py <dir>. Freestanding c/c++ targets only:");
   mc::console("                      a .s/.asm target links bare and ignores it. NOTE this relocates");
   mc::console("                      the crt SOURCES only -- they still take <micron/...> off the");
@@ -216,17 +211,13 @@ help(void)
   mc::console("                      mutually exclusive with --asan; hosted only");
   mc::console("    --lsan            LeakSanitizer (-fsanitize=leak); subsumed by --asan");
   mc::console("    --cfi             control-flow integrity:  x86 -fcf-protection=full,");
-  mc::console("                      arm64 -mbranch-protection=standard, arm -mbranch-protection=pac-ret");
+  mc::console("                      arm64 -mbranch-protection=standard");
   mc::console("    --fortify         -D_FORTIFY_SOURCE=3 (x86) / =2 (arm); needs -O>0, hosted");
   mc::console("    --spall           -fstack-protector-all. This is already the default; the flag");
   mc::console("                      is a no-op kept for explicitness");
   mc::console("    --no-ssp          -fno-stack-protector -- no canary at all. For benchmarks: the");
   mc::console("                      default -all puts a canary on every function, a tax that scales");
   mc::console("                      with call density and so biases a measurement against its floor");
-  mc::console("    --marm            force ARM state on armv7-a (-marm). must be on the command");
-  mc::console("                      line: a #pragma does not cover .text.startup, which the");
-  mc::console("                      Linaro default emits as Thumb");
-  mc::console("    --mtp <model>     armv7-a thread-pointer access: soft | cp15 | auto (-mtp=)");
   mc::console("    --pie             position-independent executable  (-fPIE -pie)");
   mc::console("                      -fPIE survives -k (codegen); -pie does not (a freestanding");
   mc::console("                      image has no _start). this is the recipe a rebased image");
@@ -260,8 +251,6 @@ help(void)
   mc::console("                      the default, subsequent -l's accumulate");
   mc::console("    --lib <name>      link library by name       (-l<name>)");
   mc::console("    --def <N[=V]>     preprocessor define        (-DN[=V]); repeatable");
-  mc::console("    --uring           enable micron's coroutine io_uring reactor");
-  mc::console("                      (-DMICRON_CORO_URING).");
   mc::console("    -gl               link the libs micron::gfx::gl needs");
   mc::console("                      (libX11, libGL, libwayland-client, libwayland-egl, libEGL)");
   mc::console("    -vk               link the libs micron::gfx::vk needs");
@@ -276,7 +265,7 @@ help(void)
   mc::console("    MICRON_START      fallback for --start: the micron crt directory, applied to every");
   mc::console("                      line of a run, so a batchfile needs no per-line flag. --start");
   mc::console("                      outranks it, and it stays inert on non-freestanding lines.");
-  mc::console("                      Unset or empty means /usr/src/mc_start");
+  mc::console("                      Unset or empty means /usr/local/libexec/micron");
   mc::console("");
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -317,10 +306,8 @@ help(void)
   mc::console("        GCC only: -fext-numeric-literals -fconcepts-diagnostics-depth=2");
   mc::console("    Doctor adds GCC timing/memory/opt-info reports, or Clang timing and");
   mc::console("        -Rpass/-Rpass-missed/-Rpass-analysis optimization remarks");
-  mc::console("    ARM recipe adds:");
-  mc::console("        -march=armv7-a -mfpu=neon -mfloat-abi=hard");
   mc::console("    NASM recipe (.asm):");
-  mc::console("        -f elf64|elf32 (-64/-32) -I<include path>; output is always a .o");
+  mc::console("        -f elf64 -I<include path>; output is always a .o");
   mc::console("    GNU as recipe (.s/.S):");
   mc::console("        gcc or clang driver, arch flags only; links unless --obj/--pp");
   mc::console("    Sanitizers (--asan/--ubsan/--tsan/--lsan) drop default LTO (incompatible);");
@@ -354,7 +341,6 @@ help(void)
   mc::console("    duck build src/svc.cpp --harden       # full hosted hardening profile");
   mc::console("    duck build --arm64 src/k.cpp -k --gc --cfi  # freestanding, gc'd, PAC/BTI");
   mc::console("    duck build src/hot.cpp --perf         # -O3 + unroll (FP-safe)");
-  mc::console("    duck test tests/coro/ --uring         # coroutine suite with the reactor on");
   mc::console("    duck build.duck                       # implicit batch (== duck batch ...)");
   mc::console("    duck batch scripts/build_all.duck     # script of duck commands");
   mc::console("    duck splat build src/main.cpp -g -ke  # print the g++ line, compile nothing");

@@ -8,8 +8,8 @@
 // here. The point of this test is that the loader walks PT_LOAD, processes
 // the RELA / JMPREL tables, and produces a base-relative symtab address.
 
-#include "../../src/linux/dynamic.hpp"
-#include "../../src/linux/elf/search.hpp"
+#include "../../src/bsd/dynamic.hpp"
+#include "../../src/bsd/elf/search.hpp"
 
 #include "../../src/io/console.hpp"
 #include "../snowball/snowball.hpp"

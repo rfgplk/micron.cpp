@@ -5,7 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #define MICRON_ABC_MT 1
-#define MICRON_CORO_URING
 
 #include "../../src/coroio.hpp"
 
@@ -200,12 +199,12 @@ io_surface(void)
   (void)co_await coro::io::nop();
   (void)co_await coro::io::read(0, buf, sizeof(buf));
   (void)co_await coro::io::write(1, buf, 0);
-  (void)co_await coro::io::poll(0, micron::uring::poll_in);
+  (void)co_await coro::io::poll(0, micron::posix::poll_in);
   (void)(co_await (coro::io::nop() | coro::io::after(1000)));
 
   (void)cio::wave::available();
   cio::wave w;
-  w.begin(-100);
+  w.begin(micron::posix::at_fdcwd);
   (void)w.push("x");
   (void)w.full();
   (void)w.size();

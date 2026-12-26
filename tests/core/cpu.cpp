@@ -12,7 +12,7 @@
 #include "../../src/io/console.hpp"
 #include "../../src/std.hpp"
 
-#include "../../src/linux/process/process.hpp"
+#include "../../src/bsd/process/process.hpp"
 #include "../../src/thread/cpu.hpp"
 #include "../../src/thread/scheduling.hpp"
 

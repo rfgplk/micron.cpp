@@ -7,7 +7,7 @@
 // micron::resources provides the sysinfo(2) snapshot used by the OOM policy.
 
 #include "../../src/io/console.hpp"
-#include "../../src/linux/sys/sysinfo.hpp"
+#include "../../src/bsd/sys/sysinfo.hpp"
 #include "../../src/std.hpp"
 
 #include "../snowball/snowball.hpp"

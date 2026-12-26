@@ -13,8 +13,8 @@
 #include "../../src/std.hpp"
 
 #include "../../src/atomic/atomic.hpp"
-#include "../../src/linux/process/signals.hpp"
-#include "../../src/linux/sys/system.hpp"
+#include "../../src/bsd/process/signals.hpp"
+#include "../../src/bsd/sys/system.hpp"
 #include "../../src/thread/thread.hpp"
 #include "../../src/thread/thread_types/auto_thread.hpp"
 

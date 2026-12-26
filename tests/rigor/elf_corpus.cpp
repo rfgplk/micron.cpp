@@ -4,7 +4,7 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-// Sweeps every ELF under /bin and /usr/lib64 through micron::elf::read and compares every answer
+// Sweeps every ELF under /bin and /usr/lib through micron::elf::read and compares every answer
 // against the oracle in this file -- which shares no code with src/: its own little-endian byte
 // readers, its own literal record offsets, no micron::elf constant, no sizeof(ehdr_t), no
 // __builtin_offsetof. A mirror of the implementation would prove nothing; the independence is the
@@ -14,10 +14,10 @@
 // on the grand total is what fails the run. sb::check() is NOT used -- it dumps a stack walk per
 // call, which across 15k files is unreadable.
 
-#include "../../src/linux/elf/read.hpp"
+#include "../../src/bsd/elf/read.hpp"
 
-#include "../../src/linux/elf/hash.hpp"
-#include "../../src/linux/io/ext.hpp"
+#include "../../src/bsd/elf/hash.hpp"
+#include "../../src/bsd/io/ext.hpp"
 
 #include "../../src/io/console.hpp"
 #include "../../src/memory/cstring.hpp"
@@ -1047,7 +1047,7 @@ check_elf(const char *path, const mr::source &src, const oracle::o_ehdr &oe, con
     //   sh_size > 0 -- an EMPTY section legitimately sits at p_vaddr+p_filesz, one past the
     //     half-open end, and 437 sections in the corpus do exactly that.
     //   seen_load   -- an ET_REL object has no program headers at all, so nothing can resolve
-    //     through a PT_LOAD (/usr/lib64/gcrt1.o carries SHF_ALLOC sections with a nonzero addr).
+    //     through a PT_LOAD (/usr/lib/gcrt1.o carries SHF_ALLOC sections with a nonzero addr).
     if ( seen_load && (e.flags & 0x2) && e.addr && e.type != 8 && e.size > 0 ) {
       u64 wo = 0;
       const bool ok = oracle::vaddr_to_off(oph, e.addr, wo);
@@ -1563,9 +1563,9 @@ main(void)
 {
   sb::print("=== ELF CORPUS SWEEP ===");
 
-  constexpr const char *roots[] = { "/bin", "/usr/lib64" };
+  constexpr const char *roots[] = { "/bin", "/usr/lib" };
 
-  // Deliberately a require, not a skip. micron is Linux-only and /bin always exists, so an
+  // Deliberately a require, not a skip. micron is FreeBSD-only and /bin always exists, so an
   // unreadable root means the directory plumbing is broken, not that the box is unusual -- and a
   // skip here would turn that into a silent, instant PASS. It already nearly did: aarch64 used
   // the amd64 O_DIRECTORY value, every opendir returned -EINVAL, and the sweep "passed" in 20ms

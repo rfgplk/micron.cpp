@@ -126,14 +126,10 @@ wantnot "clang drops GCC-only optimization flags" "$clang_fast" \
         "-fmodulo-sched" "-fgcse-sm" "-flto=8" "-fext-numeric-literals" "-fconcepts-diagnostics-depth"
 want "clang --no-lto" "$(compile_line build t.cpp --clang --no-lto -o out)" "-fno-lto"
 wantnot "clang --no-lto drops ThinLTO" "$(compile_line build t.cpp --clang --no-lto -o out)" "-flto=thin"
-want "clang arm32 cross driver" "$(compile_line build t.cpp --clang --arm --raw-obj -o out)" \
-     "/clang++" "--target=arm-none-linux-gnueabihf" "--gcc-toolchain=/usr/gcc-linaro" \
-     "--sysroot=/usr/gcc-linaro/arm-none-linux-gnueabihf/libc"
-want "clang arm64 cross driver" "$(compile_line build t.cpp --clang --arm64 --raw-obj -o out)" \
-     "/clang++" "--target=aarch64-none-linux-gnu" "--gcc-toolchain=/usr/gcc-linaro-aarch64" \
-     "--sysroot=/usr/gcc-linaro-aarch64/aarch64-none-linux-gnu/libc"
-want "clang gas follows the target" "$(compile_line build boot.s --clang --arm --raw-obj -o out)" \
-     "/clang " "--target=arm-none-linux-gnueabihf" "-march=armv7-a"
+must_fail "reject armv7" build t.cpp --clang --arm --raw-obj -o out
+must_fail "reject i386" build t.cpp --clang --i386 --raw-obj -o out
+want "clang arm64 cross driver" "$(compile_line build t.cpp --clang --arm64 --raw-obj -o out)" "/clang++" "--target=aarch64-unknown-freebsd15.2"
+want "clang gas follows the target" "$(compile_line build boot.s --clang --x86 --raw-obj -o out)" "/clang " "--target=x86_64-unknown-freebsd15.2"
 clang_k=$(compile_line build t.cpp --clang -k --start mystart -o out)
 want "clang freestanding preserves the main ABI" "$clang_k" \
      "-fhosted" "-fno-builtin" "-D__micron_freestanding=1" "-fno-unwind-tables" "-fno-asynchronous-unwind-tables"
@@ -141,8 +137,6 @@ wantnot "clang freestanding does not mangle main" "$clang_k" "-ffreestanding"
 clang_ke=$(compile_line build t.cpp --clang -ke --start mystart -o out)
 want "clang EH keeps unwind tables" "$clang_ke" "-fhosted" "-D__micron_freestanding=1" "-fasynchronous-unwind-tables"
 wantnot "clang EH keeps unwind tables" "$clang_ke" "-fno-unwind-tables" "-fno-asynchronous-unwind-tables"
-want "clang arm64 links binary128 support" "$(compile_line build t.cpp --clang --arm64 -k --start mystart -o out)" "-lgcc"
-must_fail "clang armv7 rejects CFI" build t.cpp --clang --arm --cfi
 must_fail "clang rejects static TSAN" build t.cpp --clang --tsan -s
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -186,7 +180,7 @@ must_fail "basename collision under --recursive" build deep --recursive
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 echo "[freestanding crt: --start / MICRON_START / --direct]"
-# the crt path is --start > $MICRON_START > /usr/src/mc_start, resolved in finalize_and_infer
+# the crt path is --start > $MICRON_START > /usr/local/libexec/micron, resolved in finalize_and_infer
 k=$(compile_line build t.cpp -k --start mystart -o out)
 want    "--start relocates the crt"     "$k" "mystart/start.s" "mystart/start.cpp"
 wantnot "--start replaces the default"  "$k" "usr/src/mc_start"
@@ -194,14 +188,10 @@ want    "-ke adds the eh trampoline"    "$(compile_line build t.cpp -ke --start 
 same    "a trailing slash is idempotent" "$k" "$(compile_line build t.cpp -k --start mystart/ -o out)"
 
 # the stub is arch- and width-aware; --direct swaps it for the __micron_directc entry
-want "-32 takes the i386 stub"    "$(compile_line build t.cpp -k -32     --start mystart -o out)" "mystart/start_i386.s"
-want "--arm takes the arm32 stub" "$(compile_line build t.cpp -k --arm   --start mystart -o out)" "mystart/start_arm32.s"
 want "--arm64 takes the arm64 stub" "$(compile_line build t.cpp -k --arm64 --start mystart -o out)" "mystart/start_arm64.s"
 d=$(compile_line build t.cpp -k --direct --start mystart -o out)
 want    "--direct swaps the stub"  "$d" "mystart/direct.s" "mystart/start.cpp"
 wantnot "--direct drops start.s"   "$d" "mystart/start.s "
-want "--direct -32"     "$(compile_line build t.cpp -k --direct -32     --start mystart -o out)" "mystart/direct_i386.s"
-want "--direct --arm"   "$(compile_line build t.cpp -k --direct --arm   --start mystart -o out)" "mystart/direct_arm32.s"
 want "--direct --arm64" "$(compile_line build t.cpp -k --direct --arm64 --start mystart -o out)" "mystart/direct_arm64.s"
 
 # MICRON_START is the whole-run fallback; the flag outranks it

@@ -13,7 +13,7 @@
 // unconditionally. That encoding is PL1-only on armv7-a, so EVERY userspace call to micron::clflush
 // was an unconditional SIGILL -- there was no guard, no opt-in macro, nothing. It went unnoticed
 // because clflush had no callers anywhere in the tree. arm64 is fine (dc civac is legal at EL0
-// because Linux sets SCTLR_EL1.UCI) and amd64 uses _mm_clflush.
+// because FreeBSD sets SCTLR_EL1.UCI) and amd64 uses _mm_clflush.
 //
 // Reaching the end of section (a) at all IS the assertion: on a tree carrying the defect this file
 // dies with SIGILL and duck grades it 132. Section (c) is the negative control -- it proves the file

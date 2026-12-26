@@ -47,10 +47,6 @@ test tests/rigor/lambda_queue.cpp           -i . -i src -i tests -o bin/queues/t
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # pointer-width, weak-memory, and exception-runtime execution cells
-test tests/fuzz/fuzz_queues.cpp            -i . -i src -i tests -o bin/queues/arm --arm --timeout 600 -f
-test tests/fuzz/fuzz_queue_lifetime.cpp    -i . -i src -i tests -o bin/queues/arm --arm --timeout 600 -f
-test tests/rigor/immutable_queue.cpp        -i . -i src -i tests -o bin/queues/arm --arm --timeout 600 -f
-test tests/rigor/lambda_queue.cpp           -i . -i src -i tests -o bin/queues/arm --arm --timeout 600 -f
 
 test tests/fuzz/fuzz_queues.cpp            -i . -i src -i tests -o bin/queues/arm64 --arm64 --timeout 600 -f
 test tests/fuzz/fuzz_queue_lifetime.cpp    -i . -i src -i tests -o bin/queues/arm64 --arm64 --timeout 600 -f

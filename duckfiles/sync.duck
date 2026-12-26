@@ -1,4 +1,3 @@
-# Sync features in both Linux runtimes. Tests with exception assertions use the local EH runtime.
 # The contended MCS suite has an internal progress watchdog and a longer total budget.
 test tests/rigor/sync_async.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted
 test tests/rigor/sync_barrier.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 -o bin/thread_sync/clang/x86/hosted

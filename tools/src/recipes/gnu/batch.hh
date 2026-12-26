@@ -1,10 +1,10 @@
 #pragma once
 
 #include "control.hpp"
-#include "linux/process/exec.hpp"
-#include "linux/process/fork.hpp"
-#include "linux/process/process.hpp"
-#include "linux/process/signals.hpp"
+#include "bsd/process/exec.hpp"
+#include "bsd/process/fork.hpp"
+#include "bsd/process/process.hpp"
+#include "bsd/process/signals.hpp"
 #include "std.hpp"
 
 #include "chrono.hpp"
@@ -14,7 +14,7 @@
 #include "string/format.hpp"
 #include "string/sstring.hpp"
 
-#include "linux/std.hpp"
+#include "bsd/std.hpp"
 
 #include "../clang/flags.hh"
 #include "flags.hh"
@@ -127,24 +127,10 @@ __main_opt_flags(const config_t &conf)
 inline string_type
 __clang_cross_flags(const config_t &conf, bool linking)
 {
-  if ( !__is_clang(conf) or conf.arch == __arch::x86 ) return {};
-  const string_type &target = conf.arch == __arch::arm ? __clang_target_arm : __clang_target_arm64;
-  const string_type &toolchain = conf.arch == __arch::arm ? __clang_toolchain_arm : __clang_toolchain_arm64;
-  const string_type &sysroot = conf.arch == __arch::arm ? __clang_sysroot_arm : __clang_sysroot_arm64;
-  const string_type &linker = conf.arch == __arch::arm ? __clang_linker_arm : __clang_linker_arm64;
+  if ( !__is_clang(conf) || conf.arch == __arch::wasm32 ) return {};
   string_type r = clang_flags::target;
-  r += target;
-  r += ' ';
-  r += clang_flags::gcc_toolchain;
-  r += toolchain;
-  r += ' ';
-  r += clang_flags::sysroot;
-  r += sysroot;
-  if ( linking ) {
-    r += ' ';
-    r += clang_flags::ld_path;
-    r += linker;
-  }
+  r += conf.arch == __arch::arm64 ? "aarch64-unknown-freebsd15.2" : "x86_64-unknown-freebsd15.2";
+  if ( linking && conf.freestanding ) r += " -fuse-ld=lld";
   return r;
 }
 
@@ -419,8 +405,6 @@ __flags_link_libs(const config_t &conf, bool linking)
   string_type compile_libs = (conf.freestanding or !linking) ? "" : make_flags(gcc::linker_flags::flags::l_pthread);
   // AArch64 long double is IEEE binary128; Clang lowers its support operations
   // to the GCC compiler runtime supplied by the selected cross toolchain.
-  if ( linking and conf.freestanding and __is_clang(conf) and conf.arch == __arch::arm64 )
-    __compose_add(compile_libs, clang_flags::gcc_runtime);
   if ( linking and !conf.bonus_libs.empty() )
     for ( auto &n : conf.bonus_libs ) {
       if ( !compile_libs.empty() ) compile_libs += ' ';

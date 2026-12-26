@@ -9,7 +9,7 @@
 // missing-symbol error path.
 
 #include "../../src/elf.hpp"
-#include "../../src/linux/elf/search.hpp"
+#include "../../src/bsd/elf/search.hpp"
 
 #include "../../src/io/console.hpp"
 #include "../../src/memory/cstring.hpp"

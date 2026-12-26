@@ -1,17 +1,5 @@
 # Compile-time and runtime range contracts, plus 32-bit floating-point overflow recovery.
 test tests/compiletests/algorithm.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/algorithm_cross/gcc/amd64
-test tests/compiletests/algorithm.cpp --gcc --std c++23 --i386 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/algorithm_cross/gcc/i386
-test tests/rigor/rigor_algo_core_imperative.cpp --gcc --std c++23 --i386 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/algorithm_cross/gcc/i386
-test tests/rigor/rigor_lz_terminals.cpp --gcc --std c++23 --i386 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/algorithm_cross/gcc/i386
-test tests/compiletests/algorithm.cpp --gcc --std c++23 --arm -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/algorithm_cross/gcc/arm32
-test tests/rigor/rigor_algo_core_imperative.cpp --gcc --std c++23 --arm -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/algorithm_cross/gcc/arm32
-test tests/rigor/rigor_lz_terminals.cpp --gcc --std c++23 --arm -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/algorithm_cross/gcc/arm32
-test tests/compiletests/algorithm.cpp --gcc --std c++23 --arm64 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/algorithm_cross/gcc/arm64
+test tests/compiletests/algorithm.cpp --clang --std c++23 --arm64 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/algorithm_cross/gcc/arm64
 test tests/compiletests/algorithm.cpp --clang --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/algorithm_cross/clang/amd64
-test tests/compiletests/algorithm.cpp --clang --std c++23 --i386 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/algorithm_cross/clang/i386
-test tests/rigor/rigor_algo_core_imperative.cpp --clang --std c++23 --i386 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/algorithm_cross/clang/i386
-test tests/rigor/rigor_lz_terminals.cpp --clang --std c++23 --i386 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/algorithm_cross/clang/i386
-test tests/compiletests/algorithm.cpp --clang --std c++23 --arm -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/algorithm_cross/clang/arm32
-test tests/rigor/rigor_algo_core_imperative.cpp --clang --std c++23 --arm -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/algorithm_cross/clang/arm32
-test tests/rigor/rigor_lz_terminals.cpp --clang --std c++23 --arm -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/algorithm_cross/clang/arm32
 test tests/compiletests/algorithm.cpp --clang --std c++23 --arm64 -O2 --no-lto -i . -i src -i tests --timeout 180 -k --start ./start -o bin/algorithm_cross/clang/arm64

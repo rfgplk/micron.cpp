@@ -4,17 +4,11 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-// the TLS template capture, both ways round
-//
-// micron builds every freestanding thread's TLS block from a template. that template used to come only from /proc/self/auxv, so a chroot or
-// a container without /proc could not spawn a single thread -- the spawn does not degrade, it aborts the process. find_tls_from_ehdr() is
-// the /proc-free twin; this pins it against the auxv answer, which is the oracle wherever both are valid
-
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
-#include "../../src/linux/elf/auxv.hpp"
-#include "../../src/linux/io/sys.hpp"
-#include "../../src/linux/sys/micthread/tls.hpp"
+#include "../../src/bsd/elf/auxv.hpp"
+#include "../../src/bsd/io/sys.hpp"
+#include "../../src/bsd/sys/micthread/tls.hpp"
 #include "../../src/thread/threads.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -32,34 +26,13 @@ struct auxv_answer {
 
 // the oracle: what the kernel itself put in the aux vector
 auxv_answer
-from_proc(void)
+from_auxv(void)
 {
   auxv_answer out;
-  alignas(16) unsigned long buf[512];
-  i32 fd = micron::posix::open("/proc/self/auxv", micron::posix::o_rdonly);
-  if ( fd < 0 ) return out;
-  usize total = 0;
-  for ( ;; ) {
-    long n = micron::posix::read(fd, reinterpret_cast<char *>(buf) + total, sizeof(buf) - total);
-    if ( n <= 0 ) break;
-    total += static_cast<usize>(n);
-    if ( total >= sizeof(buf) ) break;
-  }
-  micron::posix::close(fd);
-
-  unsigned long phdr = 0, phent = 0, phnum = 0;
-  for ( usize i = 0; i < total / (2 * sizeof(unsigned long)); ++i ) {
-    const unsigned long t = buf[2 * i], v = buf[2 * i + 1];
-    if ( t == micron::at_null ) break;
-    if ( t == micron::at_phdr )
-      phdr = v;
-    else if ( t == micron::at_phent )
-      phent = v;
-    else if ( t == micron::at_phnum )
-      phnum = v;
-    else if ( t == micron::at_pagesz )
-      out.pagesz = v;
-  }
+  const auto phdr = micron::getauxval(micron::at_phdr);
+  const auto phent = micron::getauxval(micron::at_phent);
+  const auto phnum = micron::getauxval(micron::at_phnum);
+  out.pagesz = micron::getauxval(micron::at_pagesz);
   if ( phdr == 0 or phent == 0 or phnum == 0 ) return out;
   out.img = micron::find_tls_in_phdrs(phdr, phent, phnum);
   out.read_ok = true;
@@ -91,21 +64,15 @@ main(int, char **)
   }
   end_test_case();
 
-  test_case("find_tls_from_ehdr agrees with the /proc/self/auxv oracle");
+  test_case("find_tls_from_ehdr agrees with kern.proc.auxv");
   {
-    const auxv_answer o = from_proc();
+    const auxv_answer o = from_auxv();
     const tls_image e = find_tls_from_ehdr();
-    if ( !o.read_ok ) {
-      // no /proc to compare against -- which is exactly the case this whole change exists for
-      sb::print("no /proc/self/auxv; oracle comparison SKIPPED");
-      require_true(e.image != nullptr);
-    } else {
-      // WARNING: a mismatch here is a wrong load bias, which hands __tls_make_frame a wild image pointer to memcpy the .tdata out of
-      require(reinterpret_cast<p64>(e.image), reinterpret_cast<p64>(o.img.image));
-      require(e.filesz, o.img.filesz);
-      require(e.memsz, o.img.memsz);
-      require(e.align, o.img.align);
-    }
+    require_true(o.read_ok);
+    require(reinterpret_cast<p64>(e.image), reinterpret_cast<p64>(o.img.image));
+    require(e.filesz, o.img.filesz);
+    require(e.memsz, o.img.memsz);
+    require(e.align, o.img.align);
   }
   end_test_case();
 

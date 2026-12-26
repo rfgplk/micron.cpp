@@ -1,7 +1,7 @@
 // Copyright (c) 2026 David Lucius Severus. Boost Software License 1.0.
 #include "../../src/bits/eh/cxa_eh_globals.hpp"
 #include "../../src/dynamic.hpp"
-#include "../../src/linux/sys/limits.hpp"
+#include "../../src/bsd/sys/limits.hpp"
 #include "../../src/thread/thread.hpp"
 #include "../snowball/snowball.hpp"
 

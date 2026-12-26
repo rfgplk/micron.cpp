@@ -4,8 +4,8 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/linux/io/sys.hpp"
-#include "../../src/linux/sys/stat.hpp"
+#include "../../src/bsd/io/sys.hpp"
+#include "../../src/bsd/sys/stat.hpp"
 #include "../../src/string/conversions/chars.hpp"
 #include "../snowball/snowball.hpp"
 

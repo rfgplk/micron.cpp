@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMON = ['-std=c++23', '-I.', '-Isrc', '-fsyntax-only', '-x', 'c++', '-']
-WASM = ['clang++-22', '--no-default-config', '--target=wasm32-unknown-unknown',
+WASM = ['clang++', '--no-default-config', '--target=wasm32-unknown-unknown',
         '-fhosted', '-fno-builtin', '-D__micron_freestanding=1', '-fno-exceptions',
         '-fno-rtti', '-nostdinc', '-nostdinc++']
 HEADER = '#include <micron/math/mk.hpp>\n'
@@ -42,7 +42,7 @@ long double probe(long double x) {
           'long double probe(long double x) { return micron::math::cr::sin(x); }\n',
           'certified binary128 transcendental rounding is unavailable')
 
-for compiler in ['clang++-22', 'g++']:
+for compiler in ['clang++', 'g++']:
     check(compiler + ' native policy/header control', [compiler, '-march=x86-64'], '''
 double probe(double x) {
   return micron::math::mk::trig::sin(x, micron::math::policy::faithful)

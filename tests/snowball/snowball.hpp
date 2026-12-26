@@ -26,7 +26,7 @@
 #include "../../src/exit.hpp"
 
 #if defined(__micron_arch_arm32)
-#include "../../src/linux/sys/time.hpp"
+#include "../../src/bsd/sys/time.hpp"
 #endif
 
 namespace snowball
@@ -317,7 +317,7 @@ early_end(void)
 }
 
 // A test case that CANNOT run here -- no user namespace, a landlock ABI too old for the right the
-// case is about, no SELinux, no tty -- is SKIPPED, not failed. It is counted and printed so a green
+// case is about, no evdev, no tty -- is SKIPPED, not failed. It is counted and printed so a green
 // sweep is still readable, and it does NOT touch the exit status: the binary goes on to `return 1`
 // and grades PASS.
 //

@@ -1,9 +1,7 @@
 # Bounded SIMD decimal and serialization regression cells.
 test tests/rigor/conversion_io.cpp --std c++23 -i . -i tests -O2 --timeout 120 -i src -o bin/conversion-io/native
 test tests/rigor/conversion_io.cpp --std c++23 -i . -i tests --isa base -O2 --timeout 120 -i src -o bin/conversion-io/sse2
-test tests/rigor/conversion_io.cpp --std c++23 -i . -i tests --i386 --isa base -O2 --timeout 120 -i src -o bin/conversion-io/i386
 test tests/rigor/conversion_io.cpp --std c++23 -i . -i tests --def MICRON_NO_SIMD -O2 --timeout 120 -i src -o bin/conversion-io/scalar
-test tests/rigor/conversion_io.cpp --std c++23 -i . -i tests --arm -O2 --timeout 120 -i src -o bin/conversion-io/arm32
 test tests/rigor/conversion_io.cpp --std c++23 -i . -i tests --arm64 -O2 --timeout 120 -i src -o bin/conversion-io/arm64
 test tests/rigor/conversion_io.cpp --std c++23 -i . -i tests --wasm32 --start start -O2 --timeout 120 -i src -o bin/conversion-io/wasm-scalar
 test tests/rigor/conversion_io.cpp --std c++23 -i . -i tests --wasm32 --wasm-simd128 --start start -O2 --timeout 120 -i src -o bin/conversion-io/wasm-simd

@@ -4,6 +4,7 @@
 
 from pathlib import Path
 import os
+import platform
 import subprocess
 import sys
 
@@ -52,6 +53,9 @@ def main():
                 check_line(line)
             except (ValueError, IndexError) as error:
                 sys.exit(f"{path}:{i} {error}")
+        native_arm = platform.machine() in ("arm64", "aarch64")
+        if path.name == ("verify_compile_gcc.duck" if native_arm else "verify_compile_gcc_arm64.duck"):
+            continue  # inputs checked above, GCC driver is native-only
         result = subprocess.run([duck, "splat", str(path)], stdout=subprocess.PIPE)
         if result.returncode or not result.stdout.strip():
             sys.stderr.buffer.write(result.stdout[-2000:])

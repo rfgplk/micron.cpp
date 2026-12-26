@@ -4,13 +4,12 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/linux/process/fork.hpp"
+#include "../../src/bsd/process/fork.hpp"
 #include "../../src/math/graph/bounded_bfs.hpp"
 #include "../../src/math/graph/fixed.hpp"
 #include "../../src/math/graph/representations.hpp"
 #include "../../src/math/graph/views.hpp"
 #include "../../src/math/rng/engines.hpp"
-#include "../../src/sec/seccomp.hpp"
 #include "../snowball/snowball.hpp"
 
 namespace mm = micron::math;
@@ -146,22 +145,5 @@ main()
   sb::require_true(result.status == mg::algorithm_status::ok && !result.complete && work.frontier.size() == 3 && work.order.size() == 2);
   sb::end_test_case();
 
-  sb::test_case("fixed graph BFS remains allocation-free with mmap and brk denied");
-  const int child = micron::try_fork();
-  sb::require_true(child >= 0);
-  if ( !child ) {
-    micron::sec::seccomp::filter_builder<64> filter;
-    filter.require_native_arch()
-        .deny_errno(SYS_mmap, micron::error::out_of_memory)
-        .deny_errno(SYS_brk, micron::error::out_of_memory)
-        .default_allow();
-    sb::require_true(micron::sec::seccomp::load(filter) == 0);
-    const auto bounded = mg::bounded_bfs_into(graph, mm::vertex_id<u32>(0), work);
-    sb::require_true(bounded.status == mg::algorithm_status::ok && bounded.complete && !work.order.empty());
-    micron::sys_group_exit(1);
-  }
-  int code = 0;
-  sb::require_true(micron::waitpid(child, &code, 0) == child && micron::wifexited(code) && micron::wexitstatus(code) == 1);
-  sb::end_test_case();
   return 1;
 }

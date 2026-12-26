@@ -138,25 +138,6 @@ test tests/rigor/mutex_deadlock_family.cpp --arm64 -s -i . -i src -i tests -o bi
 test tests/rigor/mutex_mcs_regression.cpp --arm64 -s -i . -i src -i tests -o bin/locks/arm64 --timeout 600
 test tests/rigor/mutex_clh_regression.cpp --arm64 -s -i . -i src -i tests -o bin/locks/arm64 --timeout 600
 
-# armv7-a under qemu-arm-static
-
-test tests/rigor/atomic_litmus.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-test tests/rigor/atomic_atomic.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 300
-test tests/rigor/atomic_ptr_rmw.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-test tests/rigor/mutex_ttas.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-test tests/rigor/mutex_ticket.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-test tests/rigor/mutex_mcs_lock.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-test tests/rigor/mutex_clh_lock.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-test tests/rigor/mutex_futex.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 900
-test tests/rigor/mutex_shared.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-test tests/rigor/mutex_seqlock.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-test tests/rigor/mutex_weak_mutex.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 900
-test tests/rigor/mutex_barrier.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-test tests/rigor/mutex_exclusion.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 900
-test tests/rigor/mutex_deadlock_family.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 900
-test tests/rigor/mutex_mcs_regression.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-test tests/rigor/mutex_clh_regression.cpp --arm -s -i . -i src -i tests -o bin/locks/arm32 --timeout 600
-
 # ThreadSanitizer
 
 test tests/rigor/mutex_ttas.cpp --tsan -i . -i src -i tests -o bin/locks/tsan --timeout 600

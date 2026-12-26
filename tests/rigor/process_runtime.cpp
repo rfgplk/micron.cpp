@@ -4,7 +4,7 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include <micron/linux/process/callbacks.hpp>
+#include <micron/bsd/process/callbacks.hpp>
 #include <micron/proc.hpp>
 
 #include <snowball/snowball.hpp>
@@ -110,7 +110,7 @@ test_arguments()
 
   sb::test_case("process list uses one argv[0] and collects the matching children");
   {
-    auto list = mc::create_processes(mc::string("/bin/true"), mc::string("/bin/false"));
+    auto list = mc::create_processes(mc::string("/usr/bin/true"), mc::string("/usr/bin/false"));
     sb::require_true(list.size() == 2 && list[0].argv.size() == 1 && list[1].argv.size() == 1);
     mc::run_processes(list);
     auto results = mc::wait_and_collect(list);
@@ -125,7 +125,7 @@ test_setup()
 {
   sb::test_case("file action failures and rejected limits are reported and reaped");
   {
-    char path[] = "/bin/true";
+    char path[] = "/usr/bin/true";
     char *argv[] = { path, nullptr };
     px::spawn_action action{ px::SPAWN_ACTION_DUP2, -1, 1, nullptr, 0, 0 };
     px::spawn_file_actions_t actions{ 1, 1, &action, {} };
@@ -165,7 +165,7 @@ test_setup()
 
   sb::test_case("clone spawn returns the child PID to a zero-initialized variable");
   {
-    char path[] = "/bin/true";
+    char path[] = "/usr/bin/true";
     char *argv[] = { path, nullptr };
     mc::pid_t pid = 0;
     sb::require_true(mc::unsafe::spawn(pid, path, argv, environ) == 0 && pid > 0);
@@ -194,7 +194,7 @@ test_lifecycle()
   sb::test_case("closed standard descriptors and invalid explicit redirects");
   {
     sb::require_true(mc::wfork<&closed_streams>() == 0);
-    auto r = mc::proc("/bin/true") | mc::stdout_to(-1) | mc::launch;
+    auto r = mc::proc("/usr/bin/true") | mc::stdout_to(-1) | mc::launch;
     sb::require_true(r.is_second() && r.cast<mc::spawn_error>().err == EBADF);
   }
   sb::end_test_case();
@@ -229,7 +229,7 @@ test_lifecycle()
     auto again = child.wait_and_collect();
     sb::require_true(again.exited_normally && again.exit_code == 33 && child.signal(mc::signal::deflt) == -ESRCH);
     sb::require_true(again.resources.limits.lim[px::rlimit_nofile].rlim_max == 0);
-    auto lost = mc::spawn_or_throw(mc::proc("/bin/true"));
+    auto lost = mc::spawn_or_throw(mc::proc("/usr/bin/true"));
     sb::require_true(mc::waitpid(lost.pid(), nullptr, 0) == lost.pid());
     auto fail = lost.wait();
     sb::require_true(!fail.exited && !fail.signaled && fail.code == -ECHILD);
@@ -238,7 +238,7 @@ test_lifecycle()
 
   sb::test_case("a closed pipe does not terminate the caller or consume its pending signal");
   {
-    auto child = mc::spawn_or_throw(mc::proc("/bin/true") | mc::pipe_stdin());
+    auto child = mc::spawn_or_throw(mc::proc("/usr/bin/true") | mc::pipe_stdin());
     px::siginfo_t info{};
     sb::require_true(mc::waitid(mc::P_PID, child.pid(), info, mc::wexited | mc::wnowait) == 0);
     auto before = mc::unblock_signal(mc::signal::pipe);
@@ -276,11 +276,10 @@ test_lifecycle()
   }
   sb::end_test_case();
 
-  sb::test_case("process snapshots preserve the capability fields and callback registry bounds");
+  sb::test_case("process snapshots preserve process identity and callback registry bounds");
   {
     auto info = mc::get_proc_info(0);
     sb::require_true(info.pid == info.stat.pid && info.pid == info.status.pid && info.exe[0]);
-    sb::require_true(info.caps.bounding == info.status.cap_bnd && info.caps.ambient == info.status.cap_amb);
     auto self = mc::this_process();
     sb::require_true(self.pids.pid == info.pid && !self.argv.empty());
     for ( int i = 0; i < 80; ++i ) mc::add_callback(&count_callback);

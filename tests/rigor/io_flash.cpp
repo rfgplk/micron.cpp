@@ -81,10 +81,7 @@ main()
   (void)mio::mkdir(mio::path_t(BASE));
 
   mf::engine &eng = mf::default_engine();
-  if ( !eng.live() ) {
-    sb::print("io_uring unavailable; flash tests SKIPPED");
-    return 1;
-  }
+  sb::require(eng.live());
 
   // %%%% T1 engine
 
@@ -191,54 +188,6 @@ main()
   }
   sb::end_test_case();
 
-  // %%%% T5 chain open->read->close
-
-  if ( eng.level() == mf::tier::fixed ) {
-    sb::test_case("T5: linked open->read->close chain reads a file in one submission");
-    {
-      mio::path_t p = P("chain5.txt");
-      const char msg[] = "chained whole-file read via fixed-file slot";
-      sb::require(mio::write_file(p, mc::string(msg)) > 0);
-      char buf[80] = {};
-      mf::chain ch(eng);
-      ch.open(p.c_str(), px::o_rdonly).read(buf, sizeof(msg) - 1, 0).close();
-      i32 rc = ch.run();
-      sb::check(rc == 0);
-      sb::check(ch.res(1) == static_cast<i32>(sizeof(msg) - 1));
-      bool ok = true;
-      for ( usize i = 0; i < sizeof(msg) - 1; i++ )
-        if ( buf[i] != msg[i] ) ok = false;
-      sb::check(ok);
-      (void)mio::unlink(p);
-    }
-    sb::end_test_case();
-
-    // %%%% T6 chain failure + slot/fd stability
-    sb::test_case("T6: chain on a missing file yields -no_entry (never -ECANCELED), no slot leak");
-    {
-      i32 rc0 = 0;
-      // run the failing chain far more times than the fixed-file table has slots; if slots (or fds)
-      // leaked, acquire_slot would starve and a later legitimate chain would stop working
-      for ( int i = 0; i < 512; i++ ) {
-        mf::chain ch(eng);
-        ch.open(P("does_not_exist_xyz").c_str(), px::o_rdonly).read(nullptr, 8, 0).close();
-        rc0 = ch.run();
-      }
-      sb::check(rc0 == -micron::error::no_entry);
-      sb::check(rc0 != -micron::error::operation_canceled);
-      // a real chain still succeeds afterwards -> no slot exhaustion
-      mio::path_t p = P("chain6_ok.txt");
-      sb::require(mio::write_file(p, mc::string("still-works")) == 11);
-      char buf[16] = {};
-      mf::chain ok(eng);
-      ok.open(p.c_str(), px::o_rdonly).read(buf, 11, 0).close();
-      sb::check(ok.run() == 0);
-      sb::check(buf[0] == 's' && buf[10] == 's');
-      (void)mio::unlink(p);
-    }
-    sb::end_test_case();
-  }
-
   // %%%% T8 whole-file read/write/append/sync
 
   sb::test_case("T8: read_file / write_file / append_file / write_file_sync roundtrips");
@@ -252,8 +201,8 @@ main()
     sb::check(mf::write_file_sync(p, mc::string("synced")) == 6);
     auto r2 = mf::read_file(p);
     sb::check(r2.is_first() && r2.cast<mc::string>() == mc::string("synced"));
-    // size-0 virtual file
-    auto rv = mf::read_file(mio::path_t("/proc/self/status"));
+    // system file
+    auto rv = mf::read_file(mio::path_t("/etc/passwd"));
     sb::check(rv.is_first() && rv.cast<mc::string>().size() > 0);
     (void)mio::unlink(p);
   }
@@ -285,7 +234,7 @@ main()
     sb::check(mf::read_file(P("nope_t"), s) < 0);      // missing -> negative, target untouched
     sb::check(s == mc::string("abc"));
 
-    sb::check(mf::read_file(mio::path_t("/proc/self/status"), s) > 0);      // size-0 virtual file
+    sb::check(mf::read_file(mio::path_t("/etc/passwd"), s) > 0);      // system file
     sb::check(s.size() > 0);
 
     // batch into a caller vector: appends in input order, returns the success count
@@ -354,7 +303,7 @@ main()
 
   // %%%% T11 stat_many / rename / remove / mkdir / move
 
-  sb::test_case("T11: stat_many + rename/remove/mkdir/move via the ring");
+  sb::test_case("T11: stat_many + rename/remove/mkdir/move");
   {
     mio::path_t f = P("stat_me.bin");
     sb::require(mio::write_file(f, mc::string("0123456789")) == 10);
@@ -363,20 +312,19 @@ main()
     ps.push_back(P("stat_ghost"));
     auto sr = mf::stat_many(ps);
     sb::require(sr.size() == 2);
-    sb::check(sr[0].is_first() && sr[0].cast<px::statx_t>().stx_size == 10);
+    sb::check(sr[0].is_first() && sr[0].cast<px::stat_t>().st_size == 10);
     sb::check(sr[1].is_second());
 
     mio::path_t g = P("stat_renamed.bin");
-    if ( micron::kernel::has(micron::kernel::feature::uring_renameat) ) {
+    {
       sb::check(mf::rename(f, g) == 0);
       sb::check(mio::file_size(g) == 10);
       sb::check(mf::remove(g) == 0);
       sb::check(!mio::exists(g.c_str()));
-    } else {
-      (void)mio::unlink(f);
+
     }
 
-    if ( micron::kernel::has(micron::kernel::feature::uring_mkdirat) ) {
+    {
       mio::path_t d = P("newdir");
       (void)mio::rmdir(d);
       sb::check(mf::mkdir(d) == 0);
@@ -446,8 +394,6 @@ main()
   sb::test_case("T14: with_file / map_files / fold_files / curried");
   {
     mio::path_t p = P("fp.txt");
-    // curried write (invoked directly; micron::string overloads operator| so the pipe form is
-    // reserved for non-string data)
     auto sink = mf::write_file_c(p);
     max_t w = sink(mc::string("piped-content"));
     sb::check(w == 13);
@@ -483,31 +429,10 @@ main()
   }
   sb::end_test_case();
 
-  // %%%% T17 chain on a dead engine
-
-  sb::test_case("T17: chain builders on a dead engine report, never fault");
-  {
-    // ring::get_sqe() dereferences sq_tail unconditionally, and on a dead engine that is null.
-    // every other entry point is __guard-protected but the chain builders are not, so this used
-    // to be a reachable null-deref rather than an error return.
-    mf::engine dead;
-    sb::check(!dead.live());
-    mf::chain ch(dead);
-    byte buf[8] = {};
-    ch.open(P("never_opened").c_str(), px::o_rdonly).read(buf, sizeof(buf), 0).close();
-    sb::check(ch.run() == -micron::error::bad_syscall);
-
-    // ...and a chain with no owning open() must not silently target fd -1
-    mf::chain orphan(eng);
-    sb::check(orphan.read(buf, sizeof(buf), 0).run() < 0);
-  }
-  sb::end_test_case();
-
   // %%%% T18 wave isolation
 
   sb::test_case("T18: an abandoned completion cannot corrupt the next batch");
   {
-    // strand a cqe on the ring: queue a read, submit, and never reap it. tagged user_data means
     // the next batch must consume-and-drop it rather than write it into a result slot.
     mio::path_t decoy = P("wave_decoy.bin");
     sb::require(mio::write_file(decoy, mc::string("0123456789")) > 0);
@@ -643,85 +568,9 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("T22: a pool-less engine falls back to the stack buffer instead of unwrapping an error");
-  {
-    // fixed_bufs = 0 is the documented "no pool" engine, so acquire_buf hands back the ERROR
-    // alternative. copy() must read that as "no slab, use the stack", never as a live pool_buf --
-    // unwrapping option's inactive alternative builds one out of indeterminate bytes, and a
-    // nonzero stale __e makes valid() lie, so copy then reads into a garbage pointer.
-    mf::engine eng;
-    mf::engine_opts o{};
-    o.fixed_bufs = 0;
-    sb::require(eng.init(o) == 0);
-    sb::check(!eng.has_pool());
-
-    auto slab = mf::acquire_buf(eng);
-    sb::check(!slab.is_first());      // error alternative, not a plausible-looking pool_buf
-
-    mio::path_t src = P("nopool_src.bin");
-    mio::path_t dst = P("nopool_dst.bin");
-    mc::string body;
-    for ( int i = 0; i < 40 * 1024; i++ ) body.push_back(static_cast<char>((i * 31 + 7) & 0xff));
-    sb::require(mf::write_file(src, body, eng) == static_cast<max_t>(body.size()));
-    sb::check(mf::copy(src, dst, eng) == static_cast<max_t>(body.size()));
-    auto back = mf::read_file<mc::string>(dst, eng);
-    sb::check(back.is_first() && back.cast<mc::string>() == body);
-
-    (void)mio::unlink(src);
-    (void)mio::unlink(dst);
-  }
-  sb::end_test_case();
-
-  sb::test_case("T23: an sqpoll engine really performs batched work (never 'success' over nothing)");
-  {
-    // on an sqpoll ring enter() returns 0 -- the poll thread drains the sq itself -- so deriving
-    // the in-flight count from submit() abandons every wave unreaped while still reporting
-    // success: destinations get created and O_TRUNC'd to zero, their fds leak, and stat_many
-    // hands back uninitialized statx bytes in the success alternative.
-    mf::engine eng;
-    mf::engine_opts o{};
-    o.sqpoll = true;
-    if ( eng.init(o) != 0 ) {
-      sb::print("  sqpoll engine unavailable (privileges); T23 SKIPPED");
-    } else {
-      mio::path_t pa = P("sqp_a.bin");
-      mio::path_t pb = P("sqp_b.bin");
-      mc::string a, b;
-      for ( int i = 0; i < 9000; i++ ) a.push_back(static_cast<char>('a' + (i % 26)));
-      for ( int i = 0; i < 1234; i++ ) b.push_back(static_cast<char>('A' + (i % 26)));
-
-      mc::vector<mf::write_spec> specs;
-      specs.push_back(mf::write_spec{ pa, reinterpret_cast<const byte *>(a.data()), a.size() });
-      specs.push_back(mf::write_spec{ pb, reinterpret_cast<const byte *>(b.data()), b.size() });
-      auto w = mf::write_files(specs, eng);
-      sb::require(w.size() == 2);
-      sb::check(w[0].is_first() && w[1].is_first());
-      if ( w[0].is_first() ) sb::check(w[0].cast<max_t>() == static_cast<max_t>(a.size()));
-
-      mc::vector<mio::path_t> paths;
-      paths.push_back(pa);
-      paths.push_back(pb);
-      auto rr = mf::read_files(paths, eng);
-      sb::require(rr.size() == 2);
-      sb::check(rr[0].is_first() && rr[0].cast<mc::string>() == a);
-      sb::check(rr[1].is_first() && rr[1].cast<mc::string>() == b);
-
-      auto sm = mf::stat_many(paths, eng);
-      sb::require(sm.size() == 2);
-      sb::check(sm[0].is_first() && sm[0].cast<px::statx_t>().stx_size == a.size());
-      sb::check(sm[1].is_first() && sm[1].cast<px::statx_t>().stx_size == b.size());
-
-      (void)mio::unlink(pa);
-      (void)mio::unlink(pb);
-    }
-  }
-  sb::end_test_case();
-
   sb::test_case("T24: a pending queue_* op does not deadlock a batch call on the same engine");
   {
     // queue_* stages without submitting, so to_submit is nonzero when the batch starts. counting
-    // those foreign sqes as part of this wave makes the reap loop wait for completions that can
-    // never match its tag+gen -- read_files then blocks in io_uring_enter forever.
     mf::engine eng;
     sb::require(eng.init(mf::engine_opts{}) == 0);
     mio::path_t p = P("queued_coexist.bin");

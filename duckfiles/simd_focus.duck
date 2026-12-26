@@ -1,11 +1,7 @@
 # Protected pages, signed and unsigned ASCII lanes and exact quake products.
 test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --gcc --x86 -o bin/simd/edges/gcc/x86
 test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --clang --x86 -k --start ./start --no-ssp -o bin/simd/edges/clang/x86
-test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --gcc --i386 -o bin/simd/edges/gcc/i386
-test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --clang --i386 -k --start ./start --no-ssp -o bin/simd/edges/clang/i386
-test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --gcc --arm -s -o bin/simd/edges/gcc/arm
-test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --clang --arm -k --start ./start --no-ssp -o bin/simd/edges/clang/arm
-test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --gcc --arm64 -s -o bin/simd/edges/gcc/arm64
+test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --clang --arm64 -s -o bin/simd/edges/gcc/arm64
 test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --clang --arm64 -k --start ./start --no-ssp -o bin/simd/edges/clang/arm64
 # Run the SSE2 floor and compile the AVX-512 tier without executing it.
 test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --gcc --x86 --isa base -o bin/simd/edges/gcc/base
@@ -15,8 +11,6 @@ build tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests -
 test tests/rigor/simd_edges.cpp --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 180 --clang --asan --ubsan -o bin/simd/edges/san
 # Build the focused rows. The stat binary leaves counters to perf or bbench.
 build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --def MICRON_SIMD_BENCH_FOCUS --gcc -o bin/benches/simd_focus/gcc
-build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --def MICRON_SIMD_BENCH_FOCUS --gcc --i386 -o bin/benches/simd_focus/i386
 build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --def MICRON_SIMD_BENCH_FOCUS --clang -o bin/benches/simd_focus/clang
 build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --def MICRON_SIMD_BENCH_FOCUS --gcc --def MICRON_SIMD_BENCH_STAT -o bin/benches/simd_focus/stat
 build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --def MICRON_SIMD_BENCH_FOCUS --clang --arm64 --def MICRON_SIMD_BENCH_CLOCK -o bin/benches/simd_focus/arm64
-build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --def MICRON_SIMD_BENCH_FOCUS --clang --arm --def MICRON_SIMD_BENCH_CLOCK -o bin/benches/simd_focus/arm32

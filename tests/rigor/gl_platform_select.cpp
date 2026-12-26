@@ -16,7 +16,7 @@ main()
 {
   sb::print("=== GL PLATFORM SELECT ===");
 
-  test_case("env() reads /proc/self/environ");
+  test_case("env() reads the process environment");
   {
 
     const char *path = micron::gfx::platform::env("PATH");

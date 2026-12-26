@@ -13,9 +13,9 @@
 // overread inside its own block, while an exact allocation puts ASan's redzone precisely at
 // src.size().
 
-#include "../../src/linux/elf/read.hpp"
+#include "../../src/bsd/elf/read.hpp"
 
-#include "../../src/linux/io/ext.hpp"
+#include "../../src/bsd/io/ext.hpp"
 #include "../../src/memory/allocation/__internal.hpp"
 
 #include "../../src/io/console.hpp"
@@ -562,7 +562,7 @@ main(void)
         const outcome o = run_battery(m.p, m.n);
         if ( o.threw )
           finding("read_dynamic reserve()d from an unvalidated p_filesz and let the allocator "
-                  "exception escape (src/linux/elf/read/dynamic.hpp, entries.reserve)",
+                  "exception escape (src/bsd/elf/read/dynamic.hpp, entries.reserve)",
                   "p_filesz was flipped to a large value");
         else if ( o.dyns > m.n / 16 )
           finding("read_dynamic produced more entries than the file can hold", "");

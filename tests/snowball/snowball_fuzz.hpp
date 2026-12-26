@@ -21,8 +21,8 @@
 #include "../../src/vector/vector.hpp"
 
 #include "../../src/function.hpp"
-#include "../../src/linux/process/fork.hpp"
-#include "../../src/linux/process/wait.hpp"
+#include "../../src/bsd/process/fork.hpp"
+#include "../../src/bsd/process/wait.hpp"
 
 #include <initializer_list>
 

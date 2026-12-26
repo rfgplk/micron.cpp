@@ -1,15 +1,40 @@
-# coro validation: build + run every tests/coro/t_*.cpp on each supported arch
-#
-#   duck duckfiles/coro.duck          (== duck batch duckfiles/coro.duck)
-#
-# separate -o dirs per arch: same basenames would otherwise collide in bin/
-
-# amd64, hosted
-test tests/coro/ -i . -i src -i tests -o bin/coro/x64 --timeout 300
-
-# armv7-a (NEON, hard-float) via the Linaro cross compiler, run under qemu-arm-static
-test tests/coro/ --arm -i . -i src -i tests -o bin/coro/arm --timeout 300
-
-# aarch64 via the Linaro cross compiler, run under qemu-aarch64-static
-test tests/coro/ --arm64 -i . -i src -i tests -o bin/coro/arm64 --timeout 300
-test tests/coro/t_aio_wave.cpp --uring --def MICRON_CORO_URING_ENTRIES=16u -i . -i src -i tests -o bin/coro/x64_sqfull --timeout 300
+# Run from the checkout root on FreeBSD.
+test tests/coro/t_acore.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_cancel.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_file.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_fsys.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_inline.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_nonblock.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_ops_fs.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_ops_rw.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_pipe.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_reactor.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_regress.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_splice.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_stress.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_aio_wave.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
+test tests/coro/t_barrier_cycle.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_call.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_cancel.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_channels.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_fork_group.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_fpenv.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_frame_arena.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_parallel_basic.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_parallel_compact.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_parallel_find.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_parallel_map.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_parallel_num.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_parallel_quick.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_parallel_radix.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_parallel_scan.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_parallel_sort.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_ranges.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_reschedule_fair.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_sched_stress.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_select.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_spin.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_stream_some.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_sync.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_timer.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_timer_teardown.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300

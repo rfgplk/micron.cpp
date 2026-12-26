@@ -27,8 +27,8 @@ main(int argc, char **argv)
   micron::posix::sigaddset(blk, micron::posix::sig_usr2);
   micron::posix::sigprocmask(micron::posix::sig_block, blk, nullptr);
   const long pid = static_cast<long>(micron::syscall(SYS_getpid));
-  const long tid = static_cast<long>(micron::syscall(SYS_gettid));
-  micron::syscall(SYS_tgkill, pid, tid, micron::posix::sig_usr2);
+  const long tid = static_cast<long>(micron::__thread_id());
+  micron::syscall(SYS_thr_kill2, pid, tid, micron::posix::sig_usr2);
 
   if ( eq(what, "null") ) {
     volatile int *p = reinterpret_cast<volatile int *>(0x10);

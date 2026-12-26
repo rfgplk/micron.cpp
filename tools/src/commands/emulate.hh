@@ -1,12 +1,12 @@
 #pragma once
 
-#include "linux/process/exec.hpp"
+#include "bsd/process/exec.hpp"
 
 #include "chrono.hpp"
 
 #include "io/console.hpp"
 
-#include "linux/std.hpp"
+#include "bsd/std.hpp"
 #include "std.hpp"
 
 #include "../recipes/gnu/config.hh"
@@ -21,7 +21,7 @@ build_and_emulate(const recipes::gnu::config_t &conf)
   requires(recipes::__using_gnu)
 {
   if ( !recipes::gnu::needs_emulation(conf) )
-    mc::cerror("emulate needs a cross target: pass --arm or --arm64 (a native binary should use `duck run`)");
+    mc::cerror("emulate needs a cross target: pass --x86 or --arm64 (a native binary should use `duck run`)");
   if ( !recipes::gnu::target_runnable(conf) ) {
     mc::set_color(mc::color::red);
     mc::console("Cannot emulate: missing ", recipes::gnu::__missing_for(conf));

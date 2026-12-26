@@ -9,7 +9,7 @@
 #include "../../src/io/uxin/xkbcommon.hpp"
 #include "../../src/syscall.hpp"
 
-// Force libxkbcommon to be preloaded by ld-linux so host_dso finds it.
+// Force libxkbcommon to be preloaded by ld-elf.so.1 so host_dso finds it.
 extern "C" void *xkb_context_new(unsigned int);
 
 namespace

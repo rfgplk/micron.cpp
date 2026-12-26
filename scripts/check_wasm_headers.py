@@ -16,7 +16,7 @@ INVENTORY = ROOT / "tests/wasm/header_inventory.json"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cxx", default="clang++-22")
+    parser.add_argument("--cxx", default="clang++")
     parser.add_argument("--canvas", type=pathlib.Path, help="Probe this Canvas checkout without writing to it")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--only", default="", help="Restrict header names by a regular expression")

@@ -1,16 +1,16 @@
 #pragma once
 
-#include "linux/process/exec.hpp"
+#include "bsd/process/exec.hpp"
 
 #include "chrono.hpp"
 
 #include "io/console.hpp"
 
-#include "linux/std.hpp"
+#include "bsd/std.hpp"
 #include "std.hpp"
 
 // NOTE: process-level parallelism only
-#include "linux/sys/sysfs.hpp"
+#include "bsd/sysctl.hpp"
 
 #include "../recipes/gnu/config.hh"
 #include "../recipes/gnu/qemu.hh"
@@ -28,7 +28,7 @@ parallel_jobs(const auto &cfs)
       jobs = conf.jobs;
       break;
     }
-  if ( !jobs ) jobs = static_cast<u32>(mc::posix::sysfs::cpu::online_count());
+  if ( !jobs ) jobs = static_cast<u32>(mc::posix::sysctl_value<int>("hw.ncpu", 1));
   return jobs ? jobs : 1;
 }
 

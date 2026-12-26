@@ -120,7 +120,7 @@ main()
   // ================================================================
   // 8. Kernel / syscall types
   // ----------------------------------------------------------------
-  // kernel_pid_t, kernel_uid_t, kernel_gid_t, ... mirror the Linux
+  // kernel_pid_t, kernel_uid_t, kernel_gid_t, ... mirror the FreeBSD
   // ABI types — useful when writing raw syscall wrappers.
   // ================================================================
   micron::io::println("-- 8. kernel types --");

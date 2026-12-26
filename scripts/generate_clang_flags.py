@@ -15,7 +15,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / "tools/src/recipes/clang/all_flags.hh"
 OPTION_RE = re.compile(r"^  (-\S+)")
-DOC_URL = "https://releases.llvm.org/22.1.0/tools/clang/docs/ClangCommandLineReference.html"
+DOC_URL = "https://releases.llvm.org/21.1.0/tools/clang/docs/ClangCommandLineReference.html"
 
 
 def run(compiler: str, *args: str) -> str:

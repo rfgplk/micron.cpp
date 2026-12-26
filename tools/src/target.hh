@@ -1,7 +1,7 @@
 #pragma once
 #include "string/sstring.hpp"
 
-#include "linux/std.hpp"
+#include "bsd/std.hpp"
 
 using string_type = mc::sstring<4096>;
 

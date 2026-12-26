@@ -1,6 +1,6 @@
 // control.cpp
 // micron's process control utilities (src/control.hpp).
-// Thin wrappers around Linux signals and syscalls — no libc.
+// Thin wrappers around FreeBSD signals and syscalls — no libc.
 //
 // See also:
 //   examples/exceptions.cpp — error/exception types

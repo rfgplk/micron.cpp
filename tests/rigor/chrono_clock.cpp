@@ -18,7 +18,7 @@
 //        elapsed time is roughly what was asked for, not a multiple of it.
 
 #include "../../src/chrono.hpp"
-#include "../../src/linux/process/signals.hpp"
+#include "../../src/bsd/process/signals.hpp"
 #include "../../src/std.hpp"
 #include "../../src/sync/pause.hpp"
 

@@ -4,14 +4,14 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/linux/process/process.hpp"
+#include "../../src/bsd/process/process.hpp"
 
-#include "../../src/linux/process/environ.hpp"
-#include "../../src/linux/process/which.hpp"
+#include "../../src/bsd/process/environ.hpp"
+#include "../../src/bsd/process/which.hpp"
 
-#include "../../src/linux/process/exec.hpp"
-#include "../../src/linux/process/spawn.hpp"
-#include "../../src/linux/process/spawn_basic.hpp"
+#include "../../src/bsd/process/exec.hpp"
+#include "../../src/bsd/process/spawn.hpp"
+#include "../../src/bsd/process/spawn_basic.hpp"
 
 namespace
 {

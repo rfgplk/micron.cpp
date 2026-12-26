@@ -2,10 +2,10 @@
 #include "../../src/proc.hpp"
 #include "../../src/string/strings.hpp"
 
-#include "../../src/linux/process/fork.hpp"
-#include "../../src/linux/std.hpp"
-#include "../../src/linux/sys/sysinfo.hpp"
-#include "../../src/linux/users.hpp"
+#include "../../src/bsd/process/fork.hpp"
+#include "../../src/bsd/std.hpp"
+#include "../../src/bsd/sys/sysinfo.hpp"
+#include "../../src/bsd/users.hpp"
 
 #include "../snowball/snowball.hpp"
 #include "../snowball/snowball_ext.hpp"
@@ -33,13 +33,13 @@ fork_add3(int a, int b, int c)
 int
 main()
 {
-  sb::print("=== linux_procs ===");
+  sb::print("=== bsd_procs ===");
 
   sb::test_case("fork(): child exits with code, parent waitpid decodes it");
   {
     int pid = mc::fork();
     if ( pid == 0 ) {
-      mc::syscall(SYS_exit_group, 17);
+      mc::syscall(SYS_exit, 17);
     }
     sb::require_true(pid > 0);
     int st = 0;
@@ -121,16 +121,16 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("cat echoes small stdin; /bin/false=1, /bin/true=0");
+  sb::test_case("cat echoes small stdin; /usr/bin/false=1, /usr/bin/true=0");
   {
     auto r = mc::proc("/bin/cat") | mc::pipe_stdin() | mc::pipe_stdout() | mc::launch | mc::communicate_with("hello");
     sb::require_true(r.is_first());
     auto &cr = r.cast<mc::comm_result>();
     sb::require_true(cr.out.size() == 5 && cr.out[0] == 'h' && cr.out[4] == 'o');
 
-    auto rf = mc::proc("/bin/false") | mc::launch;
+    auto rf = mc::proc("/usr/bin/false") | mc::launch;
     sb::require_true(rf.is_first() && rf.cast<mc::child>().wait().code == 1);
-    auto rt = mc::proc("/bin/true") | mc::launch;
+    auto rt = mc::proc("/usr/bin/true") | mc::launch;
     sb::require_true(rt.is_first() && rt.cast<mc::child>().wait().success());
   }
   sb::end_test_case();
@@ -216,7 +216,7 @@ main()
   {
     bool all = true;
     for ( int i = 0; i < 32; ++i ) {
-      auto r = mc::proc("/bin/true") | mc::launch;
+      auto r = mc::proc("/usr/bin/true") | mc::launch;
       if ( !r.is_first() || !r.cast<mc::child>().wait().success() ) {
         all = false;
         break;
@@ -226,6 +226,6 @@ main()
   }
   sb::end_test_case();
 
-  sb::print("=== linux_procs ALL PASSED ===");
+  sb::print("=== bsd_procs ALL PASSED ===");
   return 1;
 }

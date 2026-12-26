@@ -7,7 +7,7 @@
 // micron::posix -- the libc time layer.
 //
 // micron had none of this: no struct tm, no gmtime, no mktime, no strftime, no strptime, no
-// sysconf. And difftime was DECLARED at linux/sys/time.hpp:207 with no definition anywhere, so any
+// sysconf. And difftime was DECLARED at bsd/sys/time.hpp:207 with no definition anywhere, so any
 // ODR-use of it was a link error -- this file using it is the regression test.
 
 #include "../../src/chrono.hpp"

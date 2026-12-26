@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the Clang compile matrix from the authoritative GCC matrix."""
+"""Generate the Clang compile matrix from the two native GCC matrices."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ OUTPUT = ROOT / "duckfiles" / "verify_compile_clang.duck"
 
 def generate() -> str:
     lines = SOURCE.read_text().splitlines()
+    arm = SOURCE.with_name("verify_compile_gcc_arm64.duck")
+    lines += ["", "# FreeBSD AArch64"] + arm.read_text().splitlines()[1:]
     result: list[str] = []
     skipping_reflection = False
 
@@ -40,7 +42,7 @@ def generate() -> str:
         elif line.startswith("#  duck batch parallel duckfiles/verify_compile_gcc.duck"):
             line = "#  duck batch parallel duckfiles/verify_compile_clang.duck   (pool every cell concurrently)"
         elif line.startswith(("build ", "compile ", "link ")):
-            command, rest = line.split(" ", 1)
+            command, rest = line.replace(" --gcc ", " ").split(" ", 1)
             line = f"{command} --clang {rest}"
             if "--raw-obj" not in line and " -i . " not in line:
                 line = line.replace(" -o ", " -i . -o ", 1)

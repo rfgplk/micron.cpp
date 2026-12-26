@@ -1,10 +1,8 @@
-# Linux process checks need procfs and the standard shell utilities used by the fixtures.
-test tests/rigor/process_runtime.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
-test tests/rigor/process_syscalls.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
-test tests/rigor/linux_rigors_prelim.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
-test tests/rigor/child_spawn.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
-test tests/rigor/signals.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
-test tests/rigor/process_capacity.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
-test tests/rigor/clone_trampoline.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
-test tests/rigor/which_path.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
-test tests/core/try_fork.cpp --gcc --std c++23 --x86 -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/process/gcc/amd64
+# Run from the checkout root on FreeBSD.
+test tests/rigor/process_runtime.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/process
+test tests/rigor/process_syscalls.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/process
+test tests/rigor/bsd_rigors_prelim.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/process
+test tests/rigor/child_spawn.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/process
+test tests/rigor/signals.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/process
+test tests/rigor/process_capacity.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/process
+test tests/rigor/which_path.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/process

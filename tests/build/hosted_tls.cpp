@@ -6,7 +6,7 @@
 
 #if defined(MICRON_TEST_TLS_DSO)
 #if defined(MICRON_TEST_TLS_PIC)
-#include <micron/linux/elf/tls.hpp>
+#include <micron/bsd/elf/tls.hpp>
 auto *volatile keep_micron_resolver = &__tls_get_addr;
 #endif
 

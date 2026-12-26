@@ -14,7 +14,7 @@
 //
 // The invariant is simply that the returned length is the length of the string that was written.
 
-#include "../../src/linux/process/which.hpp"
+#include "../../src/bsd/process/which.hpp"
 #include "../../src/string/strings.hpp"
 
 #include "../snowball/snowball.hpp"

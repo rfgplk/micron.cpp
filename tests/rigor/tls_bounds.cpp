@@ -4,8 +4,8 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/linux/elf/tls.hpp"
-#include "../../src/linux/sys/micthread/tls.hpp"
+#include "../../src/bsd/elf/tls.hpp"
+#include "../../src/bsd/sys/micthread/tls.hpp"
 #if defined(MICRON_ENABLE_ATTACH)
 #include "../../src/thread/thread_types/auto_thread.hpp"
 #endif

@@ -5,12 +5,12 @@
 
 #include "chrono.hpp"
 #include "io/io.hpp"
-#include "linux/process/exec.hpp"
-#include "linux/process/signals.hpp"
-#include "linux/process/wait.hpp"
-#include "linux/sys/limits.hpp"
-#include "linux/sys/system.hpp"
-#include "linux/sys/time.hpp"
+#include "bsd/process/exec.hpp"
+#include "bsd/process/signals.hpp"
+#include "bsd/process/wait.hpp"
+#include "bsd/sys/limits.hpp"
+#include "bsd/sys/system.hpp"
+#include "bsd/sys/time.hpp"
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // user-mode qemu routing for cross targets
@@ -26,17 +26,13 @@ struct emu_t {
   const char *sysroot = nullptr;
 };
 
-constexpr const char *__qemu_arm = "/usr/bin/qemu-arm-static";
-constexpr const char *__qemu_arm64 = "/usr/bin/qemu-aarch64-static";
-constexpr const char *__sysroot_arm = "/usr/gcc-linaro/arm-none-linux-gnueabihf/libc";
-constexpr const char *__sysroot_arm64 = "/usr/gcc-linaro-aarch64/aarch64-none-linux-gnu/libc";
-
 inline emu_t
 emulator_for(const config_t &conf)
 {
-  if ( conf.arch == __arch::arm ) return emu_t{ __qemu_arm, __sysroot_arm };
-  if ( conf.arch == __arch::arm64 ) return emu_t{ __qemu_arm64, __sysroot_arm64 };
-  return emu_t{};      // x86 / amd64 / i386: native
+  if ( conf.arch == __native_arch || conf.arch == __arch::wasm32 ) return {};
+  // Cross execution requires a FreeBSD user-mode emulator and a static image.
+  if ( conf.arch == __arch::arm64 ) return { "/usr/local/bin/qemu-aarch64-static", "/" };
+  return { "/usr/local/bin/qemu-x86_64-static", "/" };
 }
 
 inline bool

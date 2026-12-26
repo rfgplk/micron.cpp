@@ -3,17 +3,17 @@
 //  Distributed under the Boost Software License, Version 1.0.
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
-#include "../src/linux/io/ext.hpp"
-#include "../src/linux/io/fd.hpp"
-#include "../src/linux/io/inode.hpp"
-#include "../src/linux/io/io_structs.hpp"
-#include "../src/linux/io/sys.hpp"
+#include "../../src/bsd/io/ext.hpp"
+#include "../../src/bsd/io/fd.hpp"
+#include "../../src/bsd/io/inode.hpp"
+#include "../../src/bsd/io/io_structs.hpp"
+#include "../../src/bsd/io/sys.hpp"
 
-#include "../src/control.hpp"
-#include "../src/errno.hpp"
-#include "../src/io/console.hpp"
+#include "../../src/control.hpp"
+#include "../../src/errno.hpp"
+#include "../../src/io/console.hpp"
 
-#include "../src/std.hpp"
+#include "../../src/std.hpp"
 
 #include "../snowball/snowball.hpp"
 

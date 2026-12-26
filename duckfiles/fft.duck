@@ -18,14 +18,8 @@ test tests/rigor/fft.cpp --std c++23 --isa base -O2 --no-lto -k --start ./start 
 test tests/rigor/fft_layouts.cpp --std c++23 --isa base -O2 --no-lto -ke --start ./start -i . -i ./src -i tests -o bin/fft/check/gcc-ke --timeout 90
 test tests/rigor/fft_precision.cpp --clang --std c++23 --isa base -O2 --no-lto -k --start ./start -i . -i ./src -i tests -o bin/fft/check/clang-k --timeout 90
 test tests/rigor/fft_precision.cpp --clang --std c++23 --isa base -O2 --no-lto -ke --start ./start -i . -i ./src -i tests -o bin/fft/check/clang-ke --timeout 90
-test tests/rigor/fft_precision.cpp --std c++23 --i386 --isa base -O2 --no-lto -k --start ./start -i . -i ./src -i tests -o bin/fft/check/i386-precision --timeout 90
-test tests/rigor/fft_layouts.cpp --std c++23 --i386 --isa base -O2 --no-lto -k --start ./start -i . -i ./src -i tests -o bin/fft/check/i386-layouts --timeout 90
-test tests/rigor/fft_precision.cpp --std c++23 --arm -O2 --no-lto -k --start ./start -i . -i ./src -i tests -o bin/fft/check/arm-precision --timeout 90
-test tests/rigor/fft_layouts.cpp --std c++23 --arm -O2 --no-lto -k --start ./start -i . -i ./src -i tests -o bin/fft/check/arm-layouts --timeout 90
 test tests/rigor/fft_precision.cpp --std c++23 --arm64 -O2 --no-lto -k --start ./start -i . -i ./src -i tests -o bin/fft/check/arm64-precision --timeout 90
 test tests/rigor/fft_layouts.cpp --std c++23 --arm64 -O2 --no-lto -k --start ./start -i . -i ./src -i tests -o bin/fft/check/arm64-layouts --timeout 90
-test tests/rigor/fft_precision.cpp --clang --std c++23 --i386 --isa base -O2 --no-lto -k --start ./start -i . -i ./src -i tests -o bin/fft/check/clang-i386 --timeout 90
-test tests/rigor/fft_precision.cpp --clang --std c++23 --arm -O2 --no-lto -k --start ./start -i . -i ./src -i tests -o bin/fft/check/clang-arm --timeout 90
 test tests/rigor/fft_precision.cpp --clang --std c++23 --arm64 -O2 --no-lto -k --start ./start -i . -i ./src -i tests -o bin/fft/check/clang-arm64 --timeout 90
 test tests/rigor/fft.cpp --std c++23 --isa base -Ofast --no-lto -i . -i ./src -i tests -o bin/fft/check/gcc-fast --timeout 90
 test tests/rigor/fft.cpp --clang --std c++23 --isa base -Ofast --no-lto -i . -i ./src -i tests -o bin/fft/check/clang-fast --timeout 90

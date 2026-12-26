@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-cxx=${CXX:-g++}
+cxx=${CXX:-clang++}
 out=$(mktemp -d "${TMPDIR:-/tmp}/micron-fft-odr.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 flags=(-std=c++23 -O2 -march=x86-64 -I. -ffunction-sections -fdata-sections)

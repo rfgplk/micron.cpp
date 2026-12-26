@@ -4,14 +4,14 @@ import shutil
 import sys
 
 src_path = "./start"
-default_dest_dir = "/usr/src/mc_start"
+default_dest_dir = "/usr/local/libexec/micron"
 
 def main():
     dest = sys.argv[1] if len(sys.argv) > 1 else default_dest_dir
 
     if not os.path.isdir(dest):
         print("location doesnt exist, creating" + dest, file=sys.stderr)
-        os.mkdir(dest)
+        os.makedirs(dest, exist_ok=True)
 
     if os.geteuid() != 0:
         print("Must be root", file=sys.stderr)

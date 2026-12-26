@@ -54,14 +54,14 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("exit codes: /bin/false -> code 1, /bin/true -> success");
+  sb::test_case("exit codes: /usr/bin/false -> code 1, /usr/bin/true -> success");
   {
-    auto rf = mc::proc("/bin/false") | mc::launch;
+    auto rf = mc::proc("/usr/bin/false") | mc::launch;
     sb::require_true(rf.is_first());
     auto st = rf.cast<mc::child>().wait();
     sb::require_true(st.exited && st.code == 1 && !st.success());
 
-    auto rt = mc::proc("/bin/true") | mc::launch;
+    auto rt = mc::proc("/usr/bin/true") | mc::launch;
     sb::require_true(rt.is_first());
     sb::require_true(rt.cast<mc::child>().wait().success());
   }

@@ -25,9 +25,5 @@ test tests/fuzz/math_splines_extensions_fuzz.cpp -i . -i src -i tests -o bin/spl
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # ABI and portable SIMD compile gates
 compile tests/compiletests/math_splines_abi.cpp --x86 --isa base -O2 --raw-obj -i . -i src -i tests -o bin/splines/abi-base -f
-compile tests/compiletests/math_splines_abi.cpp --i386 -O2 --raw-obj -i . -i src -i tests -o bin/splines/abi-i386 -f
-compile tests/compiletests/math_splines_abi.cpp --arm -O2 --raw-obj -i . -i src -i tests -o bin/splines/abi-arm32 -f
 compile tests/compiletests/math_splines_abi.cpp --arm64 -O2 --raw-obj -i . -i src -i tests -o bin/splines/abi-arm64 -f
-compile tests/fuzz/math_splines_extensions_fuzz.cpp --i386 -O2 --raw-obj -i . -i src -i tests -o bin/splines/i386 -f
-test tests/fuzz/math_splines_extensions_fuzz.cpp --arm -s -O2 -i . -i src -i tests -o bin/splines/arm32 --timeout 300 -f
 test tests/fuzz/math_splines_extensions_fuzz.cpp --arm64 -s -O2 -i . -i src -i tests -o bin/splines/arm64 --timeout 300 -f

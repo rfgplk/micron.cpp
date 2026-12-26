@@ -61,7 +61,7 @@ main(int, char **)
   (void)mio::mkdir(mio::path_t(__base));
 
   if ( !mf::default_engine().live() ) {
-    sb::print("io_uring unavailable; flash TLS teardown test SKIPPED");
+    sb::print("AIO unavailable; flash TLS teardown test SKIPPED");
     return 1;
   }
 

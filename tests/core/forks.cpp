@@ -5,10 +5,10 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #include "../../src/control.hpp"
-#include "../../src/linux/process/fork.hpp"
-#include "../../src/linux/process/process.hpp"
-#include "../../src/linux/process/signals.hpp"
-#include "../../src/linux/std.hpp"
+#include "../../src/bsd/process/fork.hpp"
+#include "../../src/bsd/process/process.hpp"
+#include "../../src/bsd/process/signals.hpp"
+#include "../../src/bsd/std.hpp"
 #include "../../src/std.hpp"
 
 #include "../../src/io/console.hpp"

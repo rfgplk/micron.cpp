@@ -1,8 +1,8 @@
 // copyright (c) 2026 david lucius severus
 // distributed under the boost software license, version 1.0
 
-#include <micron/linux/process/fork.hpp>
-#include <micron/linux/process/resource.hpp>
+#include <micron/bsd/process/fork.hpp>
+#include <micron/bsd/process/resource.hpp>
 #include <micron/std.hpp>
 #include <snowball/snowball.hpp>
 
@@ -10,30 +10,22 @@ int
 main()
 {
   namespace sys = mc::posix;
-  sb::test_case("process memory readings use bytes and the tightest ancestor");
+  sb::test_case("resource readings agree with native physical memory and the current CPU set");
   {
-    constexpr char data[] = "MemTotal: 1024 kB\nMemFree: 1 kB\nMemAvailable:\t256 kB\n";
-    const auto host = mc::__impl::meminfo_capacity(data, data + sizeof(data) - 1);
-    sb::require_true(host.total_bytes == 1048576 && host.available_bytes == 262144);
-    constexpr mc::process_capacity_t initial{ 1000000, 900000, 8 };
-    for ( u64 current = 0; current <= 65536; current += 7 ) {
-      auto a = mc::__impl::constrain_capacity(initial, 32768, current, 150000, 100000);
-      auto b = mc::__impl::constrain_capacity(a, 100000, 95000, 0, 0);
-      const u64 expected = current >= 32768 ? 0 : 32768 - current;
-      sb::require_true(a.cpus == 2 && b.cpus == 2);
-      sb::require_true(b.total_bytes == 32768 && b.available_bytes == (expected < 5000 ? expected : 5000));
-    }
-    const auto live = mc::read_process_capacity();
-    sb::require_true(live.cpus > 0 && live.total_bytes > 0 && live.available_bytes <= live.total_bytes);
+    const auto host = mc::read_process_capacity();
+    sys::cpu_set_t cpus;
+    sb::require_true(host.total_bytes && host.total_bytes == sys::sysctl_value<u64>("hw.physmem"));
+    sb::require_true(host.available_bytes <= host.total_bytes);
+    sb::require_true(sys::sched_getaffinity(0, sizeof(cpus), cpus) == 0 && cpus.cpu_count() == host.cpus);
   }
   sb::end_test_case();
   sb::test_case("a missing optional process file has no descriptor to close");
   {
-    auto absent = mc::io::open_file("/proc/self/no-such-capacity-field");
+    auto absent = mc::io::open_file("/etc/no-such-capacity-field");
     sb::require_true(!absent.valid() && absent.raw_fd() == -mc::error::no_entry);
     sb::require_true(absent.try_close() == 0 && absent.raw_fd() == -1);
     sb::require_true(absent.try_close() == 0);
-    auto present = mc::io::open_file("/proc/self/status");
+    auto present = mc::io::open_file("/etc/passwd");
     sb::require_true(present.valid() && present.try_close() == 0 && !present.valid());
     sb::require_true(present.try_close() == 0);
   }

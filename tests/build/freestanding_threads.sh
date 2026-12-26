@@ -14,10 +14,6 @@
 #   *   = anything else                                 -> fail
 # A mode PASSES iff the binary exits 1.
 #
-# Only amd64 is built+run here (the host). ARM64/ARM32/i386 columns are written
-# behind their __micron_arch_* guards and validated by inspection / qemu when a
-# cross toolchain + sysroot exists; they are intentionally NOT exercised here.
-#
 # Usage:  bash tests/build/freestanding_threads.sh [MODE ...] -- [TEST ...]
 #   MODE  one of: hosted k ke           (default: all three)
 #   TEST  paths to .cpp                  (default: the curated thread set)
@@ -29,32 +25,6 @@ cd "$(dirname "$0")/../.."
 
 DUCK=./bin/duck
 [[ -x "$DUCK" ]] || DUCK=duck   # fall back to PATH, but prefer the freshly-built one
-
-# --- reinstall guard: start/ is consumed from the crt dir, not in-tree ---
-MC_START="${MICRON_START:-/usr/src/mc_start}"
-if [[ -d start && -d "$MC_START" ]]; then
-  newest_local=$(find start -type f -newer "$MC_START/start.cpp" 2>/dev/null | head -1)
-  if [[ -n "$newest_local" ]]; then
-    echo "WARNING: start/ has edits newer than $MC_START (e.g. $newest_local)."
-    echo "         Freestanding (-k/-ke) builds will use the STALE installed copy."
-    echo "         Run:  sudo python3 scripts/install_start.py"
-    echo "         ...or build against the tree directly:  duck ... -k --start ./start -i ."
-    echo ""
-  fi
-fi
-
-MC_INC=/usr/include/micron
-if [[ -d src && -d "$MC_INC" ]]; then
-  drift=$(diff -rq "$MC_INC" src 2>/dev/null | head -3)
-  if [[ -n "$drift" ]]; then
-    echo "WARNING: src/ differs from $MC_INC:"
-    echo "$drift" | sed 's/^/         /'
-    echo "         start.cpp is compiled against the INSTALLED copy; -k adds -flto -Wno-odr,"
-    echo "         so a mismatch is merged away silently rather than diagnosed."
-    echo "         Run:  sudo python3 scripts/install_local.py"
-    echo ""
-  fi
-fi
 
 ALL_MODES=(hosted k ke)
 MODES=()
@@ -114,7 +84,7 @@ for mode in "${MODES[@]}"; do
     name=$(basename "$src" .cpp)
     bin="$outdir/$name"
     printf "  [build] %-28s ... " "$name"
-    if $DUCK build "$src" -o "$outdir" ${flag:+$flag} >"$bin.build.log" 2>&1; then
+    if $DUCK build "$src" -i . -i src -i tests --start ./start -o "$outdir" ${flag:+$flag} >"$bin.build.log" 2>&1; then
       echo "ok"
     else
       echo "FAIL (build)"; FAIL=$((FAIL+1)); FAILURES+=("$name [$mode] build")

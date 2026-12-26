@@ -4,8 +4,8 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#include "../../src/linux/elf/tls.hpp"
-#include "../../src/linux/sys/resource.hpp"
+#include "../../src/bsd/elf/tls.hpp"
+#include "../../src/bsd/sys/resource.hpp"
 
 #include "../snowball/snowball.hpp"
 

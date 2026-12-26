@@ -128,9 +128,6 @@ main()
   mc::scheduler_t policy(0);
   policy.set_scheduler(mc::schedulers::fifo);
   sb::require(policy.is_realtime() && policy.get_priority() == 99);
-  policy.set_scheduler(mc::schedulers::deadline);
-  policy.enable_deadline(16384);
-  sb::require(policy.is_deadline());
   policy.set_scheduler(mc::schedulers::normal);
   sb::require(policy.is_scheduled() && policy.get_priority() == 0);
   sb::end_test_case();

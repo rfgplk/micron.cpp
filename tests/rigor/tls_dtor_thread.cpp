@@ -33,7 +33,7 @@ micron::atomic_token<u32> g_main_dtor{ 0 };
 inline i32
 this_tid(void) noexcept
 {
-  return static_cast<i32>(micron::syscall(SYS_gettid));
+  return static_cast<i32>(micron::__thread_id());
 }
 
 struct probe {

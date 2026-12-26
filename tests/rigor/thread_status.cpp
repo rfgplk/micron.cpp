@@ -3,8 +3,7 @@
 //  Distributed under the Boost Software License, Version 1.0.
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
-#include "../../src/linux/process/fork.hpp"
-#include "../../src/sec/seccomp.hpp"
+#include "../../src/bsd/process/fork.hpp"
 #include "../../src/thread/status_thread.hpp"
 #include "../snowball/snowball.hpp"
 
@@ -60,28 +59,10 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("allocation, guard and clone failures return status with no live child or retained mapping");
-  for ( int call : { SYS_mmap, SYS_mprotect, SYS_clone } ) {
-    const int pid = micron::try_fork();
-    sb::require_true(pid >= 0);
-    if ( !pid ) {
-      status_thread<> thread;
-      sb::require_true(thread.start(nullptr, nullptr) == -error::invalid_arg);
-      sec::seccomp::filter_builder<64> filter;
-      filter.require_native_arch().deny_errno(call, error::out_of_memory);
-      if ( call == SYS_clone ) filter.deny_errno(SYS_clone3, error::out_of_memory);
-      filter.default_allow();
-      sb::require_true(sec::seccomp::load(filter) == 0);
-      sb::require_true(thread.start(empty, nullptr) < 0 && !thread.id() && !thread.mapped_bytes());
-      sb::require_true(thread.start(empty, nullptr) < 0 && thread.join() == 0);
-      micron::sys_group_exit(1);
-    }
-    int result = 0;
-    sb::require_true(micron::waitpid(pid, &result, 0) == pid && micron::wifexited(result) && micron::wexitstatus(result) == 1);
-  }
-  sb::end_test_case();
+  status_thread<> invalid;
+  sb::require_true(invalid.start(nullptr, nullptr) == -error::invalid_arg && !invalid.id() && !invalid.mapped_bytes());
 #else
-  sb::test_case("hosted status threads reject a raw clone and keep the owner reusable");
+  sb::test_case("hosted status threads reject thr_new and keep the owner reusable");
   {
     status_thread<> thread;
     thread_state state;
@@ -94,15 +75,12 @@ main()
   sb::end_test_case();
 #endif
 
-  sb::test_case("single futex waits expose kernel failure without aborting or pretending to acquire a permit");
+  sb::test_case("umtx rejects null and skips a mismatched value");
   const int pid = micron::try_fork();
   sb::require_true(pid >= 0);
   if ( !pid ) {
     atomic_token<u32> word{ 0 };
     sb::require_true(try_wait_futex(nullptr, 0) == -error::invalid_arg && try_wait_futex(word.ptr(), 1) == 0);
-    sec::seccomp::filter_builder<32> filter;
-    filter.require_native_arch().deny_errno(SYS_futex, error::io_error).default_allow();
-    sb::require_true(sec::seccomp::load(filter) == 0 && try_wait_futex(word.ptr(), 0) == -error::io_error);
     micron::sys_group_exit(1);
   }
   int result = 0;

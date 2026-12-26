@@ -6,21 +6,21 @@ if [ ! -f external/x86/x86.h ] || [ ! -f external/arm/arm.h ] || [ ! -f external
   python3 scripts/provision_externals.py
 fi
 
-duck_cxx=${CXX:-/usr/bin/g++}
+duck_cxx=${CXX:-/usr/bin/clang++}
 mkdir -p bin
 duck_build_output=$(mktemp bin/.duck.XXXXXXXX)
 trap 'rm -f "$duck_build_output"' EXIT HUP INT TERM
 
 case "$duck_cxx" in
 *clang++*)
-  "$duck_cxx" -std=c++23 -O3 -ffast-math -march=native -m64 -Wall -Wextra -Wpedantic \
+  "$duck_cxx" -std=c++23 -O3 -ffast-math -Wall -Wextra -Wpedantic \
     -Wno-variadic-macros -Wno-inline -fstack-protector-strong -fstack-clash-protection \
-    -fstrict-overflow -flto=thin -fdiagnostics-color=always tools/src/main.cc -lm -lpthread \
+    -fstrict-overflow -fdiagnostics-color=always tools/src/main.cc -lm -lpthread \
     -I. -I./src -L./libs/ -o "$duck_build_output"
   ;;
 *)
-  "$duck_cxx" -std=c++23 -Ofast -march=native -fmodulo-sched -fmodulo-sched-allow-regmoves \
-    -fgcse-sm -fgcse-las -m64 -Wall -Wextra -Wpedantic -Wno-variadic-macros -Wno-inline \
+  "$duck_cxx" -std=c++23 -Ofast -fmodulo-sched -fmodulo-sched-allow-regmoves \
+    -fgcse-sm -fgcse-las -Wall -Wextra -Wpedantic -Wno-variadic-macros -Wno-inline \
     -fstack-protector-strong -fstack-clash-protection -fstrict-overflow -fext-numeric-literals \
     -flto=8 -fdiagnostics-color=always -fconcepts-diagnostics-depth=2 tools/src/main.cc -lm \
     -lpthread -I. -I./src -L./libs/ -o "$duck_build_output"

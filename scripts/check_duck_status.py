@@ -19,15 +19,16 @@ def interrupt(work, args, expected, sig=signal.SIGKILL):
     proc = subprocess.Popen([DUCK, *args], cwd=work, env=dict(os.environ, HOME=str(work)),
                             start_new_session=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
-        children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children")
         for _ in range(500):
-            ids = children.read_text().split()
-            if ids and Path(f"/proc/{ids[0]}/comm").read_text().strip() == "g++":
+            children = subprocess.run(["pgrep", "-P", str(proc.pid), "^(clang.*|g[+][+].*)$"],
+                                      capture_output=True, text=True)
+            ids = children.stdout.split()
+            if ids:
                 os.kill(int(ids[0]), sig)
                 break
             time.sleep(0.01)
         else:
-            raise AssertionError(f"no g++ child for {args}")
+            raise AssertionError(f"no compiler child for {args}")
         proc.wait(timeout=10)
     finally:
         # a compiler helper can still be waiting on the fifo

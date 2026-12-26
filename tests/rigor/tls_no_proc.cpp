@@ -4,17 +4,9 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-// spawning with no /proc at all
-//
-// build this with -DMICRON_TLS_NO_PROC: __tls_capture_from_proc_auxv() then hard-returns false, which is exactly what a chroot, a minimal
-// container or a mount namespace without /proc looks like from inside micron. before the __ehdr_start fallback this configuration could not
-// spawn a single thread -- __link_launch() raised except::thread_error and killed the whole process group
-//
-//   duck test tests/rigor/tls_no_proc.cpp -o bin/t -f --timeout 60 --def MICRON_TLS_NO_PROC
-//
-// NOTE: without the define this still builds and runs; it just exercises the ordinary path, so the define is what gives it teeth
+// MICRON_TLS_NO_PROC forces the ELF header fallback without kern.proc.auxv.
 
-#include "../../src/linux/sys/micthread/tls.hpp"
+#include "../../src/bsd/sys/micthread/tls.hpp"
 #include "../../src/sync/pause.hpp"
 #include "../../src/thread/cpu.hpp"
 #include "../../src/thread/thread.hpp"
@@ -54,15 +46,15 @@ main(int, char **)
   sb::print("=== TLS NO-PROC RIGOR ===");
 
 #if defined(MICRON_TLS_NO_PROC)
-  sb::print("MICRON_TLS_NO_PROC is ON: the /proc capture is forced to fail");
+  sb::print("MICRON_TLS_NO_PROC is ON: the sysctl capture is forced to fail");
 #else
   sb::print("MICRON_TLS_NO_PROC is OFF: ordinary path (build with --def MICRON_TLS_NO_PROC for the real case)");
 #endif
 
-  test_case("the /proc capture really is unavailable under the define");
+  test_case("the sysctl capture really is unavailable under the define");
   {
 #if defined(MICRON_TLS_NO_PROC)
-    require_false(__tls_capture_from_proc_auxv());
+    require_false(__tls_capture_from_auxv());
 #else
     sb::print("not built with MICRON_TLS_NO_PROC; SKIPPED");
 #endif
@@ -78,10 +70,8 @@ main(int, char **)
   }
   end_test_case();
 
-  test_case("threads_available reports true with no /proc");
+  test_case("threads_available reports true without the auxv sysctl");
   {
-    // WARNING: this is the assertion that kills the old downstream workaround. gating a thread pool on open("/proc/self/auxv") reports
-    // false here, where threads in fact work perfectly well
     require_true(threads_available());
   }
   end_test_case();
@@ -108,12 +98,7 @@ main(int, char **)
 
   test_case("cpu_count never reports 0");
   {
-    // the sibling of the /proc bug above: cpu_count() parses a /sys node, and the reader yields an empty buffer -- so a count of 0 -- when
-    // /sys is not mounted, which is the same stripped container. 0 is not merely useless, it is a crash: parallel/for.hpp computes
-    // (size + cn - 1) / cn, so cn == 0 is integer division by zero. pin the floor
     require_true(cpu_count() >= 1u);
-    // and the empty-buffer parse really is where the 0 comes from -- if this ever stops returning 0 the clamp above is guarding nothing
-    require(posix::sysfs::__impl::__parse_range_count(""), static_cast<u32>(0));
   }
   end_test_case();
 

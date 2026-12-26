@@ -12,13 +12,6 @@ test tests/rigor/memcpy.cpp --arm64 -s -i . -i src -i tests -o bin/memory/rigor_
 test tests/rigor/memmove.cpp --arm64 -s -i . -i src -i tests -o bin/memory/rigor_arm64 --timeout 300
 test tests/rigor/memset.cpp --arm64 -s -i . -i src -i tests -o bin/memory/rigor_arm64 --timeout 300
 test tests/rigor/mem_simd.cpp --arm64 -s -i . -i src -i tests -o bin/memory/rigor_arm64 --timeout 300
-test tests/memory/ --arm -s --def MEM_RIGOR_LITE -i . -i src -i tests -o bin/memory/arm32 --timeout 300
-test tests/rigor/memcpy.cpp --arm -s -i . -i src -i tests -o bin/memory/rigor_arm32 --timeout 300
-test tests/rigor/memmove.cpp --arm -s -i . -i src -i tests -o bin/memory/rigor_arm32 --timeout 300
-test tests/rigor/memset.cpp --arm -s -i . -i src -i tests -o bin/memory/rigor_arm32 --timeout 300
-test tests/rigor/mem_simd.cpp --arm -s -i . -i src -i tests -o bin/memory/rigor_arm32 --timeout 300
-test tests/rigor/arm32_amem_misaligned.cpp --arm -s -i . -i src -i tests -o bin/memory/rigor_arm32 --timeout 300
-# Separate i386 compile-only probe for hosts without multilib in tests/memory/i386_gate.sh.
 batch duckfiles/memory_checks.duck
 # freestanding C-ABI shim link gate (compile+link only; in-tree startup objects)
 build tests/memory/free/cabi_shims_freestanding.cpp -k -i . -i src -i tests -o bin/memory/free --start ./start

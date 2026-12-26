@@ -1,0 +1,24 @@
+# Run from the checkout root on FreeBSD.
+test tests/rigor/freebsd.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/kernel.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/bsd_system.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/bsd_io_bounds.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/poll_bounds.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/chrono_clock.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/chrono_posix.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/io_flash.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/thread_native.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/sync_futex.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/mutex_futex.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/tls_template.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/tls_no_proc.cpp --std c++23 --clang -O2 --no-lto -k --def MICRON_TLS_NO_PROC -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/eh_registers.cpp --std c++23 --clang -O2 --no-lto -ke -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/build/mx_entry_sim.cpp --std c++23 --clang -O2 --no-lto -k --mx -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/io_fp.cpp --std c++23 --clang -O2 --no-lto -ke -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/coro/t_aio_pipe.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/coro/t_aio_cancel.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/rigor/elf_host.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/build/crt_tls_reinit.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/coro/t_stream_some.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/stress/coro_io_nonblock.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+test tests/coro/t_frame_arena.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd

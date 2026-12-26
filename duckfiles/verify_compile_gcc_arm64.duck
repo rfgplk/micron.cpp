@@ -1,0 +1,58 @@
+# Native FreeBSD AArch64 GCC. Use verify_compile_clang.duck to cross-compile.
+# ---- arm64 (armv8-a) ----
+compile --gcc tests/compiletests/ --arm64 -O0 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O0
+compile --gcc tests/compiletests/ --arm64 -O1 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O1
+compile --gcc tests/compiletests/ --arm64 -O2 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O2
+compile --gcc tests/compiletests/ --arm64 -O3 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O3
+compile --gcc tests/compiletests/ --arm64 -Ofast --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_Ofast
+compile --gcc tests/compiletests/ --arm64 -g --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_debug
+# ---- arm64 (armv8-a) ----
+compile --gcc tests/compiletests/ --arm64 -O0 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O0_k -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -O0 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O0_knoeh -k --start ./start
+compile --gcc tests/compiletests/ --arm64 -O1 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O1_k -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -O1 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O1_knoeh -k --start ./start
+compile --gcc tests/compiletests/ --arm64 -O2 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O2_k -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -O2 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O2_knoeh -k --start ./start
+compile --gcc tests/compiletests/ --arm64 -O3 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O3_k -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -O3 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O3_knoeh -k --start ./start
+compile --gcc tests/compiletests/ --arm64 -Ofast --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_Ofast_k -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -Ofast --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_Ofast_knoeh -k --start ./start
+compile --gcc tests/compiletests/ --arm64 -g --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_debug_k -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -g --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_debug_knoeh -k --start ./start
+# ---- arm64 (armv8-a) ----
+compile --gcc tests/compiletests/ --arm64 -O0 -i . -i src -i tests -o bin/compiletests/arm64_O0_link
+compile --gcc tests/compiletests/ --arm64 -O1 -i . -i src -i tests -o bin/compiletests/arm64_O1_link
+compile --gcc tests/compiletests/ --arm64 -O2 -i . -i src -i tests -o bin/compiletests/arm64_O2_link
+compile --gcc tests/compiletests/ --arm64 -O3 -i . -i src -i tests -o bin/compiletests/arm64_O3_link
+compile --gcc tests/compiletests/ --arm64 -Ofast -i . -i src -i tests -o bin/compiletests/arm64_Ofast_link
+compile --gcc tests/compiletests/ --arm64 -g -i . -i src -i tests -o bin/compiletests/arm64_debug_link
+# ---- arm64 (armv8-a) ----
+compile --gcc tests/compiletests/ --arm64 -O0 -i . -i src -i tests -o bin/compiletests/arm64_O0_k_link -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -O0 -i . -i src -i tests -o bin/compiletests/arm64_O0_knoeh_link -k --start ./start
+compile --gcc tests/compiletests/ --arm64 -O1 -i . -i src -i tests -o bin/compiletests/arm64_O1_k_link -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -O1 -i . -i src -i tests -o bin/compiletests/arm64_O1_knoeh_link -k --start ./start
+compile --gcc tests/compiletests/ --arm64 -O2 -i . -i src -i tests -o bin/compiletests/arm64_O2_k_link -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -O2 -i . -i src -i tests -o bin/compiletests/arm64_O2_knoeh_link -k --start ./start
+compile --gcc tests/compiletests/ --arm64 -O3 -i . -i src -i tests -o bin/compiletests/arm64_O3_k_link -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -O3 -i . -i src -i tests -o bin/compiletests/arm64_O3_knoeh_link -k --start ./start
+compile --gcc tests/compiletests/ --arm64 -Ofast -i . -i src -i tests -o bin/compiletests/arm64_Ofast_k_link -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -Ofast -i . -i src -i tests -o bin/compiletests/arm64_Ofast_knoeh_link -k --start ./start
+compile --gcc tests/compiletests/ --arm64 -g -i . -i src -i tests -o bin/compiletests/arm64_debug_k_link -ke --start ./start
+compile --gcc tests/compiletests/ --arm64 -g -i . -i src -i tests -o bin/compiletests/arm64_debug_knoeh_link -k --start ./start
+compile --gcc tests/compiletests/chrono.cpp --arm64 -Ofast --def MICRON_CHRONO_VDSO=1 --raw-obj -i . -i src -i tests -o bin/compiletests/chrono_vdso_arm64_Ofast
+compile --gcc tests/compiletests/regex.cpp --arm64 -Ofast -i . -i src -i tests -o bin/compiletests/regex_arm64_Ofast_link
+compile --gcc tests/compiletests/function.cpp --arm64 -Ofast -i . -i src -i tests -o bin/compiletests/function_arm64_Ofast_link
+compile --gcc tests/rigor/abcmalloc_harden.cpp --arm64 -Ofast --def MICRON_ABC_ZERO_ON_FREE=true -i . -i src -i tests -o bin/compiletests/abc_harden_zero_arm64
+compile --gcc tests/compiletests/vk_headers.cpp --arm64 -Ofast --def MICRON_VK_HOST_STATS -i . -i src -i tests -o bin/compiletests/vk_stats_arm64
+compile --gcc tests/rigor/libc_interop.cpp --arm64 -O2 -i . -i src -i tests -o bin/compiletests/libc_interop_arm64
+compile --gcc tests/rigor/libc_interop.cpp --arm64 -O2 --def MICRON_INTEROP_STD_FIRST -i . -i src -i tests -o bin/compiletests/libc_interop_stdfirst_arm64
+compile --gcc tests/rigor/cacheline_ops.cpp --arm64 -Ofast -i . -i src -i tests -o bin/compiletests/cacheline_arm64
+compile --gcc tests/compiletests/allocator_types.cpp --arm64 -O2 --raw-obj --def MICRON_ALLOCATOR_STATS --def MICRON_ABC_STATS -i . -i src -i tests -o bin/compiletests/allocator_stats_arm64
+compile --gcc tests/compiletests/allocator_types.cpp --arm64 -O2 --raw-obj --def MICRON_ABC_PERSISTENT -i . -i src -i tests -o bin/compiletests/allocator_persistent_arm64
+compile --gcc tests/compiletests/graph.cpp --arm64 -O2 --raw-obj -i . -i src -i tests -o bin/compiletests/graph_arm64_O2
+compile --gcc tests/compiletests/compute.cpp --arm64 -O2 --raw-obj -i . -i src -i tests -o bin/compiletests/compute_arm64_O2
+# Keep the ARM64 CRT override cell focused on startup plumbing; the C ABI shim
+# does not pull the full allocator/math surface into this one targeted row.
+build --gcc tests/memory/free/cabi_shims_freestanding.cpp --arm64 -Ofast -k --start ./start -i . -i ./src -i tests -o bin/compiletests/arm64_k_startdir
+build --gcc tests/build/longdouble_freestanding_link.cpp --arm64 -Ofast -k --start ./start -i . -i ./src -i tests -o bin/compiletests/arm64_k_longdouble_link
+build --gcc tests/build/longdouble_freestanding_link.cpp --arm64 -Ofast -ke --start ./start -i . -i ./src -i tests -o bin/compiletests/arm64_ke_longdouble_link

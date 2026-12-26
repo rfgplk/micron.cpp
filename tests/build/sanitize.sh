@@ -12,23 +12,14 @@
 # Usage:  bash tests/build/sanitize.sh [TEST_NAME ...]
 # With no args: runs the full curated set.
 #
-# SYSTEM REQUIREMENTS:
-#   * libasan (system package; gcc-libsan or similar)
-#   * /proc/sys/vm/overcommit_memory must NOT be 2 (strict accounting).
-#     ASan needs to reserve ~15TB of virtual address space for shadow mem.
-#     If overcommit_memory=2, run as root:
-#       echo 0 > /proc/sys/vm/overcommit_memory
-#     (this is non-persistent; reverts on reboot).
-#   * Optional: libubsan for -fsanitize=undefined (not in default lib path
-#     on some distros).
-#
+# Requires a FreeBSD compiler with AddressSanitizer support.
 # Exits with the first non-zero test exit code, or 0 if all pass.
 
 set -u
 
 cd "$(dirname "$0")/../.."
 
-GXX=${GXX:-/usr/bin/g++}
+GXX=${GXX:-/usr/bin/clang++}
 COMMON_FLAGS=(
   -std=c++26
   -O1

@@ -34,7 +34,6 @@ constexpr const char *roots[] = {
   "tests/support/dl",
   "../tests/support/dl",
   "../../tests/support/dl",
-  "/code/C++/micron/tests/support/dl",
 };
 
 micron::sstring<512> fixture_root{};

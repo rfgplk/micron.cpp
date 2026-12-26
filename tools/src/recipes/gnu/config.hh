@@ -4,7 +4,7 @@
 #include "io/console.hpp"
 #include "io/fsys.hpp"
 #include "io/ftw.hpp"
-#include "linux/process/environ.hpp"
+#include "bsd/process/environ.hpp"
 #include "memory/addr.hpp"
 #include "vector/vector.hpp"
 
@@ -64,32 +64,19 @@ enum __opt_modes : u32 { optimized = 0, debug };
 
 enum __comp_type : u32 { linked = 0, object, assembly, preprocessed };
 
-constexpr const string_type __compiler_gcc = "/usr/bin/gcc";
+constexpr const string_type __compiler_gcc = "/usr/local/bin/gcc";
 constexpr const string_type __compiler_clang = "/usr/bin/clang";
-constexpr const string_type __compiler_gpp = "/usr/bin/g++";
+constexpr const string_type __compiler_gpp = "/usr/local/bin/g++";
 constexpr const string_type __compiler_clangpp = "/usr/bin/clang++";
-constexpr const string_type __assembler_nasm = "/usr/bin/nasm";
+constexpr const string_type __assembler_nasm = "/usr/local/bin/nasm";
 
-// Fedora cross compiler paths (linaro sourced, not standard!)
-constexpr const string_type __compiler_gcc_arm_cross = "/usr/gcc-linaro/bin/arm-none-linux-gnueabihf-gcc";
-constexpr const string_type __compiler_gpp_arm_cross = "/usr/gcc-linaro/bin/arm-none-linux-gnueabihf-c++";
-// aarch64 (arm64) linaro cross compilers
-constexpr const string_type __compiler_gcc_aarch64_cross = "/usr/gcc-linaro-aarch64/bin/aarch64-none-linux-gnu-gcc";
-constexpr const string_type __compiler_gpp_aarch64_cross = "/usr/gcc-linaro-aarch64/bin/aarch64-none-linux-gnu-g++";
+#if defined(__micron_arch_arm64)
+constexpr u32 __native_arch = __arch::arm64;
+#else
+constexpr u32 __native_arch = __arch::x86;
+#endif
 
-// Clang is a native cross compiler, but it still needs the target ABI, GCC runtime/sysroot,
-// and the matching GNU linker spelled out. Without the explicit linker it silently reaches
-// for the host /usr/bin/ld and fails only at link time.
-constexpr const string_type __clang_target_arm = "arm-none-linux-gnueabihf";
-constexpr const string_type __clang_target_arm64 = "aarch64-none-linux-gnu";
-constexpr const string_type __clang_toolchain_arm = "/usr/gcc-linaro";
-constexpr const string_type __clang_toolchain_arm64 = "/usr/gcc-linaro-aarch64";
-constexpr const string_type __clang_sysroot_arm = "/usr/gcc-linaro/arm-none-linux-gnueabihf/libc";
-constexpr const string_type __clang_sysroot_arm64 = "/usr/gcc-linaro-aarch64/aarch64-none-linux-gnu/libc";
-constexpr const string_type __clang_linker_arm = "/usr/gcc-linaro/bin/arm-none-linux-gnueabihf-ld";
-constexpr const string_type __clang_linker_arm64 = "/usr/gcc-linaro-aarch64/bin/aarch64-none-linux-gnu-ld";
-
-constexpr const string_type __mc_start_default = "/usr/src/mc_start";
+constexpr const string_type __mc_start_default = "/usr/local/libexec/micron";
 
 struct std_entry {
   const string_type *full;
@@ -201,9 +188,9 @@ struct config_t {
                                          // 0 = wait forever, which is duck's historical behavior
   u32 compile_type{ __comp_type::linked };
   u32 width{ 64 };
-  u32 arch{ __arch::x86 };
+  u32 arch{ __native_arch };
   u32 isa{ __isa::native };      // x86 only; --isa base|v2|v3|v4|native
-  u32 compiler{ __compilers::gnucc };
+  u32 compiler{ __compilers::clang };
   u32 language{ __languages::cpp };
   u32 mode{ __opt_modes::optimized };
   gcc::opt_flags::flags opt_mode{ gcc::opt_flags::flags::optimize_fast };
@@ -389,31 +376,16 @@ finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_ty
     }
   }
 
+  if ( conf.arch != __arch::wasm32 && (conf.width != 64 || conf.arch == __arch::arm) )
+    mc::cerror("FreeBSD requires --x86 -64 or --arm64");
   switch ( conf.compiler ) {
   case __compilers::nasm:
     conf.compiler_path = __assembler_nasm;
     break;
   case __compilers::gnucc:
-    if ( conf.arch == __arch::x86 ) {
-      if ( conf.language == __languages::c or conf.language == __languages::gas ) {
-        conf.compiler_path = __compiler_gcc;
-        // we'll default to c11 since it's reasonable
-        if ( conf.language == __languages::c ) conf.standard = gcc::__standard_c11;
-      } else if ( conf.language == __languages::cpp )
-        conf.compiler_path = __compiler_gpp;
-    } else if ( conf.arch == __arch::arm ) {
-      if ( conf.language == __languages::c or conf.language == __languages::gas ) {
-        conf.compiler_path = __compiler_gcc_arm_cross;
-        if ( conf.language == __languages::c ) conf.standard = gcc::__standard_c11;
-      } else if ( conf.language == __languages::cpp )
-        conf.compiler_path = __compiler_gpp_arm_cross;
-    } else if ( conf.arch == __arch::arm64 ) {
-      if ( conf.language == __languages::c or conf.language == __languages::gas ) {
-        conf.compiler_path = __compiler_gcc_aarch64_cross;
-        if ( conf.language == __languages::c ) conf.standard = gcc::__standard_c11;
-      } else if ( conf.language == __languages::cpp )
-        conf.compiler_path = __compiler_gpp_aarch64_cross;
-    }
+    if ( conf.arch != __native_arch ) mc::cerror("use --clang for FreeBSD cross compilation");
+    conf.compiler_path = conf.language == __languages::cpp ? __compiler_gpp : __compiler_gcc;
+    if ( conf.language == __languages::c ) conf.standard = gcc::__standard_c11;
     break;
   case __compilers::clang:
     if ( conf.language == __languages::c or conf.language == __languages::gas ) {
@@ -467,7 +439,7 @@ finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_ty
       mc::cerror("--cont needs --def MICRON_ATTACH_MODULE and --def MICRON_MX_CONTINUATION - they are what compile _continue's body");
   }
 
-  // the crt location: --start > MICRON_START > the built-in /usr/src/mc_start
+  // the crt location: --start > MICRON_START > the built-in /usr/local/libexec/micron
   if ( conf.start_dir.empty() ) {
     const char *__start_env = mc::env_get("MICRON_START");
     conf.start_dir = (__start_env != nullptr and *__start_env != '\0') ? string_type{ __start_env } : __mc_start_default;
@@ -692,8 +664,6 @@ parse_config(config_t &conf, int argc, char **argv, int source_index)
         conf.opt_mode = gcc::opt_flags::flags::optimize_three;
         user_provided_opt = true;
       }
-    } else if ( mc::strcmp(argv[i], "--uring") == 0 ) {
-      conf.defines.push_back(string_type{ "MICRON_CORO_URING" });
     } else if ( mc::strcmp(argv[i], "-freflection") == 0 ) {
       conf.reflection = true;
       conf.defines.push_back(string_type{ "MICRON_REFLECTION" });
@@ -775,8 +745,8 @@ parse_config(config_t &conf, int argc, char **argv, int source_index)
     if ( conf.arch != __arch::wasm32 or __has_flag(argc, argv, "--x86") or __has_flag(argc, argv, "--i386")
          or __has_flag(argc, argv, "--arm") or __has_flag(argc, argv, "--arm64") or __has_flag(argc, argv, "--aarch64")
          or __has_flag(argc, argv, "--isa") or __has_flag(argc, argv, "-64") or __has_flag(argc, argv, "--gcc")
-         or __has_flag(argc, argv, "--nasm") or __has_flag(argc, argv, "--uring") or __has_flag(argc, argv, "--spall") )
-      mc::cerror("--wasm32 cannot be combined with native architecture, GCC/NASM, io_uring, or stack-protector flags");
+         or __has_flag(argc, argv, "--nasm") or __has_flag(argc, argv, "--spall") )
+      mc::cerror("--wasm32 cannot be combined with native architecture, GCC/NASM, or stack-protector flags");
   } else if ( conf.wasm_threads or conf.wasm_ubsan_traps or __has_flag(argc, argv, "--wasm-simd128") or __has_flag(argc, argv, "--wasm-scalar")
               or __has_flag(argc, argv, "--wasm-runner") or __has_flag(argc, argv, "--wasm-initial-memory")
               or __has_flag(argc, argv, "--wasm-max-memory") or __has_flag(argc, argv, "--wasm-stack-size") ) {

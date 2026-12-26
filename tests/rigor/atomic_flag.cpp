@@ -20,7 +20,7 @@
 
 #include "../snowball/snowball.hpp"
 
-#include "../../src/linux/sys/time.hpp"      // micron::nanosleep
+#include "../../src/bsd/sys/time.hpp"      // micron::nanosleep
 #include "../support/mt.hpp"                 // mtest::parallel (micron auto_thread; NOT <thread>/<atomic>)
 
 using sb::check;

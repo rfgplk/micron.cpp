@@ -25,10 +25,5 @@ test tests/rigor/math_rng_distributions.cpp -i . -i src -i tests -o bin/rng/ubsa
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # portable scalar/NEON implementations under qemu
-# i386 is compile-only: no hosted multilib or qemu-i386 is required.
-compile tests/rigor/math_rng_engines.cpp --i386 --raw-obj -i . -i src -i tests -o bin/rng/i386 -f
-compile tests/rigor/math_rng_distributions.cpp --i386 --raw-obj -i . -i src -i tests -o bin/rng/i386 -f
-test tests/rigor/math_rng_engines.cpp --arm -s -i . -i src -i tests -o bin/rng/arm32 --timeout 300 -f
-test tests/rigor/math_rng_distributions.cpp --arm -s -i . -i src -i tests -o bin/rng/arm32 --timeout 300 -f
 test tests/rigor/math_rng_engines.cpp --arm64 -s -i . -i src -i tests -o bin/rng/arm64 --timeout 300 -f
 test tests/rigor/math_rng_distributions.cpp --arm64 -s -i . -i src -i tests -o bin/rng/arm64 --timeout 300 -f

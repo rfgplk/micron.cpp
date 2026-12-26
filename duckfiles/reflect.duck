@@ -36,4 +36,3 @@ compile tests/compiletests/reflect.cpp -freflection --isa base -O2 -i . -i src -
 compile tests/compiletests/reflect.cpp -freflection --isa v2 -O2 -i . -i src -i tests -o bin/reflect/link_v2
 compile tests/compiletests/reflect.cpp -freflection --isa v3 -Ofast -i . -i src -i tests -o bin/reflect/link_v3
 compile tests/compiletests/reflect.cpp -freflection --isa v4 -Ofast -i . -i src -i tests -o bin/reflect/link_v4
-compile tests/compiletests/reflect.cpp -freflection --i386 -O2 --raw-obj -i . -i src -i tests -o bin/reflect/i386_O2

@@ -6,18 +6,15 @@ cd "$(dirname "$0")/../.."
 mkdir -p bin
 out=$(mktemp -d "$PWD/bin/hosted-tls.XXXXXX")
 trap 'rm -r -- "$out"' EXIT
-cxx=${CXX:-g++}
+cxx=${CXX:-clang++}
 read -r -a extra <<< "${CXXFLAGS:-}"
-if "$cxx" "${extra[@]}" -dM -E -x c++ /dev/null | grep -w __i386__ >/dev/null; then
-  extra+=(-msse2)
-fi
 common=(-std=c++26 -O1 -I. -I./src "${extra[@]}" tests/build/hosted_tls.cpp)
 pic=(-fPIC -shared -DMICRON_TEST_TLS_DSO)
 if "$cxx" -mtls-dialect=gnu -E -x c++ /dev/null >/dev/null 2>&1; then
   pic+=(-mtls-dialect=gnu)
 fi
 "$cxx" "${common[@]}" "${pic[@]}" -nostdlib -fno-stack-protector -o "$out/module.so"
-"$cxx" "${common[@]}" "${pic[@]}" -nostdlib -fno-stack-protector -Wl,-Ttext-segment=0x200000 -o "$out/offset.so"
+"$cxx" "${common[@]}" "${pic[@]}" -nostdlib -fno-stack-protector -Wl,--image-base=0x200000 -o "$out/offset.so"
 "$cxx" "${common[@]}" "${pic[@]}" -DMICRON_TEST_TLS_PIC -o "$out/native.so"
 "$cxx" "${common[@]}" "$out/native.so" -o "$out/host"
 for file in "$out/native.so" "$out/module.so"; do

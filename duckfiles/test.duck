@@ -1,2 +1,7 @@
 # Default local test run. The longer suites have separate manifests.
 batch duckfiles/smoke.duck
+test tests/rigor/freebsd.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 60 -o bin/bsd
+test tests/rigor/crt_tls_boot.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 60 -o bin/bsd
+test tests/rigor/thread_stack_tls.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 60 -o bin/bsd
+test tests/rigor/thread_status.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 60 -o bin/bsd
+test tests/rigor/tls_dtor_thread.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 60 -o bin/bsd

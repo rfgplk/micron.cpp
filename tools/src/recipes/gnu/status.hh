@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "linux/process/wait.hpp"
+#include "bsd/process/wait.hpp"
 
 namespace recipes::gnu
 {

@@ -1,8 +1,9 @@
 
 
 #include "../../src/dynamic.hpp"
-#include "../../src/linux/elf/host_modules.hpp"
-#include "../../src/linux/elf/read.hpp"
+#include "../../src/bsd/elf/auxval.hpp"
+#include "../../src/bsd/elf/host_modules.hpp"
+#include "../../src/bsd/elf/read.hpp"
 
 #include "../../src/io/console.hpp"
 #include "../snowball/snowball.hpp"
@@ -52,7 +53,7 @@ main()
 
   test_case("__segment_is_trusted accepts only absolute $-free directories");
   {
-    require_true(dl::__segment_is_trusted("/usr/lib64", 10));
+    require_true(dl::__segment_is_trusted("/usr/lib", 8));
     require_false(dl::__segment_is_trusted("usr/lib64", 9));
     require_false(dl::__segment_is_trusted("./lib", 5));
     require_false(dl::__segment_is_trusted("/opt/$ORIGIN/l", 14));
@@ -64,10 +65,10 @@ main()
   test_case("ordinary exec honours a path list, AT_SECURE drops the untrusted forms");
   {
 
-    const char *soname = "libc.so.6";
+    const char *soname = "libc.so.7";
     auto sys = dl::resolve_dependency(soname, nullptr, nullptr, nullptr);
     if ( sys.empty() ) {
-      sb::print("no libc.so.6 in the default search paths -- path-list cases skipped");
+      sb::print("no libc.so.7 in the default search paths -- path-list cases skipped");
     } else {
 
       auto dir = dl::__dirname_of(sys.c_str());
@@ -186,7 +187,7 @@ main()
     mc::elf::init_host_modules();
     require_true(mc::elf::__host_initialized);
     {
-      auto src = mc::elf::read::source::open("/proc/self/exe");
+      auto src = mc::elf::read::source::open(mc::getauxptr<const char>(mc::at_execpath));
       if ( src.is_first() ) {
       }
     }

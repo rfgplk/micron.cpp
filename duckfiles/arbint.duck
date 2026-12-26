@@ -8,7 +8,6 @@
 # --def ARBINT_RIGOR_LITE: the oracle is quadratic with a per-bit division loop, and under qemu the
 # native sweep would need a much longer timeout to say the same thing.
 #
-# arm32 exercises the 32-bit limb path, which is a different limb width, a different dlimb_t, a
 # different set of top-limb masks and a different threshold column -- it is the row that catches a
 # 64-bit limb assumption, not the x64 one.
 
@@ -22,16 +21,7 @@ test tests/rigor/math_arbint_modular.cpp -i . -i src -i tests -o bin/arbint/x64 
 test tests/rigor/math_arbint_gcd.cpp -i . -i src -i tests -o bin/arbint/x64 --timeout 300
 test tests/rigor/math_arbint_nussbaumer.cpp -i . -i src -i tests -o bin/arbint/x64 --timeout 300
 
-test tests/rigor/math_arbint.cpp --arm -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm32 --timeout 900
-test tests/rigor/math_arbint_mul.cpp --arm -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm32 --timeout 900
-test tests/rigor/math_arbint_bounded.cpp --arm -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm32 --timeout 900
-test tests/rigor/math_arbint_convert.cpp --arm -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm32 --timeout 900
-test tests/rigor/math_arbint_div.cpp --arm -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm32 --timeout 900
 # umaal kernels
-test tests/rigor/math_arbint_kernels.cpp --arm -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm32 --timeout 900
-test tests/rigor/math_arbint_modular.cpp --arm -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm32 --timeout 900
-test tests/rigor/math_arbint_gcd.cpp --arm -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm32 --timeout 900
-test tests/rigor/math_arbint_nussbaumer.cpp --arm -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm32 --timeout 900
 
 test tests/rigor/math_arbint.cpp --arm64 -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm64 --timeout 900
 test tests/rigor/math_arbint_mul.cpp --arm64 -s --def ARBINT_RIGOR_LITE -i . -i src -i tests -o bin/arbint/arm64 --timeout 900
@@ -88,7 +78,6 @@ test tests/rigor/math_arbint_mul.cpp --def MICRON_ARBINT_MUL_KARATSUBA_THRESHOLD
 test tests/rigor/math_arbint_bounded.cpp --def MICRON_ARBINT_MUL_KARATSUBA_THRESHOLD=2 --def MICRON_ARBINT_MUL_TOOM3_THRESHOLD=8 --def MICRON_ARBINT_MUL_TOOM4_THRESHOLD=12 --def MICRON_ARBINT_MUL_NUSSBAUMER_THRESHOLD=20 --def MICRON_ARBINT_SQR_KARATSUBA_THRESHOLD=2 --def MICRON_ARBINT_SQR_TOOM3_THRESHOLD=8 --def MICRON_ARBINT_SQR_TOOM4_THRESHOLD=12 --def MICRON_ARBINT_SQR_NUSSBAUMER_THRESHOLD=20 --def MICRON_ARBINT_MUL_TIER_CAP=5 --def MICRON_ARBINT_SQR_TIER_CAP=5 --def MICRON_ARBINT_NUSSBAUMER_MAX_LOG=6 -i . -i src -i tests -o bin/arbint/nuss_forced --timeout 300
 test tests/rigor/math_arbint_nussbaumer.cpp --asan --def MICRON_ARBINT_NUSSBAUMER_MAX_LOG=6 -i . -i src -i tests -o bin/arbint/nuss_asan --timeout 300
 test tests/rigor/math_arbint_nussbaumer.cpp --ubsan --def MICRON_ARBINT_NUSSBAUMER_MAX_LOG=6 -i . -i src -i tests -o bin/arbint/nuss_ubsan --timeout 300
-test tests/rigor/math_arbint_nussbaumer.cpp --arm -s --def ARBINT_RIGOR_LITE --def MICRON_ARBINT_NUSSBAUMER_MAX_LOG=6 -i . -i src -i tests -o bin/arbint/nuss_arm32 --timeout 900
 test tests/rigor/math_arbint_nussbaumer.cpp --arm64 -s --def ARBINT_RIGOR_LITE --def MICRON_ARBINT_NUSSBAUMER_MAX_LOG=6 -i . -i src -i tests -o bin/arbint/nuss_arm64 --timeout 900
 
 test tests/rigor/math_arbint_div.cpp --def MICRON_ARBINT_DIV_DC_THRESHOLD=6 -i . -i src -i tests -o bin/arbint/dc_always --timeout 300
@@ -137,6 +126,4 @@ test tests/rigor/math_arbint_modular.cpp --def MICRON_ARBINT_MUL_KARATSUBA_THRES
 
 build tests/compiletests/arbint.cpp -k -i . -i src -i tests -o bin/arbint/free_k --start ./start
 build tests/compiletests/arbint.cpp -ke -i . -i src -i tests -o bin/arbint/free_ke --start ./start
-build tests/compiletests/arbint.cpp --i386 -k -i . -i src -i tests -o bin/arbint/free_i386 --start ./start
 build tests/compiletests/arbint.cpp --clang -k -i . -i src -i tests -o bin/arbint/free_clang_k --start ./start
-build tests/compiletests/arbint.cpp --clang --i386 -k -i . -i src -i tests -o bin/arbint/free_clang_i386 --start ./start

@@ -6,7 +6,7 @@
 //
 // Compile coverage for the whole ELF layer: built across the arch x opt x freestanding matrix,
 // never run. The rows that matter most are --i386 and --arm, because until 2026-08 both
-// linux/elf/header.hpp and header32.hpp #error'd on anything but a 64-bit host -- so the layer did
+// bsd/elf/header.hpp and header32.hpp #error'd on anything but a 64-bit host -- so the layer did
 // not exist on half the arches micron claims to support, and nothing in the matrix noticed.
 //
 // Also instantiated here: the elf::read walkers for BOTH classes on every target, so a 64-bit build
@@ -14,9 +14,9 @@
 
 #include "../../src/elf.hpp"
 
-#include "../../src/linux/dynamic.hpp"
-#include "../../src/linux/elf/host_modules.hpp"
-#include "../../src/linux/elf/read.hpp"
+#include "../../src/bsd/dynamic.hpp"
+#include "../../src/bsd/elf/host_modules.hpp"
+#include "../../src/bsd/elf/read.hpp"
 
 namespace me = micron::elf;
 

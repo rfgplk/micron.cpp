@@ -44,7 +44,7 @@ main(void)
   // for(size_t i = 0; i < 100000; i++)
   {
     // sys["TODO", mc::io::rw]; or this
-    mc::console((int)mc::posix::get_type_at("/proc/self/maps"));
+    mc::console((int)mc::posix::get_type_at("/etc/passwd"));
     mc::console((int)mc::posix::get_type_at("/proc"));
     mc::console((int)mc::posix::get_type_at("/dev/sda"));
     mc::console((int)mc::posix::get_type_at("/tmp"));

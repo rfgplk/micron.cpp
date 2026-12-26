@@ -6,7 +6,7 @@
 //
 // micron::signal_t -- block, wait, and handle.
 //
-// NOTE: `micron::signal` is an enum class (linux/process/signals.hpp:17), the RAII type is
+// NOTE: `micron::signal` is an enum class (bsd/process/signals.hpp:17), the RAII type is
 // signal_t<M> (:401), and there is no micron::signals namespace. sigset_t lives in micron::posix.
 //
 // The wait arm has to RAISE the signal itself. signal_t::operator() is sigwait, so waiting on a set

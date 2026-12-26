@@ -6,11 +6,11 @@
 //
 // Rigorous snowball test suite for micron POSIX signal handling.
 
-#include "../../src/linux/process/signals.hpp"
+#include "../../src/bsd/process/signals.hpp"
 #include "../../src/control.hpp"
 #include "../../src/errno.hpp"
-#include "../../src/linux/sys/signal.hpp"
-#include "../../src/linux/sys/system.hpp"
+#include "../../src/bsd/sys/signal.hpp"
+#include "../../src/bsd/sys/system.hpp"
 #include "../../src/types.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -482,11 +482,7 @@ test_sigset_algebra()
   sb::end_test_case();
 }
 
-static_assert(pp::__sig_syscall_size == 8, "rt_sig* syscalls require sigsetsize == sizeof(kernel sigset_t) "
-                                           "== _NSIG/8 == 8 bytes on Linux. If this assertion fails, the "
-                                           "kernel will -EINVAL every signal-related syscall.");
-static_assert(pp::__sig_syscall_size != sizeof(pp::sigset_t), "Userspace posix::sigset_t is padded to 1024 bits for ABI "
-                                                              "compat with glibc; sizeof must NOT be what we pass to rt_sig*.");
+static_assert(sizeof(pp::sigset_t) == 16 && sizeof(pp::sigaction_t) == 32);
 
 int
 main()
