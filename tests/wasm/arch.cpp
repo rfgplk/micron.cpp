@@ -1,6 +1,5 @@
 // Copyright (c) 2026 micron contributors.
 // Distributed under the Boost Software License, Version 1.0.
-#include "../../src/bits/__ctasserts.hpp"
 #include "../../src/types.hpp"
 
 #if !defined(__micron_arch_wasm32) || defined(__micron_arch_x86) || defined(__micron_arch_x86_any) || defined(__micron_os_freebsd)

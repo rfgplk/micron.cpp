@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "../../types.hpp"
+
 namespace micron
 {
 namespace posix

@@ -7,6 +7,7 @@
 
 #include "../../syscall.hpp"
 #include "../../type_traits.hpp"
+#include "../../types.hpp"
 
 namespace micron
 {
