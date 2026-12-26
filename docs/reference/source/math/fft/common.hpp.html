@@ -112,115 +112,143 @@
 <span id="L102" class="source-line"><a class="line-number" href="#L102">102</a>   usize reduced = reflect ? n - residue : residue;</span>
 <span id="L103" class="source-line"><a class="line-number" href="#L103">103</a>   F x = (F(reduced) / F(n)) * F(1.570796326794896619231321691639751442098584699687552910487L);</span>
 <span id="L104" class="source-line"><a class="line-number" href="#L104">104</a>   F xx = x * x, s = x, c = 1, st = x, ct = 1;</span>
-<span id="L105" class="source-line"><a class="line-number" href="#L105">105</a>   for ( unsigned j = 1; j &lt;= 20; ++j ) {</span>
-<span id="L106" class="source-line"><a class="line-number" href="#L106">106</a>     st *= -xx / F((2 * j) * (2 * j + 1));</span>
-<span id="L107" class="source-line"><a class="line-number" href="#L107">107</a>     s += st;</span>
-<span id="L108" class="source-line"><a class="line-number" href="#L108">108</a>     ct *= -xx / F((2 * j - 1) * (2 * j));</span>
-<span id="L109" class="source-line"><a class="line-number" href="#L109">109</a>     c += ct;</span>
-<span id="L110" class="source-line"><a class="line-number" href="#L110">110</a>   }</span>
-<span id="L111" class="source-line"><a class="line-number" href="#L111">111</a>   if ( reflect ) {</span>
-<span id="L112" class="source-line"><a class="line-number" href="#L112">112</a>     F tmp = s;</span>
-<span id="L113" class="source-line"><a class="line-number" href="#L113">113</a>     s = c;</span>
-<span id="L114" class="source-line"><a class="line-number" href="#L114">114</a>     c = tmp;</span>
-<span id="L115" class="source-line"><a class="line-number" href="#L115">115</a>   }</span>
-<span id="L116" class="source-line"><a class="line-number" href="#L116">116</a>   switch ( quadrant ) {</span>
-<span id="L117" class="source-line"><a class="line-number" href="#L117">117</a>   case 0:</span>
-<span id="L118" class="source-line"><a class="line-number" href="#L118">118</a>     return { c, -s };</span>
-<span id="L119" class="source-line"><a class="line-number" href="#L119">119</a>   case 1:</span>
-<span id="L120" class="source-line"><a class="line-number" href="#L120">120</a>     return { -s, -c };</span>
-<span id="L121" class="source-line"><a class="line-number" href="#L121">121</a>   case 2:</span>
-<span id="L122" class="source-line"><a class="line-number" href="#L122">122</a>     return { -c, s };</span>
-<span id="L123" class="source-line"><a class="line-number" href="#L123">123</a>   default:</span>
-<span id="L124" class="source-line"><a class="line-number" href="#L124">124</a>     return { s, c };</span>
-<span id="L125" class="source-line"><a class="line-number" href="#L125">125</a>   }</span>
-<span id="L126" class="source-line"><a class="line-number" href="#L126">126</a> }</span>
-<span id="L127" class="source-line"><a class="line-number" href="#L127">127</a> </span>
-<span id="L128" class="source-line"><a class="line-number" href="#L128">128</a> template&lt;fft_scalar F&gt;</span>
-<span id="L129" class="source-line"><a class="line-number" href="#L129">129</a> F</span>
-<span id="L130" class="source-line"><a class="line-number" href="#L130">130</a> __scale(normalization mode, direction dir, usize n) noexcept</span>
-<span id="L131" class="source-line"><a class="line-number" href="#L131">131</a> {</span>
-<span id="L132" class="source-line"><a class="line-number" href="#L132">132</a>   if ( mode == normalization::ortho ) return F(1) / __sqrt(F(n));</span>
-<span id="L133" class="source-line"><a class="line-number" href="#L133">133</a>   if ( (mode == normalization::backward &amp;&amp; dir == direction::backward) || (mode == normalization::forward &amp;&amp; dir == direction::forward) )</span>
-<span id="L134" class="source-line"><a class="line-number" href="#L134">134</a>     return F(1) / F(n);</span>
-<span id="L135" class="source-line"><a class="line-number" href="#L135">135</a>   return F(1);</span>
-<span id="L136" class="source-line"><a class="line-number" href="#L136">136</a> }</span>
-<span id="L137" class="source-line"><a class="line-number" href="#L137">137</a> }      // namespace __impl</span>
-<span id="L138" class="source-line"><a class="line-number" href="#L138">138</a> </span>
-<span id="L139" class="source-line"><a class="line-number" href="#L139">139</a> // Smallest 2/3/5/7-smooth length &gt;= n; no linear scan through candidate lengths.</span>
-<span id="L140" class="source-line"><a class="line-number" href="#L140">140</a> inline usize</span>
-<span id="L141" class="source-line"><a class="line-number" href="#L141">141</a> next_fast_len(usize n)</span>
-<span id="L142" class="source-line"><a class="line-number" href="#L142">142</a> {</span>
-<span id="L143" class="source-line"><a class="line-number" href="#L143">143</a>   if ( n &lt;= 1 ) return 1;</span>
-<span id="L144" class="source-line"><a class="line-number" href="#L144">144</a>   if ( n &gt; __impl::__limit / 8 ) exc&lt;except::length_error&gt;(&quot;fft: length too large&quot;);</span>
-<span id="L145" class="source-line"><a class="line-number" href="#L145">145</a>   usize best = 1;</span>
-<span id="L146" class="source-line"><a class="line-number" href="#L146">146</a>   while ( best &lt; n ) best *= 2;</span>
-<span id="L147" class="source-line"><a class="line-number" href="#L147">147</a>   for ( usize a = 1; a &lt;= best; ) {</span>
-<span id="L148" class="source-line"><a class="line-number" href="#L148">148</a>     for ( usize b = a; b &lt;= best; ) {</span>
-<span id="L149" class="source-line"><a class="line-number" href="#L149">149</a>       for ( usize c = b; c &lt;= best; ) {</span>
-<span id="L150" class="source-line"><a class="line-number" href="#L150">150</a>         usize d = c;</span>
-<span id="L151" class="source-line"><a class="line-number" href="#L151">151</a>         while ( d &lt; n &amp;&amp; d &lt;= best / 2 ) d *= 2;</span>
-<span id="L152" class="source-line"><a class="line-number" href="#L152">152</a>         if ( d &gt;= n &amp;&amp; d &lt; best ) best = d;</span>
-<span id="L153" class="source-line"><a class="line-number" href="#L153">153</a>         if ( c &gt; best / 3 ) break;</span>
-<span id="L154" class="source-line"><a class="line-number" href="#L154">154</a>         c *= 3;</span>
-<span id="L155" class="source-line"><a class="line-number" href="#L155">155</a>       }</span>
-<span id="L156" class="source-line"><a class="line-number" href="#L156">156</a>       if ( b &gt; best / 5 ) break;</span>
-<span id="L157" class="source-line"><a class="line-number" href="#L157">157</a>       b *= 5;</span>
-<span id="L158" class="source-line"><a class="line-number" href="#L158">158</a>     }</span>
-<span id="L159" class="source-line"><a class="line-number" href="#L159">159</a>     if ( a &gt; best / 7 ) break;</span>
-<span id="L160" class="source-line"><a class="line-number" href="#L160">160</a>     a *= 7;</span>
-<span id="L161" class="source-line"><a class="line-number" href="#L161">161</a>   }</span>
-<span id="L162" class="source-line"><a class="line-number" href="#L162">162</a>   return best;</span>
-<span id="L163" class="source-line"><a class="line-number" href="#L163">163</a> }</span>
-<span id="L164" class="source-line"><a class="line-number" href="#L164">164</a> </span>
-<span id="L165" class="source-line"><a class="line-number" href="#L165">165</a> template&lt;fft_scalar F&gt; struct workspace_view {</span>
-<span id="L166" class="source-line"><a class="line-number" href="#L166">166</a>   complex&lt;F&gt; *data{};</span>
-<span id="L167" class="source-line"><a class="line-number" href="#L167">167</a>   usize size{};</span>
-<span id="L168" class="source-line"><a class="line-number" href="#L168">168</a> };</span>
-<span id="L169" class="source-line"><a class="line-number" href="#L169">169</a> </span>
-<span id="L170" class="source-line"><a class="line-number" href="#L170">170</a> template&lt;fft_scalar F&gt; class workspace</span>
-<span id="L171" class="source-line"><a class="line-number" href="#L171">171</a> {</span>
-<span id="L172" class="source-line"><a class="line-number" href="#L172">172</a>   buffer&lt;complex&lt;F&gt;&gt; __storage;</span>
-<span id="L173" class="source-line"><a class="line-number" href="#L173">173</a> </span>
-<span id="L174" class="source-line"><a class="line-number" href="#L174">174</a> public:</span>
-<span id="L175" class="source-line"><a class="line-number" href="#L175">175</a>   explicit workspace(usize elements) : __storage(elements) { }</span>
-<span id="L176" class="source-line"><a class="line-number" href="#L176">176</a> </span>
-<span id="L177" class="source-line"><a class="line-number" href="#L177">177</a>   template&lt;typename Plan&gt; explicit workspace(const Plan &amp;p) : workspace(p.workspace_size()) { }</span>
-<span id="L178" class="source-line"><a class="line-number" href="#L178">178</a> </span>
-<span id="L179" class="source-line"><a class="line-number" href="#L179">179</a>   workspace_view&lt;F&gt;</span>
-<span id="L180" class="source-line"><a class="line-number" href="#L180">180</a>   view() noexcept</span>
-<span id="L181" class="source-line"><a class="line-number" href="#L181">181</a>   {</span>
-<span id="L182" class="source-line"><a class="line-number" href="#L182">182</a>     return { __storage.data(), __storage.size() };</span>
-<span id="L183" class="source-line"><a class="line-number" href="#L183">183</a>   }</span>
-<span id="L184" class="source-line"><a class="line-number" href="#L184">184</a> </span>
-<span id="L185" class="source-line"><a class="line-number" href="#L185">185</a>   usize</span>
-<span id="L186" class="source-line"><a class="line-number" href="#L186">186</a>   size() const noexcept</span>
-<span id="L187" class="source-line"><a class="line-number" href="#L187">187</a>   {</span>
-<span id="L188" class="source-line"><a class="line-number" href="#L188">188</a>     return __storage.size();</span>
+<span id="L105" class="source-line"><a class="line-number" href="#L105">105</a>   // On [0, pi/4] the first omitted cosine term is below 1.2e-10</span>
+<span id="L106" class="source-line"><a class="line-number" href="#L106">106</a>   // for binary32 and 3.3e-21 for binary64. The relative bound for</span>
+<span id="L107" class="source-line"><a class="line-number" href="#L107">107</a>   // sine is smaller still. Preserve the order of the retained terms.</span>
+<span id="L108" class="source-line"><a class="line-number" href="#L108">108</a>   constexpr unsigned terms = sizeof(F) == 4 ? 5 : sizeof(F) == 8 ? 9 : 20;</span>
+<span id="L109" class="source-line"><a class="line-number" href="#L109">109</a>   for ( unsigned j = 1; j &lt;= terms; ++j ) {</span>
+<span id="L110" class="source-line"><a class="line-number" href="#L110">110</a>     st *= -xx / F((2 * j) * (2 * j + 1));</span>
+<span id="L111" class="source-line"><a class="line-number" href="#L111">111</a>     s += st;</span>
+<span id="L112" class="source-line"><a class="line-number" href="#L112">112</a>     ct *= -xx / F((2 * j - 1) * (2 * j));</span>
+<span id="L113" class="source-line"><a class="line-number" href="#L113">113</a>     c += ct;</span>
+<span id="L114" class="source-line"><a class="line-number" href="#L114">114</a>   }</span>
+<span id="L115" class="source-line"><a class="line-number" href="#L115">115</a>   if ( reflect ) {</span>
+<span id="L116" class="source-line"><a class="line-number" href="#L116">116</a>     F tmp = s;</span>
+<span id="L117" class="source-line"><a class="line-number" href="#L117">117</a>     s = c;</span>
+<span id="L118" class="source-line"><a class="line-number" href="#L118">118</a>     c = tmp;</span>
+<span id="L119" class="source-line"><a class="line-number" href="#L119">119</a>   }</span>
+<span id="L120" class="source-line"><a class="line-number" href="#L120">120</a>   switch ( quadrant ) {</span>
+<span id="L121" class="source-line"><a class="line-number" href="#L121">121</a>   case 0:</span>
+<span id="L122" class="source-line"><a class="line-number" href="#L122">122</a>     return { c, -s };</span>
+<span id="L123" class="source-line"><a class="line-number" href="#L123">123</a>   case 1:</span>
+<span id="L124" class="source-line"><a class="line-number" href="#L124">124</a>     return { -s, -c };</span>
+<span id="L125" class="source-line"><a class="line-number" href="#L125">125</a>   case 2:</span>
+<span id="L126" class="source-line"><a class="line-number" href="#L126">126</a>     return { -c, s };</span>
+<span id="L127" class="source-line"><a class="line-number" href="#L127">127</a>   default:</span>
+<span id="L128" class="source-line"><a class="line-number" href="#L128">128</a>     return { s, c };</span>
+<span id="L129" class="source-line"><a class="line-number" href="#L129">129</a>   }</span>
+<span id="L130" class="source-line"><a class="line-number" href="#L130">130</a> }</span>
+<span id="L131" class="source-line"><a class="line-number" href="#L131">131</a> </span>
+<span id="L132" class="source-line"><a class="line-number" href="#L132">132</a> // Fill a consecutive prefix of exp(-2*pi*i*k/n). With exact quarter</span>
+<span id="L133" class="source-line"><a class="line-number" href="#L133">133</a> // turns only the first octant needs a series. Rotate at the axes to</span>
+<span id="L134" class="source-line"><a class="line-number" href="#L134">134</a> // preserve the direct evaluation&#x27;s signs of zero.</span>
+<span id="L135" class="source-line"><a class="line-number" href="#L135">135</a> template&lt;fft_scalar F&gt;</span>
+<span id="L136" class="source-line"><a class="line-number" href="#L136">136</a> void</span>
+<span id="L137" class="source-line"><a class="line-number" href="#L137">137</a> root_prefix(complex&lt;F&gt; *out, usize count, usize n) noexcept</span>
+<span id="L138" class="source-line"><a class="line-number" href="#L138">138</a> {</span>
+<span id="L139" class="source-line"><a class="line-number" href="#L139">139</a>   usize k = 0;</span>
+<span id="L140" class="source-line"><a class="line-number" href="#L140">140</a>   if ( n % 4 ) {</span>
+<span id="L141" class="source-line"><a class="line-number" href="#L141">141</a>     for ( ; k &lt; count; ++k ) out[k] = __root&lt;F&gt;(k, n);</span>
+<span id="L142" class="source-line"><a class="line-number" href="#L142">142</a>     return;</span>
+<span id="L143" class="source-line"><a class="line-number" href="#L143">143</a>   }</span>
+<span id="L144" class="source-line"><a class="line-number" href="#L144">144</a>   const usize quarter = n / 4;</span>
+<span id="L145" class="source-line"><a class="line-number" href="#L145">145</a>   for ( ; k &lt; count &amp;&amp; k &lt;= quarter / 2; ++k ) out[k] = __root&lt;F&gt;(k, n);</span>
+<span id="L146" class="source-line"><a class="line-number" href="#L146">146</a>   for ( ; k &lt; count &amp;&amp; k &lt; quarter; ++k ) {</span>
+<span id="L147" class="source-line"><a class="line-number" href="#L147">147</a>     const auto z = out[quarter - k];</span>
+<span id="L148" class="source-line"><a class="line-number" href="#L148">148</a>     out[k] = { -z.imag, -z.real };</span>
+<span id="L149" class="source-line"><a class="line-number" href="#L149">149</a>   }</span>
+<span id="L150" class="source-line"><a class="line-number" href="#L150">150</a>   for ( ; k &lt; count; ++k ) {</span>
+<span id="L151" class="source-line"><a class="line-number" href="#L151">151</a>     const auto z = out[k - quarter];</span>
+<span id="L152" class="source-line"><a class="line-number" href="#L152">152</a>     out[k] = { z.imag, -z.real };</span>
+<span id="L153" class="source-line"><a class="line-number" href="#L153">153</a>   }</span>
+<span id="L154" class="source-line"><a class="line-number" href="#L154">154</a> }</span>
+<span id="L155" class="source-line"><a class="line-number" href="#L155">155</a> </span>
+<span id="L156" class="source-line"><a class="line-number" href="#L156">156</a> template&lt;fft_scalar F&gt;</span>
+<span id="L157" class="source-line"><a class="line-number" href="#L157">157</a> F</span>
+<span id="L158" class="source-line"><a class="line-number" href="#L158">158</a> __scale(normalization mode, direction dir, usize n) noexcept</span>
+<span id="L159" class="source-line"><a class="line-number" href="#L159">159</a> {</span>
+<span id="L160" class="source-line"><a class="line-number" href="#L160">160</a>   if ( mode == normalization::ortho ) return F(1) / __sqrt(F(n));</span>
+<span id="L161" class="source-line"><a class="line-number" href="#L161">161</a>   if ( (mode == normalization::backward &amp;&amp; dir == direction::backward) || (mode == normalization::forward &amp;&amp; dir == direction::forward) )</span>
+<span id="L162" class="source-line"><a class="line-number" href="#L162">162</a>     return F(1) / F(n);</span>
+<span id="L163" class="source-line"><a class="line-number" href="#L163">163</a>   return F(1);</span>
+<span id="L164" class="source-line"><a class="line-number" href="#L164">164</a> }</span>
+<span id="L165" class="source-line"><a class="line-number" href="#L165">165</a> }      // namespace __impl</span>
+<span id="L166" class="source-line"><a class="line-number" href="#L166">166</a> </span>
+<span id="L167" class="source-line"><a class="line-number" href="#L167">167</a> // Smallest 2/3/5/7-smooth length &gt;= n; no linear scan through candidate lengths.</span>
+<span id="L168" class="source-line"><a class="line-number" href="#L168">168</a> inline usize</span>
+<span id="L169" class="source-line"><a class="line-number" href="#L169">169</a> next_fast_len(usize n)</span>
+<span id="L170" class="source-line"><a class="line-number" href="#L170">170</a> {</span>
+<span id="L171" class="source-line"><a class="line-number" href="#L171">171</a>   if ( n &lt;= 1 ) return 1;</span>
+<span id="L172" class="source-line"><a class="line-number" href="#L172">172</a>   if ( n &gt; __impl::__limit / 8 ) exc&lt;except::length_error&gt;(&quot;fft: length too large&quot;);</span>
+<span id="L173" class="source-line"><a class="line-number" href="#L173">173</a>   usize best = 1;</span>
+<span id="L174" class="source-line"><a class="line-number" href="#L174">174</a>   while ( best &lt; n ) best *= 2;</span>
+<span id="L175" class="source-line"><a class="line-number" href="#L175">175</a>   for ( usize a = 1; a &lt;= best; ) {</span>
+<span id="L176" class="source-line"><a class="line-number" href="#L176">176</a>     for ( usize b = a; b &lt;= best; ) {</span>
+<span id="L177" class="source-line"><a class="line-number" href="#L177">177</a>       for ( usize c = b; c &lt;= best; ) {</span>
+<span id="L178" class="source-line"><a class="line-number" href="#L178">178</a>         usize d = c;</span>
+<span id="L179" class="source-line"><a class="line-number" href="#L179">179</a>         while ( d &lt; n &amp;&amp; d &lt;= best / 2 ) d *= 2;</span>
+<span id="L180" class="source-line"><a class="line-number" href="#L180">180</a>         if ( d &gt;= n &amp;&amp; d &lt; best ) best = d;</span>
+<span id="L181" class="source-line"><a class="line-number" href="#L181">181</a>         if ( c &gt; best / 3 ) break;</span>
+<span id="L182" class="source-line"><a class="line-number" href="#L182">182</a>         c *= 3;</span>
+<span id="L183" class="source-line"><a class="line-number" href="#L183">183</a>       }</span>
+<span id="L184" class="source-line"><a class="line-number" href="#L184">184</a>       if ( b &gt; best / 5 ) break;</span>
+<span id="L185" class="source-line"><a class="line-number" href="#L185">185</a>       b *= 5;</span>
+<span id="L186" class="source-line"><a class="line-number" href="#L186">186</a>     }</span>
+<span id="L187" class="source-line"><a class="line-number" href="#L187">187</a>     if ( a &gt; best / 7 ) break;</span>
+<span id="L188" class="source-line"><a class="line-number" href="#L188">188</a>     a *= 7;</span>
 <span id="L189" class="source-line"><a class="line-number" href="#L189">189</a>   }</span>
-<span id="L190" class="source-line"><a class="line-number" href="#L190">190</a> };</span>
-<span id="L191" class="source-line"><a class="line-number" href="#L191">191</a> </span>
-<span id="L192" class="source-line"><a class="line-number" href="#L192">192</a> struct layout {</span>
-<span id="L193" class="source-line"><a class="line-number" href="#L193">193</a>   buffer&lt;ssize_t&gt; strides;</span>
-<span id="L194" class="source-line"><a class="line-number" href="#L194">194</a>   ssize_t offset{};</span>
-<span id="L195" class="source-line"><a class="line-number" href="#L195">195</a>   ssize_t distance{};      // zero selects the contiguous logical volume</span>
+<span id="L190" class="source-line"><a class="line-number" href="#L190">190</a>   return best;</span>
+<span id="L191" class="source-line"><a class="line-number" href="#L191">191</a> }</span>
+<span id="L192" class="source-line"><a class="line-number" href="#L192">192</a> </span>
+<span id="L193" class="source-line"><a class="line-number" href="#L193">193</a> template&lt;fft_scalar F&gt; struct workspace_view {</span>
+<span id="L194" class="source-line"><a class="line-number" href="#L194">194</a>   complex&lt;F&gt; *data{};</span>
+<span id="L195" class="source-line"><a class="line-number" href="#L195">195</a>   usize size{};</span>
 <span id="L196" class="source-line"><a class="line-number" href="#L196">196</a> };</span>
 <span id="L197" class="source-line"><a class="line-number" href="#L197">197</a> </span>
-<span id="L198" class="source-line"><a class="line-number" href="#L198">198</a> template&lt;fft_scalar F&gt; struct descriptor {</span>
-<span id="L199" class="source-line"><a class="line-number" href="#L199">199</a>   buffer&lt;usize&gt; shape;</span>
-<span id="L200" class="source-line"><a class="line-number" href="#L200">200</a>   buffer&lt;usize&gt; axes;      // empty selects every axis, in row-major order</span>
-<span id="L201" class="source-line"><a class="line-number" href="#L201">201</a>   layout input, output;</span>
-<span id="L202" class="source-line"><a class="line-number" href="#L202">202</a>   usize batches{ 1 };</span>
-<span id="L203" class="source-line"><a class="line-number" href="#L203">203</a>   domain kind{ domain::complex };</span>
-<span id="L204" class="source-line"><a class="line-number" href="#L204">204</a>   normalization norm{ normalization::backward };</span>
-<span id="L205" class="source-line"><a class="line-number" href="#L205">205</a>   F forward_scale{ 1 }, backward_scale{ 1 };</span>
+<span id="L198" class="source-line"><a class="line-number" href="#L198">198</a> template&lt;fft_scalar F&gt; class workspace</span>
+<span id="L199" class="source-line"><a class="line-number" href="#L199">199</a> {</span>
+<span id="L200" class="source-line"><a class="line-number" href="#L200">200</a>   buffer&lt;complex&lt;F&gt;&gt; __storage;</span>
+<span id="L201" class="source-line"><a class="line-number" href="#L201">201</a> </span>
+<span id="L202" class="source-line"><a class="line-number" href="#L202">202</a> public:</span>
+<span id="L203" class="source-line"><a class="line-number" href="#L203">203</a>   explicit workspace(usize elements) : __storage(elements) { }</span>
+<span id="L204" class="source-line"><a class="line-number" href="#L204">204</a> </span>
+<span id="L205" class="source-line"><a class="line-number" href="#L205">205</a>   template&lt;typename Plan&gt; explicit workspace(const Plan &amp;p) : workspace(p.workspace_size()) { }</span>
 <span id="L206" class="source-line"><a class="line-number" href="#L206">206</a> </span>
-<span id="L207" class="source-line"><a class="line-number" href="#L207">207</a>   explicit descriptor(usize n) : shape{ n } { }</span>
-<span id="L208" class="source-line"><a class="line-number" href="#L208">208</a> </span>
-<span id="L209" class="source-line"><a class="line-number" href="#L209">209</a>   descriptor(std::initializer_list&lt;usize&gt; dimensions) : shape(dimensions) { }</span>
-<span id="L210" class="source-line"><a class="line-number" href="#L210">210</a> </span>
-<span id="L211" class="source-line"><a class="line-number" href="#L211">211</a>   explicit descriptor(const buffer&lt;usize&gt; &amp;dimensions) : shape(dimensions) { }</span>
-<span id="L212" class="source-line"><a class="line-number" href="#L212">212</a> };</span>
-<span id="L213" class="source-line"><a class="line-number" href="#L213">213</a> </span>
-<span id="L214" class="source-line"><a class="line-number" href="#L214">214</a> };      // namespace micron::math::fft</span></pre><div class="visualClear"></div></div></div></div>
+<span id="L207" class="source-line"><a class="line-number" href="#L207">207</a>   workspace_view&lt;F&gt;</span>
+<span id="L208" class="source-line"><a class="line-number" href="#L208">208</a>   view() noexcept</span>
+<span id="L209" class="source-line"><a class="line-number" href="#L209">209</a>   {</span>
+<span id="L210" class="source-line"><a class="line-number" href="#L210">210</a>     return { __storage.data(), __storage.size() };</span>
+<span id="L211" class="source-line"><a class="line-number" href="#L211">211</a>   }</span>
+<span id="L212" class="source-line"><a class="line-number" href="#L212">212</a> </span>
+<span id="L213" class="source-line"><a class="line-number" href="#L213">213</a>   usize</span>
+<span id="L214" class="source-line"><a class="line-number" href="#L214">214</a>   size() const noexcept</span>
+<span id="L215" class="source-line"><a class="line-number" href="#L215">215</a>   {</span>
+<span id="L216" class="source-line"><a class="line-number" href="#L216">216</a>     return __storage.size();</span>
+<span id="L217" class="source-line"><a class="line-number" href="#L217">217</a>   }</span>
+<span id="L218" class="source-line"><a class="line-number" href="#L218">218</a> };</span>
+<span id="L219" class="source-line"><a class="line-number" href="#L219">219</a> </span>
+<span id="L220" class="source-line"><a class="line-number" href="#L220">220</a> struct layout {</span>
+<span id="L221" class="source-line"><a class="line-number" href="#L221">221</a>   buffer&lt;ssize_t&gt; strides;</span>
+<span id="L222" class="source-line"><a class="line-number" href="#L222">222</a>   ssize_t offset{};</span>
+<span id="L223" class="source-line"><a class="line-number" href="#L223">223</a>   ssize_t distance{};      // zero selects the contiguous logical volume</span>
+<span id="L224" class="source-line"><a class="line-number" href="#L224">224</a> };</span>
+<span id="L225" class="source-line"><a class="line-number" href="#L225">225</a> </span>
+<span id="L226" class="source-line"><a class="line-number" href="#L226">226</a> template&lt;fft_scalar F&gt; struct descriptor {</span>
+<span id="L227" class="source-line"><a class="line-number" href="#L227">227</a>   buffer&lt;usize&gt; shape;</span>
+<span id="L228" class="source-line"><a class="line-number" href="#L228">228</a>   buffer&lt;usize&gt; axes;      // empty selects every axis, in row-major order</span>
+<span id="L229" class="source-line"><a class="line-number" href="#L229">229</a>   layout input, output;</span>
+<span id="L230" class="source-line"><a class="line-number" href="#L230">230</a>   usize batches{ 1 };</span>
+<span id="L231" class="source-line"><a class="line-number" href="#L231">231</a>   domain kind{ domain::complex };</span>
+<span id="L232" class="source-line"><a class="line-number" href="#L232">232</a>   normalization norm{ normalization::backward };</span>
+<span id="L233" class="source-line"><a class="line-number" href="#L233">233</a>   F forward_scale{ 1 }, backward_scale{ 1 };</span>
+<span id="L234" class="source-line"><a class="line-number" href="#L234">234</a> </span>
+<span id="L235" class="source-line"><a class="line-number" href="#L235">235</a>   explicit descriptor(usize n) : shape{ n } { }</span>
+<span id="L236" class="source-line"><a class="line-number" href="#L236">236</a> </span>
+<span id="L237" class="source-line"><a class="line-number" href="#L237">237</a>   descriptor(std::initializer_list&lt;usize&gt; dimensions) : shape(dimensions) { }</span>
+<span id="L238" class="source-line"><a class="line-number" href="#L238">238</a> </span>
+<span id="L239" class="source-line"><a class="line-number" href="#L239">239</a>   explicit descriptor(const buffer&lt;usize&gt; &amp;dimensions) : shape(dimensions) { }</span>
+<span id="L240" class="source-line"><a class="line-number" href="#L240">240</a> };</span>
+<span id="L241" class="source-line"><a class="line-number" href="#L241">241</a> </span>
+<span id="L242" class="source-line"><a class="line-number" href="#L242">242</a> };      // namespace micron::math::fft</span></pre><div class="visualClear"></div></div></div></div>
 <div id="cpp-footer-base"><div id="footer"><p>micron reference · <a href="../../../about.html">Attribution and licenses</a> · <a href="../../../index.html">Contents</a></p></div></div>
 </body></html>

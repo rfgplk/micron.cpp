@@ -261,7 +261,7 @@ All headers live under `src/` and may be included directly. Each top-level modul
 - **`math/distributions.hpp`**, **`math/discrete_distributions.hpp`**, **`math/inference.hpp`** -- normal, lognormal, exponential, Weibull, binomial and Poisson probabilities and quantiles, one-sample z tests and confidence intervals
 - **`math/decimal.hpp`**, **`math/round_decimal.hpp`** -- exact and rounded decimal output, fixed precision, grouping and decimal grid rounding
 - **`math/blas/`** -- BLAS levels 1–3 with extensions and tag-based dispatch
-- **`math/fft/`** -- planned arbitrary-length real/complex FFTs, ND layouts, DCT/DST, convolution, and explicit executors
+- **`math/fft/`** -- planned arbitrary-length real/complex FFTs, FFTW and FFTPACK half-complex layouts, Hartley transforms, DCT/DST, multidimensional layouts, convolution, and explicit executors
 - **`math/arbint/`** -- arbitrary precision integer support and associated utilities
 - **`math/linalg/`** -- linear algebra (decompositions, polynomials, Householder, pseudoinverse, Schur)
 - **`math/matrix/`** -- fixed- and dynamic-shape matrices with packed and viewed forms

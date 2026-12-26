@@ -29,213 +29,284 @@
 <span id="L19" class="source-line"><a class="line-number" href="#L19">19</a>   static usize</span>
 <span id="L20" class="source-line"><a class="line-number" href="#L20">20</a>   __radix(usize n) noexcept</span>
 <span id="L21" class="source-line"><a class="line-number" href="#L21">21</a>   {</span>
-<span id="L22" class="source-line"><a class="line-number" href="#L22">22</a>     if ( n == 8 ) return 8;</span>
-<span id="L23" class="source-line"><a class="line-number" href="#L23">23</a>     for ( usize r : { usize(4), usize(2), usize(3), usize(5), usize(7) } )</span>
-<span id="L24" class="source-line"><a class="line-number" href="#L24">24</a>       if ( n % r == 0 ) return r;</span>
-<span id="L25" class="source-line"><a class="line-number" href="#L25">25</a>     return n;</span>
-<span id="L26" class="source-line"><a class="line-number" href="#L26">26</a>   }</span>
-<span id="L27" class="source-line"><a class="line-number" href="#L27">27</a> </span>
-<span id="L28" class="source-line"><a class="line-number" href="#L28">28</a>   template&lt;bool Inverse&gt;</span>
-<span id="L29" class="source-line"><a class="line-number" href="#L29">29</a>   void</span>
-<span id="L30" class="source-line"><a class="line-number" href="#L30">30</a>   __combine_stage(complex&lt;F&gt; *out, usize stage, usize begin, usize end) const noexcept</span>
-<span id="L31" class="source-line"><a class="line-number" href="#L31">31</a>   {</span>
-<span id="L32" class="source-line"><a class="line-number" href="#L32">32</a>     usize m = __sizes[stage + 1];</span>
-<span id="L33" class="source-line"><a class="line-number" href="#L33">33</a>     const auto *tw = __twiddles.data() + __twiddle_offsets[stage];</span>
-<span id="L34" class="source-line"><a class="line-number" href="#L34">34</a>     switch ( __radices[stage] ) {</span>
-<span id="L35" class="source-line"><a class="line-number" href="#L35">35</a>     case 2:</span>
-<span id="L36" class="source-line"><a class="line-number" href="#L36">36</a>       __stage&lt;2, Inverse&gt;(out, tw, m, begin, end);</span>
-<span id="L37" class="source-line"><a class="line-number" href="#L37">37</a>       break;</span>
-<span id="L38" class="source-line"><a class="line-number" href="#L38">38</a>     case 3:</span>
-<span id="L39" class="source-line"><a class="line-number" href="#L39">39</a>       __stage&lt;3, Inverse&gt;(out, tw, m, begin, end);</span>
-<span id="L40" class="source-line"><a class="line-number" href="#L40">40</a>       break;</span>
-<span id="L41" class="source-line"><a class="line-number" href="#L41">41</a>     case 4:</span>
-<span id="L42" class="source-line"><a class="line-number" href="#L42">42</a>       __stage&lt;4, Inverse&gt;(out, tw, m, begin, end);</span>
-<span id="L43" class="source-line"><a class="line-number" href="#L43">43</a>       break;</span>
-<span id="L44" class="source-line"><a class="line-number" href="#L44">44</a>     case 5:</span>
-<span id="L45" class="source-line"><a class="line-number" href="#L45">45</a>       __stage&lt;5, Inverse&gt;(out, tw, m, begin, end);</span>
-<span id="L46" class="source-line"><a class="line-number" href="#L46">46</a>       break;</span>
-<span id="L47" class="source-line"><a class="line-number" href="#L47">47</a>     case 7:</span>
-<span id="L48" class="source-line"><a class="line-number" href="#L48">48</a>       __stage&lt;7, Inverse&gt;(out, tw, m, begin, end);</span>
-<span id="L49" class="source-line"><a class="line-number" href="#L49">49</a>       break;</span>
-<span id="L50" class="source-line"><a class="line-number" href="#L50">50</a>     }</span>
-<span id="L51" class="source-line"><a class="line-number" href="#L51">51</a>   }</span>
-<span id="L52" class="source-line"><a class="line-number" href="#L52">52</a> </span>
-<span id="L53" class="source-line"><a class="line-number" href="#L53">53</a>   template&lt;bool Inverse&gt;</span>
-<span id="L54" class="source-line"><a class="line-number" href="#L54">54</a>   void</span>
-<span id="L55" class="source-line"><a class="line-number" href="#L55">55</a>   __smooth_stage(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, usize stage, usize stride) const noexcept</span>
-<span id="L56" class="source-line"><a class="line-number" href="#L56">56</a>   {</span>
-<span id="L57" class="source-line"><a class="line-number" href="#L57">57</a>     if ( stage == __radices.size() ) {</span>
-<span id="L58" class="source-line"><a class="line-number" href="#L58">58</a>       *out = *in;</span>
-<span id="L59" class="source-line"><a class="line-number" href="#L59">59</a>       return;</span>
-<span id="L60" class="source-line"><a class="line-number" href="#L60">60</a>     }</span>
-<span id="L61" class="source-line"><a class="line-number" href="#L61">61</a>     usize r = __radices[stage], m = __sizes[stage + 1];</span>
-<span id="L62" class="source-line"><a class="line-number" href="#L62">62</a>     if ( m == 1 ) {</span>
-<span id="L63" class="source-line"><a class="line-number" href="#L63">63</a>       switch ( r ) {</span>
-<span id="L64" class="source-line"><a class="line-number" href="#L64">64</a>       case 2:</span>
-<span id="L65" class="source-line"><a class="line-number" href="#L65">65</a>         __leaf&lt;2, Inverse&gt;(in, out, stride);</span>
-<span id="L66" class="source-line"><a class="line-number" href="#L66">66</a>         break;</span>
-<span id="L67" class="source-line"><a class="line-number" href="#L67">67</a>       case 3:</span>
-<span id="L68" class="source-line"><a class="line-number" href="#L68">68</a>         __leaf&lt;3, Inverse&gt;(in, out, stride);</span>
-<span id="L69" class="source-line"><a class="line-number" href="#L69">69</a>         break;</span>
-<span id="L70" class="source-line"><a class="line-number" href="#L70">70</a>       case 4:</span>
-<span id="L71" class="source-line"><a class="line-number" href="#L71">71</a>         __leaf&lt;4, Inverse&gt;(in, out, stride);</span>
-<span id="L72" class="source-line"><a class="line-number" href="#L72">72</a>         break;</span>
-<span id="L73" class="source-line"><a class="line-number" href="#L73">73</a>       case 5:</span>
-<span id="L74" class="source-line"><a class="line-number" href="#L74">74</a>         __leaf&lt;5, Inverse&gt;(in, out, stride);</span>
-<span id="L75" class="source-line"><a class="line-number" href="#L75">75</a>         break;</span>
-<span id="L76" class="source-line"><a class="line-number" href="#L76">76</a>       case 7:</span>
-<span id="L77" class="source-line"><a class="line-number" href="#L77">77</a>         __leaf&lt;7, Inverse&gt;(in, out, stride);</span>
-<span id="L78" class="source-line"><a class="line-number" href="#L78">78</a>         break;</span>
-<span id="L79" class="source-line"><a class="line-number" href="#L79">79</a>       case 8:</span>
-<span id="L80" class="source-line"><a class="line-number" href="#L80">80</a>         __leaf&lt;8, Inverse&gt;(in, out, stride);</span>
-<span id="L81" class="source-line"><a class="line-number" href="#L81">81</a>         break;</span>
-<span id="L82" class="source-line"><a class="line-number" href="#L82">82</a>       }</span>
-<span id="L83" class="source-line"><a class="line-number" href="#L83">83</a>       return;</span>
-<span id="L84" class="source-line"><a class="line-number" href="#L84">84</a>     }</span>
-<span id="L85" class="source-line"><a class="line-number" href="#L85">85</a>     for ( usize j = 0; j &lt; r; ++j ) __smooth_stage&lt;Inverse&gt;(in + j * stride, out + j * m, stage + 1, stride * r);</span>
-<span id="L86" class="source-line"><a class="line-number" href="#L86">86</a>     __combine_stage&lt;Inverse&gt;(out, stage, 0, m);</span>
-<span id="L87" class="source-line"><a class="line-number" href="#L87">87</a>   }</span>
-<span id="L88" class="source-line"><a class="line-number" href="#L88">88</a> </span>
-<span id="L89" class="source-line"><a class="line-number" href="#L89">89</a>   void</span>
-<span id="L90" class="source-line"><a class="line-number" href="#L90">90</a>   __smooth(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, usize n, usize stride, bool inverse) const noexcept</span>
-<span id="L91" class="source-line"><a class="line-number" href="#L91">91</a>   {</span>
-<span id="L92" class="source-line"><a class="line-number" href="#L92">92</a>     usize stage = 0;</span>
-<span id="L93" class="source-line"><a class="line-number" href="#L93">93</a>     while ( __sizes[stage] != n ) ++stage;</span>
-<span id="L94" class="source-line"><a class="line-number" href="#L94">94</a>     if ( inverse )</span>
-<span id="L95" class="source-line"><a class="line-number" href="#L95">95</a>       __smooth_stage&lt;true&gt;(in, out, stage, stride);</span>
-<span id="L96" class="source-line"><a class="line-number" href="#L96">96</a>     else</span>
-<span id="L97" class="source-line"><a class="line-number" href="#L97">97</a>       __smooth_stage&lt;false&gt;(in, out, stage, stride);</span>
-<span id="L98" class="source-line"><a class="line-number" href="#L98">98</a>   }</span>
-<span id="L99" class="source-line"><a class="line-number" href="#L99">99</a> </span>
-<span id="L100" class="source-line"><a class="line-number" href="#L100">100</a>   void</span>
-<span id="L101" class="source-line"><a class="line-number" href="#L101">101</a>   __combine(complex&lt;F&gt; *out, usize, bool inverse, usize begin, usize end) const noexcept</span>
-<span id="L102" class="source-line"><a class="line-number" href="#L102">102</a>   {</span>
-<span id="L103" class="source-line"><a class="line-number" href="#L103">103</a>     if ( inverse )</span>
-<span id="L104" class="source-line"><a class="line-number" href="#L104">104</a>       __combine_stage&lt;true&gt;(out, 0, begin, end);</span>
-<span id="L105" class="source-line"><a class="line-number" href="#L105">105</a>     else</span>
-<span id="L106" class="source-line"><a class="line-number" href="#L106">106</a>       __combine_stage&lt;false&gt;(out, 0, begin, end);</span>
-<span id="L107" class="source-line"><a class="line-number" href="#L107">107</a>   }</span>
-<span id="L108" class="source-line"><a class="line-number" href="#L108">108</a> </span>
-<span id="L109" class="source-line"><a class="line-number" href="#L109">109</a>   template&lt;typename Runner&gt;</span>
-<span id="L110" class="source-line"><a class="line-number" href="#L110">110</a>   void</span>
-<span id="L111" class="source-line"><a class="line-number" href="#L111">111</a>   __parallel_smooth(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, bool inverse, Runner &amp;runner) const noexcept</span>
-<span id="L112" class="source-line"><a class="line-number" href="#L112">112</a>   {</span>
-<span id="L113" class="source-line"><a class="line-number" href="#L113">113</a>     if ( __m &lt; 1024 || runner.workers == 1 ) {</span>
-<span id="L114" class="source-line"><a class="line-number" href="#L114">114</a>       __smooth(in, out, __m, 1, inverse);</span>
-<span id="L115" class="source-line"><a class="line-number" href="#L115">115</a>       return;</span>
-<span id="L116" class="source-line"><a class="line-number" href="#L116">116</a>     }</span>
-<span id="L117" class="source-line"><a class="line-number" href="#L117">117</a>     usize r = __radix(__m), m = __m / r;</span>
-<span id="L118" class="source-line"><a class="line-number" href="#L118">118</a>     runner(r, out, 0, [&amp;](usize j, complex&lt;F&gt; *) noexcept { __smooth(in + j, out + j * m, m, r, inverse); });</span>
-<span id="L119" class="source-line"><a class="line-number" href="#L119">119</a>     constexpr usize block = 64;</span>
-<span id="L120" class="source-line"><a class="line-number" href="#L120">120</a>     runner((m + block - 1) / block, out, 0, [&amp;](usize j, complex&lt;F&gt; *) noexcept {</span>
-<span id="L121" class="source-line"><a class="line-number" href="#L121">121</a>       usize end = (j + 1) * block &lt; m ? (j + 1) * block : m;</span>
-<span id="L122" class="source-line"><a class="line-number" href="#L122">122</a>       __combine(out, __m, inverse, j * block, end);</span>
-<span id="L123" class="source-line"><a class="line-number" href="#L123">123</a>     });</span>
-<span id="L124" class="source-line"><a class="line-number" href="#L124">124</a>   }</span>
-<span id="L125" class="source-line"><a class="line-number" href="#L125">125</a> </span>
-<span id="L126" class="source-line"><a class="line-number" href="#L126">126</a> public:</span>
-<span id="L127" class="source-line"><a class="line-number" href="#L127">127</a>   explicit __engine(usize n) : __n(n)</span>
-<span id="L128" class="source-line"><a class="line-number" href="#L128">128</a>   {</span>
-<span id="L129" class="source-line"><a class="line-number" href="#L129">129</a>     if ( !n || n &gt; __limit / (16 * sizeof(complex&lt;F&gt;)) ) exc&lt;except::length_error&gt;(&quot;fft: unsupported length&quot;);</span>
-<span id="L130" class="source-line"><a class="line-number" href="#L130">130</a>     usize remaining = n;</span>
-<span id="L131" class="source-line"><a class="line-number" href="#L131">131</a>     for ( usize r : { usize(2), usize(3), usize(5), usize(7) } )</span>
-<span id="L132" class="source-line"><a class="line-number" href="#L132">132</a>       while ( remaining % r == 0 ) remaining /= r;</span>
-<span id="L133" class="source-line"><a class="line-number" href="#L133">133</a>     __m = remaining == 1 ? n : next_fast_len(__add(n, n) - 1);</span>
-<span id="L134" class="source-line"><a class="line-number" href="#L134">134</a>     usize offset = 0;</span>
-<span id="L135" class="source-line"><a class="line-number" href="#L135">135</a>     for ( usize size = __m; size &gt; 1; ) {</span>
-<span id="L136" class="source-line"><a class="line-number" href="#L136">136</a>       usize radix = __radix(size);</span>
-<span id="L137" class="source-line"><a class="line-number" href="#L137">137</a>       __sizes.push_back(size);</span>
-<span id="L138" class="source-line"><a class="line-number" href="#L138">138</a>       __radices.push_back(radix);</span>
-<span id="L139" class="source-line"><a class="line-number" href="#L139">139</a>       __twiddle_offsets.push_back(offset);</span>
-<span id="L140" class="source-line"><a class="line-number" href="#L140">140</a>       offset += (radix - 1) * (size / radix);</span>
-<span id="L141" class="source-line"><a class="line-number" href="#L141">141</a>       size /= radix;</span>
-<span id="L142" class="source-line"><a class="line-number" href="#L142">142</a>     }</span>
-<span id="L143" class="source-line"><a class="line-number" href="#L143">143</a>     __sizes.push_back(1);</span>
-<span id="L144" class="source-line"><a class="line-number" href="#L144">144</a>     __twiddles.resize(offset);</span>
-<span id="L145" class="source-line"><a class="line-number" href="#L145">145</a>     for ( usize stage = 0; stage &lt; __radices.size(); ++stage ) {</span>
-<span id="L146" class="source-line"><a class="line-number" href="#L146">146</a>       usize r = __radices[stage], m = __sizes[stage + 1], step = __m / __sizes[stage];</span>
-<span id="L147" class="source-line"><a class="line-number" href="#L147">147</a>       auto *tw = __twiddles.data() + __twiddle_offsets[stage];</span>
-<span id="L148" class="source-line"><a class="line-number" href="#L148">148</a>       for ( usize j = 1; j &lt; r; ++j )</span>
-<span id="L149" class="source-line"><a class="line-number" href="#L149">149</a>         for ( usize k = 0; k &lt; m; ++k ) {</span>
-<span id="L150" class="source-line"><a class="line-number" href="#L150">150</a>           auto w = __root&lt;F&gt;(j * k * step, __m);</span>
-<span id="L151" class="source-line"><a class="line-number" href="#L151">151</a>           tw[(j - 1) * m + k] = w;</span>
-<span id="L152" class="source-line"><a class="line-number" href="#L152">152</a>         }</span>
-<span id="L153" class="source-line"><a class="line-number" href="#L153">153</a>     }</span>
-<span id="L154" class="source-line"><a class="line-number" href="#L154">154</a>     if ( __m == __n ) return;</span>
-<span id="L155" class="source-line"><a class="line-number" href="#L155">155</a>     __chirp.resize(n);</span>
-<span id="L156" class="source-line"><a class="line-number" href="#L156">156</a>     __kernel.resize(__m);</span>
-<span id="L157" class="source-line"><a class="line-number" href="#L157">157</a>     buffer&lt;complex&lt;F&gt;&gt; time(__m);</span>
-<span id="L158" class="source-line"><a class="line-number" href="#L158">158</a>     usize square = 0, delta = 1, modulus = 2 * n;</span>
-<span id="L159" class="source-line"><a class="line-number" href="#L159">159</a>     for ( usize k = 0; k &lt; n; ++k ) {</span>
-<span id="L160" class="source-line"><a class="line-number" href="#L160">160</a>       __chirp[k] = __root&lt;F&gt;(square, modulus);</span>
-<span id="L161" class="source-line"><a class="line-number" href="#L161">161</a>       time[k] = conj(__chirp[k]);</span>
-<span id="L162" class="source-line"><a class="line-number" href="#L162">162</a>       if ( k ) time[__m - k] = time[k];</span>
-<span id="L163" class="source-line"><a class="line-number" href="#L163">163</a>       square = (square + delta) % modulus;</span>
-<span id="L164" class="source-line"><a class="line-number" href="#L164">164</a>       delta = (delta + 2) % modulus;</span>
-<span id="L165" class="source-line"><a class="line-number" href="#L165">165</a>     }</span>
-<span id="L166" class="source-line"><a class="line-number" href="#L166">166</a>     __smooth(time.data(), __kernel.data(), __m, 1, false);</span>
-<span id="L167" class="source-line"><a class="line-number" href="#L167">167</a>   }</span>
-<span id="L168" class="source-line"><a class="line-number" href="#L168">168</a> </span>
-<span id="L169" class="source-line"><a class="line-number" href="#L169">169</a>   usize</span>
-<span id="L170" class="source-line"><a class="line-number" href="#L170">170</a>   size() const noexcept</span>
-<span id="L171" class="source-line"><a class="line-number" href="#L171">171</a>   {</span>
-<span id="L172" class="source-line"><a class="line-number" href="#L172">172</a>     return __n;</span>
-<span id="L173" class="source-line"><a class="line-number" href="#L173">173</a>   }</span>
-<span id="L174" class="source-line"><a class="line-number" href="#L174">174</a> </span>
-<span id="L175" class="source-line"><a class="line-number" href="#L175">175</a>   usize</span>
-<span id="L176" class="source-line"><a class="line-number" href="#L176">176</a>   scratch_size() const noexcept</span>
-<span id="L177" class="source-line"><a class="line-number" href="#L177">177</a>   {</span>
-<span id="L178" class="source-line"><a class="line-number" href="#L178">178</a>     return __m == __n ? 0 : 2 * __m;</span>
-<span id="L179" class="source-line"><a class="line-number" href="#L179">179</a>   }</span>
-<span id="L180" class="source-line"><a class="line-number" href="#L180">180</a> </span>
-<span id="L181" class="source-line"><a class="line-number" href="#L181">181</a>   bool</span>
-<span id="L182" class="source-line"><a class="line-number" href="#L182">182</a>   uses_bluestein() const noexcept</span>
-<span id="L183" class="source-line"><a class="line-number" href="#L183">183</a>   {</span>
-<span id="L184" class="source-line"><a class="line-number" href="#L184">184</a>     return __m != __n;</span>
-<span id="L185" class="source-line"><a class="line-number" href="#L185">185</a>   }</span>
-<span id="L186" class="source-line"><a class="line-number" href="#L186">186</a> </span>
-<span id="L187" class="source-line"><a class="line-number" href="#L187">187</a>   template&lt;typename Runner&gt;</span>
-<span id="L188" class="source-line"><a class="line-number" href="#L188">188</a>   void</span>
-<span id="L189" class="source-line"><a class="line-number" href="#L189">189</a>   execute_parallel(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, complex&lt;F&gt; *scratch, bool inverse, Runner &amp;runner) const noexcept</span>
-<span id="L190" class="source-line"><a class="line-number" href="#L190">190</a>   {</span>
-<span id="L191" class="source-line"><a class="line-number" href="#L191">191</a>     if ( __m == __n ) {</span>
-<span id="L192" class="source-line"><a class="line-number" href="#L192">192</a>       __parallel_smooth(in, out, inverse, runner);</span>
-<span id="L193" class="source-line"><a class="line-number" href="#L193">193</a>       return;</span>
-<span id="L194" class="source-line"><a class="line-number" href="#L194">194</a>     }</span>
-<span id="L195" class="source-line"><a class="line-number" href="#L195">195</a>     auto *a = scratch, *b = scratch + __m;</span>
-<span id="L196" class="source-line"><a class="line-number" href="#L196">196</a>     for ( usize k = 0; k &lt; __m; ++k ) a[k] = k &lt; __n ? (inverse ? conj(in[k]) : in[k]) * __chirp[k] : complex&lt;F&gt;{};</span>
-<span id="L197" class="source-line"><a class="line-number" href="#L197">197</a>     __parallel_smooth(a, b, false, runner);</span>
-<span id="L198" class="source-line"><a class="line-number" href="#L198">198</a>     constexpr usize block = 256;</span>
-<span id="L199" class="source-line"><a class="line-number" href="#L199">199</a>     runner((__m + block - 1) / block, b, 0, [&amp;](usize j, complex&lt;F&gt; *) noexcept {</span>
-<span id="L200" class="source-line"><a class="line-number" href="#L200">200</a>       usize begin = j * block, count = __m - begin &lt; block ? __m - begin : block;</span>
-<span id="L201" class="source-line"><a class="line-number" href="#L201">201</a>       __multiply(b + begin, __kernel.data() + begin, count);</span>
-<span id="L202" class="source-line"><a class="line-number" href="#L202">202</a>     });</span>
-<span id="L203" class="source-line"><a class="line-number" href="#L203">203</a>     __parallel_smooth(b, a, true, runner);</span>
-<span id="L204" class="source-line"><a class="line-number" href="#L204">204</a>     for ( usize k = 0; k &lt; __n; ++k ) {</span>
-<span id="L205" class="source-line"><a class="line-number" href="#L205">205</a>       auto z = (a[k] * __chirp[k]) / F(__m);</span>
-<span id="L206" class="source-line"><a class="line-number" href="#L206">206</a>       out[k] = inverse ? conj(z) : z;</span>
-<span id="L207" class="source-line"><a class="line-number" href="#L207">207</a>     }</span>
-<span id="L208" class="source-line"><a class="line-number" href="#L208">208</a>   }</span>
-<span id="L209" class="source-line"><a class="line-number" href="#L209">209</a> </span>
-<span id="L210" class="source-line"><a class="line-number" href="#L210">210</a>   void</span>
-<span id="L211" class="source-line"><a class="line-number" href="#L211">211</a>   execute(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, complex&lt;F&gt; *scratch, bool inverse) const noexcept</span>
-<span id="L212" class="source-line"><a class="line-number" href="#L212">212</a>   {</span>
-<span id="L213" class="source-line"><a class="line-number" href="#L213">213</a>     if ( __m == __n ) {</span>
-<span id="L214" class="source-line"><a class="line-number" href="#L214">214</a>       __smooth(in, out, __n, 1, inverse);</span>
-<span id="L215" class="source-line"><a class="line-number" href="#L215">215</a>       return;</span>
-<span id="L216" class="source-line"><a class="line-number" href="#L216">216</a>     }</span>
-<span id="L217" class="source-line"><a class="line-number" href="#L217">217</a>     auto *a = scratch, *b = scratch + __m;</span>
-<span id="L218" class="source-line"><a class="line-number" href="#L218">218</a>     for ( usize k = 0; k &lt; __m; ++k ) a[k] = k &lt; __n ? (inverse ? conj(in[k]) : in[k]) * __chirp[k] : complex&lt;F&gt;{};</span>
-<span id="L219" class="source-line"><a class="line-number" href="#L219">219</a>     __smooth(a, b, __m, 1, false);</span>
-<span id="L220" class="source-line"><a class="line-number" href="#L220">220</a>     __multiply(b, __kernel.data(), __m);</span>
-<span id="L221" class="source-line"><a class="line-number" href="#L221">221</a>     __smooth(b, a, __m, 1, true);</span>
-<span id="L222" class="source-line"><a class="line-number" href="#L222">222</a>     for ( usize k = 0; k &lt; __n; ++k ) {</span>
-<span id="L223" class="source-line"><a class="line-number" href="#L223">223</a>       auto z = (a[k] * __chirp[k]) / F(__m);</span>
-<span id="L224" class="source-line"><a class="line-number" href="#L224">224</a>       out[k] = inverse ? conj(z) : z;</span>
-<span id="L225" class="source-line"><a class="line-number" href="#L225">225</a>     }</span>
-<span id="L226" class="source-line"><a class="line-number" href="#L226">226</a>   }</span>
-<span id="L227" class="source-line"><a class="line-number" href="#L227">227</a> };</span>
-<span id="L228" class="source-line"><a class="line-number" href="#L228">228</a> </span>
-<span id="L229" class="source-line"><a class="line-number" href="#L229">229</a> };      // namespace micron::math::fft::__impl</span></pre><div class="visualClear"></div></div></div></div>
+<span id="L22" class="source-line"><a class="line-number" href="#L22">22</a>     if ( n &gt;= 32 &amp;&amp; !(n &amp; (n - 1)) &amp;&amp; (__builtin_ctzll(n) &amp; 1) ) return 2;</span>
+<span id="L23" class="source-line"><a class="line-number" href="#L23">23</a>     if ( n == 8 ) return 8;</span>
+<span id="L24" class="source-line"><a class="line-number" href="#L24">24</a>     for ( usize r : { usize(4), usize(2), usize(3), usize(5), usize(7) } )</span>
+<span id="L25" class="source-line"><a class="line-number" href="#L25">25</a>       if ( n % r == 0 ) return r;</span>
+<span id="L26" class="source-line"><a class="line-number" href="#L26">26</a>     return n;</span>
+<span id="L27" class="source-line"><a class="line-number" href="#L27">27</a>   }</span>
+<span id="L28" class="source-line"><a class="line-number" href="#L28">28</a> </span>
+<span id="L29" class="source-line"><a class="line-number" href="#L29">29</a>   template&lt;bool Inverse&gt;</span>
+<span id="L30" class="source-line"><a class="line-number" href="#L30">30</a>   void</span>
+<span id="L31" class="source-line"><a class="line-number" href="#L31">31</a>   __combine_stage(complex&lt;F&gt; *out, usize stage, usize begin, usize end) const noexcept</span>
+<span id="L32" class="source-line"><a class="line-number" href="#L32">32</a>   {</span>
+<span id="L33" class="source-line"><a class="line-number" href="#L33">33</a>     usize m = __sizes[stage + 1];</span>
+<span id="L34" class="source-line"><a class="line-number" href="#L34">34</a>     const auto *tw = __twiddles.data() + __twiddle_offsets[stage];</span>
+<span id="L35" class="source-line"><a class="line-number" href="#L35">35</a>     switch ( __radices[stage] ) {</span>
+<span id="L36" class="source-line"><a class="line-number" href="#L36">36</a>     case 2:</span>
+<span id="L37" class="source-line"><a class="line-number" href="#L37">37</a>       __stage&lt;2, Inverse&gt;(out, tw, m, begin, end);</span>
+<span id="L38" class="source-line"><a class="line-number" href="#L38">38</a>       break;</span>
+<span id="L39" class="source-line"><a class="line-number" href="#L39">39</a>     case 3:</span>
+<span id="L40" class="source-line"><a class="line-number" href="#L40">40</a>       __stage&lt;3, Inverse&gt;(out, tw, m, begin, end);</span>
+<span id="L41" class="source-line"><a class="line-number" href="#L41">41</a>       break;</span>
+<span id="L42" class="source-line"><a class="line-number" href="#L42">42</a>     case 4:</span>
+<span id="L43" class="source-line"><a class="line-number" href="#L43">43</a>       __stage&lt;4, Inverse&gt;(out, tw, m, begin, end);</span>
+<span id="L44" class="source-line"><a class="line-number" href="#L44">44</a>       break;</span>
+<span id="L45" class="source-line"><a class="line-number" href="#L45">45</a>     case 5:</span>
+<span id="L46" class="source-line"><a class="line-number" href="#L46">46</a>       __stage&lt;5, Inverse&gt;(out, tw, m, begin, end);</span>
+<span id="L47" class="source-line"><a class="line-number" href="#L47">47</a>       break;</span>
+<span id="L48" class="source-line"><a class="line-number" href="#L48">48</a>     case 7:</span>
+<span id="L49" class="source-line"><a class="line-number" href="#L49">49</a>       __stage&lt;7, Inverse&gt;(out, tw, m, begin, end);</span>
+<span id="L50" class="source-line"><a class="line-number" href="#L50">50</a>       break;</span>
+<span id="L51" class="source-line"><a class="line-number" href="#L51">51</a>     }</span>
+<span id="L52" class="source-line"><a class="line-number" href="#L52">52</a>   }</span>
+<span id="L53" class="source-line"><a class="line-number" href="#L53">53</a> </span>
+<span id="L54" class="source-line"><a class="line-number" href="#L54">54</a>   template&lt;bool Inverse&gt;</span>
+<span id="L55" class="source-line"><a class="line-number" href="#L55">55</a>   void</span>
+<span id="L56" class="source-line"><a class="line-number" href="#L56">56</a>   __smooth_stage(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, usize stage, usize stride) const noexcept</span>
+<span id="L57" class="source-line"><a class="line-number" href="#L57">57</a>   {</span>
+<span id="L58" class="source-line"><a class="line-number" href="#L58">58</a>     if ( stage == __radices.size() ) {</span>
+<span id="L59" class="source-line"><a class="line-number" href="#L59">59</a>       *out = *in;</span>
+<span id="L60" class="source-line"><a class="line-number" href="#L60">60</a>       return;</span>
+<span id="L61" class="source-line"><a class="line-number" href="#L61">61</a>     }</span>
+<span id="L62" class="source-line"><a class="line-number" href="#L62">62</a>     usize r = __radices[stage], m = __sizes[stage + 1];</span>
+<span id="L63" class="source-line"><a class="line-number" href="#L63">63</a>     if ( m == 1 ) {</span>
+<span id="L64" class="source-line"><a class="line-number" href="#L64">64</a>       switch ( r ) {</span>
+<span id="L65" class="source-line"><a class="line-number" href="#L65">65</a>       case 2:</span>
+<span id="L66" class="source-line"><a class="line-number" href="#L66">66</a>         __leaf&lt;2, Inverse&gt;(in, out, stride);</span>
+<span id="L67" class="source-line"><a class="line-number" href="#L67">67</a>         break;</span>
+<span id="L68" class="source-line"><a class="line-number" href="#L68">68</a>       case 3:</span>
+<span id="L69" class="source-line"><a class="line-number" href="#L69">69</a>         __leaf&lt;3, Inverse&gt;(in, out, stride);</span>
+<span id="L70" class="source-line"><a class="line-number" href="#L70">70</a>         break;</span>
+<span id="L71" class="source-line"><a class="line-number" href="#L71">71</a>       case 4:</span>
+<span id="L72" class="source-line"><a class="line-number" href="#L72">72</a>         __leaf&lt;4, Inverse&gt;(in, out, stride);</span>
+<span id="L73" class="source-line"><a class="line-number" href="#L73">73</a>         break;</span>
+<span id="L74" class="source-line"><a class="line-number" href="#L74">74</a>       case 5:</span>
+<span id="L75" class="source-line"><a class="line-number" href="#L75">75</a>         __leaf&lt;5, Inverse&gt;(in, out, stride);</span>
+<span id="L76" class="source-line"><a class="line-number" href="#L76">76</a>         break;</span>
+<span id="L77" class="source-line"><a class="line-number" href="#L77">77</a>       case 7:</span>
+<span id="L78" class="source-line"><a class="line-number" href="#L78">78</a>         __leaf&lt;7, Inverse&gt;(in, out, stride);</span>
+<span id="L79" class="source-line"><a class="line-number" href="#L79">79</a>         break;</span>
+<span id="L80" class="source-line"><a class="line-number" href="#L80">80</a>       case 8:</span>
+<span id="L81" class="source-line"><a class="line-number" href="#L81">81</a>         __leaf&lt;8, Inverse&gt;(in, out, stride);</span>
+<span id="L82" class="source-line"><a class="line-number" href="#L82">82</a>         break;</span>
+<span id="L83" class="source-line"><a class="line-number" href="#L83">83</a>       }</span>
+<span id="L84" class="source-line"><a class="line-number" href="#L84">84</a>       return;</span>
+<span id="L85" class="source-line"><a class="line-number" href="#L85">85</a>     }</span>
+<span id="L86" class="source-line"><a class="line-number" href="#L86">86</a>     for ( usize j = 0; j &lt; r; ++j ) __smooth_stage&lt;Inverse&gt;(in + j * stride, out + j * m, stage + 1, stride * r);</span>
+<span id="L87" class="source-line"><a class="line-number" href="#L87">87</a>     __combine_stage&lt;Inverse&gt;(out, stage, 0, m);</span>
+<span id="L88" class="source-line"><a class="line-number" href="#L88">88</a>   }</span>
+<span id="L89" class="source-line"><a class="line-number" href="#L89">89</a> </span>
+<span id="L90" class="source-line"><a class="line-number" href="#L90">90</a>   // powers of four end in a fixed block of 16 points</span>
+<span id="L91" class="source-line"><a class="line-number" href="#L91">91</a>   template&lt;bool Inverse&gt;</span>
+<span id="L92" class="source-line"><a class="line-number" href="#L92">92</a>   static void</span>
+<span id="L93" class="source-line"><a class="line-number" href="#L93">93</a>   __power4(const complex&lt;F&gt; *__restrict in, complex&lt;F&gt; *__restrict out, const complex&lt;F&gt; *__restrict tw, usize n, usize stride) noexcept</span>
+<span id="L94" class="source-line"><a class="line-number" href="#L94">94</a>   {</span>
+<span id="L95" class="source-line"><a class="line-number" href="#L95">95</a>     using P = __complex_packet&lt;F&gt;;</span>
+<span id="L96" class="source-line"><a class="line-number" href="#L96">96</a>     static_assert(4 % P::width == 0);</span>
+<span id="L97" class="source-line"><a class="line-number" href="#L97">97</a>     const usize m = n / 4;</span>
+<span id="L98" class="source-line"><a class="line-number" href="#L98">98</a>     if ( m == 4 ) {</span>
+<span id="L99" class="source-line"><a class="line-number" href="#L99">99</a>       __leaf&lt;4, Inverse&gt;(in, out, 4 * stride);</span>
+<span id="L100" class="source-line"><a class="line-number" href="#L100">100</a>       __leaf&lt;4, Inverse&gt;(in + stride, out + 4, 4 * stride);</span>
+<span id="L101" class="source-line"><a class="line-number" href="#L101">101</a>       __leaf&lt;4, Inverse&gt;(in + 2 * stride, out + 8, 4 * stride);</span>
+<span id="L102" class="source-line"><a class="line-number" href="#L102">102</a>       __leaf&lt;4, Inverse&gt;(in + 3 * stride, out + 12, 4 * stride);</span>
+<span id="L103" class="source-line"><a class="line-number" href="#L103">103</a>       for ( usize k = 0; k &lt; 4; k += P::width ) __stage_packet&lt;4, Inverse, P&gt;(out, tw, 4, k);</span>
+<span id="L104" class="source-line"><a class="line-number" href="#L104">104</a>       return;</span>
+<span id="L105" class="source-line"><a class="line-number" href="#L105">105</a>     }</span>
+<span id="L106" class="source-line"><a class="line-number" href="#L106">106</a>     for ( usize j = 0; j &lt; 4; ++j ) __power4&lt;Inverse&gt;(in + j * stride, out + m * j, tw + 3 * m, m, 4 * stride);</span>
+<span id="L107" class="source-line"><a class="line-number" href="#L107">107</a>     for ( usize k = 0; k &lt; m; k += P::width ) __stage_packet&lt;4, Inverse, P&gt;(out, tw, m, k);</span>
+<span id="L108" class="source-line"><a class="line-number" href="#L108">108</a>   }</span>
+<span id="L109" class="source-line"><a class="line-number" href="#L109">109</a> </span>
+<span id="L110" class="source-line"><a class="line-number" href="#L110">110</a>   // NOTE: split odd powers of two once at radix two</span>
+<span id="L111" class="source-line"><a class="line-number" href="#L111">111</a>   // both halves then finish in full packets without reloading scalar leaves</span>
+<span id="L112" class="source-line"><a class="line-number" href="#L112">112</a>   template&lt;bool Inverse&gt;</span>
+<span id="L113" class="source-line"><a class="line-number" href="#L113">113</a>   static void</span>
+<span id="L114" class="source-line"><a class="line-number" href="#L114">114</a>   __power2(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, const complex&lt;F&gt; *tw, usize n, usize stride, usize radix) noexcept</span>
+<span id="L115" class="source-line"><a class="line-number" href="#L115">115</a>   {</span>
+<span id="L116" class="source-line"><a class="line-number" href="#L116">116</a>     if ( radix == 4 ) return __power4&lt;Inverse&gt;(in, out, tw, n, stride);</span>
+<span id="L117" class="source-line"><a class="line-number" href="#L117">117</a>     const usize m = n / 2;</span>
+<span id="L118" class="source-line"><a class="line-number" href="#L118">118</a>     __power4&lt;Inverse&gt;(in, out, tw + m, m, 2 * stride);</span>
+<span id="L119" class="source-line"><a class="line-number" href="#L119">119</a>     __power4&lt;Inverse&gt;(in + stride, out + m, tw + m, m, 2 * stride);</span>
+<span id="L120" class="source-line"><a class="line-number" href="#L120">120</a>     using P = __complex_packet&lt;F&gt;;</span>
+<span id="L121" class="source-line"><a class="line-number" href="#L121">121</a>     for ( usize k = 0; k &lt; m; k += P::width ) __stage_packet&lt;2, Inverse, P&gt;(out, tw, m, k);</span>
+<span id="L122" class="source-line"><a class="line-number" href="#L122">122</a>   }</span>
+<span id="L123" class="source-line"><a class="line-number" href="#L123">123</a> </span>
+<span id="L124" class="source-line"><a class="line-number" href="#L124">124</a>   void</span>
+<span id="L125" class="source-line"><a class="line-number" href="#L125">125</a>   __smooth(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, usize n, usize stride, bool inverse) const noexcept</span>
+<span id="L126" class="source-line"><a class="line-number" href="#L126">126</a>   {</span>
+<span id="L127" class="source-line"><a class="line-number" href="#L127">127</a>     usize stage = 0;</span>
+<span id="L128" class="source-line"><a class="line-number" href="#L128">128</a>     while ( __sizes[stage] != n ) ++stage;</span>
+<span id="L129" class="source-line"><a class="line-number" href="#L129">129</a>     if ( n &gt;= 16 &amp;&amp; !(n &amp; (n - 1)) ) {</span>
+<span id="L130" class="source-line"><a class="line-number" href="#L130">130</a>       const auto *tw = __twiddles.data() + __twiddle_offsets[stage];</span>
+<span id="L131" class="source-line"><a class="line-number" href="#L131">131</a>       return inverse ? __power2&lt;true&gt;(in, out, tw, n, stride, __radices[stage]) : __power2&lt;false&gt;(in, out, tw, n, stride, __radices[stage]);</span>
+<span id="L132" class="source-line"><a class="line-number" href="#L132">132</a>     }</span>
+<span id="L133" class="source-line"><a class="line-number" href="#L133">133</a>     if ( inverse )</span>
+<span id="L134" class="source-line"><a class="line-number" href="#L134">134</a>       __smooth_stage&lt;true&gt;(in, out, stage, stride);</span>
+<span id="L135" class="source-line"><a class="line-number" href="#L135">135</a>     else</span>
+<span id="L136" class="source-line"><a class="line-number" href="#L136">136</a>       __smooth_stage&lt;false&gt;(in, out, stage, stride);</span>
+<span id="L137" class="source-line"><a class="line-number" href="#L137">137</a>   }</span>
+<span id="L138" class="source-line"><a class="line-number" href="#L138">138</a> </span>
+<span id="L139" class="source-line"><a class="line-number" href="#L139">139</a>   void</span>
+<span id="L140" class="source-line"><a class="line-number" href="#L140">140</a>   __combine(complex&lt;F&gt; *out, usize, bool inverse, usize begin, usize end) const noexcept</span>
+<span id="L141" class="source-line"><a class="line-number" href="#L141">141</a>   {</span>
+<span id="L142" class="source-line"><a class="line-number" href="#L142">142</a>     if ( inverse )</span>
+<span id="L143" class="source-line"><a class="line-number" href="#L143">143</a>       __combine_stage&lt;true&gt;(out, 0, begin, end);</span>
+<span id="L144" class="source-line"><a class="line-number" href="#L144">144</a>     else</span>
+<span id="L145" class="source-line"><a class="line-number" href="#L145">145</a>       __combine_stage&lt;false&gt;(out, 0, begin, end);</span>
+<span id="L146" class="source-line"><a class="line-number" href="#L146">146</a>   }</span>
+<span id="L147" class="source-line"><a class="line-number" href="#L147">147</a> </span>
+<span id="L148" class="source-line"><a class="line-number" href="#L148">148</a>   template&lt;typename Runner&gt;</span>
+<span id="L149" class="source-line"><a class="line-number" href="#L149">149</a>   void</span>
+<span id="L150" class="source-line"><a class="line-number" href="#L150">150</a>   __parallel_smooth(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, bool inverse, Runner &amp;runner) const noexcept</span>
+<span id="L151" class="source-line"><a class="line-number" href="#L151">151</a>   {</span>
+<span id="L152" class="source-line"><a class="line-number" href="#L152">152</a>     if ( __m &lt; 1024 || runner.workers == 1 ) {</span>
+<span id="L153" class="source-line"><a class="line-number" href="#L153">153</a>       __smooth(in, out, __m, 1, inverse);</span>
+<span id="L154" class="source-line"><a class="line-number" href="#L154">154</a>       return;</span>
+<span id="L155" class="source-line"><a class="line-number" href="#L155">155</a>     }</span>
+<span id="L156" class="source-line"><a class="line-number" href="#L156">156</a>     usize r = __radices[0], m = __m / r;</span>
+<span id="L157" class="source-line"><a class="line-number" href="#L157">157</a>     runner(r, out, 0, [&amp;](usize j, complex&lt;F&gt; *) noexcept { __smooth(in + j, out + j * m, m, r, inverse); });</span>
+<span id="L158" class="source-line"><a class="line-number" href="#L158">158</a>     constexpr usize block = 64;</span>
+<span id="L159" class="source-line"><a class="line-number" href="#L159">159</a>     runner((m + block - 1) / block, out, 0, [&amp;](usize j, complex&lt;F&gt; *) noexcept {</span>
+<span id="L160" class="source-line"><a class="line-number" href="#L160">160</a>       usize end = (j + 1) * block &lt; m ? (j + 1) * block : m;</span>
+<span id="L161" class="source-line"><a class="line-number" href="#L161">161</a>       __combine(out, __m, inverse, j * block, end);</span>
+<span id="L162" class="source-line"><a class="line-number" href="#L162">162</a>     });</span>
+<span id="L163" class="source-line"><a class="line-number" href="#L163">163</a>   }</span>
+<span id="L164" class="source-line"><a class="line-number" href="#L164">164</a> </span>
+<span id="L165" class="source-line"><a class="line-number" href="#L165">165</a> public:</span>
+<span id="L166" class="source-line"><a class="line-number" href="#L166">166</a>   explicit __engine(usize n) : __n(n)</span>
+<span id="L167" class="source-line"><a class="line-number" href="#L167">167</a>   {</span>
+<span id="L168" class="source-line"><a class="line-number" href="#L168">168</a>     if ( !n || n &gt; __limit / (16 * sizeof(complex&lt;F&gt;)) ) exc&lt;except::length_error&gt;(&quot;fft: unsupported length&quot;);</span>
+<span id="L169" class="source-line"><a class="line-number" href="#L169">169</a>     usize remaining = n;</span>
+<span id="L170" class="source-line"><a class="line-number" href="#L170">170</a>     for ( usize r : { usize(2), usize(3), usize(5), usize(7) } )</span>
+<span id="L171" class="source-line"><a class="line-number" href="#L171">171</a>       while ( remaining % r == 0 ) remaining /= r;</span>
+<span id="L172" class="source-line"><a class="line-number" href="#L172">172</a>     __m = n;</span>
+<span id="L173" class="source-line"><a class="line-number" href="#L173">173</a>     if ( remaining != 1 ) {</span>
+<span id="L174" class="source-line"><a class="line-number" href="#L174">174</a>       __m = next_fast_len(__add(n, n) - 1);</span>
+<span id="L175" class="source-line"><a class="line-number" href="#L175">175</a>       // allow at most one sixteenth more padding for a power of two</span>
+<span id="L176" class="source-line"><a class="line-number" href="#L176">176</a>       usize power = 1;</span>
+<span id="L177" class="source-line"><a class="line-number" href="#L177">177</a>       while ( power &lt; __m ) power *= 2;</span>
+<span id="L178" class="source-line"><a class="line-number" href="#L178">178</a>       if ( power - __m &lt;= __m / 16 ) __m = power;</span>
+<span id="L179" class="source-line"><a class="line-number" href="#L179">179</a>     }</span>
+<span id="L180" class="source-line"><a class="line-number" href="#L180">180</a>     usize offset = 0;</span>
+<span id="L181" class="source-line"><a class="line-number" href="#L181">181</a>     for ( usize size = __m; size &gt; 1; ) {</span>
+<span id="L182" class="source-line"><a class="line-number" href="#L182">182</a>       usize radix = __radix(size);</span>
+<span id="L183" class="source-line"><a class="line-number" href="#L183">183</a>       __sizes.push_back(size);</span>
+<span id="L184" class="source-line"><a class="line-number" href="#L184">184</a>       __radices.push_back(radix);</span>
+<span id="L185" class="source-line"><a class="line-number" href="#L185">185</a>       __twiddle_offsets.push_back(offset);</span>
+<span id="L186" class="source-line"><a class="line-number" href="#L186">186</a>       offset += (radix - 1) * (size / radix);</span>
+<span id="L187" class="source-line"><a class="line-number" href="#L187">187</a>       size /= radix;</span>
+<span id="L188" class="source-line"><a class="line-number" href="#L188">188</a>     }</span>
+<span id="L189" class="source-line"><a class="line-number" href="#L189">189</a>     __sizes.push_back(1);</span>
+<span id="L190" class="source-line"><a class="line-number" href="#L190">190</a>     __twiddles.resize(offset);</span>
+<span id="L191" class="source-line"><a class="line-number" href="#L191">191</a>     // radix two and four leave room in the first row for a full quadrant</span>
+<span id="L192" class="source-line"><a class="line-number" href="#L192">192</a>     // the standalone eight point leaf has only unit twiddles</span>
+<span id="L193" class="source-line"><a class="line-number" href="#L193">193</a>     const usize quarter = __m != 8 &amp;&amp; __m % 4 == 0 ? __m / 4 : 0;</span>
+<span id="L194" class="source-line"><a class="line-number" href="#L194">194</a>     if ( quarter ) root_prefix(__twiddles.data(), quarter, __m);</span>
+<span id="L195" class="source-line"><a class="line-number" href="#L195">195</a>     for ( usize stage = 0; stage &lt; __radices.size(); ++stage ) {</span>
+<span id="L196" class="source-line"><a class="line-number" href="#L196">196</a>       usize r = __radices[stage], m = __sizes[stage + 1], step = __m / __sizes[stage];</span>
+<span id="L197" class="source-line"><a class="line-number" href="#L197">197</a>       auto *tw = __twiddles.data() + __twiddle_offsets[stage];</span>
+<span id="L198" class="source-line"><a class="line-number" href="#L198">198</a>       for ( usize j = 1; j &lt; r; ++j )</span>
+<span id="L199" class="source-line"><a class="line-number" href="#L199">199</a>         for ( usize k = !stage &amp;&amp; j == 1 ? quarter : 0; k &lt; m; ++k ) {</span>
+<span id="L200" class="source-line"><a class="line-number" href="#L200">200</a>           const usize phase = j * k * step;</span>
+<span id="L201" class="source-line"><a class="line-number" href="#L201">201</a>           auto &amp;w = tw[(j - 1) * m + k];</span>
+<span id="L202" class="source-line"><a class="line-number" href="#L202">202</a>           if ( !quarter )</span>
+<span id="L203" class="source-line"><a class="line-number" href="#L203">203</a>             w = __root&lt;F&gt;(phase, __m);</span>
+<span id="L204" class="source-line"><a class="line-number" href="#L204">204</a>           else {</span>
+<span id="L205" class="source-line"><a class="line-number" href="#L205">205</a>             const auto z = __twiddles[phase % quarter];</span>
+<span id="L206" class="source-line"><a class="line-number" href="#L206">206</a>             switch ( phase / quarter ) {</span>
+<span id="L207" class="source-line"><a class="line-number" href="#L207">207</a>             case 0:</span>
+<span id="L208" class="source-line"><a class="line-number" href="#L208">208</a>               w = z;</span>
+<span id="L209" class="source-line"><a class="line-number" href="#L209">209</a>               break;</span>
+<span id="L210" class="source-line"><a class="line-number" href="#L210">210</a>             case 1:</span>
+<span id="L211" class="source-line"><a class="line-number" href="#L211">211</a>               w = { z.imag, -z.real };</span>
+<span id="L212" class="source-line"><a class="line-number" href="#L212">212</a>               break;</span>
+<span id="L213" class="source-line"><a class="line-number" href="#L213">213</a>             case 2:</span>
+<span id="L214" class="source-line"><a class="line-number" href="#L214">214</a>               w = -z;</span>
+<span id="L215" class="source-line"><a class="line-number" href="#L215">215</a>               break;</span>
+<span id="L216" class="source-line"><a class="line-number" href="#L216">216</a>             default:</span>
+<span id="L217" class="source-line"><a class="line-number" href="#L217">217</a>               w = { -z.imag, z.real };</span>
+<span id="L218" class="source-line"><a class="line-number" href="#L218">218</a>               break;</span>
+<span id="L219" class="source-line"><a class="line-number" href="#L219">219</a>             }</span>
+<span id="L220" class="source-line"><a class="line-number" href="#L220">220</a>           }</span>
+<span id="L221" class="source-line"><a class="line-number" href="#L221">221</a>         }</span>
+<span id="L222" class="source-line"><a class="line-number" href="#L222">222</a>     }</span>
+<span id="L223" class="source-line"><a class="line-number" href="#L223">223</a>     if ( __m == __n ) return;</span>
+<span id="L224" class="source-line"><a class="line-number" href="#L224">224</a>     __chirp.resize(n);</span>
+<span id="L225" class="source-line"><a class="line-number" href="#L225">225</a>     __kernel.resize(__m);</span>
+<span id="L226" class="source-line"><a class="line-number" href="#L226">226</a>     buffer&lt;complex&lt;F&gt;&gt; time(__m);</span>
+<span id="L227" class="source-line"><a class="line-number" href="#L227">227</a>     usize square = 0, delta = 1, modulus = 2 * n;</span>
+<span id="L228" class="source-line"><a class="line-number" href="#L228">228</a>     // (n-k)^2 and k^2 differ by n^2 modulo 2n.</span>
+<span id="L229" class="source-line"><a class="line-number" href="#L229">229</a>     for ( usize k = 0; k &lt;= n / 2; ++k ) {</span>
+<span id="L230" class="source-line"><a class="line-number" href="#L230">230</a>       __chirp[k] = __root&lt;F&gt;(square, modulus);</span>
+<span id="L231" class="source-line"><a class="line-number" href="#L231">231</a>       if ( k &amp;&amp; k != n - k ) __chirp[n - k] = n % 2 ? -__chirp[k] : __chirp[k];</span>
+<span id="L232" class="source-line"><a class="line-number" href="#L232">232</a>       square = (square + delta) % modulus;</span>
+<span id="L233" class="source-line"><a class="line-number" href="#L233">233</a>       delta = (delta + 2) % modulus;</span>
+<span id="L234" class="source-line"><a class="line-number" href="#L234">234</a>     }</span>
+<span id="L235" class="source-line"><a class="line-number" href="#L235">235</a>     time[0] = conj(__chirp[0]);</span>
+<span id="L236" class="source-line"><a class="line-number" href="#L236">236</a>     for ( usize k = 1; k &lt; n; ++k ) time[__m - k] = time[k] = conj(__chirp[k]);</span>
+<span id="L237" class="source-line"><a class="line-number" href="#L237">237</a>     __smooth(time.data(), __kernel.data(), __m, 1, false);</span>
+<span id="L238" class="source-line"><a class="line-number" href="#L238">238</a>   }</span>
+<span id="L239" class="source-line"><a class="line-number" href="#L239">239</a> </span>
+<span id="L240" class="source-line"><a class="line-number" href="#L240">240</a>   usize</span>
+<span id="L241" class="source-line"><a class="line-number" href="#L241">241</a>   size() const noexcept</span>
+<span id="L242" class="source-line"><a class="line-number" href="#L242">242</a>   {</span>
+<span id="L243" class="source-line"><a class="line-number" href="#L243">243</a>     return __n;</span>
+<span id="L244" class="source-line"><a class="line-number" href="#L244">244</a>   }</span>
+<span id="L245" class="source-line"><a class="line-number" href="#L245">245</a> </span>
+<span id="L246" class="source-line"><a class="line-number" href="#L246">246</a>   usize</span>
+<span id="L247" class="source-line"><a class="line-number" href="#L247">247</a>   scratch_size() const noexcept</span>
+<span id="L248" class="source-line"><a class="line-number" href="#L248">248</a>   {</span>
+<span id="L249" class="source-line"><a class="line-number" href="#L249">249</a>     return __m == __n ? 0 : 2 * __m;</span>
+<span id="L250" class="source-line"><a class="line-number" href="#L250">250</a>   }</span>
+<span id="L251" class="source-line"><a class="line-number" href="#L251">251</a> </span>
+<span id="L252" class="source-line"><a class="line-number" href="#L252">252</a>   bool</span>
+<span id="L253" class="source-line"><a class="line-number" href="#L253">253</a>   uses_bluestein() const noexcept</span>
+<span id="L254" class="source-line"><a class="line-number" href="#L254">254</a>   {</span>
+<span id="L255" class="source-line"><a class="line-number" href="#L255">255</a>     return __m != __n;</span>
+<span id="L256" class="source-line"><a class="line-number" href="#L256">256</a>   }</span>
+<span id="L257" class="source-line"><a class="line-number" href="#L257">257</a> </span>
+<span id="L258" class="source-line"><a class="line-number" href="#L258">258</a>   template&lt;typename Runner&gt;</span>
+<span id="L259" class="source-line"><a class="line-number" href="#L259">259</a>   void</span>
+<span id="L260" class="source-line"><a class="line-number" href="#L260">260</a>   execute_parallel(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, complex&lt;F&gt; *scratch, bool inverse, Runner &amp;runner) const noexcept</span>
+<span id="L261" class="source-line"><a class="line-number" href="#L261">261</a>   {</span>
+<span id="L262" class="source-line"><a class="line-number" href="#L262">262</a>     if ( __m == __n ) {</span>
+<span id="L263" class="source-line"><a class="line-number" href="#L263">263</a>       __parallel_smooth(in, out, inverse, runner);</span>
+<span id="L264" class="source-line"><a class="line-number" href="#L264">264</a>       return;</span>
+<span id="L265" class="source-line"><a class="line-number" href="#L265">265</a>     }</span>
+<span id="L266" class="source-line"><a class="line-number" href="#L266">266</a>     auto *a = scratch, *b = scratch + __m;</span>
+<span id="L267" class="source-line"><a class="line-number" href="#L267">267</a>     for ( usize k = 0; k &lt; __m; ++k ) a[k] = k &lt; __n ? (inverse ? conj(in[k]) : in[k]) * __chirp[k] : complex&lt;F&gt;{};</span>
+<span id="L268" class="source-line"><a class="line-number" href="#L268">268</a>     __parallel_smooth(a, b, false, runner);</span>
+<span id="L269" class="source-line"><a class="line-number" href="#L269">269</a>     constexpr usize block = 256;</span>
+<span id="L270" class="source-line"><a class="line-number" href="#L270">270</a>     runner((__m + block - 1) / block, b, 0, [&amp;](usize j, complex&lt;F&gt; *) noexcept {</span>
+<span id="L271" class="source-line"><a class="line-number" href="#L271">271</a>       usize begin = j * block, count = __m - begin &lt; block ? __m - begin : block;</span>
+<span id="L272" class="source-line"><a class="line-number" href="#L272">272</a>       __multiply(b + begin, __kernel.data() + begin, count);</span>
+<span id="L273" class="source-line"><a class="line-number" href="#L273">273</a>     });</span>
+<span id="L274" class="source-line"><a class="line-number" href="#L274">274</a>     __parallel_smooth(b, a, true, runner);</span>
+<span id="L275" class="source-line"><a class="line-number" href="#L275">275</a>     for ( usize k = 0; k &lt; __n; ++k ) {</span>
+<span id="L276" class="source-line"><a class="line-number" href="#L276">276</a>       auto z = (a[k] * __chirp[k]) / F(__m);</span>
+<span id="L277" class="source-line"><a class="line-number" href="#L277">277</a>       out[k] = inverse ? conj(z) : z;</span>
+<span id="L278" class="source-line"><a class="line-number" href="#L278">278</a>     }</span>
+<span id="L279" class="source-line"><a class="line-number" href="#L279">279</a>   }</span>
+<span id="L280" class="source-line"><a class="line-number" href="#L280">280</a> </span>
+<span id="L281" class="source-line"><a class="line-number" href="#L281">281</a>   void</span>
+<span id="L282" class="source-line"><a class="line-number" href="#L282">282</a>   execute(const complex&lt;F&gt; *in, complex&lt;F&gt; *out, complex&lt;F&gt; *scratch, bool inverse, usize stride = 1) const noexcept</span>
+<span id="L283" class="source-line"><a class="line-number" href="#L283">283</a>   {</span>
+<span id="L284" class="source-line"><a class="line-number" href="#L284">284</a>     if ( __m == __n ) {</span>
+<span id="L285" class="source-line"><a class="line-number" href="#L285">285</a>       __smooth(in, out, __n, stride, inverse);</span>
+<span id="L286" class="source-line"><a class="line-number" href="#L286">286</a>       return;</span>
+<span id="L287" class="source-line"><a class="line-number" href="#L287">287</a>     }</span>
+<span id="L288" class="source-line"><a class="line-number" href="#L288">288</a>     auto *a = scratch, *b = scratch + __m;</span>
+<span id="L289" class="source-line"><a class="line-number" href="#L289">289</a>     for ( usize k = 0; k &lt; __m; ++k ) a[k] = k &lt; __n ? (inverse ? conj(in[k * stride]) : in[k * stride]) * __chirp[k] : complex&lt;F&gt;{};</span>
+<span id="L290" class="source-line"><a class="line-number" href="#L290">290</a>     __smooth(a, b, __m, 1, false);</span>
+<span id="L291" class="source-line"><a class="line-number" href="#L291">291</a>     __multiply(b, __kernel.data(), __m);</span>
+<span id="L292" class="source-line"><a class="line-number" href="#L292">292</a>     __smooth(b, a, __m, 1, true);</span>
+<span id="L293" class="source-line"><a class="line-number" href="#L293">293</a>     for ( usize k = 0; k &lt; __n; ++k ) {</span>
+<span id="L294" class="source-line"><a class="line-number" href="#L294">294</a>       auto z = (a[k] * __chirp[k]) / F(__m);</span>
+<span id="L295" class="source-line"><a class="line-number" href="#L295">295</a>       out[k] = inverse ? conj(z) : z;</span>
+<span id="L296" class="source-line"><a class="line-number" href="#L296">296</a>     }</span>
+<span id="L297" class="source-line"><a class="line-number" href="#L297">297</a>   }</span>
+<span id="L298" class="source-line"><a class="line-number" href="#L298">298</a> };</span>
+<span id="L299" class="source-line"><a class="line-number" href="#L299">299</a> </span>
+<span id="L300" class="source-line"><a class="line-number" href="#L300">300</a> };      // namespace micron::math::fft::__impl</span></pre><div class="visualClear"></div></div></div></div>
 <div id="cpp-footer-base"><div id="footer"><p>micron reference · <a href="../../../about.html">Attribution and licenses</a> · <a href="../../../index.html">Contents</a></p></div></div>
 </body></html>
