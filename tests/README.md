@@ -86,6 +86,15 @@ bin/maps-bench/maps_workloads
 taskset -c 10 perf stat -r 5 -e cycles:u,instructions:u,branches:u,branch-misses:u bin/maps-bench/maps_workloads robin
 ```
 
+The [BLAS comparison](../benches/results/blas_vs.md) covers levels 1 through 3,
+GEMM dispatch, packing and Haswell pipeline counters. On AVX2 and FMA hosts,
+build the three adapters from the checkout root and check their outputs with
+
+```sh
+scripts/build_blas_vs.sh
+python3 scripts/compare_blas.py --check
+```
+
 For SIMD hardware counters, run the following after building `simd_bench.duck`.
 
 ```sh

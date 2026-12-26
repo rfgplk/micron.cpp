@@ -36,7 +36,10 @@
 /benches/versus/*
 !/benches/versus/v_fft.hpp
 !/benches/versus/v_fft_*.cpp
+!/benches/versus/v_blas.hpp
+!/benches/versus/v_blas_*.cpp
 /benches/charts/*
+!/benches/results/blas_vs.md
 !/benches/results/allocator_types*_baseline.txt
 !/benches/results/float_format*_baseline.txt
 !/benches/results/cmemory_counters*.txt

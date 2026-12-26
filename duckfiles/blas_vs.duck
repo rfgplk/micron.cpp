@@ -1,0 +1,2 @@
+# the reference libraries are built separately from their local checkouts
+build benches/versus/v_blas_micron.cpp --std c++23 --perf --fp --no-ssp --no-lto -i . -i src -o bin/benches
