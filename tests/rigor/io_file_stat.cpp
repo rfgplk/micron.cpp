@@ -46,6 +46,55 @@ partial_progress(io::file &f)
   sb::require(micron::restore_default(micron::signal::file_limit), 0);
 }
 
+static void
+whole_files(const char *name, const char *other, const char *alias)
+{
+  io::cached_file<> src(name, io::rwc);
+  sb::require(src.write("abcdefg"), 7);
+  sb::require(src.link(alias), 0);
+  sb::require(src.copy_to(alias), -micron::error::invalid_arg);
+  sb::require(src.size(), 7);
+  sb::require(src.copy_to(other, 0), -micron::error::invalid_arg);
+  sb::require(src.append_file(src, 4), 7);
+  sb::require(src.size(), 14);
+  sb::require(src.copy_to(other, 5), 14);
+  io::cached_file<> dst(other, io::rw);
+  sb::require(dst.compare_to(src, 0), -micron::error::invalid_arg);
+  sb::require(dst.compare_to(src, 3), 0);
+  sb::require(dst.load(), 14);
+  sb::require(dst.get() == micron::string("abcdefgabcdefg"), true);
+  usize taps = 0;
+  sb::require(dst.load_intercepted([&](byte *p, usize n) { ++taps; p[n - 1] = '!'; }, 5), 14);
+  sb::require(taps, 3u);
+  sb::require(dst.get() == micron::string("abcd!fgab!def!"), true);
+  sb::require(dst.load_intercepted([](byte *, usize) {}, 0), -micron::error::invalid_arg);
+  io::cached_file<micron::sstr<14>> small(other, io::rd);
+  sb::require(small.load(), -micron::error::file_too_big);
+  sb::require(small.copy_to(other), -micron::error::invalid_arg);
+  io::file &file = src;
+  sb::require(file.modify([](micron::sstr<14> s) { return s; }), -micron::error::file_too_big);
+  sb::require(file.size(), 14);
+  sb::require(file.modify_atomic([](u32 x) { return x; }), -micron::error::invalid_arg);
+  sb::require(file.size(), 14);
+  io::stream<4, 2, true> win;
+  sb::require(dst.flush_to_stream(win), 4);
+  sb::require(dst.flush_to_stream(win), 0);
+  sb::require(small.from_stream(win), -micron::error::bad_file_number);
+  sb::require(win.size(), 4);
+  win.clear();
+  win << "x";
+  file.rewind();
+  sb::require(file.to_stream(win), 3);
+  sb::require(win.size(), 4);
+  auto invalid = [](byte *, usize cap, const byte *, usize) -> usize { return cap + 1; };
+  sb::require(file.write_encoded(invalid, nullptr, 0), -micron::error::invalid_arg);
+  sb::require(file.write_encoded(invalid, reinterpret_cast<const byte *>(name), __SIZE_MAX__), -micron::error::overflow);
+  sb::require(file.size(), 14);
+  sb::require(src.unlink(), 0);
+  sb::require(px::unlink(alias), 0);
+  sb::require(dst.unlink(), 0);
+}
+
 int
 main()
 {
@@ -60,9 +109,19 @@ main()
   sb::require(f.pwrite(raw, 17, 467), 17);
   sb::require(f.size(), 484);
   sb::require(f.tell(), 0);
+  {
+    io::file duplicate(f);
+    sb::require(duplicate.is_cloexec(), true);
+    sb::require(f.set_cloexec(false), 0);
+    duplicate = f;
+    sb::require(duplicate.is_cloexec(), false);
+    sb::require(f.set_cloexec(true), 0);
+  }
   char bytes[17]{};
   sb::require(f.pread(bytes, sizeof(bytes), 467), 17);
   for ( usize i = 0; i < sizeof(bytes); ++i ) sb::require(bytes[i], raw[i]);
+  sb::require(f.pwrite(data, 18, 500), -micron::error::invalid_arg);
+  sb::require(f.size(), 484);
   sb::require(f.pwrite(data, 17, 500), 17);
   sb::require(f.size(), 517);
   sb::require(f.pwrite(data, 3, 5), 3);
@@ -98,6 +157,12 @@ main()
   sb::require(f.size(), 43);
   sb::require(f.write("xyz"), 3);
   sb::require(f.size(), 46);
+  micron::sstr<48> buffer;
+  sb::require(base.pread(buffer, 48, 0), -micron::error::invalid_arg);
+  base >> buffer;
+  sb::require(buffer.size(), 46u);
+  base << data;
+  sb::require(base.size(), 63);
   sb::require(f.link_count(), 1u);
   sb::require(f.link(alias), 0);
   sb::require(f.link_count(), 2u);
@@ -128,8 +193,9 @@ main()
   px::close(pipefd[1]);
 #endif
   dst.close();
-  sb::require(dst.stat(), -micron::error::bad_fd);
+  sb::require(dst.stat(), -micron::error::bad_file_number);
   sb::require(dst.is_regular(), false);
   partial_progress(f);
+  whole_files(name.c_str(), other.c_str(), alias.c_str());
   return 1;
 }

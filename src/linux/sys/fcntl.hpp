@@ -138,6 +138,7 @@ constexpr i32 o_path = 010000000;
 constexpr i32 o_dsync = 010000;
 
 constexpr i32 f_dupfd = 0;
+constexpr i32 f_dupfd_cloexec = 1030;
 constexpr i32 f_getfd = 1;
 constexpr i32 f_setfd = 2;
 constexpr i32 f_getfl = 3;

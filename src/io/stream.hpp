@@ -39,6 +39,12 @@ concept byte_container = requires(C c) {
   typename C::value_type;
 };
 
+template<typename T>
+concept __stream_file = requires(const T &f) {
+  { f.fd() } -> same_as<fd_t>;
+  f.invalidate_stat();
+};
+
 struct stream_result_t {
   bool ok;
   usize written;
@@ -76,6 +82,23 @@ struct __intercept_holder {
     destroy = nullptr;
     relocate = nullptr;
     micron::zero(ctx);
+  }
+
+  template<intercept_fn Fn>
+  void
+  set(Fn &&f)
+  {
+    using F = micron::decay_t<Fn>;
+    static_assert(sizeof(F) <= sizeof(ctx) && alignof(F) <= 16, "stream intercept closure does not fit inline storage.");
+    reset();
+    ::new (static_cast<void *>(ctx)) F(micron::forward<Fn>(f));
+    fn = [](void *p, byte *data, usize sz) { (*static_cast<F *>(p))(data, sz); };
+    destroy = [](void *p) { static_cast<F *>(p)->~F(); };
+    relocate = [](void *dst, void *src) {
+      F *s = static_cast<F *>(src);
+      ::new (dst) F(micron::move(*s));
+      s->~F();
+    };
   }
 
   void
@@ -192,6 +215,7 @@ public:
 
 template<int __sz = __buffer_size, int __chnk = __buffer_packet, bool __inline_store = false> class stream
 {
+  static_assert(__sz > 0 && __chnk > 0);
   max_t __size;
   micron::conditional_t<__inline_store, __inline_block<__sz>, micron::pointer<micron::buffer>> __buffer;
   __intercept_holder __hook;
@@ -213,7 +237,7 @@ template<int __sz = __buffer_size, int __chnk = __buffer_packet, bool __inline_s
   {
     usize avail = static_cast<usize>(__sz) - static_cast<usize>(__size);
     usize take = len < avail ? len : avail;
-    micron::memcpy(__buffer->begin() + __size, src, take);
+    if ( take ) micron::memmove(__buffer->begin() + __size, src, take);
     __size += static_cast<max_t>(take);
     return take;
   }
@@ -221,7 +245,7 @@ template<int __sz = __buffer_size, int __chnk = __buffer_packet, bool __inline_s
 public:
   ~stream() { __hook.reset(); }
 
-  stream() : __size(0), __buffer(__sz), __hook{} { }
+  constexpr stream() : __size(0), __buffer(__sz), __hook{} { }
 
   stream(const stream &) = delete;
   stream &operator=(const stream &) = delete;
@@ -247,16 +271,7 @@ public:
   void
   set_intercept(Fn &&fn)
   {
-    static_assert(sizeof(Fn) <= sizeof(__hook.ctx), "micron::stream intercept closure exceeds 64 bytes; use a pointer.");
-    __hook.reset();
-    new (static_cast<void *>(__hook.ctx)) Fn(micron::move(fn));
-    __hook.fn = [](void *ctx, byte *data, usize sz) { (*reinterpret_cast<Fn *>(ctx))(data, sz); };
-    __hook.destroy = [](void *ctx) { reinterpret_cast<Fn *>(ctx)->~Fn(); };
-    __hook.relocate = [](void *dst, void *src) {
-      Fn *s = reinterpret_cast<Fn *>(src);
-      ::new (dst) Fn(micron::move(*s));
-      s->~Fn();
-    };
+    __hook.set(micron::forward<Fn>(fn));
   }
 
   void
@@ -283,7 +298,8 @@ public:
   {
 
     micron::buffer tmp(__sz);
-    usize out_len = fn(tmp.begin(), tmp.size(), src, src_len);
+    usize out_len = fn(tmp.begin(), max_size(), src, src_len);
+    if ( out_len > max_size() ) return 0;
     usize appended = __raw_append(tmp.begin(), out_len);
     if ( appended ) __intercept();
     return appended;
@@ -296,6 +312,7 @@ public:
 
     if ( scratch.size() < src_len ) exc<except::io_error>("micron::stream::encode() scratch buffer too small.");
     usize out_len = fn(scratch.begin(), scratch.size(), src, src_len);
+    if ( out_len > scratch.size() ) return 0;
     usize appended = __raw_append(scratch.begin(), out_len);
     if ( appended ) __intercept();
     return appended;
@@ -305,10 +322,11 @@ public:
   usize
   encode(Fn &&fn, const T &in)
   {
-    return encode(micron::move(fn), reinterpret_cast<const byte *>(in.c_str()), in.size());
+    return encode(micron::move(fn), reinterpret_cast<const byte *>(in.c_str()), micron::string_len(in) * sizeof(typename T::value_type));
   }
 
   template<encode_fn Fn, is_container_or_string T>
+    requires(!is_string<T>)
   usize
   encode(Fn &&fn, const T &in)
   {
@@ -320,7 +338,8 @@ public:
   encode_into(Fn &&fn, byte *dst, usize dst_cap) const
   {
     if ( __size == 0 ) return 0;
-    return fn(dst, dst_cap, __buffer->begin(), static_cast<usize>(__size));
+    const usize n = fn(dst, dst_cap, __buffer->begin(), static_cast<usize>(__size));
+    return n <= dst_cap ? n : 0;
   }
 
   template<encode_fn Fn>
@@ -336,11 +355,27 @@ public:
   {
     if ( __size == 0 ) return;
     micron::buffer tmp(static_cast<usize>(__size));
-    usize out_len = fn(tmp.begin(), tmp.size(), __buffer->begin(), static_cast<usize>(__size));
-    usize copy = out_len < static_cast<usize>(__sz) ? out_len : static_cast<usize>(__sz);
-    micron::memcpy(__buffer->begin(), tmp.begin(), copy);
-    __size = static_cast<max_t>(copy);
+    const usize cap = static_cast<usize>(__size);
+    usize out_len = fn(tmp.begin(), cap, __buffer->begin(), cap);
+    if ( out_len > cap ) return;
+    micron::memcpy(__buffer->begin(), tmp.begin(), out_len);
+    __size = static_cast<max_t>(out_len);
     __intercept();
+  }
+
+  stream &
+  operator<<(const char *str)
+  {
+    if ( !str ) exc<except::io_error>("io::stream: null string");
+    __raw_append(reinterpret_cast<const byte *>(str), micron::strlen(str));
+    __intercept();
+    return *this;
+  }
+
+  stream &
+  operator<<(micron::string &&in)
+  {
+    return operator<<(static_cast<const micron::string &>(in));
   }
 
   template<is_string T>
@@ -364,23 +399,29 @@ public:
     return *this;
   }
 
+  max_t
+  fill_from(const fd_t &in)
+  {
+    if ( !in.open() ) return -error::bad_file_number;
+    const max_t before = __size;
+    while ( static_cast<usize>(__size) < max_size() ) {
+      const usize avail = max_size() - static_cast<usize>(__size);
+      const usize chunk = chunk_size() < avail ? chunk_size() : avail;
+      const max_t n = posix::read(in.fd, data() + __size, chunk);
+      if ( n == -error::interrupted ) continue;
+      if ( n < 0 && before == __size ) return n;
+      if ( n <= 0 ) break;
+      __size += n;
+    }
+    if ( __size > before ) __intercept();
+    return __size - before;
+  }
+
   stream &
   operator<<(const fd_t &in)
   {
     __check_fd(in, "io::stream operator<<: fd_t is closed or has an error");
-    do {
-      if ( static_cast<usize>(__size) >= static_cast<usize>(__sz) ) break;      // buffer full
-      usize avail = static_cast<usize>(__sz) - static_cast<usize>(__size);
-      usize chunk = static_cast<usize>(__chnk) < avail ? static_cast<usize>(__chnk) : avail;
-      max_t bytes_read = posix::read(in.fd, __buffer->at_pointer(__size), chunk);
-      if ( bytes_read < 0 ) {
-        if ( bytes_read == -error::interrupted ) continue;
-        break;
-      }
-      if ( bytes_read == 0 ) break;      // EOF
-      __size += bytes_read;
-    } while ( static_cast<usize>(__size) < static_cast<usize>(__sz) );
-    __intercept();
+    (void)fill_from(in);
     return *this;
   }
 
@@ -396,18 +437,18 @@ public:
   stream &
   append(const T *ptr, usize count)
   {
+    if ( count > __SIZE_MAX__ / sizeof(T) ) exc<except::io_error>("io::stream::append: byte count overflow.");
     __raw_append(reinterpret_cast<const byte *>(ptr), count * sizeof(T));
     __intercept();
     return *this;
   }
 
   template<typename T>
+    requires(!micron::is_pointer_v<T> && !micron::is_array_v<T>)
   stream &
   append(const T &obj, usize count)
   {
-    __raw_append(micron::real_addr_as<const byte *>(obj), count * sizeof(T));
-    __intercept();
-    return *this;
+    return append(micron::addressof(obj), count);
   }
 
   stream &
@@ -424,20 +465,24 @@ public:
   operator>>(const fd_t &out)
   {
     __check_fd(out, "io::stream operator>>: fd_t is closed or has an error");
-    if ( __size == 0 ) [[unlikely]]
-      return *this;
-    usize buf_i = 0;
-    do {
-      usize chunk = static_cast<usize>(__chnk) < static_cast<usize>(__size) ? static_cast<usize>(__chnk) : static_cast<usize>(__size);
-      max_t sz = posix::write(out.fd, __buffer->at_pointer(buf_i), chunk);
-      if ( sz < 0 ) [[unlikely]] {
-        if ( sz == -error::interrupted ) continue;
-        exc<except::io_error>("io::stream operator>>: write failed.");
-      }
-      if ( sz == 0 ) break;
-      buf_i += static_cast<usize>(sz);
-      __size -= sz;
-    } while ( __size > 0 );
+    if ( drain_to(out) < 0 || !empty() ) exc<except::io_error>("io::stream operator>>: write failed.");
+    return *this;
+  }
+
+  template<__stream_file F>
+  max_t
+  drain_to(const F &out) noexcept
+  {
+    const max_t n = drain_to(out.fd());
+    if ( n > 0 ) out.invalidate_stat();
+    return n;
+  }
+
+  template<__stream_file F>
+  stream &
+  operator>>(const F &out)
+  {
+    if ( drain_to(out) < 0 || !empty() ) exc<except::io_error>("io::stream operator>>: write failed.");
     return *this;
   }
 
@@ -446,7 +491,7 @@ public:
   operator>>(T &out)
   {
     if ( __size == 0 ) return *this;
-    out.append(reinterpret_cast<const typename T::value_type *>(__buffer->begin()), static_cast<usize>(__size));
+    dump(out);
     clear();
     return *this;
   }
@@ -468,7 +513,9 @@ public:
   dump(T &out) const
   {
     if ( __size == 0 ) return;
-    out.append(reinterpret_cast<const typename T::value_type *>(__buffer->begin()), static_cast<usize>(__size));
+    constexpr usize width = sizeof(typename T::value_type);
+    if ( static_cast<usize>(__size) % width ) exc<except::io_error>("io::stream: incomplete string element");
+    out.append(reinterpret_cast<const typename T::value_type *>(__buffer->begin()), static_cast<usize>(__size) / width);
   }
 
   void
@@ -502,27 +549,60 @@ public:
     clear();
   }
 
+  // Only remove bytes acknowledged by the kernel. A short nonblocking write
+  // leaves the unwritten suffix at the beginning for the next drain.
+  void
+  consume(usize n) noexcept
+  {
+    if ( n >= static_cast<usize>(__size) ) return rewind();
+    if ( n == 0 ) return;
+    __size -= static_cast<max_t>(n);
+    micron::memmove(data(), data() + n, static_cast<usize>(__size));
+  }
+
+  max_t
+  drain_to(const fd_t &out) noexcept
+  {
+    usize done = 0;
+    const max_t rc = __write_buffer(out, done);
+    consume(done);
+    return done ? static_cast<max_t>(done) : rc;
+  }
+
   stream_result_t
   flush_to(const fd_t &out)
   {
-    if ( out.has_error() || out.closed() ) return { false, 0 };
-    if ( __size == 0 ) return { true, 0 };
-    usize buf_i = 0;
-    max_t remaining = __size;
-    do {
-      usize chunk = static_cast<usize>(__chnk) < static_cast<usize>(remaining) ? static_cast<usize>(__chnk) : static_cast<usize>(remaining);
-      max_t sz = posix::write(out.fd, __buffer->at_pointer(buf_i), chunk);
-      if ( sz < 0 ) {
-        if ( sz == -error::interrupted ) continue;
-        return { false, buf_i };
-      }
-      if ( sz == 0 ) break;
-      buf_i += static_cast<usize>(sz);
-      remaining -= sz;
-    } while ( remaining > 0 );
-    return { true, buf_i };
+    usize done = 0;
+    const max_t rc = __write_buffer(out, done);
+    return { rc == 0, done };
   }
 
+  template<__stream_file F>
+  stream_result_t
+  flush_to(const F &out)
+  {
+    const auto result = flush_to(out.fd());
+    if ( result.written ) out.invalidate_stat();
+    return result;
+  }
+
+private:
+  max_t
+  __write_buffer(const fd_t &out, usize &done) const noexcept
+  {
+    if ( !out.open() ) return -error::bad_file_number;
+    while ( done < static_cast<usize>(__size) ) {
+      const usize left = static_cast<usize>(__size) - done;
+      const usize chunk = left < chunk_size() ? left : chunk_size();
+      const max_t n = posix::write(out.fd, data() + done, chunk);
+      if ( n == -error::interrupted ) continue;
+      if ( n <= 0 ) return n < 0 ? n : -error::io_error;
+      done += static_cast<usize>(n);
+    }
+    return 0;
+  }
+
+public:
   const byte *
   data() const noexcept
   {
@@ -589,7 +669,7 @@ public:
   bool
   full(usize extra = 0) const noexcept
   {
-    return (static_cast<usize>(__size) + extra) >= static_cast<usize>(__sz);
+    return extra >= static_cast<usize>(remaining());
   }
 
   byte
@@ -739,12 +819,16 @@ public:
   void
   receive(micron::buffer *ptr)
   {
-    if ( ptr ) __buffer = ptr;
+    if ( !ptr ) return;
+    if ( ptr->size() < max_size() ) ptr->resize(max_size());
+    __buffer = ptr;
+    rewind();
   }
 };
 
 template<int __sz = __buffer_size, int __chnk = __buffer_packet> class stream_view
 {
+  static_assert(__sz > 0 && __chnk > 0);
   max_t __size;
   micron::wptr<micron::buffer> __buffer;
   __intercept_holder __hook;
@@ -776,7 +860,7 @@ template<int __sz = __buffer_size, int __chnk = __buffer_packet> class stream_vi
     usize used = static_cast<usize>(__size);
     usize avail = used < cap ? cap - used : 0;
     usize take = len < avail ? len : avail;
-    micron::memcpy(__buffer->begin() + __size, src, take);
+    if ( take ) micron::memmove(__buffer->begin() + __size, src, take);
     __size += static_cast<max_t>(take);
     return take;
   }
@@ -797,16 +881,7 @@ public:
   void
   set_intercept(Fn &&fn)
   {
-    static_assert(sizeof(Fn) <= sizeof(__hook.ctx), "micron::stream_view intercept closure exceeds 64 bytes.");
-    __hook.reset();
-    new (static_cast<void *>(__hook.ctx)) Fn(micron::move(fn));
-    __hook.fn = [](void *ctx, byte *data, usize sz) { (*reinterpret_cast<Fn *>(ctx))(data, sz); };
-    __hook.destroy = [](void *ctx) { reinterpret_cast<Fn *>(ctx)->~Fn(); };
-    __hook.relocate = [](void *dst, void *src) {
-      Fn *s = reinterpret_cast<Fn *>(src);
-      ::new (dst) Fn(micron::move(*s));
-      s->~Fn();
-    };
+    __hook.set(micron::forward<Fn>(fn));
   }
 
   void
@@ -832,7 +907,8 @@ public:
   encode_into(Fn &&fn, byte *dst, usize dst_cap) const
   {
     if ( __size == 0 ) return 0;
-    return fn(dst, dst_cap, __buffer->begin(), static_cast<usize>(__size));
+    const usize n = fn(dst, dst_cap, __buffer->begin(), static_cast<usize>(__size));
+    return n <= dst_cap ? n : 0;
   }
 
   template<encode_fn Fn>
@@ -840,6 +916,21 @@ public:
   encode_into(Fn &&fn, micron::buffer &dst) const
   {
     return encode_into(micron::move(fn), dst.begin(), dst.size());
+  }
+
+  stream_view &
+  operator<<(const char *str)
+  {
+    if ( !str ) exc<except::io_error>("io::stream_view: null string");
+    __raw_append(reinterpret_cast<const byte *>(str), micron::strlen(str));
+    __intercept();
+    return *this;
+  }
+
+  stream_view &
+  operator<<(micron::string &&in)
+  {
+    return operator<<(static_cast<const micron::string &>(in));
   }
 
   template<is_string T>
@@ -863,45 +954,76 @@ public:
     return *this;
   }
 
+  max_t
+  fill_from(const fd_t &in)
+  {
+    if ( !in.open() ) return -error::bad_file_number;
+    const max_t before = __size;
+    while ( static_cast<usize>(__size) < max_size() ) {
+      const usize avail = max_size() - static_cast<usize>(__size);
+      const usize chunk = chunk_size() < avail ? chunk_size() : avail;
+      const max_t n = posix::read(in.fd, data() + __size, chunk);
+      if ( n == -error::interrupted ) continue;
+      if ( n < 0 && before == __size ) return n;
+      if ( n <= 0 ) break;
+      __size += n;
+    }
+    if ( __size > before ) __intercept();
+    return __size - before;
+  }
+
   stream_view &
   operator<<(const fd_t &in)
   {
     __check_fd(in, "io::stream_view operator<<: fd_t is closed or has an error");
-    const usize cap = __cap();      // bound reads by the real viewed-buffer size, not __sz
-    do {
-      if ( static_cast<usize>(__size) >= cap ) break;      // buffer full
-      usize avail = cap - static_cast<usize>(__size);
-      usize chunk = static_cast<usize>(__chnk) < avail ? static_cast<usize>(__chnk) : avail;
-      max_t bytes_read = posix::read(in.fd, __buffer->at_pointer(__size), chunk);
-      if ( bytes_read < 0 ) {
-        if ( bytes_read == -error::interrupted ) continue;
-        break;
-      }
-      if ( bytes_read == 0 ) break;      // EOF
-      __size += bytes_read;
-    } while ( static_cast<usize>(__size) < cap );
-    __intercept();
+    (void)fill_from(in);
     return *this;
+  }
+
+  max_t
+  drain_to(const fd_t &out) noexcept
+  {
+    if ( !out.open() ) return -error::bad_file_number;
+    usize done = 0;
+    while ( done < static_cast<usize>(__size) ) {
+      const usize left = static_cast<usize>(__size) - done;
+      const usize chunk = left < chunk_size() ? left : chunk_size();
+      const max_t n = posix::write(out.fd, data() + done, chunk);
+      if ( n == -error::interrupted ) continue;
+      if ( n <= 0 ) {
+        if ( done == 0 ) return n < 0 ? n : -error::io_error;
+        __size -= static_cast<max_t>(done);
+        micron::memmove(data(), data() + done, static_cast<usize>(__size));
+        return static_cast<max_t>(done);
+      }
+      done += static_cast<usize>(n);
+    }
+    rewind();
+    return static_cast<max_t>(done);
   }
 
   stream_view &
   operator>>(const fd_t &out)
   {
     __check_fd(out, "io::stream_view operator>>: fd_t is closed or has an error");
-    if ( __size == 0 ) return *this;
-    usize buf_i = 0;
-    max_t remaining = __size;
-    do {
-      usize chunk = static_cast<usize>(__chnk) < static_cast<usize>(remaining) ? static_cast<usize>(__chnk) : static_cast<usize>(remaining);
-      max_t sz = posix::write(out.fd, __buffer->at_pointer(buf_i), chunk);
-      if ( sz < 0 ) {
-        if ( sz == -error::interrupted ) continue;
-        exc<except::io_error>("io::stream_view operator>>: write failed.");
-      }
-      if ( sz == 0 ) break;
-      buf_i += static_cast<usize>(sz);
-      remaining -= sz;
-    } while ( remaining > 0 );
+    if ( drain_to(out) < 0 || !empty() ) exc<except::io_error>("io::stream_view operator>>: write failed.");
+    return *this;
+  }
+
+  template<__stream_file F>
+  max_t
+  drain_to(const F &out) noexcept
+  {
+    const max_t n = drain_to(out.fd());
+    if ( n > 0 ) out.invalidate_stat();
+    return n;
+  }
+
+  template<__stream_file F>
+  stream_view &
+  operator>>(const F &out)
+  {
+    if ( drain_to(out) < 0 || !empty() ) exc<except::io_error>("io::stream_view operator>>: write failed.");
     return *this;
   }
 
@@ -910,7 +1032,7 @@ public:
   operator>>(T &out)
   {
     if ( __size == 0 ) return *this;
-    out.append(reinterpret_cast<const typename T::value_type *>(__buffer->begin()), static_cast<usize>(__size));
+    dump(out);
     clear();
     return *this;
   }
@@ -920,7 +1042,9 @@ public:
   dump(T &out) const
   {
     if ( __size == 0 ) return;
-    out.append(reinterpret_cast<const typename T::value_type *>(__buffer->begin()), static_cast<usize>(__size));
+    constexpr usize width = sizeof(typename T::value_type);
+    if ( static_cast<usize>(__size) % width ) exc<except::io_error>("io::stream: incomplete string element");
+    out.append(reinterpret_cast<const typename T::value_type *>(__buffer->begin()), static_cast<usize>(__size) / width);
   }
 
   void
@@ -960,7 +1084,7 @@ public:
   usize
   max_size() const noexcept
   {
-    return static_cast<usize>(__sz);
+    return __cap();
   }
 
   usize
@@ -978,7 +1102,7 @@ public:
   bool
   full(usize extra = 0) const noexcept
   {
-    return (static_cast<usize>(__size) + extra) >= static_cast<usize>(__sz);
+    return static_cast<usize>(__size) >= __cap() || extra >= __cap() - static_cast<usize>(__size);
   }
 
   byte *
@@ -1088,7 +1212,7 @@ public:
   clear()
   {
     __size = 0;
-    micron::czero<__sz>(__buffer->begin());
+    if ( __cap() ) micron::memset(__buffer->begin(), 0, __cap());
   }
 
   void
@@ -1109,17 +1233,21 @@ template<int SZ_A, int CK_A, int SZ_B, int CK_B>
 inline void
 pipe(stream<SZ_A, CK_A> &src, stream<SZ_B, CK_B> &dst)
 {
-  if ( src.empty() ) return;
-  dst.append(src.data(), static_cast<usize>(src.size()));
-  src.rewind();
+  if ( src.empty() || static_cast<const void *>(&src) == static_cast<const void *>(&dst) ) return;
+  const usize n = static_cast<usize>(src.size() < dst.remaining() ? src.size() : dst.remaining());
+  if ( n ) dst.append(src.data(), n);
+  src.consume(n);
 }
 
 template<int SZ_A, int CK_A, int SZ_B, int CK_B, encode_fn Fn>
 inline void
 pipe_encode(stream<SZ_A, CK_A> &src, stream<SZ_B, CK_B> &dst, Fn &&fn)
 {
-  if ( src.empty() ) return;
-  dst.encode(micron::move(fn), src.data(), static_cast<usize>(src.size()));
+  if ( src.empty() || dst.full() || static_cast<const void *>(&src) == static_cast<const void *>(&dst) ) return;
+  micron::buffer tmp(static_cast<usize>(dst.remaining()));
+  const usize n = src.encode_into(micron::forward<Fn>(fn), tmp.begin(), static_cast<usize>(dst.remaining()));
+  if ( n == 0 ) return;
+  dst.append(tmp.data(), n);
   src.rewind();
 }
 

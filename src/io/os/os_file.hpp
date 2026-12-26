@@ -435,7 +435,7 @@ protected:
   __check(void) const noexcept
   {
     if ( __handle.fd == posix::invalid_fd ) [[unlikely]]
-      return -error::bad_fd;
+      return -error::bad_file_number;
     if ( __handle.has_error() ) [[unlikely]]
       return __handle.fd;      // fd_t carries the negative errno inline
     return 0;
@@ -467,6 +467,14 @@ protected:
       done += static_cast<usize>(w);
     }
     return __wrote(static_cast<max_t>(done));
+  }
+
+  fd_t
+  __duplicate() const noexcept
+  {
+    const i32 flags = get_fd_flags();
+    if ( flags < 0 ) return fd_t{ flags };
+    return fd_t{ posix::fcntl(__handle.fd, (flags & posix::fd_cloexec) ? posix::f_dupfd_cloexec : posix::f_dupfd, 0) };
   }
 
   inline __attribute__((always_inline)) long int
@@ -569,7 +577,7 @@ public:
 
   os_file(const os_file &o) : fname(o.fname), __handle(posix::invalid_fd), sd(o.sd)
   {
-    if ( o.__handle.fd >= 0 ) __handle.fd = static_cast<i32>(posix::dup(o.__handle.fd));
+    if ( o.valid() ) __handle = o.__duplicate();
     if ( !valid() ) invalidate_stat();
   }
 
@@ -599,7 +607,7 @@ public:
     close();      // release our current fd first (was leaked); then dup the source's
     fname = o.fname;
     __handle = posix::invalid_fd;
-    if ( o.__handle.fd >= 0 ) __handle.fd = static_cast<i32>(posix::dup(o.__handle.fd));
+    if ( o.valid() ) __handle = o.__duplicate();
     if ( valid() ) sd = o.sd;
     return *this;
   }
@@ -739,8 +747,6 @@ public:
   inline void
   set_permissions(const linux_permissions &perms)
   {
-    if ( __check() != 0 ) [[unlikely]]
-      return;
     (void)chmod(perms);
   }
 
@@ -1080,9 +1086,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    // max_size() is an ELEMENT count; the syscall wants BYTES (else wide value_types read
-    // only 1/sizeof of capacity).
-    return posix::read(__handle.fd, buf.data(), buf.max_size() * sizeof(typename T::value_type));
+    return __read_count(buf, posix::read(__handle.fd, buf.data(), __read_capacity(buf)));
   }
 
   template<is_iterable_container T>
@@ -1100,7 +1104,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return posix::read_all(__handle, buf.data(), buf.max_size() * sizeof(typename T::value_type));
+    return __read_count(buf, posix::read_all(__handle, buf.data(), __read_capacity(buf)));
   }
 
   template<is_iterable_container T>
@@ -1113,6 +1117,7 @@ public:
   }
 
   template<is_iterable_container T>
+    requires(!is_string<T>)
   os_file &
   operator>>(T &buf)
   {
@@ -1131,6 +1136,7 @@ public:
   }
 
   template<is_iterable_container T>
+    requires(!is_string<T>)
   os_file &
   operator<<(const T &buf)
   {
@@ -1160,7 +1166,8 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return micron::pread(__handle.fd, buf.data(), len, offset);
+    if ( len > __read_capacity(buf) ) return -error::invalid_arg;
+    return __read_count(buf, micron::pread(__handle.fd, buf.data(), len, offset));
   }
 
   template<is_iterable_container T>
@@ -1169,6 +1176,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
+    if ( len > buf.size() * sizeof(typename T::value_type) ) return -error::invalid_arg;
     return __wrote(micron::pwrite(__handle.fd, buf.data(), len, offset));
   }
 
@@ -1631,6 +1639,13 @@ public:
   }
 
   max_t
+  splice_to(const os_file &dst, usize count, i32 flags = 0) const
+  {
+    if ( i32 e = dst.__check() ) return e;
+    return dst.__wrote(splice_to(dst.__handle, count, flags));
+  }
+
+  max_t
   splice_from(fd_t src, usize count, i32 flags = 0)
   {
     if ( i32 __e = __check() ) [[unlikely]]
@@ -1844,7 +1859,8 @@ struct regular_file: public os_file {
   bool
   is_sparse(void)
   {
-    return blocks() < (size() / 512);
+    const auto bytes = size();
+    return bytes > 0 && blocks() <= (bytes - 1) / 512;
   }
 };
 
