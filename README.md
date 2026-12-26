@@ -1,4 +1,4 @@
-<img align="left" style="width:300px" src="https://github.com/user-attachments/assets/8d544599-d4a3-4b8a-a61a-b83eb2a30b64" alt="micron_logo_default" width="300"/> 
+<img align="left" style="width:300px" src="https://github.com/user-attachments/assets/fcfe73fb-8745-4c4f-a5c9-9d5aef80f0f8" alt="micron_bsglogo_default" width="300"/> 
 
 <div align="left">
 
