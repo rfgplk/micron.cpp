@@ -25,9 +25,9 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 <br/>
 
 > [!NOTE]
-> the FreeBSD implementation of *micron* lives on the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd).
+> the *micron* FreeBSD implementation lives on the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd).
 >
-> the baremetal micron implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
+> the baremetal *micron* implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
 
 #### Features
   - a *fully functional*, templated C++ standard library implementation, designed from the **ground up** with modern principles in mind
@@ -170,6 +170,9 @@ Yes, *micron* relies on no external code other than what is included in this rep
 > [!IMPORTANT]
 > The `master` branch uses the **Linux** syscall ABI. For **FreeBSD**, use the headers and startup code from the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd). The WebAssembly backend runs through micron's JavaScript host.
 
+> [!NOTE]
+> Why no Windows / macOS support?
+> Sadly Windows doesn't actually ship (or have the concept) of a stable syscall ABI and targetting the Win32 API would defeat the purpose of this library (having an unbroken provenance from the kernel up). A macOS port might (?) eventually be released, but since I don't own a Mac machine I don't have a reliable way of actually testing it. 
 
 ##### Threading & Concurrency
 
