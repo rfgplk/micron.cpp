@@ -46,7 +46,7 @@ class hstring: private Alloc, public __mutable_memory_resource<T>
   }
 
   static inline constexpr __attribute__((always_inline)) usize
-  __alloc_size(usize n) noexcept
+  __initial_capacity(usize n) noexcept
   {
     return n == 0 ? Alloc::auto_size() : n;
   }
@@ -175,28 +175,28 @@ public:
 
   // contiguous_memory<T> memory;
   constexpr hstring() : __mem(Alloc::auto_size()) { };
-  constexpr hstring(const usize n) : __mem(__alloc_size(n)) { };
+  constexpr hstring(const usize n) : __mem(__initial_capacity(n)) { };
 
-  hstring(usize cnt, T ch) : __mem(__alloc_size(cnt))
+  hstring(usize cnt, T ch) : __mem(__initial_capacity(cnt))
   {
     micron::typeset<T>(&__mem::memory[0], ch, cnt);
     __mem::length = cnt;
   }
 
-  constexpr hstring(const char *str) : __mem(__alloc_size(micron::strlen(str)))
+  constexpr hstring(const char *str) : __mem(__initial_capacity(micron::strlen(str)))
   {
     usize end = micron::strlen(str);
     micron::memcpy(&(__mem::memory)[0], &str[0], end);
     __mem::length = end;
   };
 
-  template<usize M, typename F> constexpr hstring(const F (&str)[M]) : __mem(__alloc_size(M))
+  template<usize M, typename F> constexpr hstring(const F (&str)[M]) : __mem(__initial_capacity(M))
   {
     micron::bytecpy(&(__mem::memory)[0], &str[0], M * sizeof(F));
     __mem::length = M - 1;
   };
 
-  constexpr hstring(const hstring &o) : __mem(__alloc_size(o.capacity))
+  constexpr hstring(const hstring &o) : __mem(__initial_capacity(o.capacity))
   {
     // WARNING: important
     micron::memcpy(__mem::memory, o.memory, o.length);
@@ -208,13 +208,13 @@ public:
 
   constexpr hstring(hstring &&o) : __mem(micron::move(o)) { }
 
-  template<typename F> constexpr hstring(const hstring<F> &o) : __mem(__alloc_size(o.capacity))
+  template<typename F> constexpr hstring(const hstring<F> &o) : __mem(__initial_capacity(o.capacity))
   {
     micron::memcpy(__mem::memory, o.memory, o.length);
     __mem::length = o.length;
   };
 
-  template<usize N, typename F> constexpr hstring(const sstring<N, F> &o) : __mem(__alloc_size(o.length))
+  template<usize N, typename F> constexpr hstring(const sstring<N, F> &o) : __mem(__initial_capacity(o.length))
   {
     micron::memcpy(&(__mem::memory)[0], &o.memory[0], o.length);
     __mem::length = o.length;
@@ -222,7 +222,7 @@ public:
 
   template<is_iterable_container F>
     requires(sizeof(typename F::value_type) == sizeof(T))
-  constexpr hstring(const F &o) : __mem(__alloc_size(o.size()))
+  constexpr hstring(const F &o) : __mem(__initial_capacity(o.size()))
   {
     micron::memcpy(&(__mem::memory)[0], o.data(), o.size());
     __mem::length = o.size();
@@ -230,7 +230,7 @@ public:
 
   template<is_iterable_container F>
     requires(sizeof(typename F::value_type) == sizeof(T))
-  constexpr hstring(F &&o) : __mem(__alloc_size(o.size()))
+  constexpr hstring(F &&o) : __mem(__initial_capacity(o.size()))
   {
     micron::memcpy(&(__mem::memory)[0], o.data(), o.size());
     __mem::length = o.size();

@@ -46,7 +46,7 @@ class hstring: private Alloc, public __mutable_memory_resource<T, Alloc>
   }
 
   static inline constexpr __attribute__((always_inline)) usize
-  __alloc_size(usize n) noexcept
+  __initial_capacity(usize n) noexcept
   {
     return n == 0 ? Alloc::auto_size() : n;
   }
@@ -241,16 +241,16 @@ public:
   // contiguous_memory<T> memory;
   constexpr hstring() : __mem(Alloc::auto_size()) { __mem::memory[0] = T{ 0 }; };      // empty c_str()
 
-  constexpr hstring(const usize n) : __mem(__alloc_size(n)) { __mem::memory[0] = T{ 0 }; };
+  constexpr hstring(const usize n) : __mem(__initial_capacity(n)) { __mem::memory[0] = T{ 0 }; };
 
-  hstring(usize cnt, T ch) : __mem(__alloc_size(cnt))
+  hstring(usize cnt, T ch) : __mem(__initial_capacity(cnt))
   {
     micron::typeset<T>(&__mem::memory[0], ch, cnt);
     __mem::length = cnt;
   }
 
   // IMPORTANT, RECONSTRUCT NULL POST FACTO, EDGE CASES CAUSED CORRUPTION (ZERO SIZE, NONULL ET AL)
-  constexpr hstring(const char *str) : __mem(__alloc_size(micron::strlen(str) + 1))
+  constexpr hstring(const char *str) : __mem(__initial_capacity(micron::strlen(str) + 1))
   {
     usize end = micron::strlen(str);
     micron::memcpy(&(__mem::memory)[0], &str[0], end);
@@ -258,7 +258,7 @@ public:
     __mem::length = end;
   };
 
-  template<usize M, typename F> constexpr hstring(const F (&str)[M]) : __mem(__alloc_size(M))
+  template<usize M, typename F> constexpr hstring(const F (&str)[M]) : __mem(__initial_capacity(M))
   {
     // WARNING: treat the array as a C-string: copy up to the first F{0} (capped at M-1), NOT a
     // blind M-1; we ran into an issue where a blind M-element copy over-reads when the array is an oversized
@@ -270,7 +270,7 @@ public:
     __mem::length = end;
   };
 
-  constexpr hstring(const hstring &o) : __mem(__alloc_size(o.length + 1))
+  constexpr hstring(const hstring &o) : __mem(__initial_capacity(o.length + 1))
   {
     // WARNING: copy by length not capacity; the old system meant under abcmalloc we would baloon exponentially
     // this also means that you can no longer use strings as shadow buffers
@@ -290,7 +290,7 @@ public:
 
   template<typename F>
     requires(sizeof(F) == sizeof(T))
-  constexpr hstring(const hstring<F> &o) : __mem(__alloc_size(o.length + 1))
+  constexpr hstring(const hstring<F> &o) : __mem(__initial_capacity(o.length + 1))
   {
     micron::memcpy(__mem::memory, o.memory, o.length);
     __mem::memory[o.length] = T{ 0 };
@@ -299,7 +299,7 @@ public:
 
   template<usize N, typename F>
     requires(sizeof(F) == sizeof(T))
-  constexpr hstring(const sstring<N, F> &o) : __mem(__alloc_size(o.length + 1))
+  constexpr hstring(const sstring<N, F> &o) : __mem(__initial_capacity(o.length + 1))
   {
     micron::memcpy(&(__mem::memory)[0], &o.memory[0], o.length);
     __mem::memory[o.length] = T{ 0 };
@@ -308,7 +308,7 @@ public:
 
   template<is_iterable_container F>
     requires(sizeof(typename F::value_type) == sizeof(T))
-  constexpr hstring(const F &o) : __mem(__alloc_size(micron::string_len(o) + 1))
+  constexpr hstring(const F &o) : __mem(__initial_capacity(micron::string_len(o) + 1))
   {
     const usize __n = micron::string_len(o);
     micron::memcpy(&(__mem::memory)[0], o.data(), __n);
@@ -318,7 +318,7 @@ public:
 
   template<is_iterable_container F>
     requires(sizeof(typename F::value_type) == sizeof(T))
-  constexpr hstring(F &&o) : __mem(__alloc_size(micron::string_len(o) + 1))
+  constexpr hstring(F &&o) : __mem(__initial_capacity(micron::string_len(o) + 1))
   {
     const usize __n = micron::string_len(o);
     micron::memcpy(&(__mem::memory)[0], o.data(), __n);
