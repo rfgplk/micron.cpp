@@ -103,6 +103,7 @@ concept iterable_generic = requires(const T t) {
 inline void
 __put_bytes(byte *dst, usize &off, const void *src, usize n) noexcept
 {
+  if ( !n ) return;
   micron::bytecpy(dst + off, static_cast<const byte *>(src), n);
   off += n;
 }
@@ -118,6 +119,7 @@ __get_bytes(const byte *src, usize len, usize &off, void *dst, usize n) noexcept
 {
   if ( off > len || n > len - off ) [[unlikely]]
     return false;
+  if ( !n ) return true;
   micron::bytecpy(static_cast<byte *>(dst), src + off, n);
   off += n;
   return true;
@@ -146,24 +148,16 @@ frame_element(byte *dst, usize cap, usize &off, const E &e) noexcept
   static_assert(D <= __mfr_max_depth, "micron::io::serialize: MFR1 nesting depth exceeded");
   using U = micron::remove_cvref_t<E>;
 
-  if constexpr ( is_string<U> ) {
-    const u64 blen = static_cast<u64>(e.size()) * sizeof(typename U::value_type);
+  constexpr usize max_frame = static_cast<usize>(__INTMAX_MAX__);
+  if ( off > cap ) return -error::invalid_arg;
+  if constexpr ( is_string<U> || blit_container<U> ) {
+    constexpr usize width = sizeof(typename U::value_type);
+    const usize cnt = e.size();
+    if ( off > max_frame - sizeof(u64) || cnt > (max_frame - off - sizeof(u64)) / width ) return -error::overflow;
+    const usize blen = cnt * width;
+    if ( cap - off < sizeof(u64) + blen ) return -error::invalid_arg;
     if ( dst ) {
-      if ( off + sizeof(u64) + blen > cap ) [[unlikely]]
-        return -error::invalid_arg;
-      __put_u64(dst, off, blen);
-      __put_bytes(dst, off, e.c_str(), static_cast<usize>(blen));
-    } else {
-      off += sizeof(u64) + static_cast<usize>(blen);
-    }
-    return 0;
-  } else if constexpr ( blit_container<U> ) {
-    const u64 cnt = static_cast<u64>(e.size());
-    const usize blen = static_cast<usize>(cnt) * sizeof(typename U::value_type);
-    if ( dst ) {
-      if ( off + sizeof(u64) + blen > cap ) [[unlikely]]
-        return -error::invalid_arg;
-      __put_u64(dst, off, cnt);
+      __put_u64(dst, off, is_string<U> ? blen : cnt);
       __put_bytes(dst, off, e.data(), blen);
     } else {
       off += sizeof(u64) + blen;
@@ -172,28 +166,27 @@ frame_element(byte *dst, usize cap, usize &off, const E &e) noexcept
   } else if constexpr ( node_chain<U> ) {
     u64 cnt = 0;
     for ( auto *p = e.ibegin(); p != nullptr; p = p->next ) ++cnt;
-    if ( dst ) {
-      if ( off + sizeof(u64) > cap ) [[unlikely]]
-        return -error::invalid_arg;
+    if ( off > max_frame - sizeof(u64) ) return -error::overflow;
+    if ( cap - off < sizeof(u64) ) return -error::invalid_arg;
+    if ( dst )
       __put_u64(dst, off, cnt);
-    } else {
+    else
       off += sizeof(u64);
-    }
     for ( auto *p = e.ibegin(); p != nullptr; p = p->next )
       if ( max_t r = frame_element<D + 1>(dst, cap, off, p->data); r < 0 ) [[unlikely]]
         return r;
     return 0;
   } else if constexpr ( kv_key_iter<U> ) {
     const u64 cnt = static_cast<u64>(e.size());
-    if ( dst ) {
-      if ( off + sizeof(u64) > cap ) [[unlikely]]
-        return -error::invalid_arg;
+    if ( off > max_frame - sizeof(u64) ) return -error::overflow;
+    if ( cap - off < sizeof(u64) ) return -error::invalid_arg;
+    if ( dst )
       __put_u64(dst, off, cnt);
-    } else {
+    else
       off += sizeof(u64);
-    }
     for ( auto itr = e.begin(); itr != e.end(); ++itr ) {
-      if ( !itr->key ) continue;      // skip empty slots (same convention as the print engine)
+      if constexpr ( micron::is_pointer_v<decltype(itr)> && requires(U u) { u.insert_unhash(itr->key, itr->value); } )
+        if ( !itr->key ) continue;
       if ( max_t r = frame_element<D + 1>(dst, cap, off, itr->key); r < 0 ) [[unlikely]]
         return r;
       if ( max_t r = frame_element<D + 1>(dst, cap, off, itr->value); r < 0 ) [[unlikely]]
@@ -202,13 +195,12 @@ frame_element(byte *dst, usize cap, usize &off, const E &e) noexcept
     return 0;
   } else if constexpr ( kv_ab_iter<U> ) {
     const u64 cnt = static_cast<u64>(e.size());
-    if ( dst ) {
-      if ( off + sizeof(u64) > cap ) [[unlikely]]
-        return -error::invalid_arg;
+    if ( off > max_frame - sizeof(u64) ) return -error::overflow;
+    if ( cap - off < sizeof(u64) ) return -error::invalid_arg;
+    if ( dst )
       __put_u64(dst, off, cnt);
-    } else {
+    else
       off += sizeof(u64);
-    }
     for ( auto itr = e.begin(); itr != e.end(); ++itr ) {
       if ( max_t r = frame_element<D + 1>(dst, cap, off, (*itr).a); r < 0 ) [[unlikely]]
         return r;
@@ -219,22 +211,21 @@ frame_element(byte *dst, usize cap, usize &off, const E &e) noexcept
   } else if constexpr ( iterable_generic<U> && !frameable_leaf<U> ) {
     u64 cnt = 0;
     for ( auto itr = e.begin(); itr != e.end(); ++itr ) ++cnt;
-    if ( dst ) {
-      if ( off + sizeof(u64) > cap ) [[unlikely]]
-        return -error::invalid_arg;
+    if ( off > max_frame - sizeof(u64) ) return -error::overflow;
+    if ( cap - off < sizeof(u64) ) return -error::invalid_arg;
+    if ( dst )
       __put_u64(dst, off, cnt);
-    } else {
+    else
       off += sizeof(u64);
-    }
     for ( auto itr = e.begin(); itr != e.end(); ++itr )
       if ( max_t r = frame_element<D + 1>(dst, cap, off, *itr); r < 0 ) [[unlikely]]
         return r;
     return 0;
   } else if constexpr ( frameable_leaf<U> ) {
+    if ( off > max_frame - sizeof(U) ) return -error::overflow;
+    if ( cap - off < sizeof(U) ) return -error::invalid_arg;
     if ( dst ) {
-      if ( off + sizeof(U) > cap ) [[unlikely]]
-        return -error::invalid_arg;
-      __put_bytes(dst, off, &e, sizeof(U));
+      __put_bytes(dst, off, __builtin_addressof(e), sizeof(U));
     } else {
       off += sizeof(U);
     }
@@ -262,9 +253,12 @@ unframe_element(const byte *src, usize len, usize &off, E &out) noexcept
     u64 blen = 0;
     if ( !__get_u64(src, len, off, blen) ) [[unlikely]]
       return -error::invalid_arg;
-    if ( blen > len - off ) [[unlikely]]      // overflow safe
+    if ( blen > len - off || blen % sizeof(typename U::value_type) ) [[unlikely]]
       return -error::invalid_arg;
     const usize elems = static_cast<usize>(blen) / sizeof(typename U::value_type);
+    if constexpr ( !requires(U u) { u.reserve(elems); } && requires { out.max_size(); } ) {
+      if ( elems >= out.max_size() ) return -error::invalid_arg;
+    }
     if constexpr ( requires(U u, usize n) {
                      u.reserve(n);
                      u.data();
@@ -282,7 +276,6 @@ unframe_element(const byte *src, usize len, usize &off, E &out) noexcept
         out.push_back(ch);
       }
     }
-    off += static_cast<usize>(blen) - elems * sizeof(typename U::value_type);      // skip any trailing partial element
     return 0;
   } else if constexpr ( blit_container<U> ) {
     static_assert(mfr_pod_safe<typename U::value_type>,
@@ -290,11 +283,14 @@ unframe_element(const byte *src, usize len, usize &off, E &out) noexcept
                   "enum/opaque-POD element from possibly-untrusted MFR1 bytes. Add using mfr_pod_safe_tag = void; to "
                   "the element type if every bit pattern is a valid value.");
     u64 cnt = 0;
-    if ( !__get_u64(src, len, off, cnt) ) [[unlikely]]
+    if ( !__get_u64(src, len, off, cnt) || cnt > len - off ) [[unlikely]]
       return -error::invalid_arg;
     if ( cnt > (len - off) / sizeof(typename U::value_type) ) [[unlikely]]
       return -error::invalid_arg;
     const usize nbytes = static_cast<usize>(cnt) * sizeof(typename U::value_type);
+    if constexpr ( !requires(U u) { u.reserve(usize{}); } && requires { out.max_size(); } ) {
+      if ( cnt > out.max_size() ) return -error::invalid_arg;
+    }
     if constexpr ( (requires(U u, usize n) { u.data(); u.set_size(n); } || requires(U u, usize n) { u.data(); u._buf_set_length(n); })
                    && requires(U u, usize n) { u.reserve(n); } ) {
       // contiguous target with a size setter
@@ -314,15 +310,13 @@ unframe_element(const byte *src, usize len, usize &off, E &out) noexcept
         out.push_back(v);
       }
     } else {
-      out = U();
-      usize i = 0;
-      for ( ; i < static_cast<usize>(cnt) && i < out.size(); ++i ) __get_bytes(src, len, off, &out[i], sizeof(typename U::value_type));
-      off += (static_cast<usize>(cnt) - i) * sizeof(typename U::value_type);
+      if ( cnt != out.size() ) return -error::invalid_arg;
+      if ( !__get_bytes(src, len, off, out.data(), nbytes) ) return -error::invalid_arg;
     }
     return 0;
   } else if constexpr ( node_chain<U> ) {
     u64 cnt = 0;
-    if ( !__get_u64(src, len, off, cnt) ) [[unlikely]]
+    if ( !__get_u64(src, len, off, cnt) || cnt > len - off ) [[unlikely]]
       return -error::invalid_arg;
     out = U();
     for ( u64 i = 0; i < cnt; ++i ) {
@@ -334,7 +328,7 @@ unframe_element(const byte *src, usize len, usize &off, E &out) noexcept
     return 0;
   } else if constexpr ( map_like<U> ) {
     u64 cnt = 0;
-    if ( !__get_u64(src, len, off, cnt) ) [[unlikely]]
+    if ( !__get_u64(src, len, off, cnt) || cnt > len - off ) [[unlikely]]
       return -error::invalid_arg;
     out = U();
     using K = micron::remove_cvref_t<decltype(__map_key(out))>;
@@ -354,7 +348,7 @@ unframe_element(const byte *src, usize len, usize &off, E &out) noexcept
     return 0;
   } else if constexpr ( iterable_generic<U> && !frameable_leaf<U> ) {
     u64 cnt = 0;
-    if ( !__get_u64(src, len, off, cnt) ) [[unlikely]]
+    if ( !__get_u64(src, len, off, cnt) || cnt > len - off ) [[unlikely]]
       return -error::invalid_arg;
     if constexpr ( requires(U u, usize n) {
                      u.data();
@@ -363,7 +357,6 @@ unframe_element(const byte *src, usize len, usize &off, E &out) noexcept
                      u[n];
                      u.push_back(micron::move(u[n]));
                    } ) {
-      if ( cnt > len - off ) return -error::invalid_arg;
       for ( usize i = 0; i < static_cast<usize>(cnt); ++i ) {
         if ( i < out.size() ) {
           if ( max_t r = unframe_element<D + 1>(src, len, off, out[i]); r < 0 ) [[unlikely]]
@@ -395,7 +388,7 @@ unframe_element(const byte *src, usize len, usize &off, E &out) noexcept
     static_assert(mfr_pod_safe<U>, "micron::io::serialize::unframe: refusing to reconstruct this type from possibly-untrusted MFR1 "
                                    "bytes; a pointer/bool/enum/opaque-POD leaf can form an invalid value (wild pointer / UB). Add "
                                    "using mfr_pod_safe_tag = void; to the type if every bit pattern is a valid value.");
-    if ( !__get_bytes(src, len, off, &out, sizeof(U)) ) [[unlikely]]
+    if ( !__get_bytes(src, len, off, __builtin_addressof(out), sizeof(U)) ) [[unlikely]]
       return -error::invalid_arg;
     return 0;
   } else {
@@ -420,10 +413,10 @@ template<typename C>
 max_t
 framed_size(const C &c) noexcept
 {
-  usize off = 0;
-  if ( max_t r = __impl::frame_element<0>(nullptr, 0, off, c); r < 0 ) [[unlikely]]
+  usize off = __impl::__mfr_header;
+  if ( max_t r = __impl::frame_element<0>(nullptr, ~usize(0), off, c); r < 0 ) [[unlikely]]
     return r;
-  return static_cast<max_t>(off + __impl::__mfr_header);
+  return static_cast<max_t>(off);
 }
 
 // serialize c into [dst, dst+cap)
@@ -456,8 +449,8 @@ unframe_from(const byte *src, usize len, C &out) noexcept
   if ( src[0] != __impl::__mfr_magic[0] || src[1] != __impl::__mfr_magic[1] || src[2] != __impl::__mfr_magic[2]
        || src[3] != __impl::__mfr_magic[3] ) [[unlikely]]
     return -error::invalid_arg;
-  if ( (src[4] != 0) != __impl::__little_endian() ) [[unlikely]]
-    return -error::invalid_arg;      // cross-endian streams are detectable, not readable
+  if ( src[4] != static_cast<byte>(__impl::__little_endian()) || src[5] != __impl::__mfr_kind<C>() || src[6] || src[7] )
+    return -error::invalid_arg;
   usize off = __impl::__mfr_header;
   if ( max_t r = __impl::unframe_element<0>(src, len, off, out); r < 0 ) [[unlikely]]
     return r;

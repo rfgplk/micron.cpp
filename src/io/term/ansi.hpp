@@ -247,10 +247,10 @@ enum csi_code : usize {
   insert_columns,      // DECIC  ESC[{}'}   insert N columns at cursor
   delete_columns,      // DECDC  ESC[{}'~   delete N columns at cursor
 
-  fill_rect,               // DECFRA  ESC[{};{};{};{};{}x  fill rect with char (char,top,left,bot,right)
+  fill_rect,               // DECFRA  ESC[{};{};{};{};{}$x  fill rect with char (char,top,left,bot,right)
   erase_rect,              // DECERA  ESC[{};{};{};{}$z    erase rect         (top,left,bot,right)
   sel_erase_rect,          // DECSERA ESC[{};{};{};{}${    selective erase rect
-  copy_rect,               // DECCRA  ESC[{};{};{};{};{};{};{};{}t  copy rect (srctop,srcl,srcbot,srcr,srcpg,dsttop,dstl,dstpg)
+  copy_rect,               // DECCRA  ESC[{};{};{};{};{};{};{};{}$v  copy rect (srctop,srcl,srcbot,srcr,srcpg,dsttop,dstl,dstpg)
   change_attrs_rect,       // DECCARA ESC[{};{};{};{};{}$r  change SGR attrs in rect (top,left,bot,right,attr)
   reverse_attrs_rect,      // DECRARA ESC[{};{};{};{};{}$t  reverse attrs in rect
 
@@ -350,10 +350,10 @@ constexpr const char *CSI[] = {
   "\x1b[{}'~",      // delete_columns
 
   // rectangular area
-  "\x1b[{};{};{};{};{}x",               // fill_rect          (char,top,left,bot,right)
+  "\x1b[{};{};{};{};{}$x",               // fill_rect          (char,top,left,bot,right)
   "\x1b[{};{};{};{}$z",                 // erase_rect         (top,left,bot,right)
-  "\x1b[{};{};{};{}${",                 // sel_erase_rect
-  "\x1b[{};{};{};{};{};{};{};{}t",      // copy_rect
+  "\x1b[{};{};{};{}${{",                 // sel_erase_rect
+  "\x1b[{};{};{};{};{};{};{};{}$v",      // copy_rect
   "\x1b[{};{};{};{};{}$r",              // change_attrs_rect
   "\x1b[{};{};{};{};{}$t",              // reverse_attrs_rect
 
@@ -727,7 +727,7 @@ constexpr const char *DCS[] = {
   "\x1bPq{}\x1b\\",                             // sixel             ({} = sixel payload)
   "\x1bP$q{}\x1b\\",                            // decrqss           ({} = setting function string)
   "\x1bP{};{}|{}\x1b\\",                        // decudk            (clear, lock, key/str pairs)
-  "\x1bP{};{};{};{};{};{};{};{}{{}\x1b\\",      // decdld (8 numeric params, data)
+  "\x1bP{};{};{};{};{};{};{};{}{{{}\x1b\\",      // decdld (8 numeric params, data)
   "\x1bPtmux;{}\x1b\\"                          // tmux_passthrough  ({} = ESC-escaped sequence)
 };
 

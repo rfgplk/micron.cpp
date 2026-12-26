@@ -43,16 +43,20 @@ unframe(io::file &f, C &out)
   const posix::off64_t at = f.tell();
   if ( at < 0 ) [[unlikely]]
     return at;
-  f.refresh_stat();
-  const usize total = static_cast<usize>(f.size());
-  if ( total <= static_cast<usize>(at) ) [[unlikely]]
-    return -error::invalid_arg;
-  const usize len = total - static_cast<usize>(at);
+  if ( const i32 e = f.stat<STAT_OVERRIDE>() ) return e;
+  const auto total = f.size();
+  if ( total <= at ) return -error::invalid_arg;
+  if ( static_cast<u64>(total - at) > __SIZE_MAX__ ) return -error::overflow;
+  const usize len = static_cast<usize>(total - at);
   micron::buffer in(len);
   max_t got = f.read(static_cast<void *>(in.data()), len);
   if ( got < 0 ) [[unlikely]]
     return got;
-  return unframe_from(in.data(), static_cast<usize>(got), out);
+  const max_t used = unframe_from(in.data(), static_cast<usize>(got), out);
+  if ( used >= 0 && used < got ) {
+    if ( const auto r = f.seek_to(at + used); r < 0 ) return r;
+  }
+  return used;
 }
 
 template<typename C>
@@ -88,7 +92,7 @@ template<typename T>
 max_t
 serialize(io::file &f, const T &obj)
 {
-  return f.write(static_cast<const void *>(&obj), sizeof(T));
+  return f.write(static_cast<const void *>(__builtin_addressof(obj)), sizeof(T));
 }
 
 template<typename T>
@@ -100,7 +104,7 @@ deserialize(io::file &f, T &out)
                 "micron::io::serialize::deserialize: refusing to reconstruct this type from possibly-untrusted bytes "
                 "(a pointer/bool/enum/opaque-POD field can form an invalid value). Add `using mfr_pod_safe_tag = void;` "
                 "to the type if EVERY bit pattern is a valid value.");
-  return f.read(static_cast<void *>(&out), sizeof(T));
+  return f.read(static_cast<void *>(__builtin_addressof(out)), sizeof(T));
 }
 
 template<typename T>
@@ -108,8 +112,8 @@ template<typename T>
 max_t
 serialize_page(io::file &f, const T &obj)
 {
-  const byte *b
-      = reinterpret_cast<const byte *>(reinterpret_cast<uintptr_t>(&obj) & ~(static_cast<uintptr_t>(__micron_page_size_default) - 1));
+  const byte *b = reinterpret_cast<const byte *>(reinterpret_cast<uintptr_t>(__builtin_addressof(obj))
+                                                 & ~(static_cast<uintptr_t>(__micron_page_size_default) - 1));
   return f.write(static_cast<const void *>(b), __micron_page_size_default);
 }
 

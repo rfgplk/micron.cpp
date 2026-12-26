@@ -247,7 +247,7 @@ prepare_generic_keyboard_us(void) -> input_packet_t
 {
   const byte __first = key_esc;
   const byte __end = key_kpdot;
-  const size_t __count = static_cast<size_t>(__end - __first);
+  const size_t __count = static_cast<size_t>(__end - __first + 1);
   input_packet_t __input{ ev_key, slice<button_t>(__count), nullptr, nullptr, nullptr };
 
   for ( size_t i = 0; i < __count; ++i ) __input.button_mask[i] = static_cast<button_t>(__first + i);
@@ -262,20 +262,35 @@ prepare_generic_keyboard_us(void (*fn_cb)(const micron::timeval_t &, u16, i32),
 {
   const byte __first = key_esc;
   const byte __end = key_kpdot;
-  const size_t __count = static_cast<size_t>(__end - __first);
+  const size_t __count = static_cast<size_t>(__end - __first + 1);
   input_packet_t __input{ ev_key, slice<button_t>(__count), fn_cb, fn_acb, fn_rcb };
 
   for ( size_t i = 0; i < __count; ++i ) __input.button_mask[i] = static_cast<button_t>(__first + i);
   return __input;
 };
 
+static_assert(sizeof(input_event) == sizeof(long) * 2 + 8);
+static_assert(__builtin_offsetof(input_event, type) == sizeof(long) * 2);
+
+inline max_t
+__read_event(const device_t &dev, input_event &event)
+{
+  if ( dev.bound_fd.invalid() ) return -error::bad_file_number;
+  input_event next{};
+  max_t n;
+  do n = posix::read(dev.bound_fd.fd, &next, sizeof(next));
+  while ( n == -error::interrupted );
+  if ( n < 0 ) return n;
+  if ( n != sizeof(next) ) return -error::io_error;
+  event = next;
+  return n;
+}
+
 inline bool
 read_raw(const device_t &dev, input_event &event)
 {
-  if ( dev.bound_fd.has_error() ) return false;
+  return __read_event(dev, event) > 0;
+}
 
-  i64 read_bytes = posix::read(dev.bound_fd.fd, &event, sizeof(input_event));
-  return (read_bytes == sizeof(input_event));
-};
 };      // namespace uxin
 };      // namespace micron

@@ -38,7 +38,7 @@ template<typename Decoder> class basic_wayland_source
       return *a == 0 && *b == 0;
     };
     if ( self->on_global ) self->on_global(self->user, registry, name, interface, version);
-    if ( streq(interface, "wl_seat") && !self->__seat ) {
+    if ( self->__lib && version && streq(interface, "wl_seat") && !self->__seat ) {
       const u32 use_ver = version < 7 ? version : 7u;
       void *p = self->__lib->wl_proxy_marshal_flags(reinterpret_cast<gfx::platform::wl_proxy *>(registry), 0 /*wl_registry.bind*/,
                                                     &__wl_seat_interface, use_ver, 0, name, "wl_seat", use_ver, nullptr);
@@ -47,8 +47,13 @@ template<typename Decoder> class basic_wayland_source
       self->seat_name_ = name;
 
       static wl_seat_listener_t listener{ &__on_seat_capabilities, &__on_seat_name };
-      self->__lib->wl_proxy_add_listener(reinterpret_cast<gfx::platform::wl_proxy *>(self->__seat),
-                                         reinterpret_cast<void (**)(void)>(&listener), self);
+      if ( !p
+           || self->__lib->wl_proxy_add_listener(reinterpret_cast<gfx::platform::wl_proxy *>(p),
+                                                 reinterpret_cast<void (**)(void)>(&listener), self)
+                  < 0 ) {
+        self->drop_seat();
+        self->error_ = -error::out_of_memory;
+      }
     }
   }
 
@@ -57,16 +62,7 @@ template<typename Decoder> class basic_wayland_source
   {
     auto *self = static_cast<basic_wayland_source *>(data);
     if ( name == self->seat_name_ ) {
-      self->drop_keyboard();
-      self->drop_pointer();
-      if ( self->__seat ) {
-        if ( self->__seat_version < 5 )
-          self->__lib->wl_proxy_destroy(reinterpret_cast<gfx::platform::wl_proxy *>(self->__seat));
-        else
-          self->__lib->wl_proxy_marshal_flags(reinterpret_cast<gfx::platform::wl_proxy *>(self->__seat), wl_seat_ops::wl_seat_release,
-                                              nullptr, self->__seat_version, 1);
-      }
-      self->__seat = nullptr;
+      self->drop_seat();
       self->error_ = -error::no_device;
     }
     if ( self->on_global_remove ) self->on_global_remove(self->user, name);
@@ -86,8 +82,13 @@ template<typename Decoder> class basic_wayland_source
         &__on_p_enter,       &__on_p_leave,     &__on_p_motion,        &__on_p_button,    &__on_p_axis,         &__on_p_frame,
         &__on_p_axis_source, &__on_p_axis_stop, &__on_p_axis_discrete, &__on_p_axis_v120, &__on_p_axis_rel_dir,
       };
-      self->__lib->wl_proxy_add_listener(reinterpret_cast<gfx::platform::wl_proxy *>(self->pointer_),
-                                         reinterpret_cast<void (**)(void)>(&plistener), self);
+      if ( !p
+           || self->__lib->wl_proxy_add_listener(reinterpret_cast<gfx::platform::wl_proxy *>(p),
+                                                 reinterpret_cast<void (**)(void)>(&plistener), self)
+                  < 0 ) {
+        self->drop_pointer();
+        self->error_ = -error::out_of_memory;
+      }
     }
     if ( (caps & wl_seat_capability_keyboard) && !self->keyboard_ ) {
       void *p = self->__lib->wl_proxy_marshal_flags(reinterpret_cast<gfx::platform::wl_proxy *>(seat), wl_seat_ops::wl_seat_get_keyboard,
@@ -96,8 +97,13 @@ template<typename Decoder> class basic_wayland_source
       static wl_keyboard_listener_t klistener{
         &__on_k_keymap, &__on_k_enter, &__on_k_leave, &__on_k_key, &__on_k_modifiers, &__on_k_repeat_info,
       };
-      self->__lib->wl_proxy_add_listener(reinterpret_cast<gfx::platform::wl_proxy *>(self->keyboard_),
-                                         reinterpret_cast<void (**)(void)>(&klistener), self);
+      if ( !p
+           || self->__lib->wl_proxy_add_listener(reinterpret_cast<gfx::platform::wl_proxy *>(p),
+                                                 reinterpret_cast<void (**)(void)>(&klistener), self)
+                  < 0 ) {
+        self->drop_keyboard();
+        self->error_ = -error::out_of_memory;
+      }
     }
   }
 
@@ -150,7 +156,7 @@ template<typename Decoder> class basic_wayland_source
     auto *self = static_cast<basic_wayland_source *>(data);
     if ( !self->__pointer_inside ) return;
     if ( self->on_serial ) self->on_serial(self->user, serial);
-    if ( !self->on_button ) return;
+    if ( !self->on_button || button > 0xffffu || state > 1 ) return;
     input_event ev{};
     ev.time.tv_sec = static_cast<long>(time / 1000);
     ev.time.tv_usec = static_cast<long>((time % 1000) * 1000);
@@ -218,7 +224,9 @@ template<typename Decoder> class basic_wayland_source
       return;
     }
     // An owned read also makes truncated/raced descriptors an error rather than a SIGBUS mapping fault.
+#if !defined(__micron_freestanding) || defined(__micron_eh)
     try {
+#endif
       micron::vector<char> bytes;
       bytes.resize(size);
       usize done = 0;
@@ -233,9 +241,11 @@ template<typename Decoder> class basic_wayland_source
         done += static_cast<usize>(count);
       }
       if ( !self->error_ ) self->error_ = self->__keymap.load_map({ bytes.data(), bytes.size() });
+#if !defined(__micron_freestanding) || defined(__micron_eh)
     } catch ( ... ) {
       self->error_ = -error::out_of_memory;
     }
+#endif
     if ( self->error_ ) self->__keymap.reset();
     posix::close(fd);
   }
@@ -261,7 +271,7 @@ template<typename Decoder> class basic_wayland_source
   {
     auto *self = static_cast<basic_wayland_source *>(data);
     const bool pressed = (state == wl_keyboard_key_state_pressed);
-    if ( !self->__keyboard_inside ) return;
+    if ( !self->__keyboard_inside || key > 0xffffu || state > 1 ) return;
     if ( self->on_serial ) self->on_serial(self->user, serial);
 
     if ( self->on_key ) {
@@ -315,6 +325,23 @@ template<typename Decoder> class basic_wayland_source
   i32 error_ = 0;
 
   void
+  drop_seat() noexcept
+  {
+    drop_keyboard();
+    drop_pointer();
+    if ( __seat ) {
+      if ( __seat_version < 5 )
+        __lib->wl_proxy_destroy(reinterpret_cast<gfx::platform::wl_proxy *>(__seat));
+      else
+        __lib->wl_proxy_marshal_flags(reinterpret_cast<gfx::platform::wl_proxy *>(__seat), wl_seat_ops::wl_seat_release, nullptr,
+                                      __seat_version, 1);
+      __seat = nullptr;
+    }
+    seat_name_ = ~0u;
+    __seat_version = 0;
+  }
+
+  void
   drop_keyboard() noexcept
   {
     if ( !keyboard_ ) return;
@@ -358,6 +385,8 @@ public:
     if ( dpy.backend() != gfx::platform::backend_tag_t::wayland ) {
       exc<except::logic_error>("basic_wayland_source: gfx::platform::display is not Wayland");
     }
+    release();
+    error_ = 0;
     __dpy = dpy.as_wayland();
     if ( !__dpy || !__dpy->lib() ) exc<except::logic_error>("basic_wayland_source: wayland_display_t missing");
     __lib = __dpy->lib();
@@ -366,13 +395,18 @@ public:
     if ( !__registry ) exc<except::library_error>("basic_wayland_source: registry unavailable");
 
     static gfx::platform::wl_registry_listener_t reg_listener{ &__on_global, &__on_global_remove };
-    __lib->wl_proxy_add_listener(reinterpret_cast<gfx::platform::wl_proxy *>(__registry), reinterpret_cast<void (**)(void)>(&reg_listener),
-                                 this);
+    if ( __lib->wl_proxy_add_listener(reinterpret_cast<gfx::platform::wl_proxy *>(__registry),
+                                      reinterpret_cast<void (**)(void)>(&reg_listener), this)
+         < 0 ) {
+      release();
+      exc<except::library_error>("basic_wayland_source: cannot install registry listener");
+    }
     __xkb_available = __keymap.prepare();
     if ( synchronous ) {
-      __lib->wl_display_roundtrip(__dpy->display());
-      __lib->wl_display_roundtrip(__dpy->display());
-      if ( !__seat ) exc<except::library_error>("wayland_source: compositor advertises no input");
+      if ( __lib->wl_display_roundtrip(__dpy->display()) < 0 || __lib->wl_display_roundtrip(__dpy->display()) < 0 || !__seat ) {
+        release();
+        exc<except::library_error>("wayland_source: cannot bind input seat");
+      }
     }
   }
 
@@ -413,16 +447,7 @@ public:
   release() noexcept
   {
     if ( !__lib ) return;
-    drop_keyboard();
-    drop_pointer();
-    if ( __seat ) {
-      if ( __seat_version < 5 )
-        __lib->wl_proxy_destroy(reinterpret_cast<gfx::platform::wl_proxy *>(__seat));
-      else
-        __lib->wl_proxy_marshal_flags(reinterpret_cast<gfx::platform::wl_proxy *>(__seat), wl_seat_ops::wl_seat_release, nullptr,
-                                      __seat_version, 1);
-      __seat = nullptr;
-    }
+    drop_seat();
     if ( __registry ) __lib->wl_proxy_destroy(reinterpret_cast<gfx::platform::wl_proxy *>(__registry));
     __registry = nullptr;
     __lib = nullptr;

@@ -162,7 +162,7 @@ main(void)
   // invalid target reports, never throws
   {
     max_t r = io::echo(fd_t{ -9 }, "nope");
-    CHECK(r == -error::bad_fd);
+    CHECK(r == -error::bad_file_number);
   }
   // console compatibility layer still routes and renders (visual smoke, plus stdout echo)
   mc::console("echo test: console still prints");

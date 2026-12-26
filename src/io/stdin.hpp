@@ -25,14 +25,16 @@ __read_from(S &buf, const fd_t &handle)
   constexpr usize __heap_cap = 16u * 1024u * 1024u;
   usize needle = 0;
   for ( ;; ) {
-    if constexpr ( requires { typename S::memory_type; } and micron::is_same_v<typename S::memory_type, stack_tag> ) {
-      if ( needle >= buf.max_size() ) break;
+    if constexpr ( requires { requires micron::is_same_v<typename S::memory_type, stack_tag>; } ) {
+      if ( buf.size() + 1 >= buf.max_size() ) break;
     } else {
       if ( needle >= __heap_cap ) break;
     }
     char ch = 0;
     max_t r = io::fget_byte(&ch, handle);
-    if ( r <= 0 ) break;
+    if ( r == -error::interrupted ) continue;
+    if ( r < 0 ) return false;
+    if ( r == 0 ) break;
     buf.push_back(ch);
     if ( ch == C ) break;
     needle++;
@@ -40,11 +42,27 @@ __read_from(S &buf, const fd_t &handle)
   return true;
 }
 
-// redirect from stdin to some other arbitrary FILE*
-void
-copy_to([[maybe_unused]] const fd_t &handle)
+inline void
+copy_to(const fd_t &handle)
 {
-  // TODO: unimplemented
+  if ( stdin.invalid() || handle.invalid() || handle == stdin ) {
+    set_errno(handle == stdin ? error::invalid_arg : error::bad_file_number);
+    return;
+  }
+  byte chunk[4096];
+  for ( ;; ) {
+    const max_t n = posix::read(stdin.fd, chunk, sizeof(chunk));
+    if ( n == -error::interrupted ) continue;
+    if ( n <= 0 ) {
+      if ( n < 0 ) set_errno(static_cast<i32>(-n));
+      return;
+    }
+    const max_t written = __fwrite_bytes(chunk, static_cast<usize>(n), handle);
+    if ( written < 0 ) {
+      set_errno(static_cast<i32>(-written));
+      return;
+    }
+  }
 }
 };      // namespace io
 

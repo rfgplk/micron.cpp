@@ -25,13 +25,18 @@ namespace uxin
 inline auto
 __parse_device(const char *s, const micron::ustr8 &buf)
 {
-  auto tk = micron::format::find(buf, s);
-  if ( !tk ) return micron::ustr8{};
-  auto del = micron::format::find(buf, tk, '=');
-  if ( !del ) return micron::ustr8{};
-  auto del_eol = micron::format::find(buf, del, '\n');
-  if ( !del_eol ) del_eol = buf.end();
-  return buf.substr(del + 1, del_eol);
+  if ( !s || !*s ) return micron::ustr8{};
+  auto line = buf.cbegin();
+  while ( line != buf.cend() ) {
+    auto end = line;
+    while ( end != buf.cend() && *end != '\n' ) ++end;
+    usize i = 0;
+    while ( line + i != end && s[i] && line[i] == static_cast<unicode8>(s[i]) ) ++i;
+    if ( !s[i] && line + i != end && line[i] == '=' ) return buf.substr(line + i + 1, end);
+    if ( end == buf.cend() ) break;
+    line = end + 1;
+  }
+  return micron::ustr8{};
 }
 
 inline usize
@@ -45,10 +50,10 @@ __parse_hex_words(const micron::ustr8 &buf, i64 *words, usize max_words)
     if ( cur == end ) break;
     auto next = micron::format::find(buf, cur, ' ');
     if ( next == nullptr ) {
-      words[n_words++] = hex_string_to_int64(buf.substr(cur, end));
+      words[n_words++] = static_cast<i64>(hex_string_to_uint64(buf.substr(cur, end)));
       break;
     }
-    words[n_words++] = hex_string_to_int64(buf.substr(cur, next));
+    words[n_words++] = static_cast<i64>(hex_string_to_uint64(buf.substr(cur, next)));
     cur = next + 1;
   }
   return n_words;
@@ -57,18 +62,19 @@ __parse_hex_words(const micron::ustr8 &buf, i64 *words, usize max_words)
 inline bool
 __key_bit_set(const i64 *words, usize n_words, i32 code)
 {
+  if ( code < 0 ) return false;
   const usize k = static_cast<usize>(code);
-  const usize word_from_low = k / 64u;
-  const usize bit_in_word = k % 64u;
+  const usize word_from_low = k / (sizeof(unsigned long) * 8);
+  const usize bit_in_word = k % (sizeof(unsigned long) * 8);
   if ( word_from_low >= n_words ) return false;
   const usize idx = n_words - 1 - word_from_low;
-  return (words[idx] >> bit_in_word) & i64(1);
+  return (static_cast<u64>(words[idx]) >> bit_in_word) & 1u;
 }
 
 inline bool
 __has_key_code(const micron::ustr8 &keybuf, i32 code)
 {
-  constexpr usize __max_words = 16;
+  constexpr usize __max_words = (key_cnt + sizeof(unsigned long) * 8 - 1) / (sizeof(unsigned long) * 8);
   i64 words[__max_words] = {};
   const usize n_words = __parse_hex_words(keybuf, words, __max_words);
   if ( n_words == 0 ) return false;
@@ -78,7 +84,7 @@ __has_key_code(const micron::ustr8 &keybuf, i32 code)
 inline bool
 __has_alnum_keys(const micron::ustr8 &buf)
 {
-  constexpr usize __max_words = 16;
+  constexpr usize __max_words = (key_cnt + sizeof(unsigned long) * 8 - 1) / (sizeof(unsigned long) * 8);
   i64 words[__max_words] = {};
   const usize n_words = __parse_hex_words(buf, words, __max_words);
   if ( n_words == 0 ) return false;
@@ -152,7 +158,7 @@ is_loaded(const device_t &dev)
 inline bool
 is_bound(const device_t &dev)
 {
-  return !(dev.bound_fd.closed());
+  return dev.bound_fd.open();
 }
 
 inline vector<device_t>
@@ -161,13 +167,14 @@ get_devices()
   micron::vector<device_t> vc;
   auto ps = micron::io::path("/sys/class/input/").all();
   for ( auto &n : ps ) {
-    auto loc = format::find(n, "event");
-    if ( loc == nullptr ) continue;
+    if ( n.size() <= 5 || n[0] != 'e' || n[1] != 'v' || n[2] != 'e' || n[3] != 'n' || n[4] != 't' ) continue;
 
     // /sys/class/input/[eventX]/device/uevent
     micron::ustr8 pt = "/sys/class/input/" + n + "/device/uevent";
     micron::hstring<char> raw;
-    io::open_file(io::path_t(pt.c_str())) >> raw;
+    auto file = io::open_file(io::path_t(pt.c_str()));
+    if ( !file.valid() ) continue;
+    file >> raw;
     micron::ustr8 buf(raw);
 
     if ( !format::contains(buf, "EV") ) continue;
@@ -218,13 +225,12 @@ get_devices()
 }
 
 // start reading from device
-// WARNING: need either CAP_SYS_ADMIN or CAP_SYS_RAWIO to be able to read raw character devices.
-// WILL FAIL OTHERWISE
+// Requires read access to the device node.
 inline int
 nonblock_bind_device(device_t &dev)
 {
-  if ( dev.i_path.empty() ) return -1;
-  int fd = static_cast<int>(posix::open(dev.i_path.c_str(), posix::o_nonblock | posix::o_rdonly));
+  if ( dev.i_path.empty() ) return -error::invalid_arg;
+  int fd = static_cast<int>(posix::open(dev.i_path.c_str(), posix::o_nonblock | posix::o_cloexec | posix::o_rdonly));
   if ( fd < 0 ) return fd;
   if ( dev.bound_fd.open() ) posix::close(dev.bound_fd.fd);      // don't leak a prior binding
   dev.bound_fd = fd;
@@ -234,8 +240,8 @@ nonblock_bind_device(device_t &dev)
 inline int
 bind_device(device_t &dev)
 {
-  if ( dev.i_path.empty() ) return -1;
-  int fd = static_cast<int>(posix::open(dev.i_path.c_str(), posix::o_rdonly));
+  if ( dev.i_path.empty() ) return -error::invalid_arg;
+  int fd = static_cast<int>(posix::open(dev.i_path.c_str(), posix::o_cloexec | posix::o_rdonly));
   if ( fd < 0 ) return fd;
   if ( dev.bound_fd.open() ) posix::close(dev.bound_fd.fd);      // don't leak a prior binding
   dev.bound_fd = fd;

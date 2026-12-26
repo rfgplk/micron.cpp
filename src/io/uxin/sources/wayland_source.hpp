@@ -32,7 +32,9 @@ struct system_keymap_decoder: xkb::keymap_state {
   i32
   load_map(raw_slice<const char> bytes) noexcept
   {
-    if ( !bytes.len || bytes.ptr[bytes.len - 1] ) return -micron::error::invalid_arg;
+    if ( !bytes.ptr || !bytes.len || bytes.ptr[bytes.len - 1] ) return -micron::error::invalid_arg;
+    for ( usize i = 0; i + 1 < bytes.len; ++i )
+      if ( !bytes.ptr[i] ) return -micron::error::invalid_arg;
 #if !defined(__micron_freestanding) || defined(__micron_eh)
     try {
       load(bytes.ptr);
