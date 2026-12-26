@@ -57,26 +57,50 @@ concept output_sink = requires(S &s, const char *p, usize n, char c) {
   { s.flush() } -> micron::convertible_to<max_t>;
 };
 
+namespace __echo_impl
+{
+inline void
+add(max_t &total, max_t n) noexcept
+{
+  if ( total < 0 ) return;
+  if ( n < 0 )
+    total = n;
+  else if ( n > __INTMAX_MAX__ - total )
+    total = -error::overflow;
+  else
+    total += n;
+}
+
+template<output_sink S>
+inline max_t
+finish(S &s, max_t total)
+{
+  const auto status = s.flush();
+  return total < 0 || status >= 0 ? total : status;
+}
+};      // namespace __echo_impl
+
 struct stdout_sink {
   static max_t
   put(const char *p, usize n)
   {
-    max_t w = io::fwrite(p, n, io::stdout);
-    return w < 0 ? w : static_cast<max_t>(n);      // propagate a write error instead of reporting success
+    return io::fwrite(p, n, io::stdout);
   }
 
   static max_t
   put(char c)
   {
-    io::fput(c, io::stdout);
-    return 1;
+    return io::fwrite(&c, 1, io::stdout);
   }
 
   static max_t
   flush(void)
   {
-    io::fflush(io::stdout);
-    return 0;
+#if defined(__micron_arch_wasm32)
+    return io::fflush(io::stdout);
+#else
+    return io::__fflush(io::stdout);
+#endif
   }
 
   static fd_t
@@ -90,22 +114,23 @@ struct stderr_sink {
   static max_t
   put(const char *p, usize n)
   {
-    max_t w = io::fwrite(p, n, io::stderr);
-    return w < 0 ? w : static_cast<max_t>(n);      // propagate a write error instead of reporting success
+    return io::fwrite(p, n, io::stderr);
   }
 
   static max_t
   put(char c)
   {
-    io::fput(c, io::stderr);
-    return 1;
+    return io::fwrite(&c, 1, io::stderr);
   }
 
   static max_t
   flush(void)
   {
-    io::fflush(io::stderr);
-    return 0;
+#if defined(__micron_arch_wasm32)
+    return io::fflush(io::stderr);
+#else
+    return io::__fflush(io::stderr);
+#endif
   }
 
   static fd_t
@@ -120,6 +145,7 @@ template<usize CAP = 1024> struct fd_sink {
   fd_t __t;
   usize __len = 0;
   i32 __err = 0;
+  static_assert(CAP > 0);
   char __buf[CAP];
 
   explicit fd_sink(fd_t t) : __t(t) { }
@@ -135,7 +161,7 @@ template<usize CAP = 1024> struct fd_sink {
         if ( -w == error::interrupted ) continue;
         return w;
       }
-      if ( w == 0 ) break;
+      if ( w == 0 ) return -error::io_error;
       done += static_cast<usize>(w);
     }
     return static_cast<max_t>(done);
@@ -144,8 +170,9 @@ template<usize CAP = 1024> struct fd_sink {
   max_t
   put(const char *p, usize n)
   {
-    if ( __len + n > CAP ) {
-      flush();
+    if ( __err ) return __err;
+    if ( n > CAP - __len ) {
+      if ( flush() < 0 ) return __err;
       if ( n >= CAP ) {
         max_t w = __write_all(p, n);
         if ( w < 0 && !__err ) [[unlikely]]
@@ -161,7 +188,7 @@ template<usize CAP = 1024> struct fd_sink {
   max_t
   put(char c)
   {
-    if ( __len == CAP ) flush();
+    if ( __err || (__len == CAP && flush() < 0) ) return __err;
     __buf[__len++] = c;
     return 1;
   }
@@ -169,7 +196,7 @@ template<usize CAP = 1024> struct fd_sink {
   max_t
   flush(void)
   {
-    if ( !__len ) return 0;
+    if ( !__len ) return __err;
     max_t w = __write_all(__buf, __len);
     __len = 0;
     if ( w < 0 && !__err ) [[unlikely]]
@@ -193,6 +220,7 @@ template<int SZ, int CK, bool IS> struct stream_sink {
   max_t
   put(const char *p, usize n)
   {
+    if ( n > static_cast<usize>(__s.remaining()) ) return -error::no_space;
     __s.append(reinterpret_cast<const byte *>(p), n);
     return static_cast<max_t>(n);
   }
@@ -200,8 +228,7 @@ template<int SZ, int CK, bool IS> struct stream_sink {
   max_t
   put(char c)
   {
-    __s.append(reinterpret_cast<const byte *>(&c), 1);
-    return 1;
+    return put(&c, 1);
   }
 
   max_t
@@ -324,10 +351,9 @@ template<output_sink S, typename T, usize M>
 inline max_t
 printk(S &s, T (&c)[M])
 {
-  const char *p = reinterpret_cast<const char *>(c);
   usize n = 0;
-  while ( n < M && p[n] ) ++n;
-  return s.put(p, n);
+  while ( n < M && c[n] ) ++n;
+  return s.put(reinterpret_cast<const char *>(c), n * sizeof(T));
 }
 
 // char pointer
@@ -337,7 +363,10 @@ inline max_t
 printk(S &s, const T &c)
 {
   if ( c == nullptr ) return 0;
-  return s.put(reinterpret_cast<const char *>(c), micron::strlen(reinterpret_cast<const char *>(c)));
+  if constexpr ( sizeof(*c) == 1 ) return s.put(reinterpret_cast<const char *>(c), micron::strlen(reinterpret_cast<const char *>(c)));
+  usize n = 0;
+  while ( c[n] ) ++n;
+  return s.put(reinterpret_cast<const char *>(c), n * sizeof(*c));
 }
 
 // single char
@@ -362,6 +391,7 @@ template<output_sink S, has_cstr T>
 max_t
 printk(S &s, const T &str)
 {
+  if constexpr ( is_string<T> ) return s.put(str.c_str(), micron::string_len(str) * sizeof(typename T::value_type));
   return s.put(str.c_str(), micron::strlen(str.c_str()));
 }
 
@@ -372,7 +402,7 @@ max_t
 printk(S &s, const T &x)
 {
   char buf[24];
-  usize n = __impl::ptr_to_buf(buf, 24, static_cast<const void *>(x));
+  usize n = __impl::ptr_to_buf(buf, 24, reinterpret_cast<const void *>(reinterpret_cast<uintptr_t>(x)));
   return s.put(buf, n);
 }
 
@@ -394,9 +424,9 @@ printk(S &s, const micron::settle_note &n)
   if ( n.has_id ) {
     char buf[24];
     usize k = __impl::arith_to_buf(buf, 24, n.id);
-    t += s.put(buf, k);
+    if ( t >= 0 ) __echo_impl::add(t, s.put(buf, k));
   }
-  t += s.put(n.post, micron::strlen(n.post));
+  if ( t >= 0 ) __echo_impl::add(t, s.put(n.post, micron::strlen(n.post)));
   return t;
 }
 
@@ -444,7 +474,7 @@ template<output_sink S, typename T>
 max_t
 printk(S &s, const volatile T &x)
 {
-  T copy = const_cast<const T &>(x);
+  T copy = x;
   return printk(s, copy);
 }
 
@@ -453,7 +483,7 @@ template<output_sink S, typename T>
 max_t
 printk(S &s, const volatile T &x)
 {
-  T copy = const_cast<const T &>(x);
+  T copy = x;
   return printk(s, copy);
 }
 
@@ -467,7 +497,7 @@ template<output_sink S> struct __sink_out {
   void
   raw(const char *p, usize n)
   {
-    __t += __s.put(p, n);
+    if ( __t >= 0 ) __echo_impl::add(__t, __s.put(p, n));
   }
 
   void
@@ -475,14 +505,14 @@ template<output_sink S> struct __sink_out {
   {
     char buf[24];
     usize n = __impl::arith_to_buf(buf, 24, v);
-    __t += __s.put(buf, n);
+    if ( __t >= 0 ) __echo_impl::add(__t, __s.put(buf, n));
   }
 
   template<typename E>
   void
   elem(const E &e)
   {
-    __t += printk(__s, e);
+    if ( __t >= 0 ) __echo_impl::add(__t, printk(__s, e));
   }
 };
 
@@ -502,10 +532,10 @@ max_t
 printk(S &s, const pair<A, B> &p)
 {
   max_t t = s.put("[", 1);
-  t += printk(s, p.a);
-  t += s.put(", ", 2);
-  t += printk(s, p.b);
-  t += s.put("]", 1);
+  if ( t >= 0 ) __echo_impl::add(t, printk(s, p.a));
+  if ( t >= 0 ) __echo_impl::add(t, s.put(", ", 2));
+  if ( t >= 0 ) __echo_impl::add(t, printk(s, p.b));
+  if ( t >= 0 ) __echo_impl::add(t, s.put("]", 1));
   return t;
 }
 
@@ -516,20 +546,8 @@ template<output_sink S, typename T>
 max_t
 printkn(S &s, const T &x)
 {
-  using U = micron::remove_cvref_t<T>;
-  max_t t = 0;
-  if constexpr ( has_cstr<U> && micron::is_class_v<U> && requires { typename U::value_type; } ) {
-    if constexpr ( micron::is_same_v<typename U::value_type, wchar_t> && fd_backed_sink<S> ) {
-      wfput(x.w_str(), s.target());
-    } else if constexpr ( micron::is_same_v<typename U::value_type, char32_t> && fd_backed_sink<S> ) {
-      io::unifput(x.uni_str(), s.target());
-    } else {
-      t += printk(s, x);
-    }
-  } else {
-    t += printk(s, x);
-  }
-  t += s.put('\n');
+  max_t t = printk(s, x);
+  if ( t >= 0 ) __echo_impl::add(t, s.put('\n'));
   return t;
 }
 
@@ -560,18 +578,13 @@ inline max_t
 run(S &s, bool newline, const Ts &...args)
 {
   max_t total = 0;
-  max_t err = 0;
   (
       [&] {
-        max_t r = printk(s, args);
-        if ( r < 0 && err == 0 ) [[unlikely]]
-          err = r;
-        else
-          total += r;
+        if ( total >= 0 ) add(total, printk(s, args));
       }(),
       ...);
-  if ( newline ) total += s.put('\n');
-  return err != 0 ? err : total;
+  if ( newline && total >= 0 ) add(total, s.put('\n'));
+  return total;
 }
 
 };      // namespace __echo_impl
@@ -617,8 +630,7 @@ echon(const First &first, const Rest &...rest)
 {
   stdout_sink s;
   max_t r = __echo_impl::run(s, false, first, rest...);
-  s.flush();
-  return r;
+  return __echo_impl::finish(s, r);
 }
 
 template<typename First, typename... Rest>
@@ -630,8 +642,7 @@ echon(First &&first, Rest &&...rest)
       [](const auto &...v) -> max_t {
         stdout_sink s;
         max_t r = __echo_impl::run(s, false, v...);
-        s.flush();
-        return r;
+        return __echo_impl::finish(s, r);
       },
       micron::forward<First>(first), micron::forward<Rest>(rest)...);
 }
@@ -645,7 +656,7 @@ echo(Target &&tgt, const Ts &...args)
   using U = micron::remove_cvref_t<Target>;
   if constexpr ( micron::is_same_v<U, fd_t> ) {
     if ( tgt.fd < 0 ) [[unlikely]]
-      return -error::bad_fd;
+      return -error::bad_file_number;
     fd_sink<> s{ tgt };
     max_t r = __echo_impl::run(s, true, args...);
     max_t f = s.flush();
@@ -658,7 +669,8 @@ echo(Target &&tgt, const Ts &...args)
   } else {      // fd-bearing handle (io::file & friends): write through its fd
     fd_t t = tgt.fd();
     if ( t.fd < 0 ) [[unlikely]]
-      return -error::bad_fd;
+      return -error::bad_file_number;
+    if constexpr ( requires { tgt.invalidate_stat(); } ) tgt.invalidate_stat();
     fd_sink<> s{ t };
     max_t r = __echo_impl::run(s, true, args...);
     max_t f = s.flush();
@@ -685,7 +697,7 @@ echon(Target &&tgt, const Ts &...args)
   using U = micron::remove_cvref_t<Target>;
   if constexpr ( micron::is_same_v<U, fd_t> ) {
     if ( tgt.fd < 0 ) [[unlikely]]
-      return -error::bad_fd;
+      return -error::bad_file_number;
     fd_sink<> s{ tgt };
     max_t r = __echo_impl::run(s, false, args...);
     max_t f = s.flush();
@@ -698,7 +710,8 @@ echon(Target &&tgt, const Ts &...args)
   } else {
     fd_t t = tgt.fd();
     if ( t.fd < 0 ) [[unlikely]]
-      return -error::bad_fd;
+      return -error::bad_file_number;
+    if constexpr ( requires { tgt.invalidate_stat(); } ) tgt.invalidate_stat();
     fd_sink<> s{ t };
     max_t r = __echo_impl::run(s, false, args...);
     max_t f = s.flush();
@@ -731,9 +744,9 @@ __put_fill_run(S &s, char fill, usize n)
   const usize k0 = n < sizeof(buf) ? n : sizeof(buf);
   for ( usize i = 0; i < k0; ++i ) buf[i] = fill;
   max_t t = 0;
-  while ( n ) {
+  while ( n && t >= 0 ) {
     const usize k = n < sizeof(buf) ? n : sizeof(buf);
-    t += s.put(buf, k);
+    if ( t >= 0 ) __echo_impl::add(t, s.put(buf, k));
     n -= k;
   }
   return t;
@@ -744,7 +757,7 @@ inline void
 apply_padding_sink(S &s, max_t &total, const char *content, usize content_len, const micron::format::__impl::fmt_spec &spec)
 {
   if ( spec.width == 0 || content_len >= spec.width ) {
-    total += s.put(content, content_len);
+    if ( total >= 0 ) __echo_impl::add(total, s.put(content, content_len));
     return;
   }
   usize pad_total = spec.width - content_len;
@@ -753,17 +766,17 @@ apply_padding_sink(S &s, max_t &total, const char *content, usize content_len, c
   if ( align == '\0' ) align = (spec.type == 's' || spec.type == '\0') ? '<' : '>';
 
   if ( align == '>' ) {
-    total += __put_fill_run(s, fill, pad_total);
-    total += s.put(content, content_len);
+    if ( total >= 0 ) __echo_impl::add(total, __put_fill_run(s, fill, pad_total));
+    if ( total >= 0 ) __echo_impl::add(total, s.put(content, content_len));
   } else if ( align == '<' ) {
-    total += s.put(content, content_len);
-    total += __put_fill_run(s, fill, pad_total);
+    if ( total >= 0 ) __echo_impl::add(total, s.put(content, content_len));
+    if ( total >= 0 ) __echo_impl::add(total, __put_fill_run(s, fill, pad_total));
   } else {
     usize left = pad_total / 2;
     usize right = pad_total - left;
-    total += __put_fill_run(s, fill, left);
-    total += s.put(content, content_len);
-    total += __put_fill_run(s, fill, right);
+    if ( total >= 0 ) __echo_impl::add(total, __put_fill_run(s, fill, left));
+    if ( total >= 0 ) __echo_impl::add(total, s.put(content, content_len));
+    if ( total >= 0 ) __echo_impl::add(total, __put_fill_run(s, fill, right));
   }
 }
 
@@ -789,6 +802,10 @@ format_one_sink(S &s, max_t &total, const char *spec_start, const char *spec_end
     constexpr usize __bs = micron::format::__impl::__fmt_buf_for<micron::format::formatter<U>>();
     char buf[__bs];
     usize n = micron::format::formatter<U>::write(buf, __bs, val, spec);
+    if ( n > __bs ) {
+      total = -error::overflow;
+      return;
+    }
     apply_padding_sink(s, total, buf, n, spec);
   } else if constexpr ( requires(hstring<schar> &o, const U &v) { micron::format::formatter<U>::write_str(o, v, spec); } ) {
     hstring<schar> out;
@@ -807,10 +824,10 @@ format_to_sink(S &s, const char *fmt, const Args &...args)
   if ( fmt == nullptr ) return 0;
   usize auto_index = 0;
   const char *p = fmt;
-  while ( *p ) {
+  while ( total >= 0 && *p ) {
     if ( *p == '{' ) {
       if ( *(p + 1) == '{' ) {
-        total += s.put('{');
+        if ( total >= 0 ) __echo_impl::add(total, s.put('{'));
         p += 2;
         continue;
       }
@@ -851,15 +868,15 @@ format_to_sink(S &s, const char *fmt, const Args &...args)
         auto_index = index + 1;
       p = close + 1;
     } else if ( *p == '}' && *(p + 1) == '}' ) {
-      total += s.put('}');
+      if ( total >= 0 ) __echo_impl::add(total, s.put('}'));
       p += 2;
     } else {
       const char *run = p;
       while ( *p && *p != '{' && *p != '}' ) ++p;
       if ( p != run )
-        total += s.put(run, static_cast<usize>(p - run));
+        __echo_impl::add(total, s.put(run, static_cast<usize>(p - run)));
       else {
-        total += s.put(*p);
+        if ( total >= 0 ) __echo_impl::add(total, s.put(*p));
         ++p;
       }
     }
@@ -885,7 +902,7 @@ echof(const char *fmt, const Args &...args)
 {
   stdout_sink s;
   max_t r = __echo_impl::format_to_sink(s, fmt, args...);
-  r += s.put('\n');
+  if ( r >= 0 ) __echo_impl::add(r, s.put('\n'));
   return r;
 }
 
@@ -905,8 +922,7 @@ echofn(const char *fmt, const Args &...args)
 {
   stdout_sink s;
   max_t r = __echo_impl::format_to_sink(s, fmt, args...);
-  s.flush();
-  return r;
+  return __echo_impl::finish(s, r);
 }
 
 template<typename... Args>
@@ -926,10 +942,10 @@ echof(Target &&tgt, const char *fmt, const Args &...args)
   using U = micron::remove_cvref_t<Target>;
   if constexpr ( micron::is_same_v<U, fd_t> ) {
     if ( tgt.fd < 0 ) [[unlikely]]
-      return -error::bad_fd;
+      return -error::bad_file_number;
     fd_sink<> s{ tgt };
     max_t r = __echo_impl::format_to_sink(s, fmt, args...);
-    r += s.put('\n');
+    if ( r >= 0 ) __echo_impl::add(r, s.put('\n'));
     max_t f = s.flush();
     if ( s.__err ) [[unlikely]]
       return s.__err;
@@ -937,15 +953,16 @@ echof(Target &&tgt, const char *fmt, const Args &...args)
   } else if constexpr ( __echo_impl::is_stream_inst<U>::value ) {
     stream_sink s{ tgt };
     max_t r = __echo_impl::format_to_sink(s, fmt, args...);
-    r += s.put('\n');
+    if ( r >= 0 ) __echo_impl::add(r, s.put('\n'));
     return r;
   } else {
     fd_t t = tgt.fd();
     if ( t.fd < 0 ) [[unlikely]]
-      return -error::bad_fd;
+      return -error::bad_file_number;
+    if constexpr ( requires { tgt.invalidate_stat(); } ) tgt.invalidate_stat();
     fd_sink<> s{ t };
     max_t r = __echo_impl::format_to_sink(s, fmt, args...);
-    r += s.put('\n');
+    if ( r >= 0 ) __echo_impl::add(r, s.put('\n'));
     max_t f = s.flush();
     if ( s.__err ) [[unlikely]]
       return s.__err;
@@ -971,7 +988,7 @@ echofn(Target &&tgt, const char *fmt, const Args &...args)
   using U = micron::remove_cvref_t<Target>;
   if constexpr ( micron::is_same_v<U, fd_t> ) {
     if ( tgt.fd < 0 ) [[unlikely]]
-      return -error::bad_fd;
+      return -error::bad_file_number;
     fd_sink<> s{ tgt };
     max_t r = __echo_impl::format_to_sink(s, fmt, args...);
     max_t f = s.flush();
@@ -984,7 +1001,8 @@ echofn(Target &&tgt, const char *fmt, const Args &...args)
   } else {
     fd_t t = tgt.fd();
     if ( t.fd < 0 ) [[unlikely]]
-      return -error::bad_fd;
+      return -error::bad_file_number;
+    if constexpr ( requires { tgt.invalidate_stat(); } ) tgt.invalidate_stat();
     fd_sink<> s{ t };
     max_t r = __echo_impl::format_to_sink(s, fmt, args...);
     max_t f = s.flush();
@@ -1071,7 +1089,7 @@ inline void
 println(const T &...str)
 {
   stdout_sink s;
-  if constexpr ( sizeof...(T) > 1 ) {
+  if constexpr ( sizeof...(T) != 1 ) {
     (printk(s, str), ...);
     s.put('\n');
   } else {
@@ -1102,7 +1120,7 @@ inline void
 println(const T *...str)
 {
   stdout_sink s;
-  if constexpr ( sizeof...(T) > 1 ) {
+  if constexpr ( sizeof...(T) != 1 ) {
     (printk(s, str), ...);
     s.put('\n');
   } else {
@@ -1173,10 +1191,10 @@ bin(const T &data)
   stdout_sink s;
   char buf[4096];
   usize cnt = 0;
-  usize remaining = data.size();
+  usize remaining = data.size() * sizeof(typename T::value_type);
   while ( remaining > 0 ) {
     usize chunk = remaining > 2047 ? 2047 : remaining;      // 2*chunk+1 must stay within buf[4096]
-    const auto *src = reinterpret_cast<const u8 *>(&data[cnt]);
+    const auto *src = reinterpret_cast<const u8 *>(micron::addressof(data[0])) + cnt;
     for ( usize i = 0; i < chunk; ++i ) {
       buf[i * 2] = micron::__impl::__hex_lower[src[i] >> 4];
       buf[i * 2 + 1] = micron::__impl::__hex_lower[src[i] & 0xF];
@@ -1194,15 +1212,15 @@ bin(const T &data)
   stdout_sink s;
   char buf[4096];
   usize cnt = 0;
-  usize remaining = micron::string_len(data);
+  usize remaining = micron::string_len(data) * sizeof(typename T::value_type);
   while ( remaining > 0 ) {
     usize chunk = remaining > 2047 ? 2047 : remaining;
-    const auto *src = reinterpret_cast<const u8 *>(&data[cnt]);
+    const auto *src = reinterpret_cast<const u8 *>(micron::addressof(data[0])) + cnt;
     for ( usize i = 0; i < chunk; ++i ) {
       buf[i * 2] = micron::__impl::__hex_lower[src[i] >> 4];
       buf[i * 2 + 1] = micron::__impl::__hex_lower[src[i] & 0xF];
     }
-    s.put(" 0x", 3);
+    if ( cnt == 0 ) s.put(" 0x", 3);
     s.put(buf, chunk * 2);
     cnt += chunk;
     remaining -= chunk;

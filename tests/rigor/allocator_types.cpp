@@ -46,6 +46,18 @@ struct static_concurrent_tag;
 struct monotonic_tag;
 struct monotonic_concurrent_tag;
 
+struct null_upstream {
+  static constexpr bool allocator_trusted = true;
+
+  static micron::chunk<byte>
+  create(usize, usize)
+  {
+    return {};
+  }
+
+  static void destroy(byte *) noexcept { }
+};
+
 using static_a = micron::allocator_static<static_tag_a, 1024, 64>;
 using static_b = micron::allocator_static<static_tag_b, 1024, 64>;
 using static_concurrent = micron::allocator_static<static_concurrent_tag, 32768, 64>;
@@ -378,6 +390,21 @@ main()
     for ( usize i = 0; i < old.len; ++i ) sb::require(old.ptr[i], static_cast<byte>(i + 1));
     fail::destroy(old, 64);
     sb::require(fail::outstanding(), i64{ 0 });
+  }
+  sb::end_test_case();
+
+  sb::test_case("arena and tree block allocation reject null storage before writing metadata");
+  {
+    micron::arena_resource<null_upstream> owned;
+    sb::require_throw([&] { static_cast<void>(owned.allocate(1)); });
+    byte local[16]{};
+    micron::arena_resource<null_upstream> external(local, sizeof(local), micron::arena_overflow::upstream);
+    sb::require_throw([&] { static_cast<void>(external.allocate(sizeof(local) + 1)); });
+    sb::require_true(external.allocate(sizeof(local), 1).ptr == local);
+
+    micron::rb_tree<int, micron::default_less<int>, null_upstream> tree;
+    sb::require_throw([&] { tree.insert(1); });
+    sb::require_true(tree.empty());
   }
   sb::end_test_case();
 

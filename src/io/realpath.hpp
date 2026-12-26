@@ -17,14 +17,30 @@ namespace micron
 namespace io
 {
 
+inline max_t
+__realpath_into(const char *path, char *dst, usize dstcap)
+{
+  if ( !path || !dst || !dstcap ) return -error::invalid_arg;
+  // __realpathat returns success, not the length. Resolve into a full-size
+  // buffer for small callers so an exact fit includes the terminating NUL.
+  char scratch[posix::path_max];
+  char *out = dstcap >= sizeof(scratch) ? dst : scratch;
+  const max_t r = micron::syscall(SYS___realpathat, posix::at_fdcwd, path, out, sizeof(scratch), 0);
+  if ( r < 0 ) return r;
+  usize len = 0;
+  while ( len < sizeof(scratch) && out[len] ) ++len;
+  if ( len >= dstcap || len == sizeof(scratch) ) {
+    dst[0] = '\0';
+    return -error::name_too_long;
+  }
+  if ( out != dst ) __builtin_memcpy(dst, out, len + 1);
+  return static_cast<max_t>(len);
+}
+
 inline char *
 realpath_into(const char *__restrict path, char *__restrict dst, usize dstcap)
 {
-  if ( !path || !dst || dstcap == 0 ) {
-    return nullptr;
-  }
-
-  return micron::syscall(SYS___realpathat, posix::at_fdcwd, path, dst, dstcap, 0) < 0 ? nullptr : dst;
+  return __realpath_into(path, dst, dstcap) < 0 ? nullptr : dst;
 }
 
 inline char *

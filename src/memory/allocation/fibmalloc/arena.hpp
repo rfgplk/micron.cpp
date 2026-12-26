@@ -279,7 +279,7 @@ private:
   {
     const auto &layout = __fib_layouts[w.layout];
     for ( unsigned i = 0; i < layout.count; ++i ) {
-      u16 id = layout.roots[i];
+      unsigned id = layout.roots[i];
       // preorder puts all 2n minus 1 nodes of an n page subtree next to each other
       const auto root_end = id + 2 * __fib_topology.sizes[__fib_topology.nodes[id].rank] - 1;
       while ( id < root_end ) {
@@ -492,7 +492,8 @@ private:
   __fib_run *
   new_small(u8 cls) noexcept
   {
-    const usize stride = ((usize(cls) * 32 + __fib_head + __fib_rz + 31) / 32) * 32;
+    static_assert((__fib_classes - 1) * 32 + __fib_head + __fib_rz + 31 <= 65535);
+    const u16 stride = static_cast<u16>(((static_cast<usize>(cls) * 32 + __fib_head + __fib_rz + 31) / 32) * 32);
     const usize goal = cls > 16 ? 16 : 8;
     const usize pages = micron::min((stride * goal + __fib_unit - 1) / __fib_unit, usize(__fib_topology.sizes[__fib_topology.max_rank]));
     auto *r = reserve_run(__fib_ranks.entries[pages], __fib_tier(usize(cls) * 32 - 1));
@@ -502,7 +503,7 @@ private:
     r->magazine = __fib_classes_by_size.entries[cls - 1].magazine;
     r->stride = stride;
     r->multiplier = __fib_slot_multiplier(stride);
-    r->slots = micron::min(usize(128), bytes / stride);
+    r->slots = static_cast<u16>(micron::min(usize{ 128 }, bytes / stride));
     r->vacant_bits[0] = r->allowed(0);
     r->vacant_bits[1] = r->allowed(1);
     r->capacity = usize(cls) * 32;
@@ -651,7 +652,7 @@ private:
     auto *r = reserve_run(rank, __fib_tier(size));
     if ( !r ) return {};
     const usize bytes = usize(__fib_topology.sizes[rank]) * __fib_unit;
-    r->capacity = bytes - __fib_diagnostic;
+    r->capacity = static_cast<u32>(bytes - __fib_diagnostic);
     r->slots = 1;
     r->multiplier = 1;
     r->tier = __fib_tier(size);
@@ -776,14 +777,26 @@ private:
                                                          : __fib_rank_count);
   }
 
-  static void
+  bool
+  set_temporal(byte *p, bool enabled) noexcept
+  {
+    auto *range = __fib_lookup(p);
+    if ( !range ) return false;
+    if ( range->direct )
+      static_cast<__fib_direct *>(range)->temporal = enabled;
+    else {
+      auto *run = run_at(range, p);
+      if ( !run ) return false;
+      if ( enabled && hot.run == run ) hot = {};
+      run->temporal = enabled;
+    }
+    return true;
+  }
+
+  void
   forget_temporal(chunk &last) noexcept
   {
-    auto *range = __fib_lookup(last.ptr);
-    if ( range->direct )
-      static_cast<__fib_direct *>(range)->temporal = false;
-    else
-      run_at(range, last.ptr)->temporal = false;
+    set_temporal(last.ptr, false);
     last = {};
   }
 
@@ -834,7 +847,7 @@ private:
       else
         doctor::record_free(p, claimed);
     })
-    (void)remote;
+    static_cast<void>(remote);
     if ( range->direct ) {
       auto &d = *static_cast<__fib_direct *>(range);
       micron::atom::store(&d.live, false, micron::atomic_release);
@@ -928,7 +941,7 @@ private:
     if constexpr ( __default_redzone )
       if ( n < __fib_unit ) write_redzone(c.ptr, c.len);
     if constexpr ( __fib_diagnostic != 0 ) {
-      block_header *h = reinterpret_cast<block_header *>(n < __fib_unit ? c.ptr - __hdr_offset : c.ptr + c.len);
+      auto *h = n < __fib_unit ? get_block_header(c.ptr) : micron::ptr_cast<block_header *>(c.ptr + c.len);
       h->order = n < __fib_unit ? static_cast<i32>(c.len + __hdr_offset) : static_cast<i32>(bin(c.len / __fib_unit + 1));
       h->flags = __block_alloc;
     }
@@ -1025,7 +1038,7 @@ public:
     if constexpr ( __fib_has_class_demand )
       for ( ; hint_class < __fib_classes; ++hint_class ) {
         while ( hint_filled < __fib_class_demand[hint_class] ) {
-          auto *run = new_small(hint_class);
+          auto *run = new_small(static_cast<u8>(hint_class));
           if ( !run ) return false;
           hint_filled += micron::min(__fib_class_demand[hint_class] - hint_filled, usize(run->slots));
         }
@@ -1161,7 +1174,7 @@ public:
     unsigned slot = 0;
     if ( r->cls ) {
       if ( d >= usize(r->stride) * r->slots ) return nullptr;
-      slot = d / r->stride;
+      slot = static_cast<unsigned>(d / r->stride);
       d -= usize(slot) * r->stride;
     }
     return d < r->capacity && r->has(slot) ? p - d : nullptr;
@@ -1181,17 +1194,11 @@ public:
     auto next = allocate(n);
     if ( !next.ptr ) return {};
     if ( last.ptr ) forget_temporal(last);
-    last = next;
-    temporal_used = true;
-    auto *region = __fib_lookup(last.ptr);
-    if ( region->direct )
-      static_cast<__fib_direct *>(region)->temporal = true;
-    else {
-      auto *r = run_at(region, last.ptr);
-      if ( hot.run == r ) hot = {};
-      r->temporal = true;
+    if ( set_temporal(next.ptr, true) ) {
+      last = next;
+      temporal_used = true;
     }
-    return last;
+    return next;
   }
 
   bool
@@ -1603,7 +1610,7 @@ private:
       remote_polls = 2;
     } else if ( inbox.maybe_nonempty() || spilled ) {
       if ( __fib_pointer_inbox && !spilled && inbox.ready_at(16) ) {
-        remote_delay = drain_remote<4>();
+        remote_delay = static_cast<u8>(drain_remote<4>());
         remote_polls = 4;
       } else {
         drain_remote<2>();

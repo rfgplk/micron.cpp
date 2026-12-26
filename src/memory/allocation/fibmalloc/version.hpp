@@ -27,7 +27,7 @@ namespace abc
 
 // keeping this for backwards compat until 1.11
 constexpr static const int ABCMALLOC_VERSION_MAJOR = 0x100;
-constexpr static const int ABCMALLOC_VERSION_MINOR = 0x000;
+constexpr static const int ABCMALLOC_VERSION_MINOR = 0x010;
 constexpr static const int ABCMALLOC_VERSION_PATCH = 0x000;
 
 template<int __major, int __minor, int __patch>

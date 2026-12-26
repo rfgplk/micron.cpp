@@ -353,11 +353,13 @@ rsqrt_ps(f128 &o)
   return _mm_rsqrt_ps(o);
 }
 
+#if defined(__micron_x86_avx)
 inline f256
 rsqrt_ps(f256 &o)
 {
   return _mm256_rsqrt_ps(o);
 }
+#endif
 
 inline f128
 rsqrt_ss(f128 a)
@@ -521,11 +523,13 @@ rcp_ps(f128 &o)
   return _mm_rcp_ps(o);
 }
 
+#if defined(__micron_x86_avx)
 inline f256
 rcp_ps(f256 &o)
 {
   return _mm256_rcp_ps(o);
 }
+#endif
 
 inline f128
 rcp_ss(f128 a)

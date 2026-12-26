@@ -26,24 +26,86 @@ template<is_string T = micron::string> class cached_file: public file
   T data;
   usize __cursor;
 
+  static constexpr usize __width = sizeof(typename T::value_type);
+
+  usize
+  __end_position() const
+  {
+    const auto end = size();
+    if ( end < 0 || static_cast<u64>(end) > __SIZE_MAX__ )
+      exc<except::io_error>("micron::io::cached_file: file position exceeds cursor range");
+    return static_cast<usize>(end);
+  }
+
+  i32
+  __prepare(u64 bytes)
+  {
+    if ( bytes > __SIZE_MAX__ - __width ) return -error::overflow;
+    if ( bytes % __width ) return -error::invalid_arg;
+    const usize capacity = static_cast<usize>(bytes) / __width + 1;
+    if constexpr ( requires { data.reserve(capacity); } ) data.reserve(capacity);
+    if ( capacity > data.max_size() ) return -error::file_too_big;
+    return 0;
+  }
+
+  template<typename Fn>
+  max_t
+  __load(usize chunk_sz, Fn &&tap)
+  {
+    if ( !chunk_sz ) return -error::invalid_arg;
+    if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
+    if ( i32 e = __prepare(static_cast<u64>(sd.st_size)) ) return e;
+    const usize need = static_cast<usize>(sd.st_size);
+    byte *p = reinterpret_cast<byte *>(data.data());
+    usize got = 0;
+    data._buf_set_length(0);
+    while ( got < need ) {
+      const usize want = chunk_sz < need - got ? chunk_sz : need - got;
+      const max_t n = posix::pread(__handle.fd, p + got, want, static_cast<posix::off64_t>(got));
+      if ( n == -error::interrupted ) continue;
+      if ( n <= 0 ) {
+        data._buf_set_length(got / __width);
+        return n < 0 ? n : -error::io_error;
+      }
+      tap(p + got, static_cast<usize>(n));
+      got += static_cast<usize>(n);
+    }
+    data._buf_set_length(got / __width);
+    return static_cast<max_t>(got);
+  }
+
+  max_t
+  __write_at(const byte *ptr, usize len, posix::off64_t off, usize &done)
+  {
+    if ( off < 0 || len > static_cast<u64>(__INT64_MAX__ - off) ) return -error::overflow;
+    while ( done < len ) {
+      const max_t n = posix::pwrite(__handle.fd, ptr + done, len - done, off + static_cast<posix::off64_t>(done));
+      if ( n == -error::interrupted ) continue;
+      if ( n <= 0 ) return n < 0 ? n : -error::io_error;
+      if ( !done ) invalidate_stat();
+      done += static_cast<usize>(n);
+    }
+    return static_cast<max_t>(done);
+  }
+
 public:
   ~cached_file() = default;
 
   cached_file() : file(), data(), __cursor(0) { }
 
   cached_file(const T &name, const io::modes mode)
-      : file(name, mode), data(), __cursor(mode == io::modes::append || mode == io::modes::appendread ? size() : 0)
+      : file(name, mode), data(), __cursor(mode == io::modes::append || mode == io::modes::appendread ? __end_position() : 0)
   {
   }
 
   cached_file(const char *name, const io::modes mode)
-      : file(name, mode), data(), __cursor(mode == io::modes::append || mode == io::modes::appendread ? static_cast<usize>(size()) : 0)
+      : file(name, mode), data(), __cursor(mode == io::modes::append || mode == io::modes::appendread ? __end_position() : 0)
   {
   }
 
   template<usize M>
   cached_file(const char (&name)[M], const io::modes mode)
-      : file(name, mode), data(), __cursor(mode == io::modes::append || mode == io::modes::appendread ? size() : 0)
+      : file(name, mode), data(), __cursor(mode == io::modes::append || mode == io::modes::appendread ? __end_position() : 0)
   {
   }
 
@@ -67,6 +129,7 @@ public:
   cached_file &
   operator=(const cached_file &o)
   {
+    if ( this == &o ) return *this;
     file::operator=(o);
     data = o.data;
     __cursor = o.__cursor;
@@ -76,6 +139,7 @@ public:
   cached_file &
   operator=(cached_file &&o)
   {
+    if ( this == &o ) return *this;
     file::operator=(micron::move(o));
     data = micron::move(o.data);
     __cursor = o.__cursor;
@@ -92,21 +156,19 @@ public:
   void
   reopen(const T &name, const io::modes mode)
   {
-    sync();
-    close();
+    file next(name, mode);
+    file::operator=(micron::move(next));
     data.clear();
-    file::operator=(micron::move(file(name, mode)));
-    __cursor = (mode == io::modes::append || mode == io::modes::appendread ? size() : 0);
+    __cursor = (mode == io::modes::append || mode == io::modes::appendread ? __end_position() : 0);
   }
 
   void
   reopen(const char *name, const io::modes mode)
   {
-    sync();
-    close();
+    file next(name, mode);
+    file::operator=(micron::move(next));
     data.clear();
-    file::operator=(micron::move(file(name, mode)));
-    __cursor = (mode == io::modes::append || mode == io::modes::appendread ? size() : 0);
+    __cursor = (mode == io::modes::append || mode == io::modes::appendread ? __end_position() : 0);
   }
 
   void
@@ -157,31 +219,7 @@ public:
   max_t
   load(void)
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    if ( i32 e = stat<STAT_OVERRIDE>(); e != 0 ) [[unlikely]]
-      return e;
-    const usize need = static_cast<usize>(sd.st_size);
-    if ( need == 0 ) {
-      data._buf_set_length(0);
-      return 0;
-    }
-    constexpr usize esz = sizeof(typename T::value_type);
-    data.reserve(need / esz + 1);
-    byte *p = reinterpret_cast<byte *>(data.data());
-    usize got = 0;
-    while ( got < need ) {
-      max_t r = posix::pread(__handle.fd, p + got, need - got, static_cast<posix::off64_t>(got));
-      if ( r < 0 ) [[unlikely]] {
-        if ( -r == error::interrupted ) continue;
-        data._buf_set_length(got / esz);
-        return r;
-      }
-      if ( r == 0 ) break;
-      got += static_cast<usize>(r);
-    }
-    data._buf_set_length(got / esz);
-    return static_cast<max_t>(got);
+    return __load(__SIZE_MAX__, [](byte *, usize) {});
   }
 
   // growth loop for virtual files that fstat to size 0
@@ -211,23 +249,26 @@ public:
   max_t
   read_bytes(usize sz)
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    data.reserve(data.size() + sz + 1);
-    byte chunk[4096];
+    if ( i32 e = __check() ) return e;
+    if ( sz > __SIZE_MAX__ - __cursor || static_cast<u64>(__cursor) + sz > __INT64_MAX__ ) return -error::overflow;
+    const usize old = data.size() * __width;
+    if ( sz > __SIZE_MAX__ - old ) return -error::overflow;
+    if ( i32 e = __prepare(old + sz) ) return e;
+    byte *p = reinterpret_cast<byte *>(data.data());
     usize total = 0;
     while ( total < sz ) {
-      const usize want = (sz - total) < sizeof(chunk) ? (sz - total) : sizeof(chunk);
-      max_t r = posix::pread(__handle.fd, chunk, want, static_cast<posix::off64_t>(__cursor));
-      if ( r < 0 ) [[unlikely]] {
-        if ( -r == error::interrupted ) continue;
-        return total ? static_cast<max_t>(total) : r;
-      }
-      if ( r == 0 ) break;
-      for ( max_t i = 0; i < r; ++i ) data.push_back(static_cast<typename T::value_type>(chunk[i]));
-      __cursor += static_cast<usize>(r);
+      const max_t r = posix::pread(__handle.fd, p + old + total, sz - total, static_cast<posix::off64_t>(__cursor + total));
+      if ( r == -error::interrupted ) continue;
+      if ( r < 0 && !total ) return r;
+      if ( r <= 0 ) break;
       total += static_cast<usize>(r);
     }
+    if ( total % __width ) {
+      data._buf_set_length(old / __width);
+      return -error::io_error;
+    }
+    data._buf_set_length((old + total) / __width);
+    __cursor += total;
     return static_cast<max_t>(total);
   }
 
@@ -235,26 +276,13 @@ public:
   max_t
   write(void)
   {
-    if ( !data ) return 0;
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    const byte *p = reinterpret_cast<const byte *>(data.data());
-    const usize len = data.size() * sizeof(typename T::value_type);
+    if ( i32 e = __check() ) return e;
+    const usize len = data.size() * __width;
+    if ( len > __SIZE_MAX__ - __cursor ) return -error::overflow;
     usize done = 0;
-    while ( done < len ) {
-      max_t w = posix::pwrite(__handle.fd, p + done, len - done, static_cast<posix::off64_t>(__cursor + done));
-      if ( w < 0 ) [[unlikely]] {
-        if ( -w == error::interrupted ) continue;
-        __cursor += done;
-        micron::zero(&sd);
-        return w;
-      }
-      if ( w == 0 ) break;
-      done += static_cast<usize>(w);
-    }
+    const max_t n = __write_at(reinterpret_cast<const byte *>(data.data()), len, static_cast<posix::off64_t>(__cursor), done);
     __cursor += done;
-    micron::zero(&sd);
-    return static_cast<max_t>(done);
+    return n;
   }
 
   // expose the porcelain universal marshalling alongside the resident verbs
@@ -333,13 +361,9 @@ public:
   auto
   load_and_pull(void)
   {
-    if ( is_system_virtual() )
-      load_kernel();
-    else
-      load();
-    auto tmp = micron::move(data);
-    data = T();
-    return tmp;
+    if ( stat<STAT_OVERRIDE>() ) return T{};
+    const auto n = sd.st_size == 0 && is_system_virtual() ? load_kernel() : load();
+    return n < 0 ? T{} : pull();
   }
 
   //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -361,7 +385,7 @@ public:
   cached_file &
   set_end(void)
   {
-    __cursor = size();
+    __cursor = __end_position();
     return *this;
   }
 
@@ -417,24 +441,10 @@ public:
   max_t
   append_raw(const byte *ptr, usize len)
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    if ( i32 e = stat<STAT_OVERRIDE>(); e != 0 ) [[unlikely]]
-      return e;
-    posix::off64_t dst_off = sd.st_size;
+    if ( !ptr && len ) return -error::invalid_arg;
+    if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
     usize done = 0;
-    while ( done < len ) {
-      max_t w = posix::pwrite(__handle.fd, ptr + done, len - done, dst_off + static_cast<posix::off64_t>(done));
-      if ( w < 0 ) [[unlikely]] {
-        if ( -w == error::interrupted ) continue;
-        micron::zero(&sd);
-        return w;
-      }
-      if ( w == 0 ) break;
-      done += static_cast<usize>(w);
-    }
-    micron::zero(&sd);
-    return static_cast<max_t>(done);
+    return __write_at(ptr, len, sd.st_size, done);
   }
 
   template<is_string Tp>
@@ -456,47 +466,25 @@ public:
   max_t
   append_file(const cached_file<U> &other, usize chunk_sz = 65536u)
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    if ( other.get_fd() < 0 ) [[unlikely]]
-      return -error::bad_fd;
-
-    posix::off64_t src_off = 0;
-    usize src_sz = static_cast<usize>(const_cast<cached_file<U> &>(other).size());
-    if ( i32 e = stat<STAT_OVERRIDE>(); e != 0 ) [[unlikely]]
-      return e;
-    posix::off64_t dst_off = sd.st_size;
-
+    if ( !chunk_sz ) return -error::invalid_arg;
+    if ( i32 e = other.template stat<STAT_OVERRIDE>() ) return e;
+    const auto src_sz = other.sd.st_size;
+    if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
+    const auto dst_off = sd.st_size;
+    if ( src_sz < 0 || dst_off < 0 || src_sz > __INT64_MAX__ - dst_off ) return -error::overflow;
     micron::buffer win(chunk_sz);
-    max_t total = 0;
-    while ( static_cast<usize>(src_off) < src_sz ) {
-      max_t n = posix::pread(other.get_fd(), win.begin(), chunk_sz, src_off);
-      if ( n < 0 ) [[unlikely]] {
-        if ( -n == error::interrupted ) continue;
-        micron::zero(&sd);
-        return n;      // propagate source read error
-      }
-      if ( n == 0 ) break;
-      // write the n read bytes in full at the advancing destination offset
-      usize wdone = 0;
-      while ( wdone < static_cast<usize>(n) ) {
-        max_t w
-            = posix::pwrite(__handle.fd, win.begin() + wdone, static_cast<usize>(n) - wdone, dst_off + static_cast<posix::off64_t>(wdone));
-        if ( w < 0 ) [[unlikely]] {
-          if ( -w == error::interrupted ) continue;
-          micron::zero(&sd);
-          return w;      // propagate -errno
-        }
-        if ( w == 0 ) break;
-        wdone += static_cast<usize>(w);
-      }
-      src_off += static_cast<posix::off64_t>(wdone);
-      dst_off += static_cast<posix::off64_t>(wdone);
-      total += static_cast<max_t>(wdone);
-      if ( wdone < static_cast<usize>(n) ) break;      // short write (pwrite == 0): stop
+    posix::off64_t off = 0;
+    // A self-append must stop at the old EOF, including in the final partial chunk.
+    while ( off < src_sz ) {
+      const usize want = static_cast<u64>(src_sz - off) < chunk_sz ? static_cast<usize>(src_sz - off) : chunk_sz;
+      const max_t n = posix::pread(other.get_fd(), win.begin(), want, off);
+      if ( n == -error::interrupted ) continue;
+      if ( n <= 0 ) return n < 0 ? n : -error::io_error;
+      usize done = 0;
+      if ( max_t r = __write_at(win.begin(), static_cast<usize>(n), dst_off + off, done); r < 0 ) return r;
+      off += n;
     }
-    micron::zero(&sd);
-    return total;
+    return off;
   }
 
   //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -504,44 +492,38 @@ public:
   max_t
   copy_to(const char *dest_path, usize chunk_sz = 65536u) const
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    posix::fd_t out{ static_cast<i32>(posix::openat(
-        posix::at_fdcwd, dest_path, posix::o_wronly | posix::o_create | posix::o_trunc | posix::o_cloexec, posix::mode_file)) };
-    if ( !out ) [[unlikely]]
-      return out.fd;
-
-    usize src_sz = static_cast<usize>(const_cast<cached_file *>(this)->size());
-    posix::off64_t src_off = 0;
+    if ( !chunk_sz || !dest_path ) return -error::invalid_arg;
+    if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
+    if ( sd.st_size < 0 ) return -error::overflow;
+    if ( !posix::__impl::stat_is_reg(sd) ) return -error::invalid_arg;
+    const auto src_sz = sd.st_size;
+    posix::auto_fd out{ posix::open_flags(dest_path, posix::o_wronly | posix::o_create | posix::o_cloexec | posix::o_largefile,
+                                         sd.st_mode & 0777u) };
+    if ( !out ) return out.raw();
+    stat_t dst{};
+    if ( i32 e = posix::fstat(out.fd, dst) ) return e;
+    if ( posix::is_same_file(sd, dst) ) return -error::invalid_arg;
     micron::buffer win(chunk_sz);
-    max_t total = 0;
-
-    while ( static_cast<usize>(src_off) < src_sz ) {
-      max_t n = posix::pread(__handle.fd, win.begin(), chunk_sz, src_off);
-      if ( n < 0 ) {
-        if ( -n == error::interrupted ) continue;
-        posix::close(out.fd);
-        return n;      // propagate a source read error; never report a truncated copy as success
+    posix::off64_t off = 0;
+    while ( !src_sz || off < src_sz ) {
+      const usize want = src_sz && static_cast<u64>(src_sz - off) < chunk_sz ? static_cast<usize>(src_sz - off) : chunk_sz;
+      const max_t n = posix::pread(__handle.fd, win.begin(), want, off);
+      if ( n == -error::interrupted ) continue;
+      if ( n < 0 ) return n;
+      if ( !n ) {
+        if ( src_sz ) return -error::io_error;
+        break;
       }
-      if ( n == 0 ) break;      // EOF
-      // write all n read bytes to the destination
-      usize wdone = 0;
-      while ( wdone < static_cast<usize>(n) ) {
-        max_t w = posix::write(out.fd, win.begin() + wdone, static_cast<usize>(n) - wdone);
-        if ( w < 0 ) [[unlikely]] {
-          if ( -w == error::interrupted ) continue;
-          posix::close(out.fd);
-          return w;      // never report source size as success
-        }
-        if ( w == 0 ) break;
-        wdone += static_cast<usize>(w);
-      }
-      src_off += static_cast<posix::off64_t>(wdone);
-      total += static_cast<max_t>(wdone);
-      if ( wdone < static_cast<usize>(n) ) break;      // short write (write == 0): stop
+      if ( n > __INT64_MAX__ - off ) return -error::overflow;
+      const max_t written = posix::write_all(out.fd, win.begin(), static_cast<usize>(n));
+      if ( written != n ) return written < 0 ? written : -error::io_error;
+      off += n;
     }
-    posix::close(out.fd);
-    return total;
+    if ( posix::__impl::stat_is_reg(dst) && dst.st_size > off ) {
+      if ( i32 e = posix::ftruncate(out.fd, off) ) return e;
+    }
+    if ( i32 e = posix::close_fd(out.fd) ) return e;
+    return off;
   }
 
   template<is_string Tp>
@@ -556,17 +538,17 @@ public:
   i32
   compare_to(const cached_file<U> &other, usize chunk_sz = 65536u) const
   {
-    if ( __check() != 0 || other.get_fd() < 0 ) [[unlikely]]
-      return -error::bad_fd;
-
-    usize a_sz = static_cast<usize>(const_cast<cached_file *>(this)->size());
-    usize b_sz = static_cast<usize>(const_cast<cached_file<U> &>(other).size());
-    usize scan = 0;
+    if ( !chunk_sz ) return -error::invalid_arg;
+    if ( i32 e = stat<STAT_OVERRIDE>() ) return e < -1 ? e : -error::io_error;
+    if ( i32 e = other.template stat<STAT_OVERRIDE>() ) return e < -1 ? e : -error::io_error;
+    if ( sd.st_size < 0 || other.sd.st_size < 0 ) return -error::overflow;
+    const u64 a_sz = sd.st_size, b_sz = other.sd.st_size;
+    u64 scan = 0;
     micron::buffer wa(chunk_sz), wb(chunk_sz);
 
     while ( scan < a_sz && scan < b_sz ) {
-      usize take = chunk_sz < (a_sz - scan) ? chunk_sz : (a_sz - scan);
-      take = take < (b_sz - scan) ? take : (b_sz - scan);
+      usize take = chunk_sz < (a_sz - scan) ? chunk_sz : static_cast<usize>(a_sz - scan);
+      take = take < (b_sz - scan) ? take : static_cast<usize>(b_sz - scan);
 
       max_t na = posix::pread(__handle.fd, wa.begin(), take, static_cast<posix::off64_t>(scan));
       if ( na < 0 ) {
@@ -580,7 +562,7 @@ public:
         i32 e = static_cast<i32>(nb);
         return e < -1 ? e : -error::io_error;
       }
-      if ( na == 0 || nb == 0 ) break;      // EOF on one side (not an error)
+      if ( na == 0 || nb == 0 ) return -error::io_error;
 
       usize cmp_n = static_cast<usize>(na) < static_cast<usize>(nb) ? static_cast<usize>(na) : static_cast<usize>(nb);
 
@@ -601,37 +583,16 @@ public:
   max_t
   load_intercepted(Fn &&fn, usize chunk_sz = 65536u)
   {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    if ( i32 e = stat<STAT_OVERRIDE>(); e != 0 ) [[unlikely]]
-      return e;
-    usize file_sz = static_cast<usize>(sd.st_size);
-    constexpr usize esz = sizeof(typename T::value_type);
-    data.reserve(file_sz / esz + 1);
-
-    micron::buffer win(chunk_sz);
-    posix::off64_t off = 0;
-    max_t total = 0;
-
-    while ( static_cast<usize>(off) < file_sz ) {
-      max_t n = posix::pread(__handle.fd, win.begin(), chunk_sz, off);
-      if ( n < 0 && -n == error::interrupted ) continue;
-      if ( n <= 0 ) break;
-      fn(win.begin(), static_cast<usize>(n));
-      data.append(reinterpret_cast<const typename T::value_type *>(win.begin()), static_cast<usize>(n) / esz);
-      off += n;
-      total += n;
-    }
-    return total;
+    return __load(chunk_sz, micron::forward<Fn>(fn));
   }
 
   template<int SZ, int CK, bool IS>
   max_t
   flush_to_stream(io::stream<SZ, CK, IS> &s) const
   {
-    if ( !data ) return 0;
-    s << data;
-    return static_cast<max_t>(data.size());
+    const auto before = s.size();
+    s.append(reinterpret_cast<const byte *>(data.data()), data.size() * __width);
+    return static_cast<max_t>(s.size() - before);
   }
 
   //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -644,7 +605,7 @@ public:
     i32 r = static_cast<i32>(posix::ftruncate(__handle.fd, static_cast<posix::off64_t>(new_size)));
     if ( r != 0 ) [[unlikely]]
       return r;
-    micron::zero(&sd);
+    invalidate_stat();
     if ( __cursor > new_size ) __cursor = new_size;
     return 0;
   }

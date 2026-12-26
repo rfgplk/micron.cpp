@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../bsd/sys/event_codes.hpp"
 #include "../../type_traits.hpp"
 #include "../../types.hpp"
 
@@ -97,13 +98,14 @@ __ev_code_to_integral(const u16 c)
     return 'p';
     break;
   case key_leftbrace:
-    return '{';
+    return '[';
     break;
   case key_rightbrace:
-    return '}';
+    return ']';
     break;
   case key_enter:
-    return 0x0;
+  case key_kpenter:
+    return '\r';
     break;
   case key_leftctrl:
     return 0x0;
@@ -139,7 +141,7 @@ __ev_code_to_integral(const u16 c)
     return ';';
     break;
   case key_apostrophe:
-    return '"';
+    return '\'';
     break;
   case key_grave:
     return '`';
@@ -280,7 +282,7 @@ __ev_code_to_integral(const u16 c)
     return '/';
     break;
   case key_linefeed:
-    return '\r';
+    return '\n';
     break;
   case key_up:
     return 127;

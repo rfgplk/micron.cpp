@@ -43,25 +43,6 @@ concept __readable_value = __bulk_value<T> || __framed_value<T> || __object_valu
 class file: public os_file
 {
   max_t
-  __write_loop(const void *src, usize len)
-  {
-    const byte *p = static_cast<const byte *>(src);
-    usize done = 0;
-    while ( done < len ) {
-      max_t w = posix::write(__handle.fd, p + done, len - done);
-      if ( w < 0 ) [[unlikely]] {
-        if ( -w == error::interrupted ) continue;
-        if ( -w == error::try_again && !is_nonblock() ) continue;
-        return done ? static_cast<max_t>(done) : w;
-      }
-      if ( w == 0 ) break;
-      done += static_cast<usize>(w);
-    }
-    if ( done ) micron::zero(&sd);      // cached stat (st_size) is stale after a successful write
-    return static_cast<max_t>(done);
-  }
-
-  max_t
   __read_loop(void *dst, usize len) const
   {
     byte *p = static_cast<byte *>(dst);
@@ -70,7 +51,6 @@ class file: public os_file
       max_t r = posix::read(__handle.fd, p + got, len - got);
       if ( r < 0 ) [[unlikely]] {
         if ( -r == error::interrupted ) continue;
-        if ( -r == error::try_again && !is_nonblock() ) continue;
         return got ? static_cast<max_t>(got) : r;
       }
       if ( r == 0 ) break;
@@ -92,15 +72,16 @@ class file: public os_file
   template<typename T>
     requires __readable_value<T>
   max_t
-  __read_value(T &out)
+  __read_value(T &out, bool whole = false)
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
     if constexpr ( __bulk_value<T> ) {
-      stat<STAT_OVERRIDE>();
-      const usize total = static_cast<usize>(sd.st_size);
+      if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
       const posix::off64_t at = tell();
-      const usize remaining = (at >= 0 && total > static_cast<usize>(at)) ? total - static_cast<usize>(at) : 0;
+      if ( sd.st_size < 0 ) return -error::overflow;
+      if ( at < 0 && sd.st_size ) return at;
+      const auto remaining = at >= 0 && sd.st_size > at ? sd.st_size - at : 0;
       if ( remaining == 0 ) {
         // virtual files (/proc, /sys) fstat to size 0; grow chunk-by-chunk until EOF
         max_t got = 0;
@@ -113,34 +94,47 @@ class file: public os_file
               return r;
             }
             if ( r == 0 ) break;
+            if constexpr ( !requires { out.reserve(usize{}); } && requires { out.max_size(); } ) {
+              if ( static_cast<usize>(r) + is_string<T> > out.max_size() - out.size() ) return -error::file_too_big;
+            }
             for ( max_t i = 0; i < r; ++i ) out.push_back(static_cast<typename T::value_type>(chunk[i]));
             got += r;
           }
         }
         return got;
       }
-      const usize elems = remaining / sizeof(typename T::value_type);
-      if constexpr ( requires(T t, usize n) { t.reserve(n); } ) out.reserve(elems + 1);
-      // a fixed-capacity destination that cannot hold the remainder is an error, not a silent
-      // prefix: modify() reads this count back as the file's old size, so reporting a short
-      // read as a complete one makes it truncate away the tail it never saw.
-      if constexpr ( requires(const T &t) { t.max_size(); } ) {
-        if ( elems > out.max_size() ) [[unlikely]]
-          return -error::file_too_big;
+      constexpr usize width = sizeof(typename T::value_type);
+      if ( static_cast<u64>(remaining) > __SIZE_MAX__ - (is_string<T> ? width : 0) ) return -error::overflow;
+      const usize bytes = static_cast<usize>(remaining);
+      if ( bytes % width ) return -error::invalid_arg;
+      // A short value would let modify() replace the file with a prefix. Strings also need a terminator.
+      const usize elems = bytes / width;
+      const usize capacity = elems + is_string<T>;
+      if constexpr ( requires { out.reserve(capacity); } ) out.reserve(capacity);
+      if constexpr ( requires { out.max_size(); } ) {
+        if ( capacity > out.max_size() ) return -error::file_too_big;
       }
-      max_t got = __read_loop(out.data(), elems * sizeof(typename T::value_type));
-      if ( got < 0 ) [[unlikely]]
-        return got;
-      if ( got > 0 ) __set_length(out, static_cast<usize>(got) / sizeof(typename T::value_type));
+      const max_t got = __read_loop(out.data(), bytes);
+      if ( got < 0 ) return got;
+      if ( whole && got != remaining ) return -error::io_error;
+      if ( static_cast<usize>(got) % width ) return -error::io_error;
+      __set_length(out, static_cast<usize>(got) / width);
+      if ( whole && out.size() != elems ) return -error::invalid_arg;
       return got;
     } else if constexpr ( __framed_value<T> ) {
       const posix::off64_t at = tell();
       if ( at < 0 ) [[unlikely]]
         return at;
-      stat<STAT_OVERRIDE>();
-      if ( static_cast<usize>(sd.st_size) <= static_cast<usize>(at) ) return 0;
-      return read(out);      // non-throwing framed read
+      if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
+      if ( sd.st_size <= at ) return 0;
+      const max_t used = read(out);
+      if ( whole && used >= 0 && used != sd.st_size - at ) return -error::invalid_arg;
+      return used;
     } else {
+      if ( whole ) {
+        if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
+        if ( sd.st_size != static_cast<posix::off64_t>(sizeof(T)) ) return -error::invalid_arg;
+      }
       // trivially-copyable object: a short read is corruption
       max_t got = __read_loop(static_cast<void *>(micron::addressof(out)), sizeof(T));
       if ( got < 0 ) [[unlikely]]
@@ -149,25 +143,6 @@ class file: public os_file
         return -error::io_error;
       return got;
     }
-  }
-
-  // rebind __handle onto fname after a rename swapped a new inode in behind it. F_GETFL
-  // reports the access mode and status flags but never O_CREAT/O_TRUNC/O_EXCL (those are
-  // consumed by open and not retained), so reusing them cannot re-truncate the new file.
-  i32
-  __rebind(void)
-  {
-    const i32 fl = get_status_flags();
-    if ( fl < 0 ) [[unlikely]]
-      return fl;
-    const bool keep_cloexec = is_cloexec();      // an fd flag, not reported by F_GETFL
-    const i32 nfd = static_cast<i32>(posix::openat(posix::at_fdcwd, fname.c_str(), fl | (keep_cloexec ? posix::o_cloexec : 0), 0u));
-    if ( nfd < 0 ) [[unlikely]]
-      return nfd;
-    posix::close(__handle.fd);
-    __handle.fd = nfd;
-    micron::zero(&sd);      // new inode: every cached stat field is stale
-    return 0;
   }
 
   // byte length the write tiers will emit for v (same constexpr dispatch as write())
@@ -244,9 +219,10 @@ public:
   max_t
   write(const T &obj)
   {
+    if constexpr ( micron::is_null_pointer_v<T> ) return -error::invalid_arg;
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return __write_loop(&obj, sizeof(T));
+    return __write_loop(micron::addressof(obj), sizeof(T));
   }
 
   // character literals: write("text") excludes the trailing NUL
@@ -256,11 +232,14 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return __write_loop(lit, N ? N - 1 : 0);
+    return __write_loop(lit, N && !lit[N - 1] ? N - 1 : N);
   }
 
+  // Keep the bound for arrays, including literals with embedded NULs.
+  template<typename P>
+    requires(micron::is_same_v<P, const char *> || micron::is_same_v<P, char *>)
   max_t
-  write(const char *cstr)
+  write(P cstr)
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
@@ -289,35 +268,8 @@ public:
     T out{};
     if ( __check() != 0 ) [[unlikely]]
       return out;
-    stat<STAT_OVERRIDE>();
-    const usize total = static_cast<usize>(sd.st_size);
-    const posix::off64_t at = tell();
-    const usize remaining = (at >= 0 && total > static_cast<usize>(at)) ? total - static_cast<usize>(at) : 0;
-    if ( remaining == 0 ) {
-      // virtual files (/proc, /sys) fstat to size 0; grow chunk-by-chunk until EOF
-      if constexpr ( sizeof(typename T::value_type) == 1 && requires(T t, typename T::value_type v) { t.push_back(v); } ) {
-        byte chunk[4096];
-        for ( ;; ) {
-          max_t r = posix::read(__handle.fd, chunk, sizeof(chunk));
-          if ( r < 0 && -r == error::interrupted ) continue;
-          if ( r <= 0 ) break;
-          for ( max_t i = 0; i < r; ++i ) out.push_back(static_cast<typename T::value_type>(chunk[i]));
-        }
-      }
-      return out;
-    }
-    const usize elems = remaining / sizeof(typename T::value_type);
-    if constexpr ( requires(T t, usize n) { t.reserve(n); } ) out.reserve(elems + 1);
-    if constexpr ( requires(const T &t) { t.max_size(); } ) {
-      if ( elems > out.max_size() ) [[unlikely]] {
-        exc<except::io_error>("micron::io::file::read: destination cannot hold the file");
-        return out;      // exc<> may return; never read past capacity
-      }
-    }
-    max_t got = __read_loop(out.data(), elems * sizeof(typename T::value_type));
-    if ( got < 0 ) [[unlikely]]      // EIO/EISDIR/EBADF etc
-      exc<except::io_error>("micron::io::file::read: read failed");
-    if ( got > 0 ) __set_length(out, static_cast<usize>(got) / sizeof(typename T::value_type));
+    if ( __read_value(out) < 0 ) [[unlikely]]
+      exc<except::io_error>("micron::io::file::read: cannot read the file into the destination");
     return out;
   }
 
@@ -344,16 +296,19 @@ public:
     const posix::off64_t at = tell();
     if ( at < 0 ) [[unlikely]]
       return at;
-    stat<STAT_OVERRIDE>();
-    const usize total = static_cast<usize>(sd.st_size);
-    if ( total <= static_cast<usize>(at) ) [[unlikely]]
-      return -error::invalid_arg;
-    const usize len = total - static_cast<usize>(at);
+    if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
+    if ( sd.st_size <= at ) return -error::invalid_arg;
+    if ( static_cast<u64>(sd.st_size - at) > __SIZE_MAX__ ) return -error::overflow;
+    const usize len = static_cast<usize>(sd.st_size - at);
     micron::buffer in(len);
     max_t got = __read_loop(in.data(), len);
     if ( got < 0 ) [[unlikely]]
       return got;
-    return serialize::unframe_from(in.data(), static_cast<usize>(got), out);
+    const max_t used = serialize::unframe_from(in.data(), static_cast<usize>(got), out);
+    if ( used >= 0 && used < got ) {
+      if ( auto r = seek_to(at + used); r < 0 ) return r;
+    }
+    return used;
   }
 
   template<typename T>
@@ -377,7 +332,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return __read_loop(&obj, sizeof(T));
+    return __read_loop(micron::addressof(obj), sizeof(T));
   }
 
   max_t
@@ -449,7 +404,7 @@ public:
     if ( posix::off64_t s = seek_to(0); s < 0 ) [[unlikely]]
       return s;
     T val{};
-    const max_t old_bytes = __read_value(val);      // empty file: default T, fn still applied
+    const max_t old_bytes = __read_value(val, true);      // empty file: default T, fn still applied
     if ( old_bytes < 0 ) [[unlikely]]
       return old_bytes;
     if constexpr ( micron::is_void_v<fn_ret_t<Fn>> )
@@ -486,7 +441,7 @@ public:
     if ( posix::off64_t s = seek_to(0); s < 0 ) [[unlikely]]
       return s;
     T val{};
-    if ( max_t r = __read_value(val); r < 0 ) [[unlikely]]
+    if ( max_t r = __read_value(val, true); r < 0 ) [[unlikely]]
       return r;
     if constexpr ( micron::is_void_v<fn_ret_t<Fn>> )
       micron::forward<Fn>(fn)(val);
@@ -651,10 +606,11 @@ public:
   }
 
   // atomically replace the files contents
-  // NOTE: filesystem paths are trusted, so this does not defend against an attacker preplanting the temp path
   i32
   atomic_replace(const void *new_data, usize new_len)
   {
+    if ( i32 e = __check() ) return e;
+    if ( !new_data && new_len ) return -error::invalid_arg;
     if ( fname.empty() ) [[unlikely]]
       return -error::invalid_arg;
     if ( fname.size() + 16 >= max_name ) [[unlikely]]
@@ -683,16 +639,16 @@ public:
     pid_buf[pi] = '\0';
     tmp_name += pid_buf;
 
-    // preserve the original files permission bits
-    u32 keep_mode = posix::mode_file;
-    {
-      stat_t orig{};
-      if ( posix::exists(fname.c_str(), orig) ) keep_mode = static_cast<u32>(orig.st_mode) & 0777u;
-    }
+    if ( i32 e = stat<STAT_OVERRIDE>() ) return e;
+    const u32 keep_mode = static_cast<u32>(sd.st_mode) & 0777u;
+    const i32 status = get_status_flags();
+    if ( status < 0 ) return status;
+    const i32 fd_flags = get_fd_flags();
+    if ( fd_flags < 0 ) return fd_flags;
 
     // create restrictively (0600)
-    posix::fd_t tmp{ (posix::openat(posix::at_fdcwd, tmp_name.c_str(),
-                                    posix::o_wronly | posix::o_create | posix::o_trunc | posix::o_cloexec | posix::o_nofollow, 0600u)) };
+    constexpr i32 flags = posix::o_wronly | posix::o_create | posix::o_excl | posix::o_largefile | posix::o_cloexec | posix::o_nofollow;
+    posix::fd_t tmp{ posix::openat(posix::at_fdcwd, tmp_name.c_str(), flags, 0600u) };
     if ( !tmp ) [[unlikely]]
       return tmp.fd < 0 ? tmp.fd : -error::io_error;
 
@@ -708,7 +664,11 @@ public:
       written += static_cast<usize>(n);
     }
 
-    posix::fchmod(tmp.fd, keep_mode);
+    if ( i32 e = posix::fchmod(tmp.fd, keep_mode); e < 0 ) {
+      posix::close(tmp.fd);
+      posix::unlink(tmp_name.c_str());
+      return e;
+    }
 
     if ( max_t fe = posix::fsync(tmp.fd); fe < 0 ) [[unlikely]] {
       posix::close(tmp.fd);
@@ -720,12 +680,21 @@ public:
       return static_cast<i32>(ce);
     }
 
+    // Acquire the replacement descriptor before publishing it. A failed open leaves the original intact.
+    const i32 reopen_flags = status | ((fd_flags & posix::fd_cloexec) ? posix::o_cloexec : 0);
+    posix::auto_fd next{ posix::openat(posix::at_fdcwd, tmp_name.c_str(), reopen_flags, 0u) };
+    if ( !next ) {
+      posix::unlink(tmp_name.c_str());
+      return next.raw();
+    }
     if ( i32 r = static_cast<i32>(posix::rename(tmp_name.c_str(), fname.c_str())); r != 0 ) [[unlikely]] {
       posix::unlink(tmp_name.c_str());
       return r;
     }
 
-    // fsync the parent directory
+    // After rename the handle must follow the new inode even if directory sync fails.
+    const i32 closed_old = static_cast<i32>(try_close());
+    __handle = next.release();
     {
       char dirbuf[max_name];
       const char *s = fname.c_str();
@@ -750,14 +719,13 @@ public:
       }
       dirbuf[dl] = '\0';
       posix::fd_t d{ (posix::openat(posix::at_fdcwd, dirbuf, posix::o_rdonly | posix::o_directory | posix::o_cloexec, 0u)) };
-      if ( d ) {
-        posix::fsync(d.fd);
-        posix::close(d.fd);
-      }
+      if ( !d ) return d.fd;
+      const i32 e = posix::fsync(d.fd);
+      const i32 closed = posix::close(d.fd);
+      if ( e < 0 ) return e;
+      if ( closed < 0 ) return closed;
     }
-
-    // the contents are on disk, but this handle still refers to the replaced inode
-    return __rebind();
+    return closed_old;
   }
 
   template<is_string T>
@@ -783,8 +751,11 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
+    if ( !src && src_len ) return -error::invalid_arg;
+    if ( src_len > (__SIZE_MAX__ - 64) / 4 ) return -error::overflow;
     micron::buffer out(src_len * 4 + 64);
     usize out_len = fn(out.begin(), out.size(), src, src_len);
+    if ( out_len > out.size() ) return -error::invalid_arg;
     return __write_loop(out.begin(), out_len);
   }
 
@@ -816,8 +787,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    s << __handle;
-    return static_cast<max_t>(s.size());
+    return s.fill_from(__handle);
   }
 
   template<int SZ, int CK, bool IS>
@@ -826,10 +796,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    if ( s.empty() ) return 0;
-    max_t n = __write_loop(s.data(), static_cast<usize>(s.size()));
-    s.rewind();
-    return n;
+    return __wrote(s.drain_to(__handle));
   }
 
   //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

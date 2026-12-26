@@ -890,8 +890,13 @@ public:
   i32
   load_map(raw_slice<const char> bytes) noexcept
   {
+    if ( !bytes.ptr || !bytes.len ) return -micron::error::invalid_arg;
     if ( bytes.len > 4 * 1024 * 1024 ) return -micron::error::message_too_long;
+    for ( usize i = 0; i + 1 < bytes.len; ++i )
+      if ( !bytes.ptr[i] ) return -micron::error::invalid_arg;
+#if !defined(__micron_freestanding) || defined(__micron_eh)
     try {
+#endif
       __impl::map candidate;
       __impl::parser<Accelerated> parser{ bytes, candidate };
       const i32 error = parser.parse();
@@ -900,9 +905,11 @@ public:
       __modifiers = __group = 0;
       __valid = true;
       return 0;
+#if !defined(__micron_freestanding) || defined(__micron_eh)
     } catch ( ... ) {
       return -micron::error::out_of_memory;
     }
+#endif
   }
 
   void
@@ -941,6 +948,7 @@ public:
   modifier_mask(const char *name) const noexcept
   {
     constexpr const char *real[] = { "Shift", "Lock", "Control", "Mod1", "Mod2", "Mod3", "Mod4", "Mod5" };
+    if ( !name ) return 0;
     const raw_slice<const char> value{ name, micron::strlen(name) };
     for ( u32 i = 0; i < 8; ++i )
       if ( same(value, real[i]) ) return 1u << i;

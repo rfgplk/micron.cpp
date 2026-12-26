@@ -46,12 +46,17 @@ class path
   __join(const path_t &base, const path_t &rel)
   {
     if ( rel.size() == 0 ) return base;
-    if ( rel[0] == '/' ) return rel;
-    if ( base.size() == 0 ) return rel;
+    if ( rel[0] == '/' ) return prune(rel);
+    if ( base.size() == 0 ) return prune(rel);
+    const path_t tail = prune(rel);
+    const bool separator = base[base.size() - 1] != '/';
+    if ( base.size() + separator + tail.size() >= posix::path_max )
+      exc_e<except::io_error>(-error::name_too_long, "micron::io::path, joined path too long.");
     path_t out(base);
-    if ( out[out.size() - 1] != '/' ) out += '/';
-    out += rel;
-    return prune(micron::move(out));
+    if ( separator ) out += '/';
+    out += tail;
+    out.set_size(out.size());
+    return out;
   }
 
   path_t
@@ -90,24 +95,25 @@ class path
   __list(Pred pred) const
   {
     micron::fvector<path_t> out;
-    if ( !posix::is_dir(__p.c_str()) ) return out;      // never construct dir on a non-dir (no throw)
-    dir d(__p);                                         // fd opens here, closes when d leaves scope
-    for ( const auto &n : d.get_children() )
-      if ( pred(n) ) out.emplace_back(n.d_name);
+    const i32 r = __try_list(pred, out);
+    if ( r < 0 && r != -error::not_a_dir && r != -error::no_entry )
+      exc_e<except::io_error>(r, "micron::io::path, cannot list directory.");
     return out;
   }
 
   // non-throwing sibling of __list: appends to `out` and returns 0, or returns a negative -errno
-  // if the directory could not be opened. Nothing on this path can raise -- dir::try_open adopts
-  // an errno-carrying handle, and get_children()/_read_entries() only run once valid() holds.
+  // if the directory could not be opened or read.
   template<typename Pred>
   i32
   __try_list(Pred pred, micron::fvector<path_t> &out) const
   {
     dir d = dir::try_open(__p.c_str());
     if ( !d.valid() ) return d.__handle.fd;      // fd_t carries the negative errno inline
-    for ( const auto &n : d.get_children() )
+    if ( const i32 r = d.__try_read_entries(); r < 0 ) return r;
+    for ( const auto &n : d ) {
+      if ( __p.size() + !is_root() + n.d_name.size() >= posix::path_max ) return -error::name_too_long;
       if ( pred(n) ) out.emplace_back(n.d_name);
+    }
     return 0;
   }
 
@@ -115,8 +121,14 @@ public:
   static path_t
   prune(path_t &&str)
   {
-    if ( micron::format::find(str, "//") ) micron::format::replace_all(str, "//", "/");
-    while ( str.size() > 1 && str[str.size() - 1] == '/' ) str.erase(str.last());
+    usize n = 0;
+    for ( usize i = 0; i < str.size(); ++i ) {
+      if ( str[i] == '/' && n && str[n - 1] == '/' ) continue;
+      str[n++] = str[i];
+    }
+    if ( n > 1 && str[n - 1] == '/' ) --n;
+    for ( usize i = n; i < str.size(); ++i ) str[i] = 0;
+    str.set_size(n);
     return str;
   }
 
@@ -189,10 +201,10 @@ public:
     path_t base = basename();
     const char *s = base.c_str();
     usize l = base.size();
-    if ( l == 0 || s[0] == '.' ) return path_t();
+    if ( l == 0 || (l == 2 && s[0] == '.' && s[1] == '.') ) return path_t();
     usize dot = l;
     while ( dot > 0 && s[dot - 1] != '.' ) --dot;
-    if ( dot == 0 ) return path_t();
+    if ( dot <= 1 ) return path_t();
     path_t out;
     for ( usize i = dot - 1; i < l; ++i ) out += s[i];
     return out;
@@ -281,31 +293,41 @@ public:
   path_t
   relative_to(const char *base) const
   {
-    const char *p = __p.c_str();
-    usize pl = __p.size();
-    usize bl = 0;
-    while ( base[bl] ) ++bl;
-    usize common = 0;
-    usize i = 0;
-    while ( i < pl && i < bl && p[i] == base[i] ) {
-      if ( p[i] == '/' ) common = i + 1;
-      ++i;
+    if ( !base ) return {};
+    const path_t from = prune(path_t(base));
+    if ( is_absolute() != (from.size() > 0 && from[0] == '/') ) return {};
+
+    usize i = is_absolute(), j = i;
+    const auto skip_dot = [](const path_t &s, usize &at) {
+      while ( at < s.size() && s[at] == '.' && (at + 1 == s.size() || s[at + 1] == '/') )
+        at += 1 + (at + 1 < s.size());
+    };
+    for ( ;; ) {
+      skip_dot(__p, i);
+      skip_dot(from, j);
+      if ( i == __p.size() || j == from.size() ) break;
+      usize n = 0;
+      while ( i + n < __p.size() && j + n < from.size() && __p[i + n] != '/' && __p[i + n] == from[j + n] ) ++n;
+      if ( (i + n < __p.size() && __p[i + n] != '/') || (j + n < from.size() && from[j + n] != '/') ) break;
+      i += n + (i + n < __p.size());
+      j += n + (j + n < from.size());
     }
-    if ( i == bl && (p[i] == '/' || p[i] == '\0') ) common = i + (p[i] == '/');
-    usize up = 0;
-    for ( usize j = common; j < bl; ++j )
-      if ( base[j] == '/' ) ++up;
-    if ( common < bl ) ++up;
     path_t out;
-    for ( usize j = 0; j < up; ++j ) {
+    while ( j < from.size() ) {
+      const usize start = j;
+      while ( j < from.size() && from[j] != '/' ) ++j;
+      if ( j - start == 2 && from[start] == '.' && from[start + 1] == '.' ) return {};
       if ( out.size() ) out += '/';
-      out += "..";
+      out += '.';
+      out += '.';
+      if ( j < from.size() ) ++j;
+      skip_dot(from, j);
     }
-    if ( common < pl ) {
+    if ( i < __p.size() ) {
       if ( out.size() ) out += '/';
-      for ( usize j = common; j < pl; ++j ) out += p[j];
+      for ( ; i < __p.size(); ++i ) out += __p[i];
     }
-    if ( out.size() == 0 ) out += '.';
+    if ( !out.size() ) out += '.';
     return out;
   }
 
@@ -935,9 +957,7 @@ public:
   i32
   chdir() const
   {
-    if ( !posix::is_dir(__p.c_str()) ) return -1;
-    dir d(__p);      // scoped fd; fchdir then close
-    return d.chdir();
+    return posix::chdir(__p.c_str());
   }
 
   bool

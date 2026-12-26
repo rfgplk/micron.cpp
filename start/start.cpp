@@ -46,10 +46,7 @@ extern "C" int __micron_mx_user_entry(const micron_mx_entry_args *args) __asm__(
 // __boot_io_buffers is optional
 extern "C" __attribute__((weak)) void __boot_io_buffers(void);
 
-extern "C" __attribute__((weak)) void
-__boot_io_sigpipe(void)
-{
-}
+extern "C" __attribute__((weak)) void __boot_io_sigpipe(void);
 
 extern "C" __attribute__((weak)) void __boot_threadpool(void);
 
@@ -144,7 +141,7 @@ __micron_startc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) 
 
   // threading and sig pipes
   if ( __boot_threadpool ) __boot_threadpool();      // __global_threadpool ready before any user micron::go()
-  __boot_io_sigpipe();                               // SIG_IGN installed before any user write()
+  if ( __boot_io_sigpipe ) __boot_io_sigpipe();      // SIG_IGN installed before any user write()
 
   // user / third-party global constructors
   __run_initializers(__preinit_array_start, __preinit_array_end);
@@ -207,7 +204,7 @@ __micron_mxc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) noe
   });
 
   if ( __boot_threadpool ) __boot_threadpool();
-  __boot_io_sigpipe();
+  if ( __boot_io_sigpipe ) __boot_io_sigpipe();
 
   __run_initializers(__preinit_array_start, __preinit_array_end);
   __run_initializers(__init_array_start, __init_array_end);

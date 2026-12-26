@@ -96,8 +96,8 @@ struct lib_t {
     xkb_keysym_to_utf32 = host.sym_as<PFN_xkb_keysym_to_utf32>("xkb_keysym_to_utf32");
     xkb_keysym_get_name = host.sym_as<PFN_xkb_keysym_get_name>("xkb_keysym_get_name");
 
-    if ( !xkb_context_new || !xkb_keymap_new_from_string || !xkb_state_new || !xkb_state_update_key || !xkb_state_update_mask
-         || !xkb_state_key_get_one_sym ) {
+    if ( !xkb_context_new || !xkb_context_unref || !xkb_keymap_new_from_string || !xkb_keymap_unref || !xkb_state_new || !xkb_state_unref
+         || !xkb_state_update_key || !xkb_state_update_mask || !xkb_state_key_get_one_sym || !xkb_state_key_get_utf32 ) {
       exc<except::library_error>("xkbcommon: required entry points missing in libxkbcommon.so.0");
     }
   }
@@ -127,6 +127,7 @@ public:
   void
   load(const char *keymap_string)
   {
+    if ( !keymap_string ) exc<except::library_error>("xkbcommon: null keymap string");
     auto &xl = xkb_lib();
     reset();
     __ctx = xl.xkb_context_new(XKB_CONTEXT_NO_FLAGS);
@@ -160,21 +161,21 @@ public:
   void
   update_key(u32 evdev_code, bool pressed) noexcept
   {
-    if ( !__state ) return;
+    if ( !__state || evdev_code > ~0u - 8 ) return;
     xkb_lib().xkb_state_update_key(__state, evdev_code + 8, pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
   }
 
   keysym_t
   translate_key(u32 evdev_code) const noexcept
   {
-    if ( !__state ) return XKB_KEY_NoSymbol;
+    if ( !__state || evdev_code > ~0u - 8 ) return XKB_KEY_NoSymbol;
     return xkb_lib().xkb_state_key_get_one_sym(__state, evdev_code + 8);
   }
 
   u32
   translate_utf32(u32 evdev_code) const noexcept
   {
-    if ( !__state ) return 0;
+    if ( !__state || evdev_code > ~0u - 8 ) return 0;
     return xkb_lib().xkb_state_key_get_utf32(__state, evdev_code + 8);
   }
 

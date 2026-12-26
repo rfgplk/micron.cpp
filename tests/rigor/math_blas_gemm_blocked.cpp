@@ -126,10 +126,59 @@ run_case(usize m, usize n, usize k, bool trA, bool trB, T alpha, T beta, u64 see
   require_true(r < tol);
 }
 
+template<typename T>
+static void
+check_padded_product()
+{
+  // Strided output with a guard on each side, two K blocks and partial tiles.
+  constexpr usize m = 7, n = 9, k = 257;
+  T a[m * k], b[k * n], c[m * 20];
+  for ( usize i = 0; i < m; ++i )
+    for ( usize p = 0; p < k; ++p ) a[i * k + p] = T(i + 1) / 8;
+  for ( usize p = 0; p < k; ++p )
+    for ( usize j = 0; j < n; ++j ) b[p * n + j] = p % 2 ? -T(j + 1) : T(j + 1);
+  for ( auto &x : c ) x = T(7);
+  for ( usize i = 0; i < m; ++i )
+    for ( usize j = 0; j < n; ++j ) c[i * 20 + j * 2 + 1] = T(__builtin_nan(""));
+  matrix::pack::gemm_blocked(m, n, k, T(-2), a, k, 1, b, n, 1, T(0), c + 1, 20, 2);
+  for ( usize i = 0; i < m; ++i )
+    for ( usize j = 0; j < 20; ++j ) {
+      const T want = (j % 2 && j / 2 < n) ? -T((i + 1) * (j / 2 + 1)) / 4 : T(7);
+      require_true(c[i * 20 + j] == want);
+    }
+}
+
 int
 main()
 {
   print("=== BLAS L3 BLOCKED GEMM TESTS ===");
+
+#if defined(__micron_x86_sse2) && !defined(__micron_x86_fma)
+  test_case("exact products respect zero beta, guard elements and panel tails");
+  check_padded_product<f32>();
+  check_padded_product<f64>();
+  end_test_case();
+
+  test_case("short significands exclude exceptional exponents and inexact products");
+  {
+    const f64 small[] = { -0.0, 0x1p-450, -0x1p450, 1 + 0x1p-25 };
+    require_true(matrix::pack::short_significands(small, 4));
+    const f64 other[] = { 0x1p-451, 0x1p451, 0x1p-1074, __builtin_inf(), __builtin_nan(""), 1 + 0x1p-26 };
+    for ( const auto &x : other ) require_true(!matrix::pack::short_significands(&x, 1));
+    const f32 other32[] = { 0x1p-51f, 0x1p51f, 0x1p-149f, __builtin_inff(), __builtin_nanf(""), 1 + 0x1p-12f };
+    for ( const auto &x : other32 ) require_true(!matrix::pack::short_significands(&x, 1));
+    f64 a[8], b[8], c[16]{};
+    for ( usize i = 0; i < 4; ++i ) {
+      a[2 * i] = -1;
+      a[2 * i + 1] = 1 + 0x1p-27;
+      b[i] = 1;
+      b[i + 4] = 1 - 0x1p-27;
+    }
+    matrix::pack::gemm_blocked(4, 4, 2, f64(1), a, 2, 1, b, 4, 1, f64(1), c, 4, 1);
+    for ( const auto x : c ) require_true(x == -0x1p-54);
+  }
+  end_test_case();
+#endif
 
   test_case("1×1 (degenerate, scalar path)");
   {

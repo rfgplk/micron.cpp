@@ -27,13 +27,7 @@ namespace io
 inline path_t
 prune(path_t &&str)
 {
-  if ( micron::format::find(str, "//") ) micron::format::replace_all(str, "//", "/");
-
-  if ( micron::format::find(str, "...") ) micron::format::replace_all(str, "...", "..");
-
-  while ( str.size() > 1 && str[str.size() - 1] == '/' ) str.erase(str.last());
-
-  return str;
+  return path::prune(micron::move(str));
 }
 
 inline path_t
@@ -46,7 +40,7 @@ prune(const path_t &str)
 inline path_t
 prune(const char *str)
 {
-  return prune(path_t(str));
+  return str ? prune(path_t(str)) : path_t{};
 }
 
 template<is_string T>
@@ -133,7 +127,10 @@ collapse(const char *str)
       }
 
       if ( len == 2 && s[start] == '.' && s[start + 1] == '.' ) {
-        if ( depth > 0 ) --depth;
+        if ( depth && !(spans[depth - 1].len == 2 && s[spans[depth - 1].off] == '.' && s[spans[depth - 1].off + 1] == '.') )
+          --depth;
+        else if ( !abs )
+          spans[depth++] = span_t{ start, len };
         start = i + 1;
         continue;
       }
@@ -170,48 +167,9 @@ collapse(const T &str)
 // valids
 
 inline bool
-valid(const char *s) noexcept
-{
-  return posix::verify(s);
-}
-
-inline bool
-valid(const path_t &s) noexcept
-{
-  return posix::verify(s.c_str());
-}
-
-template<is_string T>
-inline bool
-valid(const T &s) noexcept
-{
-  return posix::verify(s.c_str());
-}
-
-inline path_t
-validate(const char *str)
-{
-  if ( !posix::verify(str) ) exc<except::filesystem_error>("io::validate(): path string is not valid.");
-  return prune(path_t(str));
-}
-
-inline path_t
-validate(const path_t &str)
-{
-  if ( !posix::verify(str.c_str()) ) exc<except::filesystem_error>("io::validate(): path string is not valid.");
-  return prune(str);
-}
-
-template<is_string T>
-inline path_t
-validate(const T &str)
-{
-  return validate(str.c_str());
-}
-
-inline bool
 has_nul(const char *str, usize len) noexcept
 {
+  if ( !str ) return len != 0;
   for ( usize i = 0; i < len; ++i )
     if ( str[i] == '\0' ) return true;
   return false;
@@ -230,6 +188,47 @@ has_nul(const T &s) noexcept
   return has_nul(s.c_str(), s.size());
 }
 
+inline bool
+valid(const char *s) noexcept
+{
+  return posix::verify(s);
+}
+
+inline bool
+valid(const path_t &s) noexcept
+{
+  return !has_nul(s) && posix::verify(s.c_str());
+}
+
+template<is_string T>
+inline bool
+valid(const T &s) noexcept
+{
+  return !has_nul(s) && posix::verify(s.c_str());
+}
+
+inline path_t
+validate(const char *str)
+{
+  if ( !posix::verify(str) ) exc<except::filesystem_error>("io::validate(): path string is not valid.");
+  return prune(path_t(str));
+}
+
+inline path_t
+validate(const path_t &str)
+{
+  if ( !valid(str) ) exc<except::filesystem_error>("io::validate(): path string is not valid.");
+  return prune(str);
+}
+
+template<is_string T>
+inline path_t
+validate(const T &str)
+{
+  if ( !valid(str) ) exc<except::filesystem_error>("io::validate(): path string is not valid.");
+  return validate(str.c_str());
+}
+
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // well formeds
 
@@ -240,7 +239,7 @@ well_formed(const char *str) noexcept
   usize total = 0;
   usize comp = 0;
   for ( ; *str; ++str, ++total ) {
-    if ( total >= static_cast<usize>(posix::path_max) ) return false;
+    if ( total >= static_cast<usize>(posix::path_max) - 1 ) return false;
     if ( *str == '/' ) {
       comp = 0;
     } else if ( ++comp > static_cast<usize>(posix::name_max) )
@@ -252,14 +251,14 @@ well_formed(const char *str) noexcept
 inline bool
 well_formed(const path_t &s) noexcept
 {
-  return well_formed(s.c_str());
+  return !has_nul(s) && well_formed(s.c_str());
 }
 
 template<is_string T>
 inline bool
 well_formed(const T &s) noexcept
 {
-  return well_formed(s.c_str());
+  return !has_nul(s) && well_formed(s.c_str());
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -578,7 +577,7 @@ is_relative(const T &s) noexcept
 inline bool
 is_root(const char *s) noexcept
 {
-  return s[0] == '/' && s[1] == '\0';
+  return s && s[0] == '/' && s[1] == '\0';
 }
 
 inline bool
@@ -617,12 +616,12 @@ inline bool
 is_hidden(const char *str) noexcept
 {
   if ( !str || !*str ) return false;
-  const char *last = str;
-  for ( const char *p = str; *p; ++p )
-    if ( *p == '/' && *(p + 1) ) last = p + 1;
-  if ( last[0] != '.' ) return false;
-  if ( last[1] == '\0' || (last[1] == '.' && last[2] == '\0') ) return false;
-  return true;
+  const char *end = str;
+  while ( *end ) ++end;
+  while ( end != str && end[-1] == '/' ) --end;
+  const char *last = end;
+  while ( last != str && last[-1] != '/' ) --last;
+  return end - last > 1 && last[0] == '.' && !(end - last == 2 && last[1] == '.');
 }
 
 inline bool
@@ -714,6 +713,7 @@ dirname(const char *str) noexcept
   while ( sep > 0 && str[sep - 1] != '/' ) --sep;
 
   if ( sep == 0 ) return path_t(".");
+  while ( sep > 1 && str[sep - 2] == '/' ) --sep;
   if ( sep == 1 ) return path_t("/");
 
   path_t out;
@@ -861,7 +861,7 @@ inline path_t
 canonical(const char *str)
 {
   path_t out;
-  if ( micron::realpath(str, &out[0]) == nullptr ) return path_t();
+  if ( !str || micron::realpath(str, out.data()) == nullptr ) return path_t();
   out.adjust_size();
   return out;
 }
@@ -882,37 +882,8 @@ canonical(const T &s)
 inline path_t
 relative_to(const char *path_str, const char *base_str)
 {
-  path_t ps(path_str), bs(base_str);
-
-  if ( ps == bs ) return path_t(".");
-
-  usize pl = ps.size();
-  usize bl = bs.size();
-
-  usize common = 0;
-  usize i = 0;
-  while ( i < pl && i < bl && path_str[i] == base_str[i] ) {
-    if ( path_str[i] == '/' ) common = i + 1;
-    ++i;
-  }
-  if ( i == bl && (path_str[i] == '/' || path_str[i] == '\0') ) common = i + (path_str[i] == '/' ? 1u : 0u);
-
-  usize up = 0;
-  for ( usize j = common; j < bl; ++j )
-    if ( base_str[j] == '/' ) ++up;
-  if ( common < bl ) ++up;
-
-  path_t out;
-  for ( usize j = 0; j < up; ++j ) {
-    if ( !out.empty() ) out += '/';
-    out += "..";
-  }
-  if ( common < pl ) {
-    if ( !out.empty() ) out += '/';
-    for ( usize j = common; j < pl; ++j ) out += path_str[j];
-  }
-  if ( out.empty() ) out += '.';
-  return out;
+  if ( !path_str || !base_str ) return {};
+  return path(path_str).relative_to(base_str);
 }
 
 inline path_t

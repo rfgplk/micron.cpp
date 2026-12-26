@@ -22,10 +22,52 @@ near(f64 a, f64 b, f64 eps = 1e-7)
   return (d < 0 ? -d : d) < eps;
 }
 
+template<typename F>
+static void
+check_gelu()
+{
+  constexpr F inv_sqrt2 = F(0.707106781186547524400844362104849039L);
+  const F edges[]{
+    -F(0), F(0),  F(0.125),          F(-0.25),          F(0.5),           F(-0.75), F(1), F(-1.18), F(-10), F(6), F(8), F(9), F(-40), F(40),
+    F(2),  F(-2), ieee::inf_v<F>(0), ieee::inf_v<F>(1), ieee::qnan_v<F>()
+  };
+  alignas(32) F input[268], copy[268], output[268];
+  for ( usize pattern = 0; pattern < 3; ++pattern )
+    for ( usize offset = 0; offset < 4; ++offset )
+      for ( usize n : { 0u, 1u, 2u, 3u, 4u, 7u, 8u, 15u, 31u, 32u, 33u, 63u, 128u, 257u } ) {
+        F *data = input + 1 + offset, *in_place = copy + 1 + offset, *out = output + 4 - offset;
+        out[-1] = out[n] = in_place[-1] = in_place[n] = F(91);
+        for ( usize i = 0; i < n; ++i ) {
+          const F x = pattern == 0   ? edges[i % (sizeof(edges) / sizeof(F))]
+                      : pattern == 1 ? F(int(i % 251) - 125) / F(106)
+                                     : F(int(i) - 128) / F(13);
+          data[i] = in_place[i] = x;
+        }
+        activation::gelu<F>(data, out, n);
+        activation::gelu<F>(in_place, n);
+        require_true(out[-1] == 91 && out[n] == 91 && in_place[-1] == 91 && in_place[n] == 91);
+        for ( usize i = 0; i < n; ++i ) {
+          const F x = data[i];
+          const F expected = x > 40 ? x : x < -40 ? -F(0) : F(0.5) * x * mk::special::erfc<F>(-x * inv_sqrt2);
+          if ( ieee::is_nan(expected) )
+            require_true(ieee::is_nan(out[i]) && ieee::is_nan(in_place[i]));
+          else {
+            require_true(ieee::to_bits(out[i]) == ieee::to_bits(in_place[i]));
+            require_true(ieee::to_bits(out[i]) == ieee::to_bits(expected));
+          }
+        }
+      }
+}
+
 int
 main()
 {
   print("=== ACTIVATION TESTS ===");
+
+  test_case("GELU packets, repeated bit patterns and distinct tails preserve scalar rounding in either layout");
+  check_gelu<f32>();
+  check_gelu<f64>();
+  end_test_case();
 
   test_case("relu / leaky_relu");
   {

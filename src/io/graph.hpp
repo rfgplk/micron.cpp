@@ -59,7 +59,7 @@ struct native_property_codec {
   [[nodiscard]] bool
   decode(const byte *data, usize size, P &property) const noexcept
   {
-    if ( size != sizeof(P) ) return false;
+    if ( !data || size != sizeof(P) ) return false;
     byte *output = reinterpret_cast<byte *>(micron::addressof(property));
     for ( usize i = 0; i < sizeof(P); ++i ) output[i] = data[i];
     return true;
@@ -70,7 +70,7 @@ struct native_property_codec {
   [[nodiscard]] bool
   decode_construct(const byte *data, usize size, void *output) const noexcept
   {
-    if ( size != sizeof(P) || output == nullptr ) return false;
+    if ( !data || size != sizeof(P) || output == nullptr ) return false;
 
     struct bytes_type {
       byte value[sizeof(P)];
@@ -308,6 +308,7 @@ template<typename G = math::graph<>>
 [[nodiscard]] parse_result<G>
 parse_edge_list(const char *data, usize size)
 {
+  if ( !data && size ) return __impl::fail<G>({ parse_code::invalid_token });
   parse_result<G> result;
   usize position = 0;
   usize line_number = 1;
@@ -351,6 +352,7 @@ template<typename G = math::graph<>>
 [[nodiscard]] parse_result<G>
 parse_adjacency_list(const char *data, usize size)
 {
+  if ( !data && size ) return __impl::fail<G>({ parse_code::invalid_token });
   parse_result<G> result;
   usize position = 0;
   usize line_number = 1;
@@ -366,6 +368,9 @@ parse_adjacency_list(const char *data, usize size)
       typename G::index_type source{};
       if ( !__impl::parse_number(source_token, source) )
         return __impl::fail<G>({ parse_code::invalid_token, line_start + source_token.column - 1, line_number, source_token.column });
+      if ( source == math::vertex_id<typename G::index_type>::invalid_value()
+           || static_cast<u64>(source) >= static_cast<u64>(micron::numeric_limits<usize>::max()) )
+        return __impl::fail<G>({ parse_code::index_overflow, line_start, line_number, 1 });
       if ( !result.value.has_vertex(source) ) {
         if constexpr ( micron::is_default_constructible_v<typename G::vertex_property_type> ) {
           while ( result.value.vertex_slots() <= static_cast<usize>(source) )
@@ -404,11 +409,13 @@ template<typename G = math::graph<>>
 [[nodiscard]] parse_result<G>
 parse_matrix_market(const char *data, usize size)
 {
+  if ( !data && size ) return __impl::fail<G>({ parse_code::invalid_token });
   // Coordinate Matrix Market: banner, optional '%' comments, dimensions,
   // followed by one-based row/column[/value] records.
   usize position = 0;
   usize line = 1;
   bool dimensions = false;
+  usize rows{}, columns{};
   usize expected = 0;
   usize records = 0;
   parse_result<G> result;
@@ -425,16 +432,20 @@ parse_matrix_market(const char *data, usize size)
         if ( !dimensions ) {
           if ( !__impl::next_token(data + start, length, cursor, c) || !__impl::parse_number(c, expected) )
             return __impl::fail<G>({ parse_code::invalid_token, start, line, 1 });
-          usize rows{}, columns{};
           if ( !__impl::parse_number(a, rows) || !__impl::parse_number(b, columns) )
             return __impl::fail<G>({ parse_code::invalid_token, start, line, 1 });
           const usize vertices = rows > columns ? rows : columns;
-          if constexpr ( micron::is_default_constructible_v<typename G::vertex_property_type> ) (void)result.value.add_vertices(vertices);
+          if constexpr ( micron::is_default_constructible_v<typename G::vertex_property_type> ) {
+            if ( result.value.add_vertices(vertices).size() != vertices )
+              return __impl::fail<G>({ parse_code::index_overflow, start, line, 1 });
+          }
           dimensions = true;
         } else {
           typename G::index_type row{}, column{};
           if ( !__impl::parse_number(a, row) || !__impl::parse_number(b, column) || row == 0 || column == 0 )
             return __impl::fail<G>({ parse_code::invalid_token, start, line, 1 });
+          if ( row > rows || column > columns || records >= expected )
+            return __impl::fail<G>({ parse_code::corrupt, start, line, 1 });
           --row;
           --column;
           const bool has_value = __impl::next_token(data + start, length, cursor, c);
@@ -465,8 +476,11 @@ template<typename G = math::graph<>>
 [[nodiscard]] parse_result<G>
 parse_dimacs(const char *data, usize size)
 {
+  if ( !data && size ) return __impl::fail<G>({ parse_code::invalid_token });
   parse_result<G> result;
   usize position = 0;
+  bool header = false;
+  usize count{}, expected{}, records{};
   usize line = 1;
   while ( position < size ) {
     const usize start = position;
@@ -480,9 +494,11 @@ parse_dimacs(const char *data, usize size)
         if ( !__impl::next_token(data + start, length, cursor, type) || !__impl::next_token(data + start, length, cursor, vertices)
              || !__impl::next_token(data + start, length, cursor, edges) )
           return __impl::fail<G>({ parse_code::invalid_token, start, line, 1 });
-        usize count{};
-        if ( !__impl::parse_number(vertices, count) ) return __impl::fail<G>({ parse_code::invalid_token, start, line, 1 });
-        (void)result.value.add_vertices(count);
+        if ( header || records || !__impl::parse_number(vertices, count) || !__impl::parse_number(edges, expected) )
+          return __impl::fail<G>({ parse_code::invalid_token, start, line, 1 });
+        if ( result.value.add_vertices(count).size() != count )
+          return __impl::fail<G>({ parse_code::index_overflow, start, line, 1 });
+        header = true;
       } else if ( kind.size == 1 && (kind.data[0] == 'e' || kind.data[0] == 'a') ) {
         __impl::token a{}, b{}, weight{};
         if ( !__impl::next_token(data + start, length, cursor, a) || !__impl::next_token(data + start, length, cursor, b) )
@@ -490,6 +506,9 @@ parse_dimacs(const char *data, usize size)
         typename G::index_type u{}, v{};
         if ( !__impl::parse_number(a, u) || !__impl::parse_number(b, v) || u == 0 || v == 0 )
           return __impl::fail<G>({ parse_code::invalid_token, start, line, 1 });
+        if ( header && (u > count || v > count || records >= expected) )
+          return __impl::fail<G>({ parse_code::corrupt, start, line, 1 });
+        ++records;
         --u;
         --v;
         const bool has_weight = __impl::next_token(data + start, length, cursor, weight);
@@ -503,6 +522,7 @@ parse_dimacs(const char *data, usize size)
     if ( position < size ) ++position;
     ++line;
   }
+  if ( header && records != expected ) return __impl::fail<G>({ parse_code::truncated, position, line, 1 });
   return result;
 }
 
@@ -556,6 +576,10 @@ template<math::graphs::graph_model G>
 matrix_market(const G &graph)
 {
   micron::string output("%%MatrixMarket matrix coordinate integer general\n");
+  if constexpr ( math::graphs::weighted_bundle<typename G::edge_property_type> ) {
+    if constexpr ( micron::is_floating_point_v<typename G::edge_property_type::weight_type> )
+      output = micron::string("%%MatrixMarket matrix coordinate real general\n");
+  }
   (void)__impl::append_number(output, graph.vertex_slots());
   __impl::append_char(output, ' ');
   (void)__impl::append_number(output, graph.vertex_slots());
@@ -693,7 +717,7 @@ parse_binary(const byte *data, usize size)
 {
   parse_result<G> result;
   if ( size < 44 ) return __impl::fail<G>({ parse_code::truncated, size, 1, size + 1 });
-  if ( data[0] != 'M' || data[1] != 'C' || data[2] != 'G' || data[3] != 'F' ) return __impl::fail<G>({ parse_code::corrupt, 0, 1, 1 });
+  if ( !data || data[0] != 'M' || data[1] != 'C' || data[2] != 'G' || data[3] != 'F' ) return __impl::fail<G>({ parse_code::corrupt, 0, 1, 1 });
   usize position = 4;
   u16 version{};
   if ( !__impl::get_u16(data, size, position, version) ) return __impl::fail<G>({ parse_code::truncated, position });
@@ -721,6 +745,16 @@ parse_binary(const byte *data, usize size)
        || edge_slots > static_cast<u64>(micron::numeric_limits<usize>::max()) )
     return __impl::fail<G>({ parse_code::index_overflow, position });
   if ( live_vertices > vertex_slots || live_edges > edge_slots ) return __impl::fail<G>({ parse_code::corrupt, position });
+  // Check minimum wire lengths before reserving space for the slot maps.
+  const usize remaining = size - position;
+  const usize graph_bytes = property_flags ? 8 : 0;
+  const usize vertex_bytes = property_flags ? 16 : 8;
+  const usize edge_bytes = property_flags ? 32 : 24;
+  if ( remaining < graph_bytes || live_vertices > (remaining - graph_bytes) / vertex_bytes
+       || live_edges > (remaining - graph_bytes - static_cast<usize>(live_vertices) * vertex_bytes) / edge_bytes )
+    return __impl::fail<G>({ parse_code::truncated, position });
+  if ( vertex_slots > ~usize{} / sizeof(typename G::vertex_descriptor) || edge_slots > ~usize{} / sizeof(typename G::edge_descriptor) )
+    return __impl::fail<G>({ parse_code::index_overflow, position });
   result.vertex_remap = decltype(result.vertex_remap)(static_cast<usize>(vertex_slots), math::vertex_id<typename G::index_type>::invalid());
   result.edge_remap = decltype(result.edge_remap)(static_cast<usize>(edge_slots), math::edge_id<typename G::index_type>::invalid());
   constexpr bool stable_target = micron::is_same_v<typename G::storage_type, math::graphs::stable_adjacency_t>;
@@ -815,7 +849,7 @@ parse_binary(const byte *data, usize size, const Codec &codec)
 {
   parse_result<G> result;
   if ( size < 44 ) return __impl::fail<G>({ parse_code::truncated, size, 1, size + 1 });
-  if ( data[0] != 'M' || data[1] != 'C' || data[2] != 'G' || data[3] != 'F' ) return __impl::fail<G>({ parse_code::corrupt, 0, 1, 1 });
+  if ( !data || data[0] != 'M' || data[1] != 'C' || data[2] != 'G' || data[3] != 'F' ) return __impl::fail<G>({ parse_code::corrupt, 0, 1, 1 });
   usize position = 4;
   u16 version{};
   if ( !__impl::get_u16(data, size, position, version) ) return __impl::fail<G>({ parse_code::truncated, position });
@@ -843,6 +877,16 @@ parse_binary(const byte *data, usize size, const Codec &codec)
        || edge_slots > static_cast<u64>(micron::numeric_limits<usize>::max()) )
     return __impl::fail<G>({ parse_code::index_overflow, position });
   if ( live_vertices > vertex_slots || live_edges > edge_slots ) return __impl::fail<G>({ parse_code::corrupt, position });
+  // Check minimum wire lengths before reserving space for the slot maps.
+  const usize remaining = size - position;
+  const usize graph_bytes = property_flags ? 8 : 0;
+  const usize vertex_bytes = property_flags ? 16 : 8;
+  const usize edge_bytes = property_flags ? 32 : 24;
+  if ( remaining < graph_bytes || live_vertices > (remaining - graph_bytes) / vertex_bytes
+       || live_edges > (remaining - graph_bytes - static_cast<usize>(live_vertices) * vertex_bytes) / edge_bytes )
+    return __impl::fail<G>({ parse_code::truncated, position });
+  if ( vertex_slots > ~usize{} / sizeof(typename G::vertex_descriptor) || edge_slots > ~usize{} / sizeof(typename G::edge_descriptor) )
+    return __impl::fail<G>({ parse_code::index_overflow, position });
   result.vertex_remap = decltype(result.vertex_remap)(static_cast<usize>(vertex_slots), math::vertex_id<typename G::index_type>::invalid());
   result.edge_remap = decltype(result.edge_remap)(static_cast<usize>(edge_slots), math::edge_id<typename G::index_type>::invalid());
   constexpr bool stable_target = micron::is_same_v<typename G::storage_type, math::graphs::stable_adjacency_t>;
@@ -980,7 +1024,7 @@ max_t
 write_binary(const io::path_t &path, const G &graph, const Codec &codec)
 {
   auto data = binary(graph, codec);
-  return data.empty() ? max_t(-22) : io::write_file(path, data);
+  return data.empty() ? max_t(-error::invalid_arg) : io::write_file(path, data);
 }
 
 template<typename G = math::graph<>>

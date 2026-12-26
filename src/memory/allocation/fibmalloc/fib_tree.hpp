@@ -49,7 +49,7 @@ struct __fib_shape {
   {
     for ( u8 i = 2; i < 16; ++i ) sizes[i] = sizes[i - 1] + sizes[i - 2];
     u16 at = 0;
-    for ( int i = 15; i >= 0; --i ) {
+    for ( u8 i = 16; i--; ) {
       if ( sizes[i] > __fib_units - at ) continue;
       if ( !root_count ) max_rank = i;
       roots[root_count++] = build(at, i, 0);
@@ -68,7 +68,7 @@ inline constexpr usize __fib_rank_count = __fib_topology.max_rank + 1;
 inline constexpr u16
 __fib_right(u16 id, unsigned rank) noexcept
 {
-  return id + 2 * __fib_topology.sizes[rank - 1];
+  return static_cast<u16>(id + 2 * __fib_topology.sizes[rank - 1]);
 }
 
 static_assert([] {
@@ -108,7 +108,7 @@ struct __fib_layout {
   consteval __fib_layout(usize bytes)
   {
     const usize native_window = micron::min(__fib_window_bytes, micron::max(bytes, __system_pagesize * 2));
-    pages = (native_window - __fib_guard) / __fib_unit;
+    pages = static_cast<u16>((native_window - __fib_guard) / __fib_unit);
     for ( unsigned i = 0; i < __fib_topology.root_count; ++i ) cover(__fib_topology.roots[i]);
   }
 };
@@ -198,7 +198,7 @@ private:
     if ( next )
       links[next].prev = 0;
     else
-      mask &= ~(1u << rank);
+      mask &= static_cast<u16>(~(1u << rank));
     if ( inventory ) --inventory[rank];
   }
 

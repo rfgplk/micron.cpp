@@ -182,7 +182,7 @@ main()
   test_case("sum()");
   {
     micron::array<int, 5> a{ 1, 1, 1, 1, 1 };
-    require(a.sum(), size_t(5));
+    require(a.sum(), 5);
   }
   end_test_case();
 

@@ -94,12 +94,12 @@ class queue: public __mutable_memory_resource<T, Alloc>
   __push(U &&value)
   {
     if constexpr ( micron::is_scalar_v<T> ) {
-      const usize length = __mem::length;
+      const usize count = __mem::length;
       const T copy = value;
-      if ( head + length == __mem::capacity ) [[unlikely]]
+      if ( head + count == __mem::capacity ) [[unlikely]]
         __make_tail_space();
-      __mem::memory[head + length] = copy;
-      __mem::length = length + 1;
+      __mem::memory[head + count] = copy;
+      __mem::length = count + 1;
     } else {
       auto *item = micron::addressof(value);
       if ( head + __mem::length == __mem::capacity ) [[unlikely]] {

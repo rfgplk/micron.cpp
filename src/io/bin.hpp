@@ -168,17 +168,12 @@ fast_log2(double x)
     x *= 2.0;
     --exp;
   }
-  double t = x - 1.0;
-  double ln = t;
-  double p = t * t;
-  ln -= p / 2.0;
-  p *= t;
-  ln += p / 3.0;
-  p *= t;
-  ln -= p / 4.0;
-  p *= t;
-  ln += p / 5.0;
-  return static_cast<double>(exp) + ln / 0.693147180559945;
+  // log(x) = 2 atanh((x - 1)/(x + 1)), with |t| <= 1/3 on this interval.
+  const double t = (x - 1.0) / (x + 1.0);
+  const double sq = t * t;
+  double sum = 0;
+  for ( int k = 31; k > 0; k -= 2 ) sum = 1.0 / k + sq * sum;
+  return static_cast<double>(exp) + (2.0 * t * sum) / 0.69314718055994530942;
 }
 
 }      // namespace __bin_impl
@@ -207,60 +202,47 @@ template<is_string T = micron::string> class binary: public os_file
       exc<except::io_error>("micron::binary, access outside current window, call fill() first.");
   }
 
-  inline bin_match_t
-  search(const byte *hay, usize hay_len, const byte *pat, usize pat_len)
+  // Preserve the caller's current window while scanning the file.
+  template<typename Fn>
+  void
+  __scan_file(Fn &&fn) const
   {
-    if ( pat_len == 0 ) return { true, 0, 0 };
-    if ( pat_len > hay_len ) return no_match;
-
-    micron::buffer __kmp_tbl(pat_len * sizeof(usize));      // heap, not alloca
-    usize *table = reinterpret_cast<usize *>(__kmp_tbl.begin());
-    __bin_impl::kmp_table(pat, pat_len, table);
-
-    usize pos = __bin_impl::kmp_search(hay, hay_len, pat, pat_len, table);
-    if ( pos == hay_len ) return no_match;
-    return { true, pos, pat_len };
+    __require_buf();
+    if ( !__buf_sz ) return;
+    const auto total = size();
+    if ( total < 0 || static_cast<u64>(total) > ~usize(0) ) exc<except::io_error>("micron::binary file exceeds index range.");
+    micron::buffer scratch(__buf_sz);
+    usize off = 0;
+    while ( off < static_cast<usize>(total) ) {
+      const usize left = static_cast<usize>(total) - off;
+      const auto n = posix::pread(__handle.fd, scratch.data(), left < __buf_sz ? left : __buf_sz, off);
+      if ( n == -error::interrupted ) continue;
+      if ( n < 0 ) exc<except::io_error>("micron::binary file scan failed.");
+      if ( !n || !fn(scratch.data(), static_cast<usize>(n), off) ) break;
+      off += static_cast<usize>(n);
+    }
   }
 
-  inline bin_match_t
-  search(bin_range_t range, const byte *pat, usize pat_len)
+  template<typename Fn>
+  void
+  __scan_matches(const byte *pat, usize len, Fn &&match) const
   {
-    return search(range.ptr, range.len, pat, pat_len);
-  }
-
-  inline bin_match_t
-  search(bin_range_t range, const char *pat)
-  {
-    usize l = 0;
-    while ( pat[l] ) ++l;
-    return search(range.ptr, range.len, reinterpret_cast<const byte *>(pat), l);
-  }
-
-  inline bin_stats_t
-  analyse(const byte *data, usize len)
-  {
-    binary<> dummy;
-
-    bin_range_t r{ data, len };
-    return dummy.analyse(r);
-  }
-
-  inline bin_stats_t
-  analyse(bin_range_t range)
-  {
-    return analyse(range.ptr, range.len);
-  }
-
-  inline double
-  entropy(const byte *data, usize len)
-  {
-    return analyse(data, len).entropy;
-  }
-
-  inline double
-  entropy(bin_range_t range)
-  {
-    return entropy(range.ptr, range.len);
+    if ( !pat || !len || len > ~usize(0) / sizeof(usize) || len > static_cast<u64>(size()) ) return;
+    micron::buffer storage(len * sizeof(usize));
+    auto *table = reinterpret_cast<usize *>(storage.data());
+    __bin_impl::kmp_table(pat, len, table);
+    // Only the length of the matched prefix survives a window boundary.
+    usize matched = 0;
+    __scan_file([&](const byte *p, usize n, usize off) {
+      for ( usize i = 0; i < n; ++i ) {
+        while ( matched && p[i] != pat[matched] ) matched = table[matched - 1];
+        if ( p[i] == pat[matched] && ++matched == len ) {
+          if ( !match(bin_match_t{ true, off + i + 1 - len, len }) ) return false;
+          matched = 0;      // find_all returns non-overlapping matches
+        }
+      }
+      return true;
+    });
   }
 
 public:
@@ -285,8 +267,8 @@ public:
   }
 
   binary(const binary &o)
-      : os_file(o), __fname(o.__fname), __buf(o.__buf), __buf_sz(o.__buf_sz), __buf_valid(o.__buf_valid), __buf_off(o.__buf_off),
-        __seek(o.__seek)
+      : os_file(o), __fname(o.__fname), __buf(o.__buf ? new micron::buffer(*o.__buf) : nullptr), __buf_sz(o.__buf_sz),
+        __buf_valid(o.__buf_valid), __buf_off(o.__buf_off), __seek(o.__seek)
   {
   }
 
@@ -303,6 +285,7 @@ public:
   binary &
   operator=(binary &&o) noexcept
   {
+    if ( this == &o ) return *this;
     os_file::operator=(micron::move(o));
     __fname = micron::move(o.__fname);
     __buf = micron::move(o.__buf);
@@ -320,14 +303,8 @@ public:
   binary &
   operator=(const binary &o)
   {
-    os_file::operator=(o);
-    __fname = o.__fname;
-    __buf = o.__buf;
-    __buf_sz = o.__buf_sz;
-    __buf_valid = o.__buf_valid;
-    __buf_off = o.__buf_off;
-    __seek = o.__seek;
-    return *this;
+    if ( this == &o ) return *this;
+    return *this = binary(o);
   }
 
   auto
@@ -421,13 +398,15 @@ public:
   fill(posix::off_t off = 0)
   {
     __require_buf();
-    posix::lseek(__handle.fd, off, posix::seek_set);
-    max_t n = io::read(__handle.fd, *__buf, __buf_sz);
+    __buf_valid = 0;
+    if ( const i32 e = __check() ) return e;
+    if ( off < 0 || !__buf_sz ) return -error::invalid_arg;
+    max_t n;
+    do n = posix::pread(__handle.fd, __buf->data(), __buf_sz, off);
+    while ( n == -error::interrupted );
     if ( n > 0 ) {
       __buf_off = off;
       __buf_valid = static_cast<usize>(n);
-    } else {
-      __buf_valid = 0;
     }
     return n;
   }
@@ -436,8 +415,11 @@ public:
   advance(void)
   {
     __require_buf();
-    posix::off_t next = __buf_off + static_cast<posix::off_t>(__buf_valid ? __buf_valid : __buf_sz);
-    if ( static_cast<usize>(next) >= static_cast<usize>(size()) ) return 0;
+    if ( const i32 e = __check() ) return e;
+    const usize step = __buf_valid ? __buf_valid : __buf_sz;
+    if ( step > static_cast<u64>(__INTMAX_MAX__ - __buf_off) ) return -error::overflow;
+    const posix::off_t next = __buf_off + static_cast<posix::off_t>(step);
+    if ( next >= size() ) return 0;
     return fill(next);
   }
 
@@ -445,7 +427,7 @@ public:
   at_end(void) const
   {
     if ( __buf_valid == 0 ) return true;
-    return (static_cast<usize>(__buf_off) + __buf_valid) >= static_cast<usize>(size());
+    return static_cast<u64>(__buf_off) + __buf_valid >= static_cast<u64>(size());
   }
 
   bool
@@ -454,7 +436,7 @@ public:
     if ( !__buf || __buf_valid == 0 ) return false;
     // overflow safe
     if ( off < __buf_off ) return false;
-    const usize delta = static_cast<usize>(off) - static_cast<usize>(__buf_off);
+    const u64 delta = static_cast<u64>(off - __buf_off);
     if ( delta > __buf_valid ) return false;
     return len <= static_cast<usize>(__buf_valid) - delta;
   }
@@ -468,11 +450,14 @@ public:
   max_t
   read_exact(void *dst, usize len, posix::off_t off) const
   {
+    if ( (!dst && len) || off < 0 ) return -error::invalid_arg;
+    if ( len > static_cast<u64>(__INTMAX_MAX__ - off) ) return -error::overflow;
     usize got = 0;
     byte *p = static_cast<byte *>(dst);
     while ( got < len ) {
       max_t r = posix::pread(__handle.fd, p + got, len - got, off + static_cast<posix::off_t>(got));
-      if ( r <= 0 ) return r == 0 ? static_cast<max_t>(got) : r;
+      if ( r == -error::interrupted ) continue;
+      if ( r <= 0 ) return got ? static_cast<max_t>(got) : r;
       got += static_cast<usize>(r);
     }
     return static_cast<max_t>(got);
@@ -481,6 +466,9 @@ public:
   max_t
   read__buffered(void *dst, usize len, posix::off_t off)
   {
+    if ( !len ) return 0;
+    if ( !dst ) return -error::invalid_arg;
+    if ( len > __buf_sz ) return read_exact(dst, len, off);
     if ( buf_covers(off, len) ) {
       usize delta = static_cast<usize>(off - __buf_off);
       micron::memcpy(static_cast<byte *>(dst), __buf->begin() + delta, len);
@@ -496,7 +484,12 @@ public:
   max_t
   write_at(const void *src, usize len, posix::off_t off)
   {
-    return posix::pwrite(__handle.fd, src, len, off);
+    const max_t n = posix::pwrite(__handle.fd, src, len, off);
+    if ( n > 0 ) {
+      __buf_valid = 0;
+      invalidate_stat();
+    }
+    return n;
   }
 
   bin_range_t
@@ -537,9 +530,9 @@ public:
       return Ret{ io::error_t(__e) };
     if ( !__buf ) [[unlikely]]
       return Ret{ io::error_t(-error::invalid_arg) };
-    const usize fsz = static_cast<usize>(size());
+    const auto fsz = size();
     posix::off_t off = 0;
-    while ( static_cast<usize>(off) < fsz ) {
+    while ( off < fsz ) {
       max_t n = fill(off);
       if ( n < 0 ) [[unlikely]] {
         if ( -n == error::interrupted ) continue;
@@ -562,10 +555,10 @@ public:
       return __e;
     if ( !__buf ) [[unlikely]]
       return -error::invalid_arg;
-    const usize fsz = static_cast<usize>(size());
+    const auto fsz = size();
     posix::off_t off = 0;
     max_t total = 0;
-    while ( static_cast<usize>(off) < fsz ) {
+    while ( off < fsz ) {
       max_t n = fill(off);
       if ( n < 0 ) [[unlikely]] {
         if ( -n == error::interrupted ) continue;
@@ -707,8 +700,8 @@ public:
   search(const byte *pat, usize pat_len) const
   {
     __require_buf();
-    if ( __buf_valid == 0 || pat_len == 0 ) return no_match;
-    if ( pat_len > __buf_valid ) return no_match;
+    if ( !pat || __buf_valid == 0 || pat_len == 0 ) return no_match;
+    if ( !pat || pat_len > __buf_valid || pat_len > ~usize(0) / sizeof(usize) ) return no_match;
 
     micron::buffer __kmp_tbl(pat_len * sizeof(usize));      // heap, not alloca
     usize *table = reinterpret_cast<usize *>(__kmp_tbl.begin());
@@ -733,14 +726,14 @@ public:
   bin_match_t
   search(const Tp &pat) const
   {
-    return search(reinterpret_cast<const byte *>(pat.c_str()), micron::string_len(pat));
+    return search(reinterpret_cast<const byte *>(pat.c_str()), micron::string_len(pat) * sizeof(typename Tp::value_type));
   }
 
   bin_match_t
   search_back(const byte *pat, usize pat_len) const
   {
     __require_buf();
-    if ( __buf_valid == 0 || pat_len == 0 ) return no_match;
+    if ( !pat || __buf_valid == 0 || pat_len == 0 ) return no_match;
 
     const byte *hay = __buf->begin();
     usize pos = __bin_impl::reverse_search(hay, __buf_valid, pat, pat_len);
@@ -786,39 +779,12 @@ public:
     __require_buf();
     if ( pat_len == 0 ) return { true, 0, 0 };
 
-    micron::buffer __kmp_tbl(pat_len * sizeof(usize));      // heap, not alloca
-    usize *table = reinterpret_cast<usize *>(__kmp_tbl.begin());
-    __bin_impl::kmp_table(pat, pat_len, table);
-
-    usize overlap = pat_len > 1 ? pat_len - 1 : 0;
-    usize work_sz = __buf_sz + overlap;
-    micron::buffer work(work_sz);
-
-    posix::off_t file_off = 0;
-    usize file_size = static_cast<usize>(size());
-    usize work_fill = 0;
-
-    while ( static_cast<usize>(file_off) < file_size ) {
-
-      if ( overlap && work_fill >= overlap ) micron::memcpy(work.begin(), work.begin() + (work_fill - overlap), overlap);
-
-      max_t n = posix::pread(__handle.fd, work.begin() + overlap, __buf_sz, file_off);
-      if ( n <= 0 ) break;
-
-      work_fill = overlap + static_cast<usize>(n);
-
-      const usize from = (file_off == 0) ? overlap : 0;      // first window: skip the unwritten [0, overlap) carry
-      usize pos = __bin_impl::kmp_search(work.begin() + from, work_fill - from, pat, pat_len, table);
-      if ( pos < work_fill - from ) {
-        const usize w = from + pos;
-        const usize file_pos = static_cast<usize>(file_off) + w - overlap;
-        return { true, file_pos, pat_len };
-      }
-
-      file_off += static_cast<posix::off_t>(n);
-    }
-
-    return no_match;
+    bin_match_t result = no_match;
+    __scan_matches(pat, pat_len, [&](bin_match_t hit) {
+      result = hit;
+      return false;
+    });
+    return result;
   }
 
   bin_match_t
@@ -833,7 +799,7 @@ public:
   bin_match_t
   search_file(const Tp &pat)
   {
-    return search_file(reinterpret_cast<const byte *>(pat.c_str()), micron::string_len(pat));
+    return search_file(reinterpret_cast<const byte *>(pat.c_str()), micron::string_len(pat) * sizeof(typename Tp::value_type));
   }
 
   bin_match_t
@@ -850,39 +816,10 @@ public:
     micron::vector<bin_match_t> out;
     if ( pat_len == 0 ) return out;
 
-    micron::buffer __kmp_tbl(pat_len * sizeof(usize));      // heap, not alloca
-    usize *table = reinterpret_cast<usize *>(__kmp_tbl.begin());
-    __bin_impl::kmp_table(pat, pat_len, table);
-
-    usize overlap = pat_len > 1 ? pat_len - 1 : 0;
-    usize work_sz = __buf_sz + overlap;
-    micron::buffer work(work_sz);
-
-    posix::off_t file_off = 0;
-    usize file_size = static_cast<usize>(size());
-    usize work_fill = 0;
-
-    while ( static_cast<usize>(file_off) < file_size ) {
-      if ( overlap && work_fill >= overlap ) micron::memcpy(work.begin(), work.begin() + (work_fill - overlap), overlap);
-
-      max_t n = posix::pread(__handle.fd, work.begin() + overlap, __buf_sz, file_off);
-      if ( n <= 0 ) break;
-
-      work_fill = overlap + static_cast<usize>(n);
-
-      usize scan = (file_off == 0) ? overlap : 0;      // first window: skip the unwritten [0, overlap) carry
-      while ( scan < work_fill ) {
-        usize pos = __bin_impl::kmp_search(work.begin() + scan, work_fill - scan, pat, pat_len, table);
-        if ( pos == work_fill - scan ) break;
-
-        const usize abs = static_cast<usize>(file_off) + (scan + pos) - overlap;
-
-        out.push_back({ true, abs, pat_len });
-        scan += pos + pat_len;
-      }
-
-      file_off += static_cast<posix::off_t>(n);
-    }
+    __scan_matches(pat, pat_len, [&](bin_match_t hit) {
+      out.push_back(hit);
+      return true;
+    });
     return out;
   }
 
@@ -898,7 +835,7 @@ public:
   micron::vector<bin_match_t>
   find_all(const Tp &pat)
   {
-    return find_all(reinterpret_cast<const byte *>(pat.c_str()), micron::string_len(pat));
+    return find_all(reinterpret_cast<const byte *>(pat.c_str()), micron::string_len(pat) * sizeof(typename Tp::value_type));
   }
 
   i32
@@ -924,7 +861,8 @@ public:
   bool
   starts_with(const byte *pat, usize pat_len) const noexcept
   {
-    if ( !__buf || __buf_valid < pat_len ) return false;
+    if ( !pat_len ) return true;
+    if ( !pat || !__buf || __buf_valid < pat_len ) return false;
     return compare(0, pat, pat_len) == 0;
   }
 
@@ -939,7 +877,8 @@ public:
   bool
   ends_with(const byte *pat, usize pat_len) const noexcept
   {
-    if ( !__buf || __buf_valid < pat_len ) return false;
+    if ( !pat_len ) return true;
+    if ( !pat || !__buf || __buf_valid < pat_len ) return false;
     usize off = __buf_valid - pat_len;
     return compare(off, pat, pat_len) == 0;
   }
@@ -968,16 +907,11 @@ public:
   {
     __require_buf();
     usize count = 0;
-    posix::off_t off = 0;
-    usize file_sz = static_cast<usize>(size());
-    while ( static_cast<usize>(off) < file_sz ) {
-      max_t n = posix::pread(__handle.fd, __buf->begin(), __buf_sz, off);
-      if ( n <= 0 ) break;
-      const byte *p = __buf->begin();
-      for ( max_t i = 0; i < n; ++i )
+    __scan_file([&](const byte *p, usize n, usize) {
+      for ( usize i = 0; i < n; ++i )
         if ( p[i] == val ) ++count;
-      off += n;
-    }
+      return true;
+    });
     return count;
   }
 
@@ -1077,28 +1011,7 @@ public:
   double
   file_entropy(void)
   {
-    __require_buf();
-    usize freq[256] = {};
-    usize total = 0;
-    posix::off_t off = 0;
-    usize file_sz = static_cast<usize>(size());
-
-    while ( static_cast<usize>(off) < file_sz ) {
-      max_t n = posix::pread(__handle.fd, __buf->begin(), __buf_sz, off);
-      if ( n <= 0 ) break;
-      const byte *p = __buf->begin();
-      for ( max_t i = 0; i < n; ++i ) freq[p[i]]++;
-      total += static_cast<usize>(n);
-      off += n;
-    }
-
-    double H = 0.0;
-    for ( usize i = 0; i < 256; ++i ) {
-      if ( !freq[i] ) continue;
-      double pi = static_cast<double>(freq[i]) / static_cast<double>(total);
-      H -= pi * __bin_impl::fast_log2(pi);
-    }
-    return H;
+    return analyse_file().entropy;
   }
 
   bin_stats_t
@@ -1110,14 +1023,8 @@ public:
     usize total = 0;
     usize cur_zero = 0, cur_nz = 0;
 
-    posix::off_t off = 0;
-    usize file_sz = static_cast<usize>(size());
-
-    while ( static_cast<usize>(off) < file_sz ) {
-      max_t n = posix::pread(__handle.fd, __buf->begin(), __buf_sz, off);
-      if ( n <= 0 ) break;
-      const byte *p = __buf->begin();
-      for ( max_t i = 0; i < n; ++i ) {
+    __scan_file([&](const byte *p, usize n, usize) {
+      for ( usize i = 0; i < n; ++i ) {
         byte b = p[i];
         freq[b]++;
         total++;
@@ -1132,8 +1039,8 @@ public:
         if ( b >= 0x20 && b <= 0x7e ) st.printable_bytes++;
         if ( b >= 0x80 ) st.high_bytes++;
       }
-      off += n;
-    }
+      return true;
+    });
 
     st.total_bytes = total;
     for ( usize i = 0; i < 256; ++i ) st.freq[i] = freq[i];
@@ -1255,8 +1162,7 @@ public:
   max_t
   try_slice(micron::buffer &dst, posix::off_t off, usize len) const
   {
-    if ( __handle.closed() ) [[unlikely]]
-      return -error::bad_fd;
+    if ( const i32 e = __check() ) return e;
     if ( dst.size() < len ) dst.resize(len);
     max_t n = read_exact(dst.begin(), len, off);
     if ( n < 0 ) [[unlikely]]

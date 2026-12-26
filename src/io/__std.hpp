@@ -13,6 +13,7 @@
 #include "stream.hpp"
 
 #include "../attributes.hpp"
+#include "../mutex/locks/guard_lock.hpp"
 
 namespace micron
 {
@@ -44,12 +45,40 @@ inline bool __stdout_line_buffered = true;
 // NOTE: this change doesn't warrant an ABI bump
 using __std_stream = micron::io::stream<__global_buffer_size, __global_buffer_chunk, true>;
 
-inline __std_stream __global_buffer_stdout_store;
-inline __std_stream __global_buffer_stderr_store;
+inline constinit __std_stream __global_buffer_stdout_store;
+inline constinit __std_stream __global_buffer_stderr_store;
 
 // these must be constinit to prevent clobbering with the default ctor
 inline constinit __std_stream *__global_buffer_stdout = nullptr;
 inline constinit __std_stream *__global_buffer_stderr = nullptr;
+
+inline constinit micron::mutex __stdout_mutex;
+inline constinit micron::mutex __stderr_mutex;
+
+inline max_t
+__drain_std(__std_stream &buffer, fd_t handle) noexcept
+{
+  while ( !buffer.empty() ) {
+    const max_t n = buffer.drain_to(handle);
+    if ( n <= 0 ) return n < 0 ? n : -error::io_error;
+  }
+  return 0;
+}
+
+inline max_t
+__fflush(const fd_t &handle)
+{
+  if ( handle.invalid() ) return -error::bad_file_number;
+  if ( handle == stdout && __global_buffer_stdout ) {
+    micron::lock_guard guard(__stdout_mutex);
+    return __drain_std(*__global_buffer_stdout, handle);
+  }
+  if ( handle == stderr && __global_buffer_stderr ) {
+    micron::lock_guard guard(__stderr_mutex);
+    return __drain_std(*__global_buffer_stderr, handle);
+  }
+  return 0;
+}
 
 inline i32
 __verify_open(void)
@@ -63,12 +92,17 @@ __verify_open(void)
 inline bool
 __load_stdfd(void)
 {
-  if ( __verify_open() < 0 ) return false;
-  stdin = posix::fd_t{ stdin_fileno };
-  stdout = posix::fd_t{ stdout_fileno };
-  stderr = posix::fd_t{ stderr_fileno };
-  __stdout_line_buffered = micron::posix::isatty(stdout_fileno);      // pipe/file -> full buffering
-  return true;
+  auto probe = [](i32 fd) {
+    max_t r;
+    do r = posix::fcntl(fd, posix::f_getfl);
+    while ( r == -error::interrupted );
+    return r < 0 ? posix::invalid_fd : fd_t{ fd };
+  };
+  stdin = probe(stdin_fileno);
+  stdout = probe(stdout_fileno);
+  stderr = probe(stderr_fileno);
+  __stdout_line_buffered = stdout.open() && micron::posix::isatty(stdout_fileno);
+  return stdin.open() && stdout.open() && stderr.open();
 }
 
 inline void
@@ -83,6 +117,11 @@ inline void
 __close_stdout(void)
 {
   if ( !stdout.open() or stdout.has_error() ) return;
+  micron::lock_guard guard(__stdout_mutex);
+  if ( __global_buffer_stdout ) {
+    __drain_std(*__global_buffer_stdout, stdout);
+    __global_buffer_stdout->clear();
+  }
   micron::posix::close(stdout.fd);
   stdout.reset();
 }
@@ -91,6 +130,11 @@ inline void
 __close_stderr(void)
 {
   if ( !stderr.open() or stderr.has_error() ) return;
+  micron::lock_guard guard(__stderr_mutex);
+  if ( __global_buffer_stderr ) {
+    __drain_std(*__global_buffer_stderr, stderr);
+    __global_buffer_stderr->clear();
+  }
   micron::posix::close(stderr.fd);
   stderr.reset();
 }
@@ -108,8 +152,8 @@ __boot_io_buffers(void)
 extern "C" [[gnu::used, gnu::retain]] inline void
 __shutdown_io_buffers(void)
 {
-  if ( __global_buffer_stdout && stdout.open() && !stdout.has_error() ) __global_buffer_stdout->flush_to(stdout);
-  if ( __global_buffer_stderr && stderr.open() && !stderr.has_error() ) __global_buffer_stderr->flush_to(stderr);
+  __fflush(stdout);
+  __fflush(stderr);
 }
 
 // hosted init via .init_array (gconstructor_ is empty in freestanding builds)

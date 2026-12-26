@@ -353,16 +353,17 @@ private:
           rotate_left(x_parent);
           w = x_parent->right;
         }
-        if ( (!w || (!w->left || w->left->color == RBColor::BLACK)) && (!w || (!w->right || w->right->color == RBColor::BLACK)) ) {
+        const bool far_red = w && w->right && w->right->color == RBColor::RED;
+        if ( !far_red && (!w || !w->left || w->left->color == RBColor::BLACK) ) {
           if ( w ) w->color = RBColor::RED;
           x = x_parent;
           x_parent = x ? x->parent : nullptr;
         } else {
-          if ( !w || !w->right || w->right->color == RBColor::BLACK ) {
-            if ( w && w->left ) w->left->color = RBColor::BLACK;
-            if ( w ) w->color = RBColor::RED;
-            if ( x_parent ) rotate_right(w);
-            w = x_parent ? x_parent->right : nullptr;
+          if ( !far_red ) {
+            w->left->color = RBColor::BLACK;
+            w->color = RBColor::RED;
+            rotate_right(w);
+            w = x_parent->right;
           }
           if ( w ) w->color = x_parent ? x_parent->color : RBColor::BLACK;
           if ( x_parent ) x_parent->color = RBColor::BLACK;
@@ -379,16 +380,17 @@ private:
           rotate_right(x_parent);
           w = x_parent->left;
         }
-        if ( (!w || (!w->right || w->right->color == RBColor::BLACK)) && (!w || (!w->left || w->left->color == RBColor::BLACK)) ) {
+        const bool far_red = w && w->left && w->left->color == RBColor::RED;
+        if ( !far_red && (!w || !w->right || w->right->color == RBColor::BLACK) ) {
           if ( w ) w->color = RBColor::RED;
           x = x_parent;
           x_parent = x ? x->parent : nullptr;
         } else {
-          if ( !w || !w->left || w->left->color == RBColor::BLACK ) {
-            if ( w && w->right ) w->right->color = RBColor::BLACK;
-            if ( w ) w->color = RBColor::RED;
-            if ( x_parent ) rotate_left(w);
-            w = x_parent ? x_parent->left : nullptr;
+          if ( !far_red ) {
+            w->right->color = RBColor::BLACK;
+            w->color = RBColor::RED;
+            rotate_left(w);
+            w = x_parent->left;
           }
           if ( w ) w->color = x_parent ? x_parent->color : RBColor::BLACK;
           if ( x_parent ) x_parent->color = RBColor::BLACK;

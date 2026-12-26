@@ -140,19 +140,24 @@ inline constexpr u32 B921600 = 921600;
 inline constexpr u32 EXTA = 19200;
 inline constexpr u32 EXTB = 38400;
 
-template<int Fd = 1>      // default fd 1 (stdout); pass 0 for stdin
+static_assert(__builtin_offsetof(termios_t, c_cc) == 16);
+static_assert(__builtin_offsetof(termios_t, c_ispeed) == 36 && __builtin_offsetof(termios_t, c_ospeed) == 40);
+static_assert(io_get_size(tiocgeta) == sizeof(termios_t) && io_get_size(tiocseta) == sizeof(termios_t));
+
+template<int Fd = 1>
 int
 terminal_setattr(const termios_t &buf)
 {
-  if ( i32 r = static_cast<i32>(micron::posix::ioctl(Fd, micron::posix::tcsets, &buf)); r < 0 ) return r;      // preserve -errno
-  return 0;
+  return posix::ioctl(Fd, tiocseta, &buf);
 }
 
-template<int Fd = 1>      // default fd 1 (stdout); pass 0 for stdin
+template<int Fd = 1>
 int
 terminal_getattr(termios_t &buf)
 {
-  if ( i32 r = static_cast<i32>(micron::posix::ioctl(Fd, micron::posix::tcgets, &buf)); r < 0 ) return r;      // preserve -errno
+  termios_t tmp{};
+  if ( i32 r = posix::ioctl(Fd, tiocgeta, &tmp); r < 0 ) return r;
+  buf = tmp;
   return 0;
 }
 };      // namespace posix

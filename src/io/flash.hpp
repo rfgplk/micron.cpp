@@ -70,13 +70,17 @@ class engine
   {
     if ( !j.pending ) return true;
     const aiocb *cb = &j.cb;
+    long r;
     for ( ;; ) {
-      long r = micron::syscall(SYS_aio_error, cb);
+      r = micron::syscall(SYS_aio_error, cb);
+      if ( r == -error::interrupted ) continue;
       if ( r != error::in_progress && r != -error::in_progress ) break;
       if ( !block ) return false;
       micron::syscall(SYS_aio_suspend, &cb, 1, nullptr);
     }
-    j.result.res = static_cast<i32>(micron::syscall(SYS_aio_return, cb));
+    // Reap each completed request exactly once, including failed requests.
+    const long result = micron::syscall(SYS_aio_return, cb);
+    j.result.res = static_cast<i32>(r > 0 ? -r : (r < 0 ? r : result));
     j.pending = false;
     return true;
   }
@@ -87,10 +91,14 @@ public:
   engine(const engine &) = delete;
   engine &operator=(const engine &) = delete;
 
-  ~engine()
+  ~engine() { shutdown(); }
+
+  void shutdown() noexcept
   {
     for ( u32 i = 0; i < submitted; ++i ) finish(at(i), true);
     if ( jobs ) micron::munmap(reinterpret_cast<addr_t *>(jobs), capacity * sizeof(job));
+    jobs = nullptr;
+    capacity = head = used = submitted = 0;
   }
 
   i32 init(engine_opts opts = {})
@@ -109,6 +117,8 @@ public:
   i32 queue(long call, i32 fd, void *data, u32 count, u64 offset, u64 tag)
   {
     if ( !live() ) return -error::bad_syscall;
+    if ( offset > __INT64_MAX__ ) return -error::invalid_arg;
+    if ( count > __INT32_MAX__ ) return -error::overflow;
     if ( used == capacity ) return -error::try_again;
     auto &j = at(used++);
     j = {};
@@ -136,6 +146,7 @@ public:
 
   i32 submit_wait(u32 n)
   {
+    if ( !live() ) return -error::bad_syscall;
     if ( n > used ) return -error::invalid_arg;
     const auto rc = submit();
     if ( rc < 0 ) return rc;
@@ -203,6 +214,7 @@ template<typename T>
 max_t
 read(i32 fd, T *buf, usize cnt, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
   return __impl::__rw<false>(eng, fd, buf, cnt * sizeof(T), static_cast<u64>(-1));
 }
 
@@ -210,6 +222,7 @@ template<typename T>
 max_t
 read(fd_t fd, T *buf, usize cnt, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
   return __impl::__rw<false>(eng, fd.fd, buf, cnt * sizeof(T), static_cast<u64>(-1));
 }
 
@@ -217,6 +230,8 @@ template<typename T>
 max_t
 pread(i32 fd, T *buf, usize cnt, u64 off, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
+  if ( off > __INT64_MAX__ ) return -error::invalid_arg;
   return __impl::__rw<false>(eng, fd, buf, cnt * sizeof(T), off);
 }
 
@@ -224,13 +239,15 @@ template<typename T>
 max_t
 pread(fd_t fd, T *buf, usize cnt, u64 off, engine &eng = default_engine())
 {
-  return __impl::__rw<false>(eng, fd.fd, buf, cnt * sizeof(T), off);
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
+  return flash::pread(fd.fd, buf, cnt, off, eng);
 }
 
 template<typename T = byte>
 max_t
 write(i32 fd, const T *buf, usize cnt, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
   return __impl::__rw<true>(eng, fd, const_cast<T *>(buf), cnt * sizeof(T), static_cast<u64>(-1));
 }
 
@@ -238,6 +255,7 @@ template<typename T = byte>
 max_t
 write(fd_t fd, const T *buf, usize cnt, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
   return __impl::__rw<true>(eng, fd.fd, const_cast<T *>(buf), cnt * sizeof(T), static_cast<u64>(-1));
 }
 
@@ -245,6 +263,8 @@ template<typename T = byte>
 max_t
 pwrite(i32 fd, const T *buf, usize cnt, u64 off, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
+  if ( off > __INT64_MAX__ ) return -error::invalid_arg;
   return __impl::__rw<true>(eng, fd, const_cast<T *>(buf), cnt * sizeof(T), off);
 }
 
@@ -252,7 +272,8 @@ template<typename T = byte>
 max_t
 pwrite(fd_t fd, const T *buf, usize cnt, u64 off, engine &eng = default_engine())
 {
-  return __impl::__rw<true>(eng, fd.fd, const_cast<T *>(buf), cnt * sizeof(T), off);
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
+  return flash::pwrite(fd.fd, buf, cnt, off, eng);
 }
 
 inline max_t
@@ -395,18 +416,81 @@ __short_name(const char *p) noexcept
   return micron::sstr<name_cap>(n < name_cap ? p : p + (n - (name_cap - 1)));
 }
 
+namespace __impl
+{
+template<typename T>
+T
+__empty_target()
+{
+  if constexpr ( micron::same_as<T, micron::buffer> )
+    return T(0);
+  else
+    return T{};
+}
+
+template<typename F, typename T>
+max_t
+__read_remaining(F &f, T &out)
+{
+  constexpr usize width = sizeof(typename T::value_type);
+  constexpr bool dynamic = requires(T t, usize n) { t.reserve(n); t.set_size(n); };
+  constexpr bool block = micron::same_as<T, micron::buffer>;
+  if ( !f.valid() ) return f.raw_fd();
+  const max_t sz = f.size();
+  if ( sz < 0 ) return sz;
+  const u64 start = f.tell();
+  const u64 want = static_cast<u64>(sz) > start ? static_cast<u64>(sz) - start : 0;
+  if ( want > __SIZE_MAX__ - micron::page_size ) return -error::file_too_big;
+  usize cap = want ? static_cast<usize>(want) : __probe_size;
+  if constexpr ( !dynamic && !block ) {
+    const usize elems = out.max_size() - (is_string<T> && out.max_size() ? 1u : 0u);
+    cap = elems * width;
+    if ( want > cap ) return -error::file_too_big;
+  }
+  usize got = 0;
+  for ( ;; ) {
+    if constexpr ( dynamic ) {
+      out.reserve(cap / width + 1);
+      out.set_size(cap / width);
+      if ( out.size() < cap / width ) return -error::file_too_big;
+    } else if constexpr ( block ) {
+      out.resize(cap);
+    }
+    const max_t r = f.read(reinterpret_cast<byte *>(out.data()) + got, cap - got);
+    if ( r < 0 ) return r;
+    got += static_cast<usize>(r);
+    if ( got < cap || want ) break;
+    if constexpr ( !dynamic && !block ) {
+      byte probe{};
+      const max_t extra = f.read_at(start + got, &probe, 1);
+      if ( extra < 0 ) return extra;
+      if ( extra ) return -error::file_too_big;
+      break;
+    }
+    if ( cap > __SIZE_MAX__ / 2 ) return -error::file_too_big;
+    cap *= 2;
+  }
+  if ( got % width ) return -error::io_error;
+  if constexpr ( requires(T t, usize n) { t.set_size(n); } ) out.set_size(got / width);
+  if constexpr ( block )
+    if ( got < out.size() ) micron::memset(out.data() + got, byte{ 0 }, out.size() - got);
+  return static_cast<max_t>(got);
+}
+};      // namespace __impl
+
 class file
 {
-  fd_t __handle{ posix::invalid_fd };
+  fd_t __handle{ -error::bad_file_number };
   engine *__eng = nullptr;
   u64 __cursor = 0;
+  bool __append = false;
   micron::sstr<name_cap> fname;
 
   i32
   __check() const noexcept
   {
-    if ( __eng == nullptr || !__eng->live() ) return -error::bad_syscall;
     if ( __handle.fd < 0 ) return __handle.fd;
+    if ( __eng == nullptr || !__eng->live() ) return -error::bad_syscall;
     return 0;
   }
 
@@ -414,7 +498,7 @@ public:
   file() = default;
 
   file(const io::path_t &p, const modes m = modes::read, const open_opts &opts = {}, engine &eng = default_engine())
-      : __eng(&eng), fname(__short_name(p.c_str()))
+      : __eng(&eng), __append(m == modes::append || m == modes::appendread), fname(__short_name(p.c_str()))
   {
     if ( !eng.live() ) {
       __handle = fd_t{ -error::bad_syscall };
@@ -432,9 +516,9 @@ public:
   file(const file &) = delete;
   file &operator=(const file &) = delete;
 
-  file(file &&o) noexcept : __handle(o.__handle), __eng(o.__eng), __cursor(o.__cursor), fname(o.fname)
+  file(file &&o) noexcept : __handle(o.__handle), __eng(o.__eng), __cursor(o.__cursor), __append(o.__append), fname(o.fname)
   {
-    o.__handle = fd_t{ posix::invalid_fd };
+    o.__handle = fd_t{ -error::bad_file_number };
     o.__eng = nullptr;
   }
 
@@ -446,8 +530,9 @@ public:
       __handle = o.__handle;
       __eng = o.__eng;
       __cursor = o.__cursor;
+      __append = o.__append;
       fname = o.fname;
-      o.__handle = fd_t{ posix::invalid_fd };
+      o.__handle = fd_t{ -error::bad_file_number };
       o.__eng = nullptr;
     }
     return *this;
@@ -527,6 +612,7 @@ public:
   {
     if ( i32 e = __check() ) [[unlikely]]
       return e;
+    if ( __append ) return flash::write(__handle.fd, static_cast<const byte *>(p), n, *__eng);
     max_t r = flash::pwrite(__handle.fd, static_cast<const byte *>(p), n, __cursor, *__eng);
     if ( r > 0 ) __cursor += static_cast<u64>(r);
     return r;
@@ -537,6 +623,7 @@ public:
   {
     if ( i32 e = __check() ) [[unlikely]]
       return e;
+    if ( __append ) return -error::invalid_arg;
     return flash::pwrite(__handle.fd, static_cast<const byte *>(p), n, off, *__eng);
   }
 
@@ -552,13 +639,17 @@ public:
   max_t
   write(const char (&lit)[N])
   {
-    return write(static_cast<const void *>(lit), N - 1);
+    return write(static_cast<const void *>(lit), N && !lit[N - 1] ? N - 1 : N);
   }
 
+  // Keep the bound for arrays, including literals with embedded NULs.
+  template<typename P>
+    requires(micron::is_same_v<P, const char *> || micron::is_same_v<P, char *>)
   max_t
-  write(const char *cstr)
+  write(P cstr)
   {
     usize n = 0;
+    if ( !cstr ) return -error::invalid_arg;
     while ( cstr[n] ) n++;
     return write(static_cast<const void *>(cstr), n);
   }
@@ -569,7 +660,8 @@ public:
   max_t
   write(const T &obj)
   {
-    return write(static_cast<const void *>(&obj), sizeof(T));
+    if constexpr ( micron::is_null_pointer_v<T> ) return -error::invalid_arg;
+    return write(static_cast<const void *>(micron::addressof(obj)), sizeof(T));
   }
 
   template<typename T>
@@ -577,31 +669,8 @@ public:
   T
   read()
   {
-    T out{};
-    if ( __check() != 0 ) [[unlikely]]
-      return out;
-    max_t sz = size();
-    if ( sz > static_cast<max_t>(__cursor) ) {
-      usize want = static_cast<usize>(sz - static_cast<max_t>(__cursor));
-      out.reserve(want / sizeof(typename T::value_type) + 1);
-      out.set_size(want / sizeof(typename T::value_type));
-      max_t r = read(static_cast<void *>(out.data()), want);
-      if ( r < 0 ) {
-        out.set_size(0);
-        return out;
-      }
-      out.set_size(static_cast<usize>(r) / sizeof(typename T::value_type));
-      return out;
-    }
-
-    if constexpr ( sizeof(typename T::value_type) == 1 && requires(T t, typename T::value_type v) { t.push_back(v); } ) {
-      byte chunk[4096];
-      for ( ;; ) {
-        max_t r = read(chunk, sizeof(chunk));
-        if ( r <= 0 ) break;
-        for ( max_t i = 0; i < r; i++ ) out.push_back(static_cast<typename T::value_type>(chunk[i]));
-      }
-    }
+    T out = __impl::__empty_target<T>();
+    if ( __impl::__read_remaining(*this, out) < 0 ) return __impl::__empty_target<T>();
     return out;
   }
 
@@ -675,7 +744,8 @@ public:
   close()
   {
     if ( __handle.fd >= 0 ) (void)posix::close(__handle.fd);
-    __handle = fd_t{ posix::invalid_fd };
+    __handle = fd_t{ -error::bad_file_number };
+    __cursor = 0;
   }
 
   template<typename Fn>
@@ -695,7 +765,9 @@ public:
     using R = __unit_if_void_t<micron::invoke_result_t<Fn, micron::string>>;
     if ( i32 e = __check() ) [[unlikely]]
       return micron::option<R, io::error_t>{ io::error_t(e) };
-    micron::string s = read<micron::string>();
+    micron::string s;
+    if ( max_t r = __impl::__read_remaining(*this, s); r < 0 )
+      return micron::option<R, io::error_t>{ io::error_t(static_cast<i32>(r)) };
     if constexpr ( micron::is_void_v<micron::invoke_result_t<Fn, micron::string>> ) {
       micron::forward<Fn>(fn)(micron::move(s));
       return micron::option<R, io::error_t>{ unit_t{} };
@@ -711,53 +783,25 @@ public:
   {
     if ( i32 e = __check() ) [[unlikely]]
       return e;
-    micron::string in = read<micron::string>();
+    const i32 flags = posix::fcntl(__handle.fd, posix::f_getfl);
+    if ( flags < 0 ) return flags;
+    if ( flags & posix::o_append ) return -error::invalid_arg;
+    rewind();
+    micron::string in;
+    const max_t n = __impl::__read_remaining(*this, in);
+    if ( n < 0 ) return n;
+    if ( size() != n ) return -error::io_error;
     micron::string out = micron::forward<Fn>(fn)(micron::move(in));
-    if ( i32 t = truncate(0); t < 0 ) return t;
-    seek(0);
-    return write(out);
+    rewind();
+    const max_t w = write(out);
+    if ( w < 0 ) return w;
+    if ( static_cast<usize>(w) != out.size() ) return -error::io_error;
+    if ( w < n ) {
+      if ( const i32 e = posix::ftruncate(__handle.fd, w) ) return e;
+    }
+    return w;
   }
 };
-
-namespace __impl
-{
-
-template<typename F, typename T>
-inline max_t
-__fill(F &f, T &buf, usize &got, usize cap) noexcept
-{
-  if ( got >= cap ) return 0;
-  const max_t r = f.read_at(got, static_cast<void *>(buf.data() + got), cap - got);
-  if ( r < 0 ) return r;
-  got += static_cast<usize>(r);
-  return r;
-}
-
-template<typename F, typename T>
-inline i32
-__finish_large(F &f, T &buf, usize &got, usize cap, engine &eng)
-{
-  posix::stat_t sx{};
-  const max_t st = flash::fstat(f.raw_fd(), sx, eng);
-  if ( st >= 0 && sx.st_size > 0 ) {
-    const usize want = static_cast<usize>(sx.st_size);
-    if ( want <= got ) return 0;
-    buf.reserve(want + 1);
-    buf.set_size(want);
-    const max_t r = __fill(f, buf, got, want);
-    return r < 0 ? static_cast<i32>(r) : 0;
-  }
-
-  while ( got == cap ) {
-    cap *= 4;
-    buf.reserve(cap + 1);
-    buf.set_size(cap);
-    const max_t r = __fill(f, buf, got, cap);
-    if ( r < 0 ) return static_cast<i32>(r);
-  }
-  return 0;
-}
-};      // namespace __impl
 
 inline flash::file
 open_file(const io::path_t &p, const modes m = modes::read, const open_opts &opts = {}, engine &eng = default_engine())
@@ -784,19 +828,9 @@ read_file(const io::path_t &p, engine &eng = default_engine())
   flash::file f = open_file(p, modes::read, {}, eng);
   if ( !f.valid() ) return Ret{ io::error_t(f.raw_fd()) };
 
-  T out{};
-  usize cap = __impl::__probe_size;
-  out.reserve(cap + 1);
-  out.set_size(cap);
-  usize got = 0;
-  const max_t pr = __impl::__fill(f, out, got, cap);
-  if ( pr < 0 ) return Ret{ io::error_t(static_cast<i32>(pr)) };
-  if ( got < cap ) {
-    out.set_size(got);
-    return Ret{ micron::move(out) };
-  }
-  if ( i32 e = __impl::__finish_large(f, out, got, cap, eng) ) return Ret{ io::error_t(e) };
-  out.set_size(got);
+  T out = __impl::__empty_target<T>();
+  const max_t r = __impl::__read_remaining(f, out);
+  if ( r < 0 ) return Ret{ io::error_t(static_cast<i32>(r)) };
   return Ret{ micron::move(out) };
 }
 
@@ -810,51 +844,7 @@ read_file(const io::path_t &p, T &target, engine &eng = default_engine())
   flash::file f = open_file(p, modes::read, {}, eng);
   if ( !f.valid() ) return f.raw_fd();
 
-  if constexpr ( requires(T t, usize n) {
-                   t.reserve(n);
-                   t.set_size(n);
-                 } ) {
-
-    usize cap = __impl::__probe_size;
-    if constexpr ( requires(T t) { t.capacity(); } ) {
-      if ( target.capacity() > cap + 1 ) cap = target.capacity() - 1;
-    }
-    usize got = 0;
-    target.reserve(cap + 1);
-    target.set_size(cap);
-    const max_t pr = __impl::__fill(f, target, got, cap);
-    if ( pr < 0 ) {
-      target.set_size(0);
-      return pr;
-    }
-    if ( got == cap ) {
-      if ( i32 e = __impl::__finish_large(f, target, got, cap, eng) ) {
-        target.set_size(0);
-        return e;
-      }
-    }
-    target.set_size(got);
-    return static_cast<max_t>(got);
-  } else if constexpr ( requires(T t) { t.max_size(); } ) {
-
-    const usize cap = target.max_size();
-    usize got = 0;
-    while ( got < cap ) {
-      const max_t r = f.read_at(got, static_cast<void *>(target.data() + got), cap - got);
-      if ( r < 0 ) return r;
-      if ( r == 0 ) break;
-      got += static_cast<usize>(r);
-    }
-    if ( got == cap ) {
-      byte probe = 0;
-      if ( f.read_at(got, &probe, 1) > 0 ) [[unlikely]]
-        return -error::file_too_big;
-    }
-    if constexpr ( requires(T t, usize n) { t.set_size(n); } ) target.set_size(got);
-    return static_cast<max_t>(got);
-  } else {
-    return f.read(target);
-  }
+  return __impl::__read_remaining(f, target);
 }
 
 template<typename C>
@@ -930,7 +920,7 @@ inline posix::off64_t
 file_size(const io::path_t &p, engine &eng = default_engine())
 {
   auto r = stat(p, eng);
-  if ( r.is_second() ) return -1;
+  if ( r.is_second() ) return -r.template cast<io::error_t>().code;
   return static_cast<posix::off64_t>(r.template cast<posix::stat_t>().st_size);
 }
 
@@ -946,9 +936,14 @@ copy(const io::path_t &from, const io::path_t &to, engine &eng = default_engine(
   if ( !available(eng) ) return -error::bad_syscall;
   flash::file src = open_file(from, modes::read, {}, eng);
   if ( !src.valid() ) return src.raw_fd();
-  open_opts o{};
-  flash::file dst(to, modes::write, o, eng);
+  stat_t input{}, output{};
+  if ( const i32 e = posix::fstat(src.fd(), input) ) return e;
+  const i32 flags = posix::o_wronly | posix::o_create | posix::o_cloexec | posix::o_largefile;
+  const max_t fd = posix::openat(posix::at_fdcwd, to.c_str(), flags, input.st_mode & 0777u);
+  flash::file dst(fd_t{ static_cast<i32>(fd) }, to.c_str(), eng);
   if ( !dst.valid() ) return dst.raw_fd();
+  if ( const i32 e = posix::fstat(dst.fd(), output) ) return e;
+  if ( posix::is_same_file(input, output) || !posix::__impl::stat_is_reg(output) ) return -error::invalid_arg;
 
   const i32 sfd = src.raw_fd();
   const i32 dfd = dst.raw_fd();
@@ -969,6 +964,10 @@ copy(const io::path_t &from, const io::path_t &to, engine &eng = default_engine(
     }
     total += static_cast<u64>(wrote);
   }
+  if ( output.st_size > 0 && static_cast<u64>(output.st_size) > total ) {
+    if ( const i32 e = posix::ftruncate(dst.fd(), static_cast<posix::off64_t>(total)) ) return e;
+  }
+  if ( const i32 e = dst.sync() ) return e;
   return static_cast<max_t>(total);
 }
 
@@ -1031,9 +1030,14 @@ write_files(const micron::vector<write_spec> &specs, engine &eng = default_engin
   micron::vector<Opt> out;
   out.reserve(specs.size());
   for ( usize i = 0; i < specs.size(); ++i ) {
+    if ( !specs[i].data && specs[i].len ) {
+      out.push_back(Opt{ io::error_t(-error::invalid_arg) });
+      continue;
+    }
     auto f = open_file(specs[i].path, modes::write, {}, eng);
     const auto r = f.valid() ? f.write(specs[i].data, specs[i].len) : f.raw_fd();
     if ( r < 0 ) out.push_back(Opt{ io::error_t(static_cast<i32>(r)) });
+    else if ( static_cast<usize>(r) != specs[i].len ) out.push_back(Opt{ io::error_t(-error::io_error) });
     else out.push_back(Opt{ static_cast<max_t>(r) });
   }
   return out;

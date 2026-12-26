@@ -79,7 +79,7 @@ main()
 
   test_case("all_of[ptr,scalar] empty range is true");
   {
-    int a[1];
+    int a[1]{};
     require_true(micron::all_of(a, a, 0));
   }
   end_test_case();
@@ -168,7 +168,7 @@ main()
 
   test_case("any_of[ptr,scalar] empty range is false");
   {
-    int a[1];
+    int a[1]{};
     require_false(micron::any_of(a, a, 0));
   }
   end_test_case();
@@ -231,7 +231,7 @@ main()
 
   test_case("none_of[ptr,scalar] empty range is true");
   {
-    int a[1];
+    int a[1]{};
     require_true(micron::none_of(a, a, 0));
   }
   end_test_case();
@@ -287,7 +287,7 @@ main()
 
   test_case("find[ptr] empty range returns nullptr");
   {
-    int a[1];
+    int a[1]{};
     require_true(micron::find(a, a, 0) == nullptr);
   }
   end_test_case();
@@ -494,7 +494,7 @@ main()
   {
     int hay[8];
     pat_sorted(hay, 8);
-    int needle[1];
+    int needle[1]{};
     auto *p = micron::find_end(hay, hay + 8, needle, needle);
     require_true(p == hay + 8);
   }
@@ -560,7 +560,7 @@ main()
   {
     int hay[8];
     pat_sorted(hay, 8);
-    int set_[1];
+    int set_[1]{};
     require_true(micron::find_first_of(hay, hay + 8, set_, set_) == nullptr);
   }
   end_test_case();
@@ -613,7 +613,7 @@ main()
 
   test_case("adjacent_find empty range returns nullptr");
   {
-    int a[1];
+    int a[1]{};
     require_true(micron::adjacent_find(a, a) == nullptr);
   }
   end_test_case();
@@ -671,7 +671,7 @@ main()
   {
     int hay[8];
     pat_sorted(hay, 8);
-    int needle[1];
+    int needle[1]{};
     // micron::search loops over haystack: when needle empty, while loop
     // immediately exits with it2==pend → returns first. Verify behavior:
     auto *p = micron::search(hay, hay + 8, needle, needle);
@@ -798,7 +798,7 @@ main()
 
   test_case("count empty range returns 0");
   {
-    int a[1];
+    int a[1]{};
     require(micron::count(a, a, 0), umax_t(0));
   }
   end_test_case();
@@ -1371,7 +1371,7 @@ main()
         umax_t actual = micron::count(m, target);
         umax_t expected = 0;
         for ( int t = 0; t < 0x80; ++t ) {
-          if ( ref.contains(t) and *ref.find(t) == target ) ++expected;
+          if ( const auto *value = ref.find(t); value && *value == target ) ++expected;
         }
         require(actual, expected);
       },
@@ -1728,8 +1728,8 @@ main()
   test_case("periodic long patterns with overlapping matches and mismatched boundaries");
   {
     u8 a[2048], b[509];
-    for ( usize i = 0; i < 2048; ++i ) a[i] = i % 3;
-    for ( usize i = 0; i < 509; ++i ) b[i] = i % 3;
+    for ( usize i = 0; i < 2048; ++i ) a[i] = static_cast<u8>(i % 3);
+    for ( usize i = 0; i < 509; ++i ) b[i] = static_cast<u8>(i % 3);
     require_true(micron::search(a, a + 2048, b, b + 509) == a);
     require_true(micron::find_end(a, a + 2048, b, b + 509) == a + 1539);
     b[508] = 4;

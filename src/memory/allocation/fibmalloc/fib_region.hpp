@@ -6,6 +6,7 @@
 #include "va_reserve.hpp"
 #include "../../../atomic/intrin.hpp"
 #include "../../../math/arith.hpp"
+#include "../../../memory/addr.hpp"
 #include "../../../memory/placement_new.hpp"
 
 namespace abc
@@ -40,6 +41,7 @@ template<class T>
 inline T *
 __fib_map_metadata() noexcept
 {
+  static_assert(__system_pagesize % alignof(T) == 0);
   if constexpr ( !__default_guard_arena_metadata ) return static_cast<T *>(__fib_map(sizeof(T), micron::prot_read | micron::prot_write));
   constexpr usize rounded = (sizeof(T) + __system_pagesize - 1) & ~(__system_pagesize - 1);
   auto *base = static_cast<byte *>(__fib_map(rounded + __system_pagesize, micron::prot_read | micron::prot_write));
@@ -48,7 +50,7 @@ __fib_map_metadata() noexcept
     __fib_unmap(base, rounded + __system_pagesize);
     return nullptr;
   }
-  return reinterpret_cast<T *>(base + rounded - sizeof(T));
+  return micron::ptr_cast<T *>(base + (rounded - sizeof(T)));
 }
 
 template<class T>
@@ -166,7 +168,7 @@ __fib_back(__fib_region &region, __arena *owner, usize bytes, bool direct) noexc
     if ( outside )
       __fib_unmap(base, len);
     else
-      __va_release(reinterpret_cast<addr_t *>(base), len);
+      __va_release(micron::ptr_cast<addr_t *>(base), len);
     return false;
   }
   region = { owner, base, bytes, len, direct, false, outside };
@@ -179,7 +181,7 @@ __fib_unback(__fib_region &r) noexcept
   if ( r.outside )
     __fib_unmap(r.base, r.reservation);
   else
-    __va_release(reinterpret_cast<addr_t *>(r.base), r.reservation);
+    __va_release(micron::ptr_cast<addr_t *>(r.base), r.reservation);
 }
 
 }      // namespace abc

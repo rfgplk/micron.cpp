@@ -45,7 +45,7 @@ read(i32 fd, T *buf, usize cnt)
 {
   if ( buf == nullptr ) [[unlikely]]
     return -error::invalid_arg;
-  if ( fd < 0 ) return -error::bad_fd;
+  if ( fd < 0 ) return -error::bad_file_number;
   return posix::read(fd, buf, cnt);
 }
 
@@ -56,7 +56,7 @@ read(fd_t fd, T *buf, usize cnt)
   if ( buf == nullptr ) [[unlikely]]
     return -error::invalid_arg;
   if ( fd.invalid() ) [[unlikely]]
-    return -error::bad_fd;
+    return -error::bad_file_number;
   return posix::read(fd.fd, buf, cnt);
 }
 
@@ -64,7 +64,9 @@ template<typename T>
 max_t
 read(i32 fd, T &buf, usize cnt)
 {
-  if ( fd < 0 ) return -error::bad_fd;
+  if ( fd < 0 ) return -error::bad_file_number;
+  if constexpr ( !micron::is_pointer_v<T> )
+    if ( cnt > sizeof(T) ) return -error::invalid_arg;
   return posix::read(fd, buf, cnt);
 }
 
@@ -73,7 +75,9 @@ max_t
 read(fd_t fd, T &buf, usize cnt)
 {
   if ( fd.invalid() ) [[unlikely]]
-    return -error::bad_fd;
+    return -error::bad_file_number;
+  if constexpr ( !micron::is_pointer_v<T> )
+    if ( cnt > sizeof(T) ) return -error::invalid_arg;
   return posix::read(fd.fd, buf, cnt);
 }
 
@@ -81,7 +85,7 @@ template<typename T, usize N>
 max_t
 read(i32 fd, T (&buf)[N])
 {
-  if ( fd < 0 ) return -error::bad_fd;
+  if ( fd < 0 ) return -error::bad_file_number;
   return posix::read(fd, buf, N * sizeof(T));
 }
 
@@ -89,7 +93,7 @@ template<typename T, usize N>
 max_t
 read(fd_t fd, T (&buf)[N])
 {
-  if ( fd.invalid() ) return -error::bad_fd;
+  if ( fd.invalid() ) return -error::bad_file_number;
   return posix::read(fd.fd, buf, N * sizeof(T));
 }
 
@@ -98,15 +102,9 @@ template<is_iterable_container T>
 max_t
 read(i32 fd, T &buf, const usize cnt)
 {
-  if ( fd < 0 ) return -error::bad_fd;
-  // check alloc'd cap
-  if ( buf.max_size() < cnt ) [[unlikely]]
-    return -error::invalid_arg;
-  max_t r = posix::read(fd, buf.data(), cnt);
-  if constexpr ( has_set_size<T> ) {
-    if ( r >= 0 ) buf.set_size(r);
-  }
-  return r;
+  if ( fd < 0 ) return -error::bad_file_number;
+  if ( cnt > __read_capacity(buf) ) return -error::invalid_arg;
+  return __read_count(buf, posix::read(fd, buf.data(), cnt));
 }
 
 template<is_iterable_container T>
@@ -114,16 +112,7 @@ template<is_iterable_container T>
 max_t
 read(fd_t fd, T &buf, const usize cnt)
 {
-  if ( fd.invalid() ) [[unlikely]]
-    return -error::bad_fd;
-  // check alloc'd cap
-  if ( buf.max_size() < cnt ) [[unlikely]]
-    return -error::invalid_arg;
-  max_t r = posix::read(fd.fd, buf.data(), cnt);
-  if constexpr ( has_set_size<T> ) {
-    if ( r >= 0 ) buf.set_size(r);      // guard: posix::read returns -errno on failure; set_size(negative) -> ~2^64 size (OOB)
-  }
-  return r;
+  return io::read(fd.fd, buf, cnt);
 }
 
 template<is_iterable_container T>
@@ -131,29 +120,35 @@ template<is_iterable_container T>
 max_t
 read(i32 fd, T &buf)
 {
-  if ( fd < 0 ) return -error::bad_fd;
+  if ( fd < 0 ) return -error::bad_file_number;
   if constexpr ( has_set_size<T> && requires(T t, usize n) { t.reserve(n); } ) {
-    const max_t sz = posix::lseek(fd, 0, posix::seek_end);
+    const auto sz = posix::lseek(fd, 0, posix::seek_end);
     if ( sz > 0 ) {
-      posix::lseek(fd, 0, posix::seek_set);
+      const auto reset = posix::lseek(fd, 0, posix::seek_set);
+      if ( reset < 0 ) return reset;
+      if ( static_cast<u64>(sz) > static_cast<u64>(~usize(0)) ) return -error::overflow;
       const usize need = static_cast<usize>(sz);
-      if ( buf.max_size() <= need ) buf.reserve(need + 1);
+      constexpr usize width = sizeof(typename T::value_type);
+      if ( need > __read_capacity(buf) ) {
+        const usize elems = need / width + (need % width != 0);
+        constexpr usize nul = is_string<T> ? 1 : 0;
+        if ( elems > ~usize(0) / width - nul ) return -error::overflow;
+        buf.reserve(elems + nul);
+        if ( need > __read_capacity(buf) ) return -error::invalid_arg;
+      }
       usize got = 0;
       while ( got < need ) {
         const max_t r = posix::read(fd, reinterpret_cast<byte *>(buf.data()) + got, need - got);
-        if ( r < 0 ) return r;
-        if ( r == 0 ) break;
+        if ( r == -error::interrupted ) continue;
+        if ( r < 0 && !got ) return r;
+        if ( r <= 0 ) break;
         got += static_cast<usize>(r);
       }
-      buf.set_size(got / sizeof(typename T::value_type));
+      buf.set_size(got / width);
       return static_cast<max_t>(got);
     }
   }
-  max_t r = posix::read(fd, buf.data(), buf.max_size());
-  if constexpr ( has_set_size<T> ) {
-    if ( r >= 0 ) buf.set_size(r);
-  }
-  return r;
+  return io::read(fd, buf, __read_capacity(buf));
 }
 
 template<is_iterable_container T>
@@ -161,30 +156,7 @@ template<is_iterable_container T>
 max_t
 read(fd_t fd, T &buf)
 {
-  if ( fd.invalid() ) [[unlikely]]
-    return -error::bad_fd;
-  if constexpr ( has_set_size<T> && requires(T t, usize n) { t.reserve(n); } ) {
-    const max_t sz = posix::lseek(fd.fd, 0, posix::seek_end);
-    if ( sz > 0 ) {
-      posix::lseek(fd.fd, 0, posix::seek_set);
-      const usize need = static_cast<usize>(sz);
-      if ( buf.max_size() <= need ) buf.reserve(need + 1);
-      usize got = 0;
-      while ( got < need ) {
-        const max_t r = posix::read(fd.fd, reinterpret_cast<byte *>(buf.data()) + got, need - got);
-        if ( r < 0 ) return r;
-        if ( r == 0 ) break;
-        got += static_cast<usize>(r);
-      }
-      buf.set_size(got / sizeof(typename T::value_type));
-      return static_cast<max_t>(got);
-    }
-  }
-  max_t r = posix::read(fd.fd, buf.data(), buf.max_size());
-  if constexpr ( has_set_size<T> ) {
-    if ( r >= 0 ) buf.set_size(r);
-  }
-  return r;
+  return io::read(fd.fd, buf);
 }
 
 template<typename T = byte>
@@ -192,8 +164,8 @@ max_t
 write(i32 fd, const T *buf, usize cnt)
 {
   if ( buf == nullptr ) [[unlikely]]
-    return -error::bad_fd;
-  if ( fd < 0 ) return -error::bad_fd;
+    return -error::invalid_arg;
+  if ( fd < 0 ) return -error::bad_file_number;
   return posix::write(fd, buf, cnt);
 }
 
@@ -203,7 +175,7 @@ write(fd_t fd, const T *buf, usize cnt)
 {
   if ( buf == nullptr ) [[unlikely]]
     return -error::invalid_arg;
-  if ( fd.invalid() ) return -error::bad_fd;
+  if ( fd.invalid() ) return -error::bad_file_number;
   return posix::write(fd, buf, cnt);
 }
 
@@ -211,7 +183,13 @@ template<typename T = byte>
 max_t
 write(i32 fd, const T &buf, usize cnt)
 {
-  if ( fd < 0 ) return -error::bad_fd;
+  if ( fd < 0 ) return -error::bad_file_number;
+  if constexpr ( is_iterable_container<T> ) {
+    if ( cnt > buf.size() * sizeof(typename T::value_type) ) return -error::invalid_arg;
+    return posix::write(fd, buf.data(), cnt);
+  } else if constexpr ( !micron::is_pointer_v<T> ) {
+    if ( cnt > sizeof(T) ) return -error::invalid_arg;
+  }
   return posix::write(fd, buf, cnt);
 }
 
@@ -219,15 +197,14 @@ template<typename T = byte>
 max_t
 write(fd_t fd, const T &buf, usize cnt)
 {
-  if ( fd.invalid() ) return -error::bad_fd;
-  return posix::write(fd, buf, cnt);
+  return io::write(fd.fd, buf, cnt);
 }
 
 template<typename T, usize N>
 max_t
 write(i32 fd, const T (&buf)[N])
 {
-  if ( fd < 0 ) return -error::bad_fd;
+  if ( fd < 0 ) return -error::bad_file_number;
   return posix::write(fd, buf, N * sizeof(T));
 }
 
@@ -235,7 +212,7 @@ template<typename T, usize N>
 max_t
 write(fd_t fd, const T (&buf)[N])
 {
-  if ( fd.invalid() ) return -error::bad_fd;
+  if ( fd.invalid() ) return -error::bad_file_number;
   return posix::write(fd, buf, N * sizeof(T));
 }
 
@@ -244,7 +221,8 @@ template<is_iterable_container T>
 max_t
 write(i32 fd, T &buf, const usize cnt)
 {
-  if ( fd < 0 ) return -error::bad_fd;
+  if ( fd < 0 ) return -error::bad_file_number;
+  if ( cnt > buf.size() * sizeof(typename T::value_type) ) return -error::invalid_arg;
   return posix::write(fd, buf.data(), cnt);
 }
 
@@ -253,109 +231,78 @@ template<is_iterable_container T>
 max_t
 write(fd_t fd, T &buf, const usize cnt)
 {
-  if ( fd.invalid() ) return -error::bad_fd;
-  return posix::write(fd, buf.data(), cnt);
+  return io::write(fd.fd, buf, cnt);
 }
 
 template<typename T = byte>
 max_t
 fwrited(T *ptr, usize num, const fd_t &handle)
 {
-  if ( handle.has_error() or handle.closed() ) return -error::bad_fd;
-  return posix::write(handle.fd, ptr, num);
+  if ( handle.has_error() or handle.closed() ) return -error::bad_file_number;
+  return io::write(handle.fd, ptr, num);
 }
 
 template<typename T = byte>
 max_t
 fwrited(T &ptr, usize num, const fd_t &handle)
 {
-  if ( handle.has_error() or handle.closed() ) return -error::bad_fd;
-  return posix::write(handle.fd, ptr, num);
+  if ( handle.has_error() or handle.closed() ) return -error::bad_file_number;
+  return io::write(handle.fd, ptr, num);
+}
+
+inline max_t
+__fwrite_bytes(const byte *ptr, usize n, const fd_t &handle)
+{
+  if ( handle.invalid() ) return -error::bad_file_number;
+  if ( !ptr && n ) return -error::invalid_arg;
+  if ( n > static_cast<usize>(__INTMAX_MAX__) ) return -error::overflow;
+  if ( !n ) return 0;
+  auto write_all = [&]() -> max_t {
+    const max_t r = posix::write_all(handle, ptr, n);
+    return r < 0 || static_cast<usize>(r) == n ? r : -error::io_error;
+  };
+  const bool out = handle == stdout;
+  auto *buffer = out ? __global_buffer_stdout : handle == stderr ? __global_buffer_stderr : nullptr;
+  if ( !buffer ) return write_all();
+  micron::lock_guard guard(out ? __stdout_mutex : __stderr_mutex);
+  if ( n >= static_cast<usize>(buffer->remaining()) ) {
+    if ( max_t r = __drain_std(*buffer, handle); r < 0 ) return r;
+    if ( n >= buffer->max_size() ) return write_all();
+  }
+  buffer->append(ptr, n);
+  if ( (!out || __stdout_line_buffered) && simd::any_set_128(ptr, n, __global_buffer_flush) ) {
+    if ( max_t r = __drain_std(*buffer, handle); r < 0 ) return r;
+  }
+  return static_cast<max_t>(n);
 }
 
 template<typename T = byte>
 max_t
 fwrite(T &ref, usize num, const fd_t &handle)
 {
-  if ( handle.has_error() or handle.closed() ) return -error::bad_fd;
-  // differentiate depending on handle, maintains cache loc.
-  if ( handle == stdout ) {
-    if ( __global_buffer_stdout->full(num * sizeof(byte)) ) {
-      (*__global_buffer_stdout) >> handle;
-      posix::write(handle.fd, ref, num);
-      return static_cast<max_t>(num);
-    force_flush_out:
-      (*__global_buffer_stdout) >> handle;
-      return static_cast<max_t>(num);
-    }
-    __global_buffer_stdout->append(ref, num);
-    if ( __stdout_line_buffered && simd::any_set_128(ref, num, __global_buffer_flush) ) goto force_flush_out;
-    return static_cast<max_t>(num);
-  } else if ( handle == stderr ) {
-    if ( __global_buffer_stderr->full(num * sizeof(byte)) ) {
-      (*__global_buffer_stderr) >> handle;
-      posix::write(handle.fd, ref, num);
-      return static_cast<max_t>(num);
-    force_flush_err:
-      (*__global_buffer_stderr) >> handle;
-      return static_cast<max_t>(num);
-    }
-    __global_buffer_stderr->append(ref, num);
-    if ( simd::any_set_128(ref, num, __global_buffer_flush) ) goto force_flush_err;
-    return static_cast<max_t>(num);
+  if constexpr ( is_iterable_container<micron::remove_cv_t<T>> ) {
+    if ( num > ref.size() * sizeof(typename T::value_type) ) return -error::invalid_arg;
+    return __fwrite_bytes(reinterpret_cast<const byte *>(ref.data()), num, handle);
+  } else {
+    if ( num > sizeof(T) ) return -error::invalid_arg;
+    return __fwrite_bytes(reinterpret_cast<const byte *>(micron::addressof(ref)), num, handle);
   }
-  return posix::write(handle.fd, ref, num);
 }
 
 template<typename T = byte>
 max_t
 fwrite(T *ptr, usize num, const fd_t &handle)
 {
-  if ( ptr == nullptr ) [[unlikely]]
-    return -error::invalid_arg;
-  if ( handle.has_error() or handle.closed() ) return -error::bad_fd;
-  const usize nbytes = num * sizeof(T);
-  if ( handle == stdout ) {
-    if ( __global_buffer_stdout->full(nbytes) ) {
-      (*__global_buffer_stdout) >> handle;
-      if ( max_t __w = posix::write_all(handle, reinterpret_cast<const byte *>(ptr), nbytes); __w < 0 ) return __w;
-      return static_cast<max_t>(num);
-    force_flush_out:
-      (*__global_buffer_stdout) >> handle;
-      return static_cast<max_t>(num);
-    }
-    __global_buffer_stdout->append(ptr, num);
-    if ( __stdout_line_buffered && simd::any_set_128(ptr, nbytes, __global_buffer_flush) ) goto force_flush_out;
-    return static_cast<max_t>(num);
-  } else if ( handle == stderr ) {
-    if ( __global_buffer_stderr->full(nbytes) ) {
-      (*__global_buffer_stderr) >> handle;
-      if ( max_t __w = posix::write_all(handle, reinterpret_cast<const byte *>(ptr), nbytes); __w < 0 ) return __w;
-      return static_cast<max_t>(num);
-    force_flush_err:
-      (*__global_buffer_stderr) >> handle;
-      return static_cast<max_t>(num);
-    }
-    __global_buffer_stderr->append(ptr, num);
-    if ( simd::any_set_128(ptr, nbytes, __global_buffer_flush) ) goto force_flush_err;
-    return static_cast<max_t>(num);
-  }
-  if ( max_t __w = posix::write_all(handle, reinterpret_cast<const byte *>(ptr), nbytes); __w < 0 ) return __w;
-  return static_cast<max_t>(num);
+  if ( !ptr ) return -error::invalid_arg;
+  if ( num > ~usize(0) / sizeof(T) ) return -error::overflow;
+  const max_t r = __fwrite_bytes(reinterpret_cast<const byte *>(ptr), num * sizeof(T), handle);
+  return r < 0 ? r : static_cast<max_t>(num);
 }
 
 inline void
 fflush(const fd_t &handle)
 {
-  if ( handle.has_error() or handle.closed() ) return;
-  // differentiate depending on handle, maintains cache loc.
-  if ( handle == stdout ) {
-    (*__global_buffer_stdout) >> handle;
-    return;
-  } else if ( handle == stderr ) {
-    (*__global_buffer_stderr) >> handle;
-    return;
-  }
+  (void)__fflush(handle);
 }
 
 inline __attribute__((always_inline)) void

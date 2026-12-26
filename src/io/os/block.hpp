@@ -58,7 +58,7 @@ struct block: public os_file {
 
   ~block(void)
   {
-    if ( _buf_dirty && !__handle.closed() ) flush_buf();      // never throw from the dtor (flush_buf->__alive throws on closed fd)
+    if ( _buf_dirty && __handle.open() ) flush_buf();      // never throw from the dtor (flush_buf->__alive throws on closed fd)
   }
 
   block() = delete;
@@ -94,8 +94,7 @@ struct block: public os_file {
   operator=(block &&o) noexcept
   {
     if ( this == &o ) return *this;
-    if ( _buf_dirty && __handle.fd >= 0 )
-      flush_buf();      // skip flush on an invalid fd: flush_buf()->__alive() throws, and this op is noexcept
+    if ( flush_buf() < 0 ) return *this;
     os_file::operator=(micron::move(o));
     _buf = micron::move(o._buf);
     _buf_off = o._buf_off;
@@ -114,8 +113,7 @@ struct block: public os_file {
   operator=(const block &o)
   {
     if ( this == &o ) return *this;
-    if ( _buf_dirty && __handle.fd >= 0 )
-      flush_buf();      // skip flush on an invalid fd: flush_buf()->__alive() throws, and this op is noexcept
+    if ( flush_buf() < 0 ) return *this;
     os_file::operator=(o);
     _buf = o._buf;
     _buf_off = o._buf_off;
@@ -187,8 +185,7 @@ struct block: public os_file {
   void
   resize_buf(usize new_sz)
   {
-    if ( _buf_dirty && __handle.fd >= 0 )
-      flush_buf();      // skip flush on an invalid fd: flush_buf()->__alive() throws, and this op is noexcept
+    if ( max_t r = flush_buf(); r < 0 ) exc_e<except::io_error>(r, "micron::block, failed to flush before resizing.");
     _buf.recreate(new_sz);
     invalidate_buf();
   }
@@ -196,33 +193,36 @@ struct block: public os_file {
   max_t
   fill(posix::off_t dev_offset = 0)
   {
-    __alive();
-    if ( _buf_dirty && __handle.fd >= 0 )
-      flush_buf();      // skip flush on an invalid fd: flush_buf()->__alive() throws, and this op is noexcept
-    max_t n = posix::pread(__handle.fd, _buf.begin(), _buf.size(), dev_offset);
-    if ( n > 0 ) {
-      _buf_off = dev_offset;
-      _buf_valid = static_cast<usize>(n);
-    } else {
-      _buf_valid = 0;
-    }
-    return n;
+    return __fill(dev_offset, _buf.size());
   }
 
   max_t
   flush_buf(void)
   {
-    if ( !_buf_dirty || _buf_valid == 0 ) return 0;
-    __alive();
-    max_t n = posix::pwrite(__handle.fd, _buf.begin(), _buf_valid, _buf_off);
-    if ( n >= 0 ) _buf_dirty = false;
-    return n;
+    if ( !_buf_dirty || !_buf_valid ) return 0;
+    if ( i32 e = __check() ) return e;
+    return __write_buffer(_buf_off);
+  }
+
+  max_t
+  try_close()
+  {
+    if ( max_t e = flush_buf(); e < 0 ) return e;
+    invalidate_buf();
+    invalidate_info();
+    return os_file::try_close();
+  }
+
+  void
+  close()
+  {
+    (void)try_close();
   }
 
   bool
   buf_covers(posix::off_t offset, usize size) const noexcept
   {
-    if ( _buf_valid == 0 ) return false;
+    if ( _buf_valid == 0 || _buf_valid > _buf.size() ) return false;
     // overflow-safe: avoid the (offset + size) addition that can wrap and approve an
     // out-of-bounds cached copy when `size` is near-SIZE_MAX.
     if ( offset < _buf_off ) return false;
@@ -234,9 +234,10 @@ struct block: public os_file {
   max_t
   write_buf(const void *src, usize size, posix::off_t dev_offset)
   {
-    if ( !buf_covers(dev_offset, size) ) return -1;
+    if ( !size ) return 0;
+    if ( !src || !buf_covers(dev_offset, size) ) return -error::invalid_arg;
     usize delta = static_cast<usize>(dev_offset - _buf_off);
-    micron::memcpy(_buf.begin() + delta, static_cast<const byte *>(src), size);
+    micron::memmove(_buf.begin() + delta, static_cast<const byte *>(src), size);
     _buf_dirty = true;
     return static_cast<max_t>(size);
   }
@@ -245,15 +246,17 @@ struct block: public os_file {
   read_buffered(void *dst, usize size, posix::off_t offset)
   {
     __alive();
+    if ( !size ) return 0;
+    if ( !dst ) return -error::invalid_arg;
     if ( buf_covers(offset, size) ) {
       usize delta = static_cast<usize>(offset - _buf_off);
-      micron::memcpy(static_cast<byte *>(dst), _buf.begin() + delta, size);
+      micron::memmove(static_cast<byte *>(dst), _buf.begin() + delta, size);
       return static_cast<max_t>(size);
     }
     max_t n = fill(offset);
     if ( n <= 0 ) return n;
     usize copy = static_cast<usize>(n) < size ? static_cast<usize>(n) : size;
-    micron::memcpy(static_cast<byte *>(dst), _buf.begin(), copy);
+    micron::memmove(static_cast<byte *>(dst), _buf.begin(), copy);
     return static_cast<max_t>(copy);
   }
 
@@ -261,8 +264,7 @@ struct block: public os_file {
   read_block(u64 block_no)
   {
     __alive();
-    posix::off_t off = __block_off(block_no);
-    return fill(off);
+    return read_blocks(block_no, 1);
   }
 
   max_t
@@ -270,9 +272,15 @@ struct block: public os_file {
   {
     __alive();
     u32 bsz = __bsz();
-    usize total = static_cast<usize>(count) * static_cast<usize>(bsz);
+    const auto off = __block_off(block_no);
+    if ( off < 0 ) return off;
+    if ( !count ) return 0;
+    if ( count > ~usize{} / bsz ) return -error::overflow;
+    const usize total = static_cast<usize>(count) * bsz;
+    if ( total > static_cast<u64>(__INT64_MAX__ - off) ) return -error::overflow;
+    if ( max_t e = flush_buf(); e < 0 ) return e;
     if ( _buf.size() < total ) resize_buf(total);
-    return fill(__block_off(block_no));
+    return __fill(off, total);
   }
 
   max_t
@@ -286,8 +294,7 @@ struct block: public os_file {
   read_block_into(void *dst, u64 block_no) const
   {
     alive_c();
-    u32 bsz = __bsz();
-    return posix::pread(__handle.fd, dst, bsz, __block_off(block_no));
+    return read_blocks_into(dst, block_no, 1);
   }
 
   max_t
@@ -295,7 +302,10 @@ struct block: public os_file {
   {
     alive_c();
     u32 bsz = __bsz();
-    return posix::pread(__handle.fd, dst, static_cast<usize>(count) * bsz, __block_off(block_no));
+    const auto off = __block_off(block_no);
+    if ( off < 0 ) return off;
+    if ( count > ~usize{} / bsz ) return -error::overflow;
+    return posix::pread(__handle.fd, dst, static_cast<usize>(count) * bsz, off);
   }
 
   max_t
@@ -303,40 +313,50 @@ struct block: public os_file {
   {
     alive_c();
     const u64 dev = device_size();
-    if ( dev > static_cast<u64>(cap) ) return -1;
-    return posix::read_all(__handle, dst, static_cast<usize>(dev));
+    if ( !_info_valid ) return -error::io_error;
+    if ( dev > static_cast<u64>(cap) || dev > __INT64_MAX__ ) return -error::file_too_big;
+    if ( !dst && dev ) return -error::invalid_arg;
+    usize done = 0;
+    while ( done < dev ) {
+      const max_t n = posix::pread(__handle.fd, static_cast<byte *>(dst) + done, static_cast<usize>(dev) - done, done);
+      if ( n == -error::interrupted ) continue;
+      if ( n < 0 ) return n;
+      if ( !n ) break;
+      done += static_cast<usize>(n);
+    }
+    return static_cast<max_t>(done);
   }
 
   max_t
   write_at(const void *src, usize size, posix::off_t offset)
   {
     __alive();
-    return posix::pwrite(__handle.fd, src, size, offset);
+    if ( max_t e = flush_buf(); e < 0 ) return e;
+    const max_t n = posix::pwrite(__handle.fd, src, size, offset);
+    if ( n > 0 ) invalidate_buf();
+    return n;
   }
 
   max_t
   write_block_from(const void *src, usize size, u64 block_no)
   {
     __alive();
-    return posix::pwrite(__handle.fd, src, size, __block_off(block_no));
+    const auto off = __block_off(block_no);
+    return off < 0 ? off : write_at(src, size, off);
   }
 
   max_t
   write_block(u64 block_no)
   {
     __alive();
-    posix::off_t off = __block_off(block_no);
-    max_t n = posix::pwrite(__handle.fd, _buf.begin(), _buf_valid, off);
-    if ( n >= 0 ) {
-      _buf_off = off;
-      _buf_dirty = false;
-    }
-    return n;
+    const auto off = __block_off(block_no);
+    return off < 0 ? off : __write_buffer(off);
   }
 
   i32
   commit(void)
   {
+    if ( _buf_dirty && _buf_valid > __INT_MAX__ ) return -error::overflow;
     return static_cast<i32>(flush_buf());
   }
 
@@ -353,7 +373,10 @@ struct block: public os_file {
   writev_from(const posix::iovec_t<T> &iov, i32 count)
   {
     __alive();
-    return posix::writev(__handle, iov, count);
+    if ( max_t e = flush_buf(); e < 0 ) return e;
+    const max_t n = posix::writev(__handle, iov, count);
+    if ( n > 0 ) invalidate_buf();
+    return n;
   }
 
   void
@@ -364,8 +387,10 @@ struct block: public os_file {
     u32 sector = 0;
     _info_valid = false;
     if ( posix::ioctl(__handle.fd, diocgmediasize, &size) < 0 || size < 0
-         || posix::ioctl(__handle.fd, diocgsectorsize, &sector) < 0 || !sector )
+         || posix::ioctl(__handle.fd, diocgsectorsize, &sector) < 0 || !sector ) {
+      _info = {};
       return;
+    }
     posix::ioctl(__handle.fd, diocgstripesize, &stripe);
     posix::ioctl(__handle.fd, diocgstripeoffset, &offset);
     _info.size_bytes = size;
@@ -450,14 +475,14 @@ struct block: public os_file {
   posix::off_t
   block_offset(u64 n) const
   {
-    return static_cast<posix::off_t>(n) * static_cast<posix::off_t>(block_size());
+    return __block_off(n);
   }
 
   bool
   is_aligned(posix::off_t offset) const
   {
     u32 bsz = block_size();
-    return bsz && (static_cast<u64>(offset) % bsz) == 0;
+    return offset >= 0 && bsz && (static_cast<u64>(offset) % bsz) == 0;
   }
 
   bool
@@ -469,7 +494,9 @@ struct block: public os_file {
   bool
   in_range(posix::off_t offset, u64 len) const
   {
-    return offset >= 0 && len <= device_size() && static_cast<u64>(offset) <= device_size() - len;
+    if ( offset < 0 ) return false;
+    const u64 bytes = device_size();
+    return static_cast<u64>(offset) <= bytes && len <= bytes - static_cast<u64>(offset);
   }
 
   u64
@@ -494,7 +521,8 @@ struct block: public os_file {
   do_readahead(posix::off64_t offset, usize count) const
   {
     alive_c();
-    return posix::fadvise(__handle.fd, offset, count, posix::fadv_willneed);
+    if ( count > __INT64_MAX__ ) return -error::overflow;
+    return posix::fadvise(__handle.fd, offset, static_cast<posix::off_t>(count), posix::fadv_willneed);
   }
 
   max_t
@@ -502,8 +530,10 @@ struct block: public os_file {
   {
     alive_c();
     u32 bsz = __bsz();
-    usize total = static_cast<usize>(count) * static_cast<usize>(bsz);
-    return do_readahead(__block_off(first_block), total);
+    const auto off = __block_off(first_block);
+    if ( off < 0 ) return off;
+    if ( count > ~usize{} / bsz ) return -error::overflow;
+    return do_readahead(off, static_cast<usize>(count) * bsz);
   }
 
   i32
@@ -551,15 +581,21 @@ struct block: public os_file {
   i32
   advise_willneed_block(u64 first_block, u32 count) const
   {
-    return posix::fadvise(__handle.fd, __block_off(first_block), static_cast<posix::off_t>(static_cast<usize>(count) * __bsz()),
-                          posix::fadv_willneed);
+    const auto off = __block_off(first_block);
+    if ( off < 0 ) return static_cast<i32>(off);
+    const u64 bytes = static_cast<u64>(count) * __bsz();
+    if ( bytes > __INT64_MAX__ ) return -error::overflow;
+    return count ? posix::fadvise(__handle.fd, off, static_cast<posix::off_t>(bytes), posix::fadv_willneed) : 0;
   }
 
   i32
   advise_dontneed_block(u64 first_block, u32 count) const
   {
-    return posix::fadvise(__handle.fd, __block_off(first_block), static_cast<posix::off_t>(static_cast<usize>(count) * __bsz()),
-                          posix::fadv_dontneed);
+    const auto off = __block_off(first_block);
+    if ( off < 0 ) return static_cast<i32>(off);
+    const u64 bytes = static_cast<u64>(count) * __bsz();
+    if ( bytes > __INT64_MAX__ ) return -error::overflow;
+    return count ? posix::fadvise(__handle.fd, off, static_cast<posix::off_t>(bytes), posix::fadv_dontneed) : 0;
   }
 
   i32
@@ -567,8 +603,12 @@ struct block: public os_file {
   {
     __alive();
     if ( !in_range(offset, len) ) return -error::invalid_arg;
+    if ( !len ) return 0;
+    if ( max_t e = flush_buf(); e < 0 ) return static_cast<i32>(e);
     i64 range[2] = { offset, static_cast<i64>(len) };
-    return posix::ioctl(__handle.fd, diocgdelete, range);
+    const i32 e = posix::ioctl(__handle.fd, diocgdelete, range);
+    if ( !e ) invalidate_buf();
+    return e;
   }
 
   i32
@@ -578,9 +618,11 @@ struct block: public os_file {
     const u32 sector = __bsz();
     if ( !in_range(offset, len) || offset % sector || len % sector ) return -error::invalid_arg;
     if ( !len ) return 0;
+    if ( max_t e = flush_buf(); e < 0 ) return static_cast<i32>(e);
     const usize chunk = sector > default_buf_size ? sector : (default_buf_size / sector) * sector;
     byte *zeros = micron::bytemap(chunk);
     if ( micron::mmap_failed(zeros) ) return -error::out_of_memory;
+    invalidate_buf();
     i32 status = 0;
     while ( len ) {
       const auto n = posix::pwrite(__handle.fd, zeros, len < chunk ? len : chunk, offset);
@@ -624,13 +666,17 @@ struct block: public os_file {
   flush_cache(void)
   {
     __alive();
-    return static_cast<i32>(posix::ioctl(__handle.fd, diocgflush));
+    if ( max_t e = flush_buf(); e < 0 ) return static_cast<i32>(e);
+    const i32 e = posix::ioctl(__handle.fd, diocgflush);
+    if ( !e ) invalidate_buf();
+    return e;
   }
 
   i32
   flush_data(void)
   {
     __alive();
+    if ( max_t e = flush_buf(); e < 0 ) return static_cast<i32>(e);
     return static_cast<i32>(posix::fdatasync(__handle.fd));
   }
 
@@ -638,6 +684,7 @@ struct block: public os_file {
   fsync(void)
   {
     __alive();
+    if ( max_t e = flush_buf(); e < 0 ) return static_cast<i32>(e);
     return static_cast<i32>(posix::fsync(__handle.fd));
   }
 
@@ -645,7 +692,8 @@ struct block: public os_file {
   seek_to_block(u64 n)
   {
     __alive();
-    return posix::seek_to(__handle, block_offset(n));
+    const auto off = block_offset(n);
+    return off < 0 ? off : posix::seek_to(__handle, off);
   }
 
   u64
@@ -654,14 +702,16 @@ struct block: public os_file {
     alive_c();
     posix::off_t pos = posix::tell(__handle);
     u32 bsz = __bsz();
-    return bsz ? static_cast<u64>(pos) / static_cast<u64>(bsz) : 0;
+    return pos >= 0 && bsz ? static_cast<u64>(pos) / static_cast<u64>(bsz) : 0;
   }
 
   max_t
   advance(void)
   {
     __alive();
-    posix::off_t next = _buf_off + static_cast<posix::off_t>(_buf_valid ? _buf_valid : _buf.size());
+    const usize step = _buf_valid ? _buf_valid : _buf.size();
+    if ( _buf_off < 0 || step > static_cast<u64>(__INT64_MAX__ - _buf_off) ) return -error::overflow;
+    posix::off_t next = _buf_off + static_cast<posix::off_t>(step);
     if ( static_cast<u64>(next) >= device_size() ) return 0;
     return fill(next);
   }
@@ -736,14 +786,46 @@ private:
   posix::off_t
   __block_off(u64 n) const
   {
-    return static_cast<posix::off_t>(n) * static_cast<posix::off_t>(__bsz());
+    const u32 bsz = __bsz();
+    if ( n > static_cast<u64>(__INT64_MAX__) / bsz ) return -error::overflow;
+    return static_cast<posix::off_t>(n * bsz);
+  }
+
+  max_t
+  __fill(posix::off_t off, usize count)
+  {
+    if ( i32 e = __check() ) return e;
+    if ( off < 0 ) return -error::invalid_arg;
+    if ( max_t e = flush_buf(); e < 0 ) return e;
+    const max_t n = posix::pread(__handle.fd, _buf.begin(), count, off);
+    if ( n >= 0 ) {
+      _buf_off = off;
+      _buf_valid = static_cast<usize>(n);
+    }
+    return n;
+  }
+
+  max_t
+  __write_buffer(posix::off_t off)
+  {
+    if ( _buf_valid > _buf.size() || off < 0 ) return -error::invalid_arg;
+    if ( _buf_valid > static_cast<u64>(__INT64_MAX__ - off) ) return -error::overflow;
+    usize done = 0;
+    while ( done < _buf_valid ) {
+      const max_t n = posix::pwrite(__handle.fd, _buf.begin() + done, _buf_valid - done, off + static_cast<posix::off_t>(done));
+      if ( n == -error::interrupted ) continue;
+      if ( n <= 0 ) return n ? n : -error::io_error;
+      done += static_cast<usize>(n);
+    }
+    _buf_off = off;
+    _buf_dirty = false;
+    return static_cast<max_t>(done);
   }
 
   void
   __open_block(const char *str, const modes mode)
   {
     if ( !posix::verify(str) ) exc<except::io_error>("micron::block, malformed path.");
-    if ( !posix::exists(str) ) exc<except::io_error>("micron::block, path doesn't exist.");
     if ( !posix::is_char_device(str) ) exc<except::io_error>("micron::block, path is not a block device.");
 
     i32 flags = 0;
@@ -766,8 +848,9 @@ private:
       break;
     }
 
-    __handle.fd = static_cast<i32>(posix::open(str, flags));
-    if ( __handle.has_error() ) exc<except::io_error>("micron::block, failed to open device.");
+    __handle.fd = posix::open(str, flags | posix::o_largefile);
+    if ( __handle.has_error() ) exc_e<except::io_error>(__handle.fd, "micron::block, failed to open device.");
+    if ( !posix::is_char_device(__handle) ) exc<except::io_error>("micron::block, opened descriptor is not a character device.");
 
     query_info();
     if ( !_info_valid ) {

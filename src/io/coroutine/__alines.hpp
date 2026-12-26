@@ -23,6 +23,13 @@ namespace coro
 
 class __aline_cursor
 {
+  static constexpr usize
+  __bounded(usize n) noexcept
+  {
+    if ( n == 0 ) return __lines::chunk;
+    return n > __impl::__chunk_cap ? __impl::__chunk_cap : n;
+  }
+
   i32 __fd;
   u64 __off;
   micron::buffer __chunk;
@@ -37,7 +44,7 @@ class __aline_cursor
 
 public:
   explicit __aline_cursor(i32 fd, u64 off = 0, usize chunk_sz = __lines::chunk)
-      : __fd(fd), __off(off), __chunk(chunk_sz ? chunk_sz : __lines::chunk), __chunk_sz(chunk_sz ? chunk_sz : __lines::chunk),
+      : __fd(fd), __off(off), __chunk(__bounded(chunk_sz)), __chunk_sz(__bounded(chunk_sz)),
         __stream(off == static_cast<u64>(-1))
   {
     if ( __stream ) __off = 0;

@@ -58,7 +58,7 @@ __micron_math_precise_begin namespace micron::math
     const F magnitude = negative ? -value : value;
     if ( places < -309 ) {
       if ( direction == decimal_direction::away_from_zero ) return ieee::inf_v<F>(negative);
-      return negative ? -0.0 : 0.0;
+      return negative ? -F{ 0 } : F{ 0 };
     }
 
     // In this range the grid integer and its half step are exact. Compare

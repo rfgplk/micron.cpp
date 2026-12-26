@@ -82,7 +82,7 @@ exercise(unsigned layout_id)
       const auto right = __fib_topology.nodes[left].sibling;
       expected = __fib_topology.nodes[right].rank >= rank ? right : left;
     }
-    u16 id = tree.take(rank);
+    u16 id = tree.take(static_cast<u8>(rank));
     sb::require(id == expected);
     sb::require(bool(possible) == bool(id));
     if ( !id ) return;

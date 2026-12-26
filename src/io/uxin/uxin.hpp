@@ -39,7 +39,7 @@ open_nonblock(type_t __type)
   vector<input_t> res;
   for ( auto &n : dev ) {
     if ( n.type == __type ) {
-      ::micron::uxin::nonblock_bind_device(n);
+      if ( ::micron::uxin::nonblock_bind_device(n) < 0 ) continue;
       res.push_back({ micron::move(n), {} });      // device_t is move-only (owns its fd)
     }
   }
@@ -63,10 +63,9 @@ open_first_nonblock(type_t __type)
     exc<except::library_error>("uxin open(): invalid specified type of device");
   }
   auto dev = ::micron::uxin::get_devices();
-  vector<input_t> res;
   for ( auto &n : dev ) {
     if ( n.type == __type ) {
-      ::micron::uxin::nonblock_bind_device(n);
+      if ( ::micron::uxin::nonblock_bind_device(n) < 0 ) continue;
       return { micron::move(n), {} };
     }
   }
@@ -93,7 +92,7 @@ open(type_t __type)
   vector<input_t> res;
   for ( auto &n : dev ) {
     if ( n.type == __type ) {
-      ::micron::uxin::bind_device(n);
+      if ( ::micron::uxin::bind_device(n) < 0 ) continue;
       res.push_back({ micron::move(n), {} });      // device_t is move-only (owns its fd)
     }
   }
@@ -117,10 +116,9 @@ open_first(type_t __type)
     exc<except::library_error>("uxin open(): invalid specified type of device");
   }
   auto dev = ::micron::uxin::get_devices();
-  vector<input_t> res;
   for ( auto &n : dev ) {
     if ( n.type == __type ) {
-      ::micron::uxin::bind_device(n);
+      if ( ::micron::uxin::bind_device(n) < 0 ) continue;
       return { micron::move(n), {} };
     }
   }

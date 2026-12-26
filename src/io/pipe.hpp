@@ -25,7 +25,7 @@ namespace micron
 namespace io
 {
 
-extern "C" void
+extern "C" [[gnu::used, gnu::retain]] inline void
 __boot_io_sigpipe(void)
 {
   micron::ignore(micron::signal::pipe);
@@ -51,63 +51,121 @@ struct pipe_result_t {
   }
 };
 
+namespace __pipe
+{
+inline max_t
+read_some(int fd, byte *dst, usize len, i32 *pending = nullptr)
+{
+  if ( pending && *pending >= 0 && len ) {
+    *dst = static_cast<byte>(*pending);
+    *pending = -1;
+    return 1;
+  }
+  max_t n;
+  do {
+    n = posix::read(fd, dst, len);
+  } while ( n == -error::interrupted );
+  return n;
+}
+
+inline max_t
+write_all(int fd, const byte *src, usize len)
+{
+  usize done = 0;
+  while ( done < len ) {
+    const max_t n = posix::write(fd, src + done, len - done);
+    if ( n == -error::interrupted ) continue;
+    if ( n <= 0 ) return done ? static_cast<max_t>(done) : (n < 0 ? n : -error::io_error);
+    done += static_cast<usize>(n);
+  }
+  return static_cast<max_t>(done);
+}
+
+inline pipe_result_t
+read_all(int fd, byte *dst, usize len, i32 *pending = nullptr)
+{
+  usize done = 0;
+  while ( done < len ) {
+    const max_t n = read_some(fd, dst + done, len - done, pending);
+    if ( n < 0 ) return { false, done, false };
+    if ( n == 0 ) return { true, done, true };
+    done += static_cast<usize>(n);
+  }
+  return { true, done, false };
+}
+
+template<is_string T>
+usize
+read_string(int fd, T &out, usize chunk, i32 *pending = nullptr)
+{
+  using C = typename T::value_type;
+  if ( !chunk ) chunk = 4096u;
+  if ( chunk > __SIZE_MAX__ - micron::page_size - sizeof(C) ) return 0;
+  micron::buffer win(chunk + sizeof(C) - 1);
+  usize tail = 0, total = 0;
+  for ( ;; ) {
+    usize want = chunk;
+    if constexpr ( !requires(T t, usize n) { t.reserve(n); } ) {
+      if ( out.size() + 1 >= out.max_size() ) break;
+      const usize left = (out.max_size() - 1 - out.size()) * sizeof(C) - tail;
+      if ( want > left ) want = left;
+    }
+    const max_t n = read_some(fd, win.begin() + tail, want, pending);
+    if ( n <= 0 ) break;
+    total += static_cast<usize>(n);
+    const usize have = tail + static_cast<usize>(n);
+    const usize count = have / sizeof(C);
+    if ( count ) out.append(reinterpret_cast<const C *>(win.begin()), count);
+    tail = have % sizeof(C);
+    if ( tail ) micron::memmove(win.begin(), win.begin() + have - tail, tail);
+  }
+  return total;
+}
+
+inline micron::buffer
+read_buffer(int fd, usize hint, i32 *pending = nullptr)
+{
+  micron::buffer out(hint);
+  const max_t n = hint ? read_some(fd, out.begin(), hint, pending) : 0;
+  const usize used = n > 0 ? static_cast<usize>(n) : 0;
+  if ( used < out.size() ) micron::memset(out.begin() + used, static_cast<byte>(0), out.size() - used);
+  return out;
+}
+
+};      // namespace __pipe
+
 class upipe
 {
-
+  friend struct pipe_pair_t;
   static constexpr int __r = static_cast<int>(pipe_end_t::reader);
   static constexpr int __w = static_cast<int>(pipe_end_t::writer);
 
   bool __r_open;
   bool __w_open;
-
-  static max_t
-  _write_all(int fd, const byte *src, usize len)
-  {
-    usize done = 0;
-    while ( done < len ) {
-      max_t n = posix::write(fd, src + done, len - done);
-      if ( n == 0 ) break;
-      if ( n < 0 ) return n;
-      done += static_cast<usize>(n);
-    }
-    return static_cast<max_t>(done);
-  }
-
-  static max_t
-  __read_all(int fd, byte *dst, usize len)
-  {
-    usize done = 0;
-    while ( done < len ) {
-      max_t n = posix::read(fd, dst + done, len - done);
-      if ( n == 0 ) break;
-      if ( n < 0 ) return n;
-      done += static_cast<usize>(n);
-    }
-    return static_cast<max_t>(done);
-  }
+  i32 __pending = -1;
 
   static i32
   _set_nonblock(int fd, bool on)
   {
-    i32 flags = static_cast<i32>(micron::syscall(SYS_fcntl, fd, posix::f_getfl, 0));
+    i32 flags = posix::fcntl(fd, posix::f_getfl, 0);
     if ( flags < 0 ) return flags;
     if ( on )
       flags |= posix::o_nonblock;
     else
       flags &= ~posix::o_nonblock;
-    return static_cast<i32>(micron::syscall(SYS_fcntl, fd, posix::f_setfl, flags));
+    return posix::fcntl(fd, posix::f_setfl, flags);
   }
 
   static i32
   _set_cloexec(int fd, bool on)
   {
-    i32 flags = static_cast<i32>(micron::syscall(SYS_fcntl, fd, posix::f_getfd, 0));
+    i32 flags = posix::fcntl(fd, posix::f_getfd, 0);
     if ( flags < 0 ) return flags;
     if ( on )
       flags |= posix::fd_cloexec;
     else
       flags &= ~posix::fd_cloexec;
-    return static_cast<i32>(micron::syscall(SYS_fcntl, fd, posix::f_setfd, flags));
+    return posix::fcntl(fd, posix::f_setfd, flags);
   }
 
 public:
@@ -142,15 +200,16 @@ public:
   explicit upipe(bool cloexec) : __r_open(true), __w_open(true), tp(utype::upipe_writer)
   {
     i32 flags = cloexec ? posix::o_cloexec : 0;
-    if ( static_cast<i32>(micron::syscall(SYS_pipe2, fd, flags)) < 0 ) exc<except::io_error>("micron::upipe(pipe2) failed to open pipe");
+    if ( posix::pipe2(fd, flags) < 0 ) exc<except::io_error>("micron::upipe(pipe2) failed to open pipe");
   }
 
   upipe(const upipe &) = delete;
 
-  upipe(upipe &&o) noexcept : __r_open(o.__r_open), __w_open(o.__w_open), tp(o.tp)
+  upipe(upipe &&o) noexcept : __r_open(o.__r_open), __w_open(o.__w_open), __pending(o.__pending), tp(o.tp)
   {
     fd[__r] = o.fd[__r];
     fd[__w] = o.fd[__w];
+    o.__pending = -1;
     o.__r_open = false;
     o.__w_open = false;
     o.fd[__r] = -1;
@@ -169,7 +228,9 @@ public:
     fd[__w] = o.fd[__w];
     __r_open = o.__r_open;
     __w_open = o.__w_open;
+    __pending = o.__pending;
     tp = o.tp;
+    o.__pending = -1;
     o.__r_open = false;
     o.__w_open = false;
     o.fd[__r] = -1;
@@ -194,6 +255,7 @@ public:
   {
     if ( __r_open ) {
       posix::close(fd[__r]);
+      __pending = -1;
       fd[__r] = -1;
       __r_open = false;
     }
@@ -248,13 +310,13 @@ public:
   i32
   set_read_nonblocking(bool on = true)
   {
-    return __r_open ? _set_nonblock(fd[__r], on) : -1;
+    return __r_open ? _set_nonblock(fd[__r], on) : -error::bad_file_number;
   }
 
   i32
   set_write_nonblocking(bool on = true)
   {
-    return __w_open ? _set_nonblock(fd[__w], on) : -1;
+    return __w_open ? _set_nonblock(fd[__w], on) : -error::bad_file_number;
   }
 
   i32
@@ -268,13 +330,13 @@ public:
   i32
   set_read_cloexec(bool on = true)
   {
-    return __r_open ? _set_cloexec(fd[__r], on) : -1;
+    return __r_open ? _set_cloexec(fd[__r], on) : -error::bad_file_number;
   }
 
   i32
   set_write_cloexec(bool on = true)
   {
-    return __w_open ? _set_cloexec(fd[__w], on) : -1;
+    return __w_open ? _set_cloexec(fd[__w], on) : -error::bad_file_number;
   }
 
   i32
@@ -288,14 +350,14 @@ public:
   i32
   dup_write_to(int newfd)
   {
-    if ( !__w_open ) return -1;
+    if ( !__w_open ) return -error::bad_file_number;
     return posix::dup2(fd[__w], newfd);
   }
 
   i32
   dup_read_to(int newfd)
   {
-    if ( !__r_open ) return -1;
+    if ( !__r_open ) return -error::bad_file_number;
     return posix::dup2(fd[__r], newfd);
   }
 
@@ -303,26 +365,37 @@ public:
   write_bytes(const byte *src, usize len)
   {
     if ( !__w_open ) return { false, 0, false };
-    max_t n = _write_all(fd[__w], src, len);
+    max_t n = __pipe::write_all(fd[__w], src, len);
     if ( n < 0 ) return { false, 0, false };
-    return { true, static_cast<usize>(n), false };
+    return { static_cast<usize>(n) == len, static_cast<usize>(n), false };
   }
 
   pipe_result_t
   read_bytes(byte *dst, usize len)
   {
     if ( !__r_open ) return { false, 0, false };
-    max_t n = __read_all(fd[__r], dst, len);
-    if ( n < 0 ) return { false, 0, false };
-    return { true, static_cast<usize>(n), n == 0 };
+    return __pipe::read_all(fd[__r], dst, len, &__pending);
+  }
+
+  // FreeBSD pipes have no kernel peek operation. The next upipe read
+  // consumes this byte, so raw descriptor reads must not bypass it.
+  bool
+  buffered() const noexcept
+  {
+    return __pending >= 0;
   }
 
   bool
   peek(byte &out)
   {
     if ( !__r_open ) return false;
-    max_t n = posix::read(fd[__r], &out, 1);
-    return n == 1;
+    if ( !buffered() ) {
+      byte c{};
+      if ( __pipe::read_some(fd[__r], &c, 1) != 1 ) return false;
+      __pending = c;
+    }
+    out = static_cast<byte>(__pending);
+    return true;
   }
 
   template<is_string T>
@@ -337,109 +410,41 @@ public:
   read(T &t)
   {
     if ( t.size() == 0 ) return { true, 0, false };
-    return read_bytes(reinterpret_cast<byte *>(&t[0]), t.size() * sizeof(typename T::value_type));
+    return read_bytes(reinterpret_cast<byte *>(t.data()), t.size() * sizeof(typename T::value_type));
   }
 
   template<is_string T>
   usize
   read_all(T &t, usize chunk_sz = 4096u)
   {
-    usize total = 0;
-    micron::buffer win(chunk_sz);
-    for ( ;; ) {
-      max_t n = posix::read(fd[__r], win.begin(), chunk_sz);
-      if ( n <= 0 ) break;
-      t.append(reinterpret_cast<const typename T::value_type *>(win.begin()), static_cast<usize>(n));
-      total += static_cast<usize>(n);
-    }
-    return total;
+    return __r_open ? __pipe::read_string(fd[__r], t, chunk_sz, &__pending) : 0;
   }
 
   template<typename T>
-    requires(micron::is_object_v<T> && micron::is_convertible_v<T, typename T::value_type>)
+    requires(is_contiguous_container<T> && !is_string<T> && micron::is_trivially_copyable_v<typename T::value_type>)
   void
   operator()(T &t)
   {
-    if ( tp == utype::upipe_reader ) {
-      usize cap = t.size(), done = 0;
-      while ( done < cap ) {
-        max_t r = posix::read(fd[__r], reinterpret_cast<byte *>(&t[0]) + done, cap - done);
-        if ( r < 0 ) {
-          if ( r == -error::interrupted ) continue;
-          break;
-        }
-        if ( r == 0 ) break;
-        done += static_cast<usize>(r);
-      }
-    } else if ( tp == utype::upipe_writer ) {
-      usize cap = t.size(), done = 0;
-      while ( done < cap ) {
-        max_t w = posix::write(fd[__w], reinterpret_cast<const byte *>(&t[0]) + done, cap - done);
-        if ( w < 0 ) {
-          if ( w == -error::interrupted ) continue;
-          break;
-        }
-        if ( w == 0 ) break;
-        done += static_cast<usize>(w);
-      }
-    }
+    operator()(reinterpret_cast<byte *>(t.data()), t.size() * sizeof(typename T::value_type));
   }
 
   void
   operator()(byte *t, usize sz)
   {
-    if ( tp == utype::upipe_reader ) {
-      usize done = 0;
-      while ( done < sz ) {
-        max_t r = posix::read(fd[__r], t + done, sz - done);
-        if ( r < 0 ) {
-          if ( r == -error::interrupted ) continue;
-          break;
-        }
-        if ( r == 0 ) break;
-        done += static_cast<usize>(r);
-      }
-    } else if ( tp == utype::upipe_writer ) {
-      usize done = 0;
-      while ( done < sz ) {
-        max_t w = posix::write(fd[__w], t + done, sz - done);
-        if ( w < 0 ) {
-          if ( w == -error::interrupted ) continue;
-          break;
-        }
-        if ( w == 0 ) break;
-        done += static_cast<usize>(w);
-      }
-    }
+    if ( tp == utype::upipe_reader )
+      (void)read_bytes(t, sz);
+    else
+      (void)write_bytes(t, sz);
   }
 
   template<is_string T>
   void
   operator()(T &t)
   {
-    if ( tp == utype::upipe_reader ) {
-      usize cap = t.size(), done = 0;
-      while ( done < cap ) {
-        max_t r = posix::read(fd[__r], reinterpret_cast<byte *>(&t[0]) + done, cap - done);
-        if ( r < 0 ) {
-          if ( r == -error::interrupted ) continue;
-          break;
-        }
-        if ( r == 0 ) break;
-        done += static_cast<usize>(r);
-      }
-    } else if ( tp == utype::upipe_writer ) {
-      usize cap = t.size(), done = 0;
-      while ( done < cap ) {
-        max_t w = posix::write(fd[__w], reinterpret_cast<const byte *>(&t[0]) + done, cap - done);
-        if ( w < 0 ) {
-          if ( w == -error::interrupted ) continue;
-          break;
-        }
-        if ( w == 0 ) break;
-        done += static_cast<usize>(w);
-      }
-    }
+    if ( tp == utype::upipe_reader )
+      (void)read(t);
+    else
+      (void)write(t);
   }
 
   template<int SZ, int CK, bool IS>
@@ -447,8 +452,7 @@ public:
   operator<<(io::stream<SZ, CK, IS> &s)
   {
     if ( !__w_open || s.empty() ) return *this;
-    _write_all(fd[__w], s.data(), static_cast<usize>(s.size()));
-    s.rewind();
+    (void)s.drain_to(fd_t{ fd[__w] });
     return *this;
   }
 
@@ -460,7 +464,7 @@ public:
     usize cap = s.max_size() - static_cast<usize>(s.size());
     if ( cap == 0 ) return *this;
     micron::buffer win(cap);
-    max_t n = posix::read(fd[__r], win.begin(), cap);
+    max_t n = __pipe::read_some(fd[__r], win.begin(), cap, &__pending);
     if ( n > 0 ) s.append(win.begin(), static_cast<usize>(n));
     return *this;
   }
@@ -476,7 +480,7 @@ public:
       usize avail = s.max_size() - static_cast<usize>(s.size());
       if ( avail == 0 ) break;
       usize chunk = static_cast<usize>(SZ) < avail ? static_cast<usize>(SZ) : avail;
-      max_t n = posix::read(fd[__r], win.begin(), chunk);
+      max_t n = __pipe::read_some(fd[__r], win.begin(), chunk, &__pending);
       if ( n <= 0 ) break;
       s.append(win.begin(), static_cast<usize>(n));
       total += static_cast<usize>(n);
@@ -487,18 +491,14 @@ public:
   max_t
   sendfile_from(int in_fd, usize count, posix::off64_t *offset = nullptr)
   {
-    if ( !__w_open ) return -1;
-    return posix::sendfile(fd[__w], in_fd, offset, count);      // off64_t* + sendfile64 on ILP32
+    if ( !__w_open ) return -error::bad_file_number;
+    return posix::sendfile(fd[__w], in_fd, offset, count);
   }
 
   micron::buffer
   read_buffer(usize hint = 65536u)
   {
-    micron::buffer out(hint);
-    max_t n = posix::read(fd[__r], out.begin(), hint);
-    if ( n < 0 ) n = 0;
-    if ( static_cast<usize>(n) < out.size() ) micron::memset(out.begin() + n, static_cast<byte>(0), out.size() - static_cast<usize>(n));
-    return out;
+    return __pipe::read_buffer(fd[__r], hint, &__pending);
   }
 
   pipe_result_t
@@ -511,11 +511,12 @@ public:
   max_t
   each_chunk(Fn &&fn, usize chunk_sz = 4096u)
   {
-    if ( !__r_open ) return -error::bad_fd;
-    micron::buffer win(chunk_sz ? chunk_sz : 4096u);
+    if ( !__r_open ) return -error::bad_file_number;
+    if ( !chunk_sz ) chunk_sz = 4096u;
+    micron::buffer win(chunk_sz);
     max_t total = 0;
     for ( ;; ) {
-      max_t n = posix::read(fd[__r], win.begin(), win.size());
+      max_t n = __pipe::read_some(fd[__r], win.begin(), chunk_sz, &__pending);
       if ( n < 0 ) [[unlikely]] {
         if ( -n == error::interrupted ) continue;
         if ( -n == error::try_again ) break;      // nonblock: drained
@@ -535,15 +536,16 @@ public:
   max_t
   write_with(Fn &&fn, usize chunk_sz = 4096u)
   {
-    if ( !__w_open ) return -error::bad_fd;
-    micron::buffer win(chunk_sz ? chunk_sz : 4096u);
+    if ( !__w_open ) return -error::bad_file_number;
+    if ( !chunk_sz ) chunk_sz = 4096u;
+    micron::buffer win(chunk_sz);
     max_t total = 0;
     for ( ;; ) {
-      usize n = fn(win.begin(), win.size());
+      usize n = fn(win.begin(), chunk_sz);
       if ( n == 0 ) break;
-      if ( n > win.size() ) [[unlikely]]
+      if ( n > chunk_sz ) [[unlikely]]
         return -error::invalid_arg;
-      max_t w = _write_all(fd[__w], win.begin(), n);
+      max_t w = __pipe::write_all(fd[__w], win.begin(), n);
       if ( w < 0 ) [[unlikely]]
         return total ? total : w;
       total += w;
@@ -559,51 +561,41 @@ class npipe
   int _fd;
   bool _open;
   bool _owns_file;
+  u64 _dev = 0, _ino = 0;
 
   static constexpr usize _chunk = 4096u;
 
-  static max_t
-  _write_all(int fd, const byte *src, usize len)
+  void
+  __unlink_owned() noexcept
   {
-    usize done = 0;
-    while ( done < len ) {
-      max_t n = posix::write(fd, src + done, len - done);
-      if ( n == 0 ) break;
-      if ( n < 0 ) return n;
-      done += static_cast<usize>(n);
-    }
-    return static_cast<max_t>(done);
-  }
-
-  static max_t
-  __read_all_exact(int fd, byte *dst, usize len)
-  {
-    usize done = 0;
-    while ( done < len ) {
-      max_t n = posix::read(fd, dst + done, len - done);
-      if ( n == 0 ) break;
-      if ( n < 0 ) return n;
-      done += static_cast<usize>(n);
-    }
-    return static_cast<max_t>(done);
+    if ( !_owns_file ) return;
+    posix::stat_t st{};
+    if ( posix::__impl::__lstat(pipe_name.c_str(), st) && posix::__impl::stat_is_fifo(st) && st.st_dev == _dev && st.st_ino == _ino )
+      posix::unlink(pipe_name.c_str());
+    _owns_file = false;
   }
 
 public:
   ~npipe()
   {
-    if ( _open ) {
-      posix::close(_fd);
-      _open = false;
-    }
-    if ( _owns_file ) posix::unlink(pipe_name.c_str());
+    __unlink_owned();
+    close();
   }
 
   npipe(const micron::string &str, int perms = 0666) : pipe_name(str), _fd(-1), _open(false), _owns_file(true)
   {
     if ( micron::mkfifo(pipe_name.c_str(), static_cast<posix::mode_t>(perms)) < 0 )
       exc<except::io_error>("micron::npipe(mkfifo) failed to create pipe (EEXIST = path already exists)");
+    posix::stat_t st{};
+    if ( !posix::__impl::__lstat(pipe_name.c_str(), st) || !posix::__impl::stat_is_fifo(st) )
+      exc<except::io_error>("micron::npipe failed to identify created FIFO");
+    _dev = st.st_dev;
+    _ino = st.st_ino;
     _fd = static_cast<int>(posix::open(pipe_name.c_str(), posix::o_rdwr));
-    if ( _fd < 0 ) exc<except::io_error>("micron::npipe(open) failed to open pipe file");
+    if ( _fd < 0 ) {
+      __unlink_owned();
+      exc<except::io_error>("micron::npipe(open) failed to open pipe file");
+    }
     _open = true;
   }
 
@@ -617,7 +609,8 @@ public:
 
   npipe(const npipe &o) = delete;      // owns fd + FIFO path -> move-only (copy double-closed / double-unlinked)
 
-  npipe(npipe &&o) noexcept : pipe_name(micron::move(o.pipe_name)), _fd(o._fd), _open(o._open), _owns_file(o._owns_file)
+  npipe(npipe &&o) noexcept
+      : pipe_name(micron::move(o.pipe_name)), _fd(o._fd), _open(o._open), _owns_file(o._owns_file), _dev(o._dev), _ino(o._ino)
   {
     o._fd = -1;
     o._open = false;
@@ -630,12 +623,14 @@ public:
   operator=(npipe &&o) noexcept
   {
     if ( this == &o ) return *this;
-    if ( _open ) posix::close(_fd);
-    if ( _owns_file ) posix::unlink(pipe_name.c_str());
+    __unlink_owned();
+    close();
     pipe_name = micron::move(o.pipe_name);
     _fd = o._fd;
     _open = o._open;
     _owns_file = o._owns_file;
+    _dev = o._dev;
+    _ino = o._ino;
     o._fd = -1;
     o._open = false;
     o._owns_file = false;
@@ -673,45 +668,44 @@ public:
   void
   unlink()
   {
-    if ( !pipe_name.empty() ) {
-      posix::unlink(pipe_name.c_str());
-      _owns_file = false;
-    }
+    if ( _owns_file ) return __unlink_owned();
+    if ( !pipe_name.empty() ) posix::unlink(pipe_name.c_str());
   }
 
   void
   reopen(int flags = posix::o_rdwr)
   {
-    if ( _open ) close();
-    _fd = static_cast<int>(posix::open(pipe_name.c_str(), flags));
-    if ( _fd < 0 ) exc<except::io_error>("micron::npipe::reopen failed");
+    const int next = static_cast<int>(posix::open(pipe_name.c_str(), flags));
+    if ( next < 0 ) exc<except::io_error>("micron::npipe::reopen failed");
+    close();
+    _fd = next;
     _open = true;
   }
 
   i32
   set_nonblocking(bool on = true)
   {
-    if ( !valid() ) return -1;
-    i32 flags = static_cast<i32>(micron::syscall(SYS_fcntl, _fd, posix::f_getfl, 0));
+    if ( !valid() ) return -error::bad_file_number;
+    i32 flags = posix::fcntl(_fd, posix::f_getfl, 0);
     if ( flags < 0 ) return flags;
     if ( on )
       flags |= posix::o_nonblock;
     else
       flags &= ~posix::o_nonblock;
-    return static_cast<i32>(micron::syscall(SYS_fcntl, _fd, posix::f_setfl, flags));
+    return posix::fcntl(_fd, posix::f_setfl, flags);
   }
 
   i32
   set_cloexec(bool on = true)
   {
-    if ( !valid() ) return -1;
-    i32 flags = static_cast<i32>(micron::syscall(SYS_fcntl, _fd, posix::f_getfd, 0));
+    if ( !valid() ) return -error::bad_file_number;
+    i32 flags = posix::fcntl(_fd, posix::f_getfd, 0);
     if ( flags < 0 ) return flags;
     if ( on )
       flags |= posix::fd_cloexec;
     else
       flags &= ~posix::fd_cloexec;
-    return static_cast<i32>(micron::syscall(SYS_fcntl, _fd, posix::f_setfd, flags));
+    return posix::fcntl(_fd, posix::f_setfd, flags);
   }
 
   bool
@@ -723,7 +717,7 @@ public:
   posix::off_t
   size() const
   {
-    if ( !valid() ) return -1;
+    if ( !valid() ) return -error::bad_file_number;
     return posix::get_size(_fd);
   }
 
@@ -737,7 +731,7 @@ public:
   i32
   chmod(posix::mode_t mode)
   {
-    if ( pipe_name.empty() ) return -1;
+    if ( pipe_name.empty() ) return -error::invalid_arg;
     return posix::chmod(pipe_name.c_str(), mode);
   }
 
@@ -763,27 +757,26 @@ public:
   write(const byte *src, usize len)
   {
     if ( !valid() ) return { false, 0, false };
-    max_t n = _write_all(_fd, src, len);
+    max_t n = __pipe::write_all(_fd, src, len);
     if ( n < 0 ) return { false, 0, false };
-    return { true, static_cast<usize>(n), false };
+    return { static_cast<usize>(n) == len, static_cast<usize>(n), false };
   }
 
   pipe_result_t
   read(byte *dst, usize len)
   {
     if ( !valid() ) return { false, 0, false };
-    max_t n = __read_all_exact(_fd, dst, len);
-    if ( n < 0 ) return { false, 0, false };
-    return { true, static_cast<usize>(n), n == 0 };
+    return __pipe::read_all(_fd, dst, len);
   }
 
   template<typename T>
-    requires(micron::is_object_v<T> && micron::is_convertible_v<T, typename T::value_type>)
+    requires(is_contiguous_container<T> && !is_string<T> && !micron::same_as<T, micron::buffer>
+             && micron::is_trivially_copyable_v<typename T::value_type>)
   void
   write(T &t)
   {
     if ( !valid() ) return;
-    _write_all(_fd, reinterpret_cast<const byte *>(&t[0]), t.size() * sizeof(typename T::value_type));
+    __pipe::write_all(_fd, reinterpret_cast<const byte *>(t.data()), t.size() * sizeof(typename T::value_type));
   }
 
   template<is_string T>
@@ -791,16 +784,16 @@ public:
   write(const T &t)
   {
     if ( !valid() ) return;
-    _write_all(_fd, reinterpret_cast<const byte *>(t.c_str()), t.size() * sizeof(typename T::value_type));
+    __pipe::write_all(_fd, reinterpret_cast<const byte *>(t.c_str()), t.size() * sizeof(typename T::value_type));
   }
 
   template<typename T>
-    requires(micron::is_object_v<T> && micron::is_convertible_v<T, typename T::value_type>)
+    requires(is_contiguous_container<T> && !is_string<T> && micron::is_trivially_copyable_v<typename T::value_type>)
   void
   read(T &t)
   {
     if ( !valid() || t.size() == 0 ) return;
-    __read_all_exact(_fd, reinterpret_cast<byte *>(&t[0]), t.size() * sizeof(typename T::value_type));
+    __pipe::read_all(_fd, reinterpret_cast<byte *>(t.data()), t.size() * sizeof(typename T::value_type));
   }
 
   template<is_string T>
@@ -808,23 +801,14 @@ public:
   read(T &t)
   {
     if ( !valid() || t.size() == 0 ) return;
-    __read_all_exact(_fd, reinterpret_cast<byte *>(&t[0]), t.size() * sizeof(typename T::value_type));
+    __pipe::read_all(_fd, reinterpret_cast<byte *>(t.data()), t.size() * sizeof(typename T::value_type));
   }
 
   template<is_string T>
   usize
   read_all(T &t, usize chunk_sz = _chunk)
   {
-    if ( !valid() ) return 0;
-    usize total = 0;
-    micron::buffer win(chunk_sz);
-    for ( ;; ) {
-      max_t n = posix::read(_fd, win.begin(), chunk_sz);
-      if ( n <= 0 ) break;
-      t.append(reinterpret_cast<const typename T::value_type *>(win.begin()), static_cast<usize>(n));
-      total += static_cast<usize>(n);
-    }
-    return total;
+    return valid() ? __pipe::read_string(_fd, t, chunk_sz) : 0;
   }
 
   pipe_result_t
@@ -836,10 +820,7 @@ public:
   micron::buffer
   read_buffer(usize hint = 65536u)
   {
-    micron::buffer out(hint);
-    max_t n = posix::read(_fd, out.begin(), hint);
-    if ( n < 0 ) n = 0;
-    return out;
+    return __pipe::read_buffer(_fd, hint);
   }
 
   // drain read loop
@@ -847,11 +828,12 @@ public:
   max_t
   each_chunk(Fn &&fn, usize chunk_sz = 4096u)
   {
-    if ( !valid() ) return -error::bad_fd;
-    micron::buffer win(chunk_sz ? chunk_sz : 4096u);
+    if ( !valid() ) return -error::bad_file_number;
+    if ( !chunk_sz ) chunk_sz = 4096u;
+    micron::buffer win(chunk_sz);
     max_t total = 0;
     for ( ;; ) {
-      max_t n = posix::read(_fd, win.begin(), win.size());
+      max_t n = __pipe::read_some(_fd, win.begin(), chunk_sz);
       if ( n < 0 ) [[unlikely]] {
         if ( -n == error::interrupted ) continue;
         if ( -n == error::try_again ) break;
@@ -869,15 +851,16 @@ public:
   max_t
   write_with(Fn &&fn, usize chunk_sz = 4096u)
   {
-    if ( !valid() ) return -error::bad_fd;
-    micron::buffer win(chunk_sz ? chunk_sz : 4096u);
+    if ( !valid() ) return -error::bad_file_number;
+    if ( !chunk_sz ) chunk_sz = 4096u;
+    micron::buffer win(chunk_sz);
     max_t total = 0;
     for ( ;; ) {
-      usize n = fn(win.begin(), win.size());
+      usize n = fn(win.begin(), chunk_sz);
       if ( n == 0 ) break;
-      if ( n > win.size() ) [[unlikely]]
+      if ( n > chunk_sz ) [[unlikely]]
         return -error::invalid_arg;
-      max_t w = _write_all(_fd, win.begin(), n);
+      max_t w = __pipe::write_all(_fd, win.begin(), n);
       if ( w < 0 ) [[unlikely]]
         return total ? total : w;
       total += w;
@@ -907,8 +890,7 @@ public:
   operator<<(io::stream<SZ, CK, IS> &s)
   {
     if ( !valid() || s.empty() ) return *this;
-    _write_all(_fd, s.data(), static_cast<usize>(s.size()));
-    s.rewind();
+    (void)s.drain_to(fd_t{ _fd });
     return *this;
   }
 
@@ -920,7 +902,7 @@ public:
     usize avail = s.max_size() - static_cast<usize>(s.size());
     if ( avail == 0 ) return *this;
     micron::buffer win(avail);
-    max_t n = posix::read(_fd, win.begin(), avail);
+    max_t n = __pipe::read_some(_fd, win.begin(), avail);
     if ( n > 0 ) s.append(win.begin(), static_cast<usize>(n));
     return *this;
   }
@@ -946,10 +928,22 @@ struct pipe_pair_t {
     p2c.close_write();
     c2p.close_read();
     if ( redirect_stdio ) {
-      p2c.dup_read_to(0);       // STDIN_FILENO (was undefined)
-      c2p.dup_write_to(1);      // STDOUT_FILENO (was undefined)
-      p2c.close_read();
-      c2p.close_write();
+      // pipe() can allocate stdin or stdout if either was closed on entry.
+      // Release a matching descriptor without closing its new stdio binding.
+      if ( p2c.dup_read_to(0) < 0 ) exc<except::io_error>("pipe_pair_t: stdin redirection failed");
+      if ( p2c.read_fd() == 0 ) {
+        p2c.__r_open = false;
+        p2c.fd[0] = -1;
+      } else {
+        p2c.close_read();
+      }
+      if ( c2p.dup_write_to(1) < 0 ) exc<except::io_error>("pipe_pair_t: stdout redirection failed");
+      if ( c2p.write_fd() == 1 ) {
+        c2p.__w_open = false;
+        c2p.fd[1] = -1;
+      } else {
+        c2p.close_write();
+      }
     }
   }
 };

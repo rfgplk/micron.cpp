@@ -41,7 +41,7 @@ struct pred_name {
 };
 
 struct pred_ext {
-  micron::sstr<64> _ext;
+  micron::sstr<posix::name_max + 1> _ext;
 
   explicit pred_ext(const char *e) : _ext(e[0] == '.' ? e + 1 : e) { }
 
@@ -330,7 +330,12 @@ struct dir: public os_file {
 
   template<is_string T> dir(const T &str) { __open_dir(str.c_str()); }
 
-  dir(const dir &o) : os_file(o), _entries(o._entries), _ctx{} { }
+  dir(const dir &o) : os_file(), _entries(o._entries), _ctx{}
+  {
+    fname = o.fname;
+    // dup would share the directory offset but not the read-ahead buffer.
+    __handle = o.valid() ? posix::opendir_at(o.__handle, ".") : o.__handle;
+  }
 
   dir(dir &&o) noexcept : os_file(micron::move(o)), _entries(micron::move(o._entries)), _ctx(o._ctx) { micron::zero(&o._ctx); }
 
@@ -339,8 +344,6 @@ struct dir: public os_file {
   // in its handle and valid() is false -- the same contract as io::fsys::open_file. This exists
   // because exc<> aborts rather than throws once __use_exceptions is false, so a catch-based skip
   // cannot work in a freestanding build.
-  // NB: no exists()/is_dir() pre-probe -- O_DIRECTORY already reports ENOTDIR, and leaving them out
-  // also closes the check-then-open race the throwing ctor has (see ISSUES.md).
   static dir
   try_open(const char *str) noexcept
   {
@@ -360,6 +363,7 @@ struct dir: public os_file {
   dir &
   operator=(dir &&o) noexcept
   {
+    if ( this == &o ) return *this;
     os_file::operator=(micron::move(o));
     _entries = micron::move(o._entries);
     _ctx = o._ctx;
@@ -370,10 +374,8 @@ struct dir: public os_file {
   dir &
   operator=(const dir &o)
   {
-    os_file::operator=(o);
-    _entries = o._entries;
-    _ctx = {};
-    return *this;
+    if ( this == &o ) return *this;
+    return *this = dir(o);
   }
 
   const posix::__impl_dir &
@@ -428,7 +430,10 @@ struct dir: public os_file {
   next(void)
   {
     __alive();
-    return posix::readdir_r(__handle, _ctx);
+    for ( ;; ) {
+      auto e = posix::readdir_r(__handle, _ctx);
+      if ( e.at_end() || (e.i_no && e.type != posix::dt_wht) ) return e;
+    }
   }
 
   void
@@ -443,7 +448,15 @@ struct dir: public os_file {
   void
   for_each(Fn &&fn)
   {
-    if ( fname.size() ) posix::for_each_entry(fname.c_str(), fn);
+    __alive();
+    posix::auto_fd fd{ posix::opendir_at(__handle, ".") };
+    if ( !fd ) return;
+    posix::readdir_ctx ctx{};
+    for ( ;; ) {
+      auto e = posix::readdir_r(fd.fd, ctx);
+      if ( e.at_end() ) break;
+      if ( e.i_no && e.type != posix::dt_wht && !posix::is_dot_entry(e.d_name.c_str()) ) fn(e);
+    }
   }
 
   template<typename Fn>
@@ -480,7 +493,6 @@ struct dir: public os_file {
   {
     __alive();
     _entries.clear();
-    micron::zero(&_ctx);
     _read_entries();
     return _entries;
   }
@@ -504,7 +516,6 @@ struct dir: public os_file {
   {
     __alive();
     _entries.clear();
-    micron::zero(&_ctx);
     _read_entries();
   }
 
@@ -571,7 +582,8 @@ struct dir: public os_file {
   is_empty_dir(void)
   {
     __alive();
-    return posix::is_empty_dir(__handle);
+    posix::auto_fd fd{ posix::opendir_at(__handle, ".") };
+    return fd && posix::is_empty_dir(fd.fd);
   }
 
   bool
@@ -632,27 +644,21 @@ struct dir: public os_file {
   {
     __alive_dir();
     if ( fname.size() == 0 ) exc<except::io_error>("micron::dir::down(), no path stored.");
-    if ( !child_is_dir(name) ) exc<except::io_error>("micron::dir::down(), child is not a directory.");
+    if ( !name || name[0] == '/' || !child_is_dir(name) ) exc<except::io_error>("micron::dir::down(), child is not a directory.");
 
     const char *base = fname.c_str();
     usize bl = fname.size();
     usize nl = 0;
     while ( name[nl] ) ++nl;
 
-    if ( bl + 1 + nl >= posix::path_max ) exc<except::io_error>("micron::dir::down(), path too long.");
+    if ( bl + (base[bl - 1] != '/') + nl >= posix::path_max ) exc<except::io_error>("micron::dir::down(), path too long.");
 
     char child[posix::path_max];
     for ( usize i = 0; i < bl; ++i ) child[i] = base[i];
 
-    if ( bl == 1 && base[0] == '/' ) {
-
-      for ( usize i = 0; i < nl; ++i ) child[1 + i] = name[i];
-      child[1 + nl] = '\0';
-    } else {
-      child[bl] = '/';
-      for ( usize i = 0; i < nl; ++i ) child[bl + 1 + i] = name[i];
-      child[bl + 1 + nl] = '\0';
-    }
+    if ( base[bl - 1] != '/' ) child[bl++] = '/';
+    for ( usize i = 0; i < nl; ++i ) child[bl + i] = name[i];
+    child[bl + nl] = '\0';
 
     return dir{ child };
   }
@@ -921,7 +927,7 @@ struct dir: public os_file {
   make_child_dir(const char *name, const bsd_permissions &p = perm_dir_default)
   {
     __alive();
-    i32 r = posix::mkdir_at(__handle, name, p.to_mode());
+    i32 r = posix::mkdir_at(__handle, name, p.full_mode());
     if ( r == 0 ) refresh();
     return r;
   }
@@ -1066,7 +1072,7 @@ struct dir: public os_file {
   static dir
   create(const char *path, const bsd_permissions &p = perm_dir_default)
   {
-    posix::mkdir(path, p.to_mode());
+    posix::mkdir(path, p.full_mode());
     return dir{ path };
   }
 
@@ -1080,7 +1086,7 @@ struct dir: public os_file {
   static dir
   create_all(const char *path, const bsd_permissions &p = perm_dir_default)
   {
-    posix::mkdir_p(path, p.to_mode());
+    posix::mkdir_p(path, p.full_mode());
     return dir{ path };
   }
 
@@ -1095,36 +1101,67 @@ private:
   inline void
   __alive_dir(void) const
   {
-    if ( __handle.fd == posix::invalid_fd ) exc<except::io_error>("micron::dir, fd isn't open.");
+    __alive();
+  }
+
+  friend class path;
+
+  i32
+  __try_read_entries()
+  {
+    // Reading the cache must not invalidate next()'s buffered cursor.
+    posix::auto_fd separate;
+    if ( _ctx.nread ) {
+      separate = posix::auto_fd{ posix::opendir_at(__handle, ".") };
+      if ( !separate ) return separate.raw();
+    }
+    const fd_t fd = separate ? separate.fd : __handle;
+    if ( !separate ) {
+      if ( const auto r = posix::seek_to(fd, 0); r < 0 ) return static_cast<i32>(r);
+    }
+    alignas(posix::__bsd_dirent64) char buf[8192];
+    for ( ;; ) {
+      max_t n = posix::getdents64(fd, buf, sizeof(buf));
+      if ( n == -error::interrupted ) continue;
+      if ( n < 0 ) return static_cast<i32>(n);
+      if ( !n ) break;
+      for ( usize at = 0; at < static_cast<usize>(n); ) {
+        const posix::__bsd_dirent64 *d = nullptr;
+        const u16 len = posix::__dirent64_validate(buf, at, static_cast<usize>(n), d);
+        if ( !len ) return -error::io_error;
+        at += len;
+        if ( !d->d_ino || d->d_type == posix::dt_wht || posix::is_dot_entry(d->d_name) ) continue;
+        u8 type = d->d_type;
+        if ( type == posix::dt_unknown ) {
+          stat_t st{};
+          if ( posix::fstatat(fd, d->d_name, st, posix::at_symlink_nofollow) == 0 )
+            type = static_cast<u8>((st.st_mode & posix::mask) >> 12);
+        }
+        _entries.push_back(posix::__impl_dir{ d->d_name, type, d->d_ino });
+      }
+    }
+    if ( !separate ) {
+      if ( const auto r = posix::seek_to(fd, 0); r < 0 ) return static_cast<i32>(r);
+    }
+    return 0;
   }
 
   void
-  _read_entries(void)
+  _read_entries()
   {
-    posix::readdir_ctx ctx{};
-    posix::seek_to(__handle, 0);
-    for ( ;; ) {
-      posix::__impl_dir e = posix::readdir_r(__handle, ctx);
-      if ( e.at_end() ) break;
-      if ( posix::is_dot_entry(e.d_name.c_str()) ) continue;
-      _entries.push_back(e);
+    if ( const i32 r = __try_read_entries(); r < 0 ) {
+      _entries.clear();
+      exc_e<except::io_error>(r, "micron::dir, failed to read directory.");
     }
   }
 
-  // NOTE: paths are trusted; opened by absolute path without O_NOFOLLOW and navigation, we do not defend against symlink swaps / TOCTOU on
-  // purpose
   inline void
   __open_dir(const char *str)
   {
     if ( !posix::verify(str) ) exc<except::io_error>("error in creating micron::dir, malformed string.");
-    if ( !posix::exists(str) ) exc<except::io_error>("micron::dir, path doesn't exist.");
-    if ( !posix::is_dir(str) ) exc<except::io_error>("micron::dir, path isn't a directory.");
-
-    __handle.fd = (posix::open(str, posix::o_rdonly | posix::o_directory | posix::o_cloexec));
-    if ( auto r = __handle.has_error() ) exc_e<except::io_error>(static_cast<i32>(r), "micron::dir, failed to open.");
-
+    __handle = posix::opendir(str);
+    if ( __handle.invalid() ) exc_e<except::io_error>(__handle.fd, "micron::dir, failed to open.");
     fname = str;
-    micron::zero(&sd);
   }
 };
 

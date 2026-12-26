@@ -164,19 +164,6 @@ exists(io::path_t p)
   co_return r == 0;
 }
 
-[[nodiscard]] inline max_t
-__copy_probe(fd_t src, const char *to, u32 &perms) noexcept
-{
-  stat_t st{};
-  if ( posix::fstat(src, st) < 0 ) [[unlikely]]
-    return -error::io_error;
-  stat_t dst_st{};
-  if ( posix::exists(to, dst_st) && dst_st.st_dev == st.st_dev && dst_st.st_ino == st.st_ino ) [[unlikely]]
-    return -error::invalid_arg;
-  perms = st.st_mode & 0777u;
-  return 0;
-}
-
 [[nodiscard]] inline micron::task<max_t>
 copy(io::path_t from, io::path_t to)
 {
@@ -184,12 +171,17 @@ copy(io::path_t from, io::path_t to)
   if ( !src.valid() ) [[unlikely]]
     co_return src.raw_fd();
 
-  open_opts dopts{};
-  if ( max_t g = coro::__copy_probe(src.fd(), to.c_str(), dopts.perms); g < 0 ) [[unlikely]]
-    co_return g;
-  file dst = co_await coro::open_file(micron::move(to), modes::write, dopts);
-  if ( !dst.valid() ) [[unlikely]]
-    co_return dst.raw_fd();
+  stat_t input{}, output{};
+  if ( i32 e = src.stat(input) ) co_return e;
+  // Compare the opened inodes before changing the destination. A path
+  // lookup followed by O_TRUNC can race a replacement of the name.
+  const i32 flags = posix::o_wronly | posix::o_create | posix::o_cloexec | posix::o_largefile;
+  const i32 fd = co_await micron::coro::io::openat(posix::at_fdcwd, to.c_str(), flags, input.st_mode & 0777u);
+  file dst(fd_t{ fd }, to.c_str());
+  if ( !dst.valid() ) co_return dst.raw_fd();
+  if ( i32 e = dst.stat(output) ) co_return e;
+  if ( posix::is_same_file(input, output) || !posix::__impl::stat_is_reg(output) ) co_return -error::invalid_arg;
+
   micron::buffer heap(256 * 1024);
   byte *buf = reinterpret_cast<byte *>(heap.data());
   const usize cap = heap.size();
@@ -206,6 +198,11 @@ copy(io::path_t from, io::path_t to)
     }
     total += r;
   }
+  if ( output.st_size > total ) {
+    i32 t = co_await dst.truncate(static_cast<u64>(total));
+    if ( t == -error::bad_syscall || t == -error::invalid_arg ) t = posix::ftruncate(dst.fd(), total);
+    if ( t < 0 ) co_return t;
+  }
 
   i32 fe = co_await dst.sync();
   if ( fe != 0 ) [[unlikely]]
@@ -218,7 +215,7 @@ move(io::path_t from, io::path_t to)
 {
   i32 r = co_await micron::coro::io::renameat(posix::at_fdcwd, from.c_str(), posix::at_fdcwd, to.c_str());
   if ( r == 0 ) co_return 0;
-  if ( r != -18 /*EXDEV*/ ) [[unlikely]]
+  if ( r != -error::cross_device_link ) [[unlikely]]
     co_return static_cast<max_t>(r);
   max_t c = co_await coro::copy(from, to);
   if ( c < 0 ) [[unlikely]]
@@ -238,7 +235,7 @@ template<typename T>
 __load_one(io::path_t p)
 {
   auto r = co_await coro::read_file<T>(micron::move(p));
-  co_return r;
+  co_return micron::move(r);
 }
 
 };      // namespace __impl

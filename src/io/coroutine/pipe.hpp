@@ -26,8 +26,8 @@ struct fd_io {
   [[nodiscard]] micron::task<max_t>
   read_some(void *p, usize n)
   {
-    if ( i32 e = __impl::__check(fd) ) [[unlikely]]
-      co_return e;
+    if ( fd < 0 ) [[unlikely]]
+      co_return -error::bad_file_number;
     if ( n > __impl::__chunk_cap ) n = __impl::__chunk_cap;
     max_t r = co_await __impl::__read_once(fd, p, n, static_cast<u64>(-1), __nb);
     co_return r;
@@ -36,8 +36,8 @@ struct fd_io {
   [[nodiscard]] micron::task<max_t>
   write_some(const void *p, usize n)
   {
-    if ( i32 e = __impl::__check(fd) ) [[unlikely]]
-      co_return e;
+    if ( fd < 0 ) [[unlikely]]
+      co_return -error::bad_file_number;
     if ( n > __impl::__chunk_cap ) n = __impl::__chunk_cap;
     max_t w = co_await __impl::__write_once(fd, p, n, static_cast<u64>(-1), __nb);
     co_return w;
@@ -46,8 +46,8 @@ struct fd_io {
   [[nodiscard]] micron::task<max_t>
   read(void *p, usize n)
   {
-    if ( i32 e = __impl::__check(fd) ) [[unlikely]]
-      co_return e;
+    if ( fd < 0 ) [[unlikely]]
+      co_return -error::bad_file_number;
     max_t r = co_await __impl::__read_full(fd, p, n, static_cast<u64>(-1));
     co_return r;
   }
@@ -55,8 +55,8 @@ struct fd_io {
   [[nodiscard]] micron::task<max_t>
   write(const void *p, usize n)
   {
-    if ( i32 e = __impl::__check(fd) ) [[unlikely]]
-      co_return e;
+    if ( fd < 0 ) [[unlikely]]
+      co_return -error::bad_file_number;
     max_t w = co_await __impl::__write_full(fd, p, n, static_cast<u64>(-1));
     co_return w;
   }
@@ -73,6 +73,8 @@ read_some(i32 fd, void *p, usize n)
 [[nodiscard]] inline micron::task<max_t>
 read_some(upipe &p, void *dst, usize n)
 {
+  if ( !p.read_open() ) co_return -error::bad_file_number;
+  if ( n && p.buffered() ) co_return static_cast<max_t>(p.read_bytes(static_cast<byte *>(dst), 1).bytes);
   fd_io io{ static_cast<i32>(p.read_fd()) };
   max_t r = co_await io.read_some(dst, n);
   co_return r;
@@ -89,6 +91,7 @@ write_all(i32 fd, const void *p, usize n)
 [[nodiscard]] inline micron::task<max_t>
 write_all(upipe &p, const void *src, usize n)
 {
+  if ( !p.write_open() ) co_return -error::bad_file_number;
   fd_io io{ static_cast<i32>(p.write_fd()) };
   max_t w = co_await io.write(src, n);
   co_return w;
@@ -98,6 +101,7 @@ template<is_string S>
 [[nodiscard]] micron::task<max_t>
 write_all(upipe &p, const S &s)
 {
+  if ( !p.write_open() ) co_return -error::bad_file_number;
   fd_io io{ static_cast<i32>(p.write_fd()) };
   max_t w = co_await io.write(s.c_str(), s.size() * sizeof(typename S::value_type));
   co_return w;
@@ -110,6 +114,9 @@ template<chunk_fn Fn>
 [[nodiscard]] micron::task<max_t>
 __each_chunk_fd(i32 fd, Fn fn, usize chunk_sz)
 {
+  if ( fd < 0 ) co_return -error::bad_file_number;
+  if ( !chunk_sz ) chunk_sz = 4096;
+  if ( chunk_sz > __chunk_cap ) chunk_sz = __chunk_cap;
   micron::buffer win(chunk_sz);
   max_t total = 0;
   i32 nb = __nb_unknown;
@@ -134,6 +141,9 @@ template<producer_fn Fn>
 [[nodiscard]] micron::task<max_t>
 __write_with_fd(i32 fd, Fn fn, usize chunk_sz)
 {
+  if ( fd < 0 ) co_return -error::bad_file_number;
+  if ( !chunk_sz ) chunk_sz = 4096;
+  if ( chunk_sz > __chunk_cap ) chunk_sz = __chunk_cap;
   micron::buffer win(chunk_sz);
   max_t total = 0;
   for ( ;; ) {
@@ -157,8 +167,14 @@ template<chunk_fn Fn>
 [[nodiscard]] micron::task<max_t>
 each_chunk(upipe &p, Fn fn, usize chunk_sz = 4096)
 {
+  const bool pending = p.buffered();
+  if ( pending ) {
+    byte c{};
+    p.read_bytes(&c, 1);
+    fn(static_cast<const byte *>(&c), 1);
+  }
   max_t r = co_await __impl::__each_chunk_fd(static_cast<i32>(p.read_fd()), micron::move(fn), chunk_sz);
-  co_return r;
+  co_return pending && r >= 0 ? r + 1 : r;
 }
 
 template<producer_fn Fn>

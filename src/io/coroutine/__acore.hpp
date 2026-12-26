@@ -98,7 +98,7 @@ __await_ready(i32 fd, u32 __mask)
 {
   const i32 __ev = co_await micron::coro::io::poll(fd, __mask);
   if ( __ev < 0 ) co_return __ev;
-  if ( (static_cast<u32>(__ev) & micron::posix::poll_invalid) != 0 ) co_return -error::bad_fd;
+  if ( (static_cast<u32>(__ev) & micron::posix::poll_invalid) != 0 ) co_return -error::bad_file_number;
   co_return 0;
 }
 
@@ -149,7 +149,7 @@ __retry_after2(i32 __res, i32 __in, i32 __out, u32 &__spun, u32 &__turn)
 }
 
 [[nodiscard]] inline micron::task<max_t>
-__read_full(i32 fd, void *p, usize n, u64 off)
+__read_full(i32 fd, void *p, usize n, u64 off, bool strict = false)
 {
   byte *dst = static_cast<byte *>(p);
   usize got = 0;
@@ -165,7 +165,7 @@ __read_full(i32 fd, void *p, usize n, u64 off)
       if ( r == -4 /*EINTR*/ ) continue;
       const i32 a = co_await __retry_after(r, fd, micron::posix::poll_in, nb, spun);
       if ( a == 0 ) continue;
-      co_return got ? static_cast<max_t>(got) : static_cast<max_t>(a);
+      co_return got && !strict ? static_cast<max_t>(got) : static_cast<max_t>(a);
     }
     if ( r == 0 ) break;
     got += static_cast<usize>(r);
@@ -204,12 +204,13 @@ __write_full(i32 fd, const void *p, usize n, u64 off)
 __read_remainder(i32 fd, u64 off, micron::buffer &out)
 {
   stat_t st{};
-  usize total = 0;
-  if ( posix::fstat(fd_t{ fd }, st) == 0 && st.st_size > 0 ) total = static_cast<usize>(st.st_size);
+  u64 total = 0;
+  if ( posix::fstat(fd_t{ fd }, st) == 0 && st.st_size > 0 ) total = static_cast<u64>(st.st_size);
   if ( total > off ) {
-    const usize want = total - static_cast<usize>(off);
+    if ( total - off > __SIZE_MAX__ - micron::page_size ) co_return -error::file_too_big;
+    const usize want = static_cast<usize>(total - off);
     if ( out.size() < want ) out = micron::buffer(want);
-    max_t got = co_await __read_full(fd, out.data(), want, off);
+    max_t got = co_await __read_full(fd, out.data(), want, off, true);
     co_return got;
   }
   usize cap = __probe_sz;
@@ -220,6 +221,7 @@ __read_remainder(i32 fd, u64 off, micron::buffer &out)
   u32 spun = 0;
   for ( ;; ) {
     if ( got == cap ) {
+      if ( cap > __SIZE_MAX__ / 2 ) co_return -error::file_too_big;
       cap *= 2;
       micron::buffer bigger(cap);
       micron::bytecpy(bigger.data(), grow.data(), got);
@@ -227,7 +229,8 @@ __read_remainder(i32 fd, u64 off, micron::buffer &out)
     }
     usize want = cap - got;
     if ( want > __chunk_cap ) want = __chunk_cap;
-    i32 r = co_await micron::coro::io::read(fd, reinterpret_cast<byte *>(grow.data()) + got, static_cast<u32>(want), off == static_cast<u64>(-1) ? off : off + got);
+    const u64 at = off == static_cast<u64>(-1) ? off : off + got;
+    i32 r = co_await micron::coro::io::read(fd, grow.data() + got, static_cast<u32>(want), at);
     if ( r < 0 ) [[unlikely]] {
       if ( r == -4 ) continue;
       const i32 a = co_await __retry_after(r, fd, micron::posix::poll_in, nb, spun);
@@ -301,13 +304,25 @@ __read_value_into(i32 fd, u64 off, T &out)
     max_t got = co_await __read_remainder(fd, off, raw);
     if ( got < 0 ) [[unlikely]]
       co_return got;
+    if constexpr ( micron::same_as<T, micron::buffer> ) {
+      const usize n = static_cast<usize>(got);
+      if ( out.size() < n )
+        out = micron::move(raw);
+      else if ( n )
+        micron::bytecpy(out.data(), raw.data(), n);
+      // memory_block exposes its whole allocation, including page rounding.
+      if ( out.size() > n ) micron::memset(out.data() + n, byte{ 0 }, out.size() - n);
+      co_return got;
+    }
+    if ( static_cast<usize>(got) % sizeof(typename T::value_type) ) co_return -error::io_error;
     const usize elems = static_cast<usize>(got) / sizeof(typename T::value_type);
     if constexpr ( requires(T t, usize n) { t.reserve(n); } ) out.reserve(elems + 1);
     if constexpr ( requires(const T &t) { t.max_size(); } ) {
-      if ( elems > out.max_size() ) [[unlikely]]
+      if ( elems > out.max_size() || (is_string<T> && elems == out.max_size()) ) [[unlikely]]
         co_return -error::file_too_big;
     }
     __set_length(out, elems);
+    if ( elems > out.size() ) co_return -error::file_too_big;
     if ( elems != 0 ) micron::bytecpy(reinterpret_cast<byte *>(out.data()), raw.data(), elems * sizeof(typename T::value_type));
     co_return got;
   } else if constexpr ( __framed_value<T> ) {
@@ -319,7 +334,7 @@ __read_value_into(i32 fd, u64 off, T &out)
     max_t used = serialize::unframe_from(reinterpret_cast<const byte *>(raw.data()), static_cast<usize>(got), out);
     if ( used < 0 ) [[unlikely]]
       co_return used;
-    co_return got;
+    co_return used;
   } else {
     max_t got = co_await __read_full(fd, micron::addressof(out), sizeof(T), off);
     if ( got < 0 ) [[unlikely]]

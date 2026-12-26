@@ -101,25 +101,31 @@ is_loaded(const device_t &dev)
 inline bool
 is_bound(const device_t &dev)
 {
-  return !(dev.bound_fd.closed());
+  return dev.bound_fd.open();
 }
 
 inline vector<device_t>
 get_devices()
 {
   micron::vector<device_t> vc;
-  if ( !io::exists("/dev/input") ) return vc;
-  auto ps = micron::io::path("/dev/input/").all();
+  micron::fvector<io::path_t> ps;
+  if ( io::path("/dev/input").try_all(ps) < 0 ) return vc;
   for ( auto &n : ps ) {
-    if ( !format::find(n, "event") ) continue;
+    if ( n.size() <= 5 || n[0] != 'e' || n[1] != 'v' || n[2] != 'e' || n[3] != 'n' || n[4] != 't' ) continue;
+    usize digit = 5;
+    while ( digit < n.size() && n[digit] >= '0' && n[digit] <= '9' ) ++digit;
+    if ( digit != n.size() ) continue;
     micron::ustr8 path = "/dev/input/" + n;
     const i32 fd = posix::open(path.c_str(), posix::o_rdonly | posix::o_nonblock | posix::o_cloexec);
     if ( fd < 0 ) continue;
     u64 ev = 0, prop = 0, keybuf[16]{};
     char name[256]{}, phys[256]{};
-    posix::ioctl(fd, posix::io_read_command<u64>('E', 0x20), &ev);
-    posix::ioctl(fd, posix::io_read_command<u64>('E', 0x09), &prop);
-    posix::ioctl(fd, posix::io_read_command<decltype(keybuf)>('E', 0x20 + ev_key), keybuf);
+    if ( posix::ioctl(fd, posix::io_read_command<u64>('E', 0x20), &ev) < 0
+         || posix::ioctl(fd, posix::io_read_command<u64>('E', 0x09), &prop) < 0
+         || ((ev & (1ULL << ev_key)) && posix::ioctl(fd, posix::io_read_command<decltype(keybuf)>('E', 0x20 + ev_key), keybuf) < 0) ) {
+      posix::close(fd);
+      continue;
+    }
     posix::ioctl(fd, posix::io_read_command<decltype(name)>('E', 0x06), name);
     posix::ioctl(fd, posix::io_read_command<decltype(phys)>('E', 0x07), phys);
     name[255] = phys[255] = 0;
@@ -170,8 +176,8 @@ get_devices()
 inline int
 nonblock_bind_device(device_t &dev)
 {
-  if ( dev.i_path.empty() ) return -1;
-  int fd = static_cast<int>(posix::open(dev.i_path.c_str(), posix::o_nonblock | posix::o_rdonly));
+  if ( dev.i_path.empty() ) return -error::invalid_arg;
+  int fd = static_cast<int>(posix::open(dev.i_path.c_str(), posix::o_nonblock | posix::o_cloexec | posix::o_rdonly));
   if ( fd < 0 ) return fd;
   if ( dev.bound_fd.open() ) posix::close(dev.bound_fd.fd);      // don't leak a prior binding
   dev.bound_fd = fd;
@@ -181,8 +187,8 @@ nonblock_bind_device(device_t &dev)
 inline int
 bind_device(device_t &dev)
 {
-  if ( dev.i_path.empty() ) return -1;
-  int fd = static_cast<int>(posix::open(dev.i_path.c_str(), posix::o_rdonly));
+  if ( dev.i_path.empty() ) return -error::invalid_arg;
+  int fd = static_cast<int>(posix::open(dev.i_path.c_str(), posix::o_cloexec | posix::o_rdonly));
   if ( fd < 0 ) return fd;
   if ( dev.bound_fd.open() ) posix::close(dev.bound_fd.fd);      // don't leak a prior binding
   dev.bound_fd = fd;

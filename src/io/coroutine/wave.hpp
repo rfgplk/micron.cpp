@@ -25,6 +25,8 @@ namespace coro
 
 inline constexpr u32 wave_items = MICRON_CORO_WAVE_ITEMS;
 inline constexpr usize wave_cap = MICRON_CORO_WAVE_CAP;
+static_assert(wave_items > 0 && wave_items <= 65536u && wave_cap > 0 && wave_cap <= __INT32_MAX__
+              && wave_cap <= __SIZE_MAX__ / wave_items, "invalid wave slab dimensions");
 inline constexpr usize wave_name_cap = 256;      // NAME_MAX + 1
 
 struct wave_result {

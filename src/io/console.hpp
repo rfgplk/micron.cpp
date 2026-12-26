@@ -192,10 +192,7 @@ template<typename... T>
 inline void
 cerror(const T &...str)
 {
-  set_color(color::red, style::italic);
-  set_color(color::red, style::bold);
-  io::errorln(str...);
-  set_color_reset();
+  io::errorln("\033[3;1;31m", str..., "\033[0m");
   (
       [&] {
         if constexpr ( requires { except::standard_error(str); } ) exc_silent<except::standard_error>(str);
@@ -232,7 +229,7 @@ __micron_log(const char *FILEMACRO, int line, const T &...str)
 inline void
 console_newline(void)
 {
-  io::println("\n");
+  io::echo();
 }
 
 template<typename... T>
