@@ -188,13 +188,11 @@ __drop_ref(fiber *f) noexcept
   if ( f->refs.sub_fetch(1, micron::memory_order_acq_rel) == 0 ) __finalize_fiber(f);
 }
 
-// a coroutine frame must satisfy the ABI's strictest alignment, not just 16
-// gcc freely places an over aligned local at a frame offset computed as if the frame base were
-// __BIGGEST_ALIGNMENT__-aligned
-// max(__BIGGEST_ALIGNMENT__, 16), selected by the preprocessor: on a target where the two coincide
-// a ?: here reads as a condition with identical branches
-#if __BIGGEST_ALIGNMENT__ < 16
-inline constexpr usize __frame_align = usize{ 16 };
+// The promise allocation hook gets only the size. Clang can use aligned
+// vector stores for 32- or 64-byte frame locals even when its default
+// __BIGGEST_ALIGNMENT__ is 16. Cover micron's widest SIMD and cache-line types.
+#if __BIGGEST_ALIGNMENT__ < 64
+inline constexpr usize __frame_align = usize{ 64 };
 #else
 inline constexpr usize __frame_align = usize{ __BIGGEST_ALIGNMENT__ };
 #endif
