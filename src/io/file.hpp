@@ -43,25 +43,6 @@ concept __readable_value = __bulk_value<T> || __framed_value<T> || __object_valu
 class file: public os_file
 {
   max_t
-  __write_loop(const void *src, usize len)
-  {
-    const byte *p = static_cast<const byte *>(src);
-    usize done = 0;
-    while ( done < len ) {
-      max_t w = posix::write(__handle.fd, p + done, len - done);
-      if ( w < 0 ) [[unlikely]] {
-        if ( -w == error::interrupted ) continue;
-        if ( -w == error::try_again && !is_nonblock() ) continue;
-        return done ? static_cast<max_t>(done) : w;
-      }
-      if ( w == 0 ) break;
-      done += static_cast<usize>(w);
-    }
-    if ( done ) micron::zero(&sd);      // cached stat (st_size) is stale after a successful write
-    return static_cast<max_t>(done);
-  }
-
-  max_t
   __read_loop(void *dst, usize len) const
   {
     byte *p = static_cast<byte *>(dst);
@@ -70,7 +51,6 @@ class file: public os_file
       max_t r = posix::read(__handle.fd, p + got, len - got);
       if ( r < 0 ) [[unlikely]] {
         if ( -r == error::interrupted ) continue;
-        if ( -r == error::try_again && !is_nonblock() ) continue;
         return got ? static_cast<max_t>(got) : r;
       }
       if ( r == 0 ) break;
@@ -166,7 +146,7 @@ class file: public os_file
       return nfd;
     posix::close(__handle.fd);
     __handle.fd = nfd;
-    micron::zero(&sd);      // new inode: every cached stat field is stale
+    invalidate_stat();
     return 0;
   }
 

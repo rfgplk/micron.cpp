@@ -399,7 +399,7 @@ compose_open_flags(const modes mode, const open_opts &o) noexcept
   if ( o.nonblock ) f |= posix::o_nonblock;
   if ( o.cloexec ) f |= posix::o_cloexec;
   if ( o.noatime ) f |= posix::o_noatime;
-  return f;
+  return f | posix::o_largefile;
 }
 
 class os_file
@@ -439,6 +439,34 @@ protected:
     if ( __handle.has_error() ) [[unlikely]]
       return __handle.fd;      // fd_t carries the negative errno inline
     return 0;
+  }
+
+  max_t
+  __wrote(max_t n) const noexcept
+  {
+    if ( n > 0 ) invalidate_stat();
+    return n;
+  }
+
+  // write_all reports a terminal error even after progress. file::write returns the short count.
+  template<bool All = false>
+  max_t
+  __write_loop(const void *src, usize len)
+  {
+    const byte *p = static_cast<const byte *>(src);
+    usize done = 0;
+    while ( done < len ) {
+      max_t w = posix::write(__handle.fd, p + done, len - done);
+      if ( w < 0 ) [[unlikely]] {
+        if ( -w == error::interrupted ) continue;
+        if ( done ) invalidate_stat();
+        if constexpr ( All ) return w;
+        return done ? static_cast<max_t>(done) : w;
+      }
+      if ( w == 0 ) break;
+      done += static_cast<usize>(w);
+    }
+    return __wrote(static_cast<max_t>(done));
   }
 
   inline __attribute__((always_inline)) long int
@@ -508,8 +536,14 @@ protected:
 public:
   micron::sstr<max_name> fname;
   fd_t __handle;
-  // NOTE: complete and total hack, we technically need to mutate this within methods that should otherwise be const
+  // Per-handle snapshot. Writes through aliases or a raw descriptor require an explicit refresh.
   mutable stat_t sd;
+
+  void
+  invalidate_stat() const noexcept
+  {
+    micron::zero(&sd);
+  }
 
   ~os_file() { close(); }
 
@@ -536,6 +570,7 @@ public:
   os_file(const os_file &o) : fname(o.fname), __handle(posix::invalid_fd), sd(o.sd)
   {
     if ( o.__handle.fd >= 0 ) __handle.fd = static_cast<i32>(posix::dup(o.__handle.fd));
+    if ( !valid() ) invalidate_stat();
   }
 
   os_file(os_file &&o) noexcept : fname(micron::move(o.fname)), __handle(o.__handle), sd(o.sd)
@@ -565,7 +600,7 @@ public:
     fname = o.fname;
     __handle = posix::invalid_fd;
     if ( o.__handle.fd >= 0 ) __handle.fd = static_cast<i32>(posix::dup(o.__handle.fd));
-    sd = o.sd;
+    if ( valid() ) sd = o.sd;
     return *this;
   }
 
@@ -606,6 +641,7 @@ public:
   {
     const auto fd = __handle.fd;
     __handle.fd = posix::invalid_fd.fd;
+    invalidate_stat();
     return fd < 0 ? 0 : posix::close(fd);
   }
 
@@ -622,7 +658,6 @@ public:
     if ( fname.size() == 0 ) return false;
     close();
     __handle.fd = static_cast<int>(__syscall_open(fname.c_str(), mode, opts));
-    micron::zero(&sd);
     return !__handle.has_error();
   }
 
@@ -634,7 +669,6 @@ public:
     if ( fname.size() == 0 ) return false;
     close();
     __handle.fd = static_cast<int>(__syscall_open(fname.c_str(), mode, opts));
-    micron::zero(&sd);
     return !__handle.has_error();
   }
 
@@ -642,11 +676,11 @@ public:
   inline i32
   stat(void) const noexcept
   {
+    if ( i32 __e = __check() ) [[unlikely]]
+      return __e;
     if constexpr ( B == STAT_EXISTING ) {
       if ( !micron::is_zero(&sd) ) return 0;
     }
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
     i32 r = static_cast<i32>(posix::fstat(__handle, sd));      // fstat returns -errno, not -1
     if ( r != 0 ) [[unlikely]]
       micron::zero(&sd);
@@ -707,8 +741,7 @@ public:
   {
     if ( __check() != 0 ) [[unlikely]]
       return;
-    posix::fchmod(__handle, perms.full_mode());
-    micron::zero(&sd);      // invalidate cached stat
+    (void)chmod(perms);
   }
 
   inline const auto &
@@ -1019,7 +1052,7 @@ public:
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
     i32 r = (micron::fchown(__handle.fd, uid, gid));
-    if ( r == 0 ) micron::zero(&sd);
+    if ( r == 0 ) invalidate_stat();
     return r;
   }
 
@@ -1058,7 +1091,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return posix::write(__handle.fd, buf.data(), buf.size() * sizeof(typename T::value_type));
+    return __wrote(posix::write(__handle.fd, buf.data(), buf.size() * sizeof(typename T::value_type)));
   }
 
   template<is_iterable_container T>
@@ -1076,7 +1109,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return posix::write_all(__handle, buf.data(), buf.size() * sizeof(typename T::value_type));
+    return __write_loop<true>(buf.data(), buf.size() * sizeof(typename T::value_type));
   }
 
   template<is_iterable_container T>
@@ -1117,7 +1150,7 @@ public:
   operator<<(const char *str)
   {
     if ( __check() != 0 || str == nullptr ) return *this;
-    posix::write(__handle.fd, str, micron::strlen(str));
+    write(str, micron::strlen(str));
     return *this;
   }
 
@@ -1136,7 +1169,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return micron::pwrite(__handle.fd, buf.data(), len, offset);
+    return __wrote(micron::pwrite(__handle.fd, buf.data(), len, offset));
   }
 
   //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -1157,7 +1190,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return posix::write(__handle.fd, micron::voidify(buf), len);
+    return __wrote(posix::write(__handle.fd, micron::voidify(buf), len));
   }
 
   template<typename T>
@@ -1175,7 +1208,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return posix::write_all(__handle, micron::voidify(buf), len);
+    return __write_loop<true>(micron::voidify(buf), len);
   }
 
   template<typename T>
@@ -1193,7 +1226,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return micron::pwrite(__handle.fd, micron::voidify(buf), len, offset);
+    return __wrote(micron::pwrite(__handle.fd, micron::voidify(buf), len, offset));
   }
 
   posix::off64_t
@@ -1217,6 +1250,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
+    if ( off == -__INT64_MAX__ - 1 ) return -error::overflow;
     return posix::lseek(__handle, -off, posix::seek_end);
   }
 
@@ -1240,7 +1274,7 @@ public:
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
     i32 r = posix::truncate(__handle, length);
-    if ( r == 0 ) micron::zero(&sd);
+    if ( r == 0 ) invalidate_stat();
     return r;
   }
 
@@ -1280,7 +1314,7 @@ public:
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
     i32 r = (micron::fchmod(__handle.fd, mode));
-    if ( r == 0 ) micron::zero(&sd);
+    if ( r == 0 ) invalidate_stat();
     return r;
   }
 
@@ -1296,7 +1330,7 @@ public:
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
     i32 r = (micron::fchown(__handle.fd, uid, gid));
-    if ( r == 0 ) micron::zero(&sd);
+    if ( r == 0 ) invalidate_stat();
     return r;
   }
 
@@ -1305,9 +1339,12 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    if ( fname.size() == 0 ) return -1;
+    if ( fname.size() == 0 ) return -error::invalid_arg;
     i32 r = (micron::rename(fname.c_str(), newpath));
-    if ( r == 0 ) fname = newpath;
+    if ( r == 0 ) {
+      invalidate_stat();
+      fname = newpath;
+    }
     return r;
   }
 
@@ -1325,8 +1362,10 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    if ( fname.size() == 0 ) return -1;
-    return micron::unlink(fname.c_str());
+    if ( fname.size() == 0 ) return -error::invalid_arg;
+    const i32 r = micron::unlink(fname.c_str());
+    if ( r == 0 ) invalidate_stat();
+    return r;
   }
 
   i32
@@ -1334,8 +1373,10 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    if ( fname.size() == 0 ) return -1;
-    return micron::link(fname.c_str(), newpath);
+    if ( fname.size() == 0 ) return -error::invalid_arg;
+    const i32 r = micron::link(fname.c_str(), newpath);
+    if ( r == 0 ) invalidate_stat();
+    return r;
   }
 
   template<is_string T>
@@ -1352,7 +1393,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    if ( fname.size() == 0 ) return -1;
+    if ( fname.size() == 0 ) return -error::invalid_arg;
     return micron::symlink(fname.c_str(), linkpath);
   }
 
@@ -1530,7 +1571,7 @@ public:
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
     i32 r = (micron::fallocate(__handle.fd, mode_flags, offset, len));
-    if ( r == 0 ) micron::zero(&sd);
+    if ( r == 0 ) invalidate_stat();
     return r;
   }
 
@@ -1563,7 +1604,12 @@ public:
   max_t
   copy_to(const os_file &dst, usize count) const
   {
-    return copy_to(dst.__handle, count);
+    if ( i32 e = dst.__check() ) [[unlikely]]
+      return e;
+    const max_t n = copy_to(dst.__handle, count);
+    // copy_fd can return a late error after earlier chunks reached the destination.
+    if ( n != 0 ) dst.invalidate_stat();
+    return n;
   }
 
   max_t
@@ -1572,7 +1618,7 @@ public:
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
     max_t r = posix::copy_fd(__handle, src, count);
-    if ( r > 0 ) micron::zero(&sd);
+    if ( r != 0 ) invalidate_stat();
     return r;
   }
 
@@ -1589,7 +1635,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return micron::splice(src.fd, nullptr, __handle.fd, nullptr, count, static_cast<u32>(flags));
+    return __wrote(micron::splice(src.fd, nullptr, __handle.fd, nullptr, count, static_cast<u32>(flags)));
   }
 
   // cross-fs copies need >=5.3
@@ -1600,7 +1646,9 @@ public:
       return __e;
     posix::off64_t *sp = (src_off < 0) ? nullptr : &src_off;
     posix::off64_t *dp = (dst_off < 0) ? nullptr : &dst_off;
-    return micron::copy_file_range(__handle.fd, sp, dst.__handle.fd, dp, count, 0u);
+    if ( i32 e = dst.__check() ) [[unlikely]]
+      return e;
+    return dst.__wrote(micron::copy_file_range(__handle.fd, sp, dst.__handle.fd, dp, count, 0u));
   }
 
   bool
@@ -1614,7 +1662,7 @@ public:
   bool
   is_same_as(const char *path) const
   {
-    return fname.size() && posix::is_same_file(fname.c_str(), path);
+    return valid() && posix::is_same_file(__handle, path);
   }
 
   template<is_string T>
@@ -1639,7 +1687,9 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return (posix::fsetxattr(__handle.fd, attr_name, value, sz, flags));
+    const i32 r = posix::fsetxattr(__handle.fd, attr_name, value, sz, flags);
+    if ( r == 0 ) invalidate_stat();
+    return r;
   }
 
   i32
@@ -1647,7 +1697,9 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    return (posix::fremovexattr(__handle.fd, attr_name));
+    const i32 r = posix::fremovexattr(__handle.fd, attr_name);
+    if ( r == 0 ) invalidate_stat();
+    return r;
   }
 
   max_t
@@ -1679,7 +1731,7 @@ struct virtual_file: public os_file {
   max_t
   read_at_zero(T &buf, usize len) const
   {
-    return read(buf, len, 0);
+    return pread(buf, len, 0);
   }
 
   template<typename T>
@@ -1801,7 +1853,6 @@ protected:
   mutable stat_t _st;
   mutable bool _st_dirty;
   char __path[posix::path_max];
-  bool _st_valid;
 
   void
   _set_path(const char *src) noexcept
@@ -1811,7 +1862,7 @@ protected:
       return;
     }
     usize i = 0;
-    while ( src[i] && i < posix::path_max - 1 ) {
+    while ( i < posix::path_max - 1 && src[i] ) {
       __path[i] = src[i];
       ++i;
     }
@@ -1822,24 +1873,25 @@ protected:
   _load_stat(void) const
   {
     if ( !_st_dirty ) return;
-    _st_dirty = false;
-    if ( __path[0] ) posix::__impl::__lstat(__path, _st);
+    _st_dirty = !__path[0] || !posix::__impl::__lstat(__path, _st);
+    if ( _st_dirty ) micron::zero(&_st);
   }
 
 public:
-  symlink_file() noexcept : _st{}, _st_dirty(true), _st_valid(false) { __path[0] = '\0'; }
+  symlink_file() noexcept : _st{}, _st_dirty(true) { __path[0] = '\0'; }
 
-  explicit symlink_file(const char *path) noexcept : _st{}, _st_dirty(true), _st_valid(false) { _set_path(path); }
+  explicit symlink_file(const char *path) noexcept : _st{}, _st_dirty(true) { _set_path(path); }
 
   template<is_string T> explicit symlink_file(const T &path) noexcept : symlink_file(path.c_str()) { }
 
   symlink_file(const symlink_file &) = delete;
   symlink_file &operator=(const symlink_file &) = delete;
 
-  symlink_file(symlink_file &&o) noexcept : _st(o._st), _st_dirty(o._st_dirty), _st_valid(o._st_valid)
+  symlink_file(symlink_file &&o) noexcept : _st(o._st), _st_dirty(o._st_dirty)
   {
     _set_path(o.__path);
     o.__path[0] = '\0';
+    o._st_dirty = true;
   }
 
   const char *
@@ -1967,7 +2019,9 @@ public:
   i32
   unlink(void)
   {
-    return (posix::unlink(__path));
+    const i32 r = posix::unlink(__path);
+    if ( r == 0 ) _st_dirty = true;
+    return r;
   }
 
   i32
@@ -2029,7 +2083,9 @@ struct directory_file: public os_file {
   fd_t
   open_child(const char *name, i32 flags = posix::o_rdonly | posix::o_cloexec, u32 mode = 0)
   {
-    return posix::open_at(__handle, name, flags, mode);
+    const fd_t fd = posix::open_at(__handle, name, flags, mode);
+    if ( fd && (flags & posix::o_create) ) invalidate_stat();
+    return fd;
   }
 
   template<is_string T>
@@ -2042,7 +2098,9 @@ struct directory_file: public os_file {
   i32
   make_child_dir(const char *name, const linux_permissions &p = perm_dir_default)
   {
-    return posix::mkdir_at(__handle, name, p.to_mode());
+    const i32 r = posix::mkdir_at(__handle, name, p.to_mode());
+    if ( r == 0 ) invalidate_stat();
+    return r;
   }
 
   template<is_string T>
@@ -2055,13 +2113,17 @@ struct directory_file: public os_file {
   i32
   remove_child(const char *name)
   {
-    return (micron::unlinkat(__handle.fd, name, 0));
+    const i32 r = micron::unlinkat(__handle.fd, name, 0);
+    if ( r == 0 ) invalidate_stat();
+    return r;
   }
 
   i32
   remove_child_dir(const char *name)
   {
-    return (micron::unlinkat(__handle.fd, name, posix::at_removedir));
+    const i32 r = micron::unlinkat(__handle.fd, name, posix::at_removedir);
+    if ( r == 0 ) invalidate_stat();
+    return r;
   }
 
   template<is_string T>
@@ -2297,7 +2359,7 @@ protected:
       return;
     }
     usize i = 0;
-    while ( src[i] && i < posix::path_max - 1 ) {
+    while ( i < posix::path_max - 1 && src[i] ) {
       __path[i] = src[i];
       ++i;
     }

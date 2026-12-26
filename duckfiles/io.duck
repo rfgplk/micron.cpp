@@ -2,6 +2,7 @@
 test tests/rigor/echo.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/io
 test tests/rigor/mfr.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/io
 test tests/rigor/print_containers.cpp -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/io
+test tests/rigor/io_file_stat.cpp --std c++23 -O2 --no-lto -i . -i src -i tests --timeout 120 -o bin/io
 test tests/rigor/io_regress.cpp -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/io
 test tests/rigor/io_fp.cpp -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/io
 test tests/rigor/settle.cpp -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/io

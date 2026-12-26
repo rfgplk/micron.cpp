@@ -81,7 +81,6 @@ individual suite on the current checkout before relying on an old verdict.
 - **`MICRON_ABCMALLOC_STD` is ON by default**
   **`from_chars` is strict and consumes the whole range, no leading or trailing whitespace**
 - **there are now two `%g` semantics in the (d2g_buffered) and (to_general), they don't yield the same results** 
-- io: cached `st_size` not invalidated after writes
 - io: termios struct layout is kernel-ABI dependent; not fully cross platform
 - io: global stdout/stderr buffers have no thread-safety locks whatsoever
 - io: dir-open does exists/is_dir checks before `open(O_DIRECTORY)`
