@@ -43,7 +43,7 @@ public:
     if ( !__mod ) return nullptr;
     const elf::nsym_t *s = elf::lookup_sym(__mod->dyn, name);
     if ( !s || s->shndx == elf::shn_undef ) return nullptr;
-    return reinterpret_cast<void *>(__mod->base + s->value);
+    return reinterpret_cast<void *>(static_cast<elf::uptr>(__mod->bias) + static_cast<elf::uptr>(s->value));
   }
 
   template<class Fn>
