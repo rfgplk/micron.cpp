@@ -24,9 +24,23 @@ namespace coro
 
 class file
 {
-  fd_t __handle{ posix::invalid_fd };
+  fd_t __handle{ -error::bad_file_number };
   u64 __cursor = 0;
   micron::sstr<128> fname;
+  micron::ptr<io::path_t> __long_name;
+
+  void
+  __record(const char *p) noexcept
+  {
+    if ( !p ) return;
+    const usize n = micron::strlen(p);
+    if ( n >= fname.capacity() ) {
+      if ( n < posix::path_max ) __long_name = micron::ptr<io::path_t>(p);
+      p += n - (fname.capacity() - 1);
+    }
+    fname = p;
+  }
+
   i32 __nb = __impl::__nb_unknown;      // O_NONBLOCK probe
   bool __append = false;
 
@@ -47,22 +61,23 @@ public:
 
   file(fd_t adopt, const char *recorded_name, bool append = false) noexcept : __handle(adopt), __append(append)
   {
-    if ( recorded_name != nullptr ) fname = recorded_name;
+    __record(recorded_name);
   }
 
   file(const io::path_t &p, modes m = modes::read, const open_opts &opts = {}) noexcept
       : __handle{ static_cast<i32>(posix::open(p.c_str(), compose_open_flags(m, opts), opts.perms)) },
         __append(m == modes::append || m == modes::appendread)
   {
-    fname = p.c_str();
+    __record(p.c_str());
   }
 
   file(const file &) = delete;
   file &operator=(const file &) = delete;
 
-  file(file &&o) noexcept : __handle(o.__handle), __cursor(o.__cursor), fname(micron::move(o.fname)), __append(o.__append)
+  file(file &&o) noexcept : __handle(o.__handle), __cursor(o.__cursor), fname(micron::move(o.fname)),
+                           __long_name(micron::move(o.__long_name)), __append(o.__append)
   {
-    o.__handle = fd_t{ posix::invalid_fd };
+    o.__handle = fd_t{ -error::bad_file_number };
     o.__cursor = 0;
   }
 
@@ -74,8 +89,9 @@ public:
       __handle = o.__handle;
       __cursor = o.__cursor;
       fname = micron::move(o.fname);
+      __long_name = micron::move(o.__long_name);
       __append = o.__append;
-      o.__handle = fd_t{ posix::invalid_fd };
+      o.__handle = fd_t{ -error::bad_file_number };
       o.__cursor = 0;
     }
     return *this;
@@ -116,7 +132,7 @@ public:
   [[nodiscard]] io::path_t
   as_path() const
   {
-    return io::path_t(fname.c_str());
+    return __long_name ? *__long_name : io::path_t(fname.c_str());
   }
 
   [[nodiscard]] u64
@@ -159,7 +175,7 @@ public:
   close() noexcept
   {
     if ( __handle.fd >= 0 ) posix::close(__handle.fd);
-    __handle = fd_t{ posix::invalid_fd };
+    __handle = fd_t{ -error::bad_file_number };
     __cursor = 0;
     __nb = __impl::__nb_unknown;
   }
@@ -168,7 +184,7 @@ public:
   release() noexcept
   {
     fd_t out = __handle;
-    __handle = fd_t{ posix::invalid_fd };
+    __handle = fd_t{ -error::bad_file_number };
     __cursor = 0;
     __nb = __impl::__nb_unknown;
     return out;
@@ -202,6 +218,7 @@ public:
   {
     if ( i32 e = __check() ) [[unlikely]]
       co_return e;
+    if ( off > __INT64_MAX__ ) co_return -error::invalid_arg;
     max_t r = co_await __impl::__read_full(__handle.fd, p, n, off);
     co_return r;
   }
@@ -211,6 +228,7 @@ public:
   {
     if ( i32 e = __check() ) [[unlikely]]
       co_return e;
+    if ( __append || off > __INT64_MAX__ ) co_return -error::invalid_arg;
     max_t w = co_await __impl::__write_full(__handle.fd, p, n, off);
     co_return w;
   }
@@ -304,14 +322,19 @@ public:
   // universal read
 
   template<typename T>
-    requires(__readable_value<T> && micron::is_default_constructible_v<T>)
+    requires(__readable_value<T> && (micron::is_default_constructible_v<T> || micron::same_as<T, micron::buffer>))
   [[nodiscard]] micron::task<micron::option<T, io::error_t>>
   read()
   {
     using Ret = micron::option<T, io::error_t>;
     if ( i32 e = __check() ) [[unlikely]]
       co_return Ret{ io::error_t(e) };
-    T out{};
+    T out = [] {
+      if constexpr ( micron::same_as<T, micron::buffer> )
+        return T(0);
+      else
+        return T{};
+    }();
     max_t r = co_await __impl::__read_value_into(__handle.fd, __cursor, out);
     if ( r < 0 ) [[unlikely]]
       co_return Ret{ io::error_t(static_cast<i32>(r)) };
@@ -384,6 +407,9 @@ public:
     const max_t old_bytes = co_await __impl::__read_value_into(__handle.fd, 0, val);
     if ( old_bytes < 0 ) [[unlikely]]
       co_return old_bytes;
+    const max_t total = size();
+    if ( total < 0 ) co_return total;
+    if ( total != old_bytes ) co_return -error::invalid_arg;
     if constexpr ( micron::is_void_v<fn_ret_t<Fn>> )
       fn(val);
     else
@@ -441,9 +467,9 @@ public:
       max_t w = co_await __impl::__write_full(__handle.fd, win.data(), n, __woff());
       if ( w < 0 ) [[unlikely]]
         co_return w;
+      if ( !__append ) __cursor += static_cast<u64>(w);
       if ( static_cast<usize>(w) != n ) [[unlikely]]
         co_return -error::io_error;
-      if ( !__append ) __cursor += static_cast<u64>(w);
       total += w;
     }
     co_return total;
@@ -549,6 +575,7 @@ public:
     if ( i32 e = __check() ) [[unlikely]]
       co_return e;
 
+    if ( off > __INT64_MAX__ || len > __INT64_MAX__ - off ) co_return -error::invalid_arg;
     u64 done = 0;
     do {
       u64 want = len - done;

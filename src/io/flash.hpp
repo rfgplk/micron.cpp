@@ -8,6 +8,7 @@
 #include "../concepts.hpp"
 #include "../kernel.hpp"
 #include "../memory_block.hpp"
+#include "../pointer.hpp"
 #include "../sum.hpp"
 #include "../type_traits.hpp"
 #include "../vector/vector.hpp"
@@ -135,6 +136,9 @@ class engine
   u32 __pool_want = 0;      // configured pool geometry; the slab is allocated on first use
   usize __pool_want_sz = 0;
   tier __tier = tier::none;
+  u64 __epoch = 0;
+  micron::ptr<micron::vector<uring::cqe>> __deferred;
+  usize __first = 0;
 
   void
   __free_pool() noexcept
@@ -176,6 +180,8 @@ public:
   init(const engine_opts &o = {}) noexcept
   {
     if ( __r.live() ) return 0;
+    const u32 nb = o.fixed_bufs > 64 ? 64 : o.fixed_bufs;
+    if ( nb && o.fixed_buf_size > __SIZE_MAX__ / nb ) return -error::overflow;
     uring::params p{};
     p.flags = __setup_flags(o);
     if ( o.sqpoll ) p.sq_thread_idle = o.sqpoll_idle_ms;
@@ -188,7 +194,7 @@ public:
 
     if ( o.register_ring && kernel::has(kernel::feature::uring_reg_ring_fd) ) (void)__r.register_ring_fd();
 
-    __pool_want = o.fixed_bufs > 64 ? 64 : o.fixed_bufs;
+    __pool_want = nb;
     __pool_want_sz = o.fixed_buf_size;
     if ( __pool_want_sz == 0 ) __pool_want = 0;
 
@@ -210,9 +216,17 @@ public:
     if ( __r.live() ) {
       if ( __nbufs ) (void)__r.unregister_buffers();
       if ( __nfiles ) (void)__r.unregister_files();
+      (void)__r.unregister_ring_fd();
       __r.shutdown();
     }
     __free_pool();
+    ++__epoch;
+    __deferred.clear();
+    __first = 0;
+    __r.to_submit = 0;
+    for ( auto &word : __file_free ) word = 0;
+    __pool_want = 0;
+    __pool_want_sz = __buf_sz = 0;
     __nbufs = __nfiles = 0;
     __buf_free = 0;
     __tier = tier::none;
@@ -222,6 +236,12 @@ public:
   live() const noexcept
   {
     return __r.live();
+  }
+
+  [[nodiscard]] u64
+  epoch() const noexcept
+  {
+    return __epoch;
   }
 
   [[nodiscard]] tier
@@ -260,7 +280,7 @@ public:
   [[gnu::always_inline]] void
   publish(u32 n) noexcept
   {
-    if ( n != 0 ) __r.advance_sq(n);
+    if ( n && n <= sq_room() ) __r.advance_sq(n);
   }
 
   [[nodiscard]] u32
@@ -278,19 +298,21 @@ public:
   [[gnu::always_inline]] void
   advance() noexcept
   {
-    __r.advance_sq();
+    if ( __r.live() ) __r.advance_sq();
   }
 
   [[gnu::always_inline]] i32
   submit() noexcept
   {
-    return static_cast<i32>(__r.submit());
+    return __r.live() ? static_cast<i32>(__r.submit()) : -error::bad_syscall;
   }
 
   [[gnu::always_inline]] i32
   submit_wait(u32 n) noexcept
   {
-    return static_cast<i32>(__r.submit_and_wait(n));
+    if ( !__r.live() ) return -error::bad_syscall;
+    const usize queued = __deferred ? __deferred->size() - __first : 0;
+    return static_cast<i32>(__r.submit_and_wait(queued < n ? n - static_cast<u32>(queued) : 0));
   }
 
   [[nodiscard]] u64
@@ -299,14 +321,41 @@ public:
     return __ud::oneshot(++__seq);
   }
 
+  // Synchronous work and queue_* may share a ring. Preserve completions
+  // belonging to the caller until reap(), wait() or drain() takes them.
+  void
+  defer(const uring::cqe &c)
+  {
+    if ( !__deferred ) __deferred = micron::ptr<micron::vector<uring::cqe>>(micron::vector<uring::cqe>{});
+    __deferred->push_back(c);
+  }
+
+  bool
+  take(uring::cqe &c) noexcept
+  {
+    if ( !__deferred || __first == __deferred->size() ) return false;
+    c = (*__deferred)[__first++];
+    if ( __first == __deferred->size() ) {
+      __deferred->fast_clear();
+      __first = 0;
+    }
+    return true;
+  }
+
   i32
   await(u64 ud) noexcept
   {
+    if ( !live() ) return -error::bad_syscall;
     for ( ;; ) {
       uring::cqe c{};
       int rc = __r.wait_cqe(&c);
-      if ( rc < 0 ) return rc;
+      if ( rc == -error::interrupted ) continue;
+      if ( rc < 0 ) {
+        shutdown();      // never resubmit a request after its buffer expired
+        return rc;
+      }
       if ( c.user_data == ud ) return c.res;
+      defer(c);
     }
   }
 
@@ -414,12 +463,13 @@ struct pool_buf {
   usize cap = 0;
   u16 index = 0;
   engine *__e = nullptr;
+  u64 __epoch = 0;
 
   pool_buf() = default;
   pool_buf(const pool_buf &) = delete;
   pool_buf &operator=(const pool_buf &) = delete;
 
-  pool_buf(pool_buf &&o) noexcept : data(o.data), cap(o.cap), index(o.index), __e(o.__e)
+  pool_buf(pool_buf &&o) noexcept : data(o.data), cap(o.cap), index(o.index), __e(o.__e), __epoch(o.__epoch)
   {
     o.__e = nullptr;
     o.data = nullptr;
@@ -429,11 +479,12 @@ struct pool_buf {
   operator=(pool_buf &&o) noexcept
   {
     if ( this != &o ) {
-      if ( __e ) __e->release_buf(index);
+      if ( valid() ) __e->release_buf(index);
       data = o.data;
       cap = o.cap;
       index = o.index;
       __e = o.__e;
+      __epoch = o.__epoch;
       o.__e = nullptr;
       o.data = nullptr;
     }
@@ -442,13 +493,13 @@ struct pool_buf {
 
   ~pool_buf()
   {
-    if ( __e ) __e->release_buf(index);
+    if ( valid() ) __e->release_buf(index);
   }
 
   [[nodiscard]] bool
   valid() const noexcept
   {
-    return __e != nullptr;
+    return __e && __e->live() && __e->epoch() == __epoch;
   }
 };
 
@@ -465,6 +516,7 @@ acquire_buf(engine &eng = default_engine())
   b.cap = cap;
   b.index = idx;
   b.__e = &eng;
+  b.__epoch = eng.epoch();
   return micron::option<pool_buf, io::error_t>{ micron::move(b) };
 }
 
@@ -500,7 +552,6 @@ __rw(engine &eng, i32 fd, void *buf, usize cnt, u64 off) noexcept
     u64 ud = eng.next_seq();
     s->user_data = ud;
     eng.advance();
-    (void)eng.submit_wait(1);
     i32 r = eng.await(ud);
     if ( r < 0 ) [[unlikely]] {
       if ( r == -error::interrupted ) continue;
@@ -539,48 +590,20 @@ __run_wave(engine &eng, u8 tag, u16 gen, u32 expect, Dispatch &&d) noexcept
   uring::ring &r = eng.ring();
   if ( expect == 0 ) return 0;
 
-  for ( ;; ) {
-    const u32 before = r.to_submit;
-    if ( before == 0 ) break;
-    if ( r.submit() < 0 ) break;
-    if ( r.to_submit >= before ) break;
-  }
-
-  const u32 left = r.to_submit;
-  const u32 in_flight = left >= expect ? 0u : expect - left;
-  if ( in_flight == 0 ) return 0;
-
-  u32 got = 0;
-  u32 idle = 0;
-  while ( got < in_flight ) {
-    if ( r.cq_ready() == 0 ) {
-      if ( r.submit_and_wait(1) < 0 ) return -error::bad_syscall;
+  while ( expect ) {
+    uring::cqe c{};
+    const int rc = r.wait_cqe(&c);
+    if ( rc == -error::interrupted ) continue;
+    if ( rc < 0 ) {
+      eng.shutdown();
+      return rc;
     }
-    u32 matched = 0;
-    u32 seen = 0;
-    if ( r.__cqe_mixed ) [[unlikely]] {
-      uring::cqe c{};
-      while ( r.peek_cqe(&c) ) {
-        seen++;
-        if ( __ud::tag_of(c.user_data) == tag && __ud::gen_of(c.user_data) == gen ) {
-          d(__ud::slot_of(c.user_data), __ud::step_of(c.user_data), c.res);
-          matched++;
-        }
-      }
-    } else {
-      seen = r.for_each_cqe([&](const uring::cqe &c) {
-        if ( __ud::tag_of(c.user_data) == tag && __ud::gen_of(c.user_data) == gen ) {
-          d(__ud::slot_of(c.user_data), __ud::step_of(c.user_data), c.res);
-          matched++;
-        }
-      });
+    if ( __ud::tag_of(c.user_data) != tag || __ud::gen_of(c.user_data) != gen ) {
+      eng.defer(c);
+      continue;
     }
-    got += matched;
-    if ( seen == 0 ) {
-      if ( ++idle > 3 ) break;
-    } else {
-      idle = 0;
-    }
+    d(__ud::slot_of(c.user_data), __ud::step_of(c.user_data), c.res);
+    --expect;
   }
   return 0;
 }
@@ -590,6 +613,7 @@ inline u32
 __stage_and_run(engine &eng, u32 count, u8 step, Fill &&fill, Dispatch &&d) noexcept
 {
   const u16 gen = eng.next_gen();
+  if ( eng.sq_room() < count && eng.live() ) (void)eng.submit();
   const u32 room = eng.sq_room();
   u32 staged = 0;
   for ( u32 i = 0; i < count && staged < room; i++ ) {
@@ -601,7 +625,7 @@ __stage_and_run(engine &eng, u32 count, u8 step, Fill &&fill, Dispatch &&d) noex
   }
   if ( staged == 0 ) return 0;
   eng.publish(staged);
-  (void)__run_wave(eng, __ud::tag_wave, gen, staged, d);
+  if ( __run_wave(eng, __ud::tag_wave, gen, staged, d) < 0 ) return 0;
   return staged;
 }
 };      // namespace __impl
@@ -610,6 +634,7 @@ template<typename T>
 max_t
 read(i32 fd, T *buf, usize cnt, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
   return __impl::__rw<false>(eng, fd, buf, cnt * sizeof(T), static_cast<u64>(-1));
 }
 
@@ -617,6 +642,7 @@ template<typename T>
 max_t
 read(fd_t fd, T *buf, usize cnt, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
   return __impl::__rw<false>(eng, fd.fd, buf, cnt * sizeof(T), static_cast<u64>(-1));
 }
 
@@ -624,6 +650,8 @@ template<typename T>
 max_t
 pread(i32 fd, T *buf, usize cnt, u64 off, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
+  if ( off > __INT64_MAX__ ) return -error::invalid_arg;
   return __impl::__rw<false>(eng, fd, buf, cnt * sizeof(T), off);
 }
 
@@ -631,13 +659,15 @@ template<typename T>
 max_t
 pread(fd_t fd, T *buf, usize cnt, u64 off, engine &eng = default_engine())
 {
-  return __impl::__rw<false>(eng, fd.fd, buf, cnt * sizeof(T), off);
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
+  return flash::pread(fd.fd, buf, cnt, off, eng);
 }
 
 template<typename T = byte>
 max_t
 write(i32 fd, const T *buf, usize cnt, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
   return __impl::__rw<true>(eng, fd, const_cast<T *>(buf), cnt * sizeof(T), static_cast<u64>(-1));
 }
 
@@ -645,6 +675,7 @@ template<typename T = byte>
 max_t
 write(fd_t fd, const T *buf, usize cnt, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
   return __impl::__rw<true>(eng, fd.fd, const_cast<T *>(buf), cnt * sizeof(T), static_cast<u64>(-1));
 }
 
@@ -652,6 +683,8 @@ template<typename T = byte>
 max_t
 pwrite(i32 fd, const T *buf, usize cnt, u64 off, engine &eng = default_engine())
 {
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
+  if ( off > __INT64_MAX__ ) return -error::invalid_arg;
   return __impl::__rw<true>(eng, fd, const_cast<T *>(buf), cnt * sizeof(T), off);
 }
 
@@ -659,7 +692,8 @@ template<typename T = byte>
 max_t
 pwrite(fd_t fd, const T *buf, usize cnt, u64 off, engine &eng = default_engine())
 {
-  return __impl::__rw<true>(eng, fd.fd, const_cast<T *>(buf), cnt * sizeof(T), off);
+  if ( cnt > __SIZE_MAX__ / sizeof(T) ) return -error::overflow;
+  return flash::pwrite(fd.fd, buf, cnt, off, eng);
 }
 
 template<typename Fill>
@@ -675,7 +709,6 @@ __oneshot(engine &eng, Fill &&fill) noexcept
   u64 ud = eng.next_seq();
   s->user_data = ud;
   eng.advance();
-  (void)eng.submit_wait(1);
   return eng.await(ud);
 }
 
@@ -719,7 +752,15 @@ ftruncate(i32 fd, u64 len, engine &eng = default_engine())
 inline max_t
 fadvise(i32 fd, u64 off, u64 len, i32 advice, engine &eng = default_engine())
 {
-  return __oneshot(eng, [=](uring::sqe *s) { uring::prep_fadvise(s, fd, off, static_cast<u32>(len), advice); });
+  if ( off > __INT64_MAX__ || len > __INT64_MAX__ - off ) return -error::invalid_arg;
+  do {
+    const u32 chunk = len > __impl::__max_chunk ? __impl::__max_chunk : static_cast<u32>(len);
+    const max_t r = __oneshot(eng, [=](uring::sqe *s) { uring::prep_fadvise(s, fd, off, chunk, advice); });
+    if ( r < 0 ) return r;
+    off += chunk;
+    len -= chunk;
+  } while ( len );
+  return 0;
 }
 
 inline max_t
@@ -732,7 +773,7 @@ statx(i32 fd, posix::statx_t &out, engine &eng = default_engine())
 inline max_t
 read_fixed(i32 fd, pool_buf &b, usize cnt, u64 off, engine &eng = default_engine())
 {
-  if ( !b.valid() ) return -error::invalid_arg;
+  if ( !b.valid() || b.__e != &eng || cnt > b.cap || cnt > __UINT32_MAX__ ) return -error::invalid_arg;
   u16 idx = b.index;
   return __oneshot(eng, [=, &b](uring::sqe *s) { uring::prep_read_fixed(s, fd, b.data, static_cast<u32>(cnt), off, idx); });
 }
@@ -740,7 +781,7 @@ read_fixed(i32 fd, pool_buf &b, usize cnt, u64 off, engine &eng = default_engine
 inline max_t
 write_fixed(i32 fd, const pool_buf &b, usize cnt, u64 off, engine &eng = default_engine())
 {
-  if ( !b.valid() ) return -error::invalid_arg;
+  if ( !b.valid() || b.__e != &eng || cnt > b.cap || cnt > __UINT32_MAX__ ) return -error::invalid_arg;
   u16 idx = b.index;
   return __oneshot(eng, [=, &b](uring::sqe *s) { uring::prep_write_fixed(s, fd, b.data, static_cast<u32>(cnt), off, idx); });
 }
@@ -824,7 +865,7 @@ submit_wait(engine &eng, u32 n)
 [[nodiscard]] inline bool
 reap(engine &eng, uring::cqe &out) noexcept
 {
-  return eng.live() && eng.ring().peek_cqe(&out);
+  return eng.live() && (eng.take(out) || eng.ring().peek_cqe(&out));
 }
 
 inline i32
@@ -832,7 +873,7 @@ wait(engine &eng, uring::cqe &out) noexcept
 {
   if ( i32 e = __impl::__guard(eng) ) [[unlikely]]
     return e;
-  return eng.ring().wait_cqe(&out);
+  return eng.take(out) ? 0 : eng.ring().wait_cqe(&out);
 }
 
 template<typename Fn>
@@ -845,7 +886,7 @@ drain(engine &eng, u32 n, Fn &&fn)
   u32 got = 0;
   while ( got < n ) {
     uring::cqe c{};
-    int rc = eng.ring().wait_cqe(&c);
+    int rc = wait(eng, c);
     if ( rc < 0 ) return rc;
     fn(c.user_data, c.res);
     got++;
@@ -865,20 +906,20 @@ class chain
   i32 __build_err = 0;
   u16 __gen = 0;
   uring::sqe *__prev = nullptr;
+  uring::sqe __ops[chain_max];
+  char __path[posix::path_max];
+  u64 __epoch;
+  bool __ran = false;
 
   uring::sqe *
   __next(u8 tag) noexcept
   {
     if ( __build_err != 0 ) return nullptr;
-    if ( __n >= chain_max ) {
+    if ( __ran || __n >= chain_max ) {
       __build_err = -error::invalid_arg;
       return nullptr;
     }
-    uring::sqe *s = __e.stage(__n);
-    if ( s == nullptr ) {
-      __build_err = -error::try_again;
-      return nullptr;
-    }
+    uring::sqe *s = &__ops[__n];
     if ( __prev != nullptr ) __prev->flags |= uring::sqe_io_link;
     __tag[__n] = tag;
     __prev = s;
@@ -886,7 +927,7 @@ class chain
   }
 
 public:
-  explicit chain(engine &eng = default_engine()) noexcept : __e(eng)
+  explicit chain(engine &eng = default_engine()) noexcept : __e(eng), __epoch(eng.epoch())
   {
     for ( usize i = 0; i < chain_max; i++ ) {
       __res[i] = -1;
@@ -901,13 +942,23 @@ public:
 
   ~chain()
   {
-    if ( __slot >= 0 ) __e.release_slot(static_cast<u32>(__slot));
+    if ( __slot >= 0 && __epoch == __e.epoch() ) __e.release_slot(static_cast<u32>(__slot));
   }
 
   chain &
   open(const char *path, i32 flags, u32 mode = posix::mode_file) noexcept
   {
     if ( __build_err != 0 ) return *this;
+    if ( __ran || __slot >= 0 || !path ) {
+      __build_err = -error::invalid_arg;
+      return *this;
+    }
+    const usize len = micron::strlen(path);
+    if ( len >= sizeof(__path) ) {
+      __build_err = -error::name_too_long;
+      return *this;
+    }
+    micron::bytecpy(__path, path, len + 1);
     if ( __e.level() != tier::fixed ) {
       __build_err = -error::bad_syscall;
       return *this;
@@ -920,7 +971,7 @@ public:
     __slot = slot;
     uring::sqe *s = __next(1);
     if ( s == nullptr ) return *this;
-    uring::prep_openat_direct(s, posix::at_fdcwd, path, static_cast<u32>(flags), mode, static_cast<u32>(slot));
+    uring::prep_openat_direct(s, posix::at_fdcwd, __path, static_cast<u32>(flags), mode, static_cast<u32>(slot));
     s->user_data = __ud::chain_at(__gen, __n);
     __n++;
     return *this;
@@ -1025,7 +1076,7 @@ public:
   chain &
   close(i32 fd) noexcept
   {
-    uring::sqe *s = __next(2);
+    uring::sqe *s = __next(0);
     if ( s == nullptr ) return *this;
     uring::prep_close(s, fd);
     s->user_data = __ud::chain_at(__gen, __n);
@@ -1042,18 +1093,23 @@ public:
       return e;
     if ( __n == 0 ) return 0;
 
-    __prev = nullptr;
+    if ( __ran || __epoch != __e.epoch() ) return -error::invalid_arg;
+    if ( __e.sq_room() < __n ) (void)__e.submit();
+    if ( __e.sq_room() < __n ) return -error::try_again;
+    for ( u32 i = 0; i < __n; ++i ) *__e.stage(i) = __ops[i];
+    __ran = true;
     __e.publish(__n);
 
     u32 done = 0;
     bool open_ok = false;
-    (void)__impl::__run_wave(__e, __ud::tag_chain, __gen, __n, [&](u32 idx, u8, i32 res) {
+    const i32 rc = __impl::__run_wave(__e, __ud::tag_chain, __gen, __n, [&](u32 idx, u8, i32 res) {
       if ( idx >= __n ) return;
       __res[idx] = res;
       done |= 1u << idx;
       if ( __tag[idx] == 1 && res >= 0 ) open_ok = true;
     });
 
+    if ( rc < 0 ) return rc;
     i32 first_err = 0;
     for ( u32 i = 0; i < __n; i++ )
       if ( ((done >> i) & 1u) != 0 && __res[i] < 0 && __res[i] != -error::operation_canceled ) {
@@ -1066,17 +1122,16 @@ public:
       for ( u32 i = 0; i < __n; i++ )
         if ( __tag[i] == 2 && __res[i] == 0 ) closed = true;
       if ( !closed ) {
-        uring::sqe *s = __e.sqe();
-        if ( s != nullptr ) {
-          uring::prep_close_direct(s, static_cast<u32>(__slot));
-          s->user_data = __ud::reclaim;
-          __e.advance();
-          (void)__e.submit_wait(1);
-          uring::cqe cc{};
-          (void)__e.ring().wait_cqe(&cc);
+        const i32 empty = -1;
+        if ( __e.ring().register_files_update(static_cast<u32>(__slot), &empty, 1) != 1 ) {
+          __slot = -1;      // cannot recycle a slot which may still be installed
+          if ( !first_err ) first_err = -error::io_error;
         }
       }
     }
+    if ( !first_err )
+      for ( u32 i = 0; i < __n; ++i )
+        if ( __res[i] < 0 ) return __res[i];
     return first_err;
   }
 
@@ -1110,18 +1165,81 @@ __short_name(const char *p) noexcept
   return micron::sstr<name_cap>(n < name_cap ? p : p + (n - (name_cap - 1)));
 }
 
+namespace __impl
+{
+template<typename T>
+T
+__empty_target()
+{
+  if constexpr ( micron::same_as<T, micron::buffer> )
+    return T(0);
+  else
+    return T{};
+}
+
+template<typename F, typename T>
+max_t
+__read_remaining(F &f, T &out)
+{
+  constexpr usize width = sizeof(typename T::value_type);
+  constexpr bool dynamic = requires(T t, usize n) { t.reserve(n); t.set_size(n); };
+  constexpr bool block = micron::same_as<T, micron::buffer>;
+  if ( !f.valid() ) return f.raw_fd();
+  const max_t sz = f.size();
+  if ( sz < 0 ) return sz;
+  const u64 start = f.tell();
+  const u64 want = static_cast<u64>(sz) > start ? static_cast<u64>(sz) - start : 0;
+  if ( want > __SIZE_MAX__ - micron::page_size ) return -error::file_too_big;
+  usize cap = want ? static_cast<usize>(want) : __probe_size;
+  if constexpr ( !dynamic && !block ) {
+    const usize elems = out.max_size() - (is_string<T> && out.max_size() ? 1u : 0u);
+    cap = elems * width;
+    if ( want > cap ) return -error::file_too_big;
+  }
+  usize got = 0;
+  for ( ;; ) {
+    if constexpr ( dynamic ) {
+      out.reserve(cap / width + 1);
+      out.set_size(cap / width);
+      if ( out.size() < cap / width ) return -error::file_too_big;
+    } else if constexpr ( block ) {
+      out.resize(cap);
+    }
+    const max_t r = f.read(reinterpret_cast<byte *>(out.data()) + got, cap - got);
+    if ( r < 0 ) return r;
+    got += static_cast<usize>(r);
+    if ( got < cap || want ) break;
+    if constexpr ( !dynamic && !block ) {
+      byte probe{};
+      const max_t extra = f.read_at(start + got, &probe, 1);
+      if ( extra < 0 ) return extra;
+      if ( extra ) return -error::file_too_big;
+      break;
+    }
+    if ( cap > __SIZE_MAX__ / 2 ) return -error::file_too_big;
+    cap *= 2;
+  }
+  if ( got % width ) return -error::io_error;
+  if constexpr ( requires(T t, usize n) { t.set_size(n); } ) out.set_size(got / width);
+  if constexpr ( block )
+    if ( got < out.size() ) micron::memset(out.data() + got, byte{ 0 }, out.size() - got);
+  return static_cast<max_t>(got);
+}
+};      // namespace __impl
+
 class file
 {
-  fd_t __handle{ posix::invalid_fd };
+  fd_t __handle{ -error::bad_file_number };
   engine *__eng = nullptr;
   u64 __cursor = 0;
+  bool __append = false;
   micron::sstr<name_cap> fname;
 
   i32
   __check() const noexcept
   {
-    if ( __eng == nullptr || !__eng->live() ) return -error::bad_syscall;
     if ( __handle.fd < 0 ) return __handle.fd;
+    if ( __eng == nullptr || !__eng->live() ) return -error::bad_syscall;
     return 0;
   }
 
@@ -1129,7 +1247,7 @@ public:
   file() = default;
 
   file(const io::path_t &p, const modes m = modes::read, const open_opts &opts = {}, engine &eng = default_engine())
-      : __eng(&eng), fname(__short_name(p.c_str()))
+      : __eng(&eng), __append(m == modes::append || m == modes::appendread), fname(__short_name(p.c_str()))
   {
     if ( !eng.live() ) {
       __handle = fd_t{ -error::bad_syscall };
@@ -1149,9 +1267,9 @@ public:
   file(const file &) = delete;
   file &operator=(const file &) = delete;
 
-  file(file &&o) noexcept : __handle(o.__handle), __eng(o.__eng), __cursor(o.__cursor), fname(o.fname)
+  file(file &&o) noexcept : __handle(o.__handle), __eng(o.__eng), __cursor(o.__cursor), __append(o.__append), fname(o.fname)
   {
-    o.__handle = fd_t{ posix::invalid_fd };
+    o.__handle = fd_t{ -error::bad_file_number };
     o.__eng = nullptr;
   }
 
@@ -1163,8 +1281,9 @@ public:
       __handle = o.__handle;
       __eng = o.__eng;
       __cursor = o.__cursor;
+      __append = o.__append;
       fname = o.fname;
-      o.__handle = fd_t{ posix::invalid_fd };
+      o.__handle = fd_t{ -error::bad_file_number };
       o.__eng = nullptr;
     }
     return *this;
@@ -1244,6 +1363,7 @@ public:
   {
     if ( i32 e = __check() ) [[unlikely]]
       return e;
+    if ( __append ) return flash::write(__handle.fd, static_cast<const byte *>(p), n, *__eng);
     max_t r = flash::pwrite(__handle.fd, static_cast<const byte *>(p), n, __cursor, *__eng);
     if ( r > 0 ) __cursor += static_cast<u64>(r);
     return r;
@@ -1254,6 +1374,7 @@ public:
   {
     if ( i32 e = __check() ) [[unlikely]]
       return e;
+    if ( __append ) return -error::invalid_arg;
     return flash::pwrite(__handle.fd, static_cast<const byte *>(p), n, off, *__eng);
   }
 
@@ -1269,13 +1390,14 @@ public:
   max_t
   write(const char (&lit)[N])
   {
-    return write(static_cast<const void *>(lit), N - 1);
+    return write(static_cast<const void *>(lit), N && !lit[N - 1] ? N - 1 : N);
   }
 
   max_t
   write(const char *cstr)
   {
     usize n = 0;
+    if ( !cstr ) return -error::invalid_arg;
     while ( cstr[n] ) n++;
     return write(static_cast<const void *>(cstr), n);
   }
@@ -1286,7 +1408,7 @@ public:
   max_t
   write(const T &obj)
   {
-    return write(static_cast<const void *>(&obj), sizeof(T));
+    return write(static_cast<const void *>(micron::addressof(obj)), sizeof(T));
   }
 
   template<typename T>
@@ -1294,31 +1416,8 @@ public:
   T
   read()
   {
-    T out{};
-    if ( __check() != 0 ) [[unlikely]]
-      return out;
-    max_t sz = size();
-    if ( sz > static_cast<max_t>(__cursor) ) {
-      usize want = static_cast<usize>(sz - static_cast<max_t>(__cursor));
-      out.reserve(want / sizeof(typename T::value_type) + 1);
-      out.set_size(want / sizeof(typename T::value_type));
-      max_t r = read(static_cast<void *>(out.data()), want);
-      if ( r < 0 ) {
-        out.set_size(0);
-        return out;
-      }
-      out.set_size(static_cast<usize>(r) / sizeof(typename T::value_type));
-      return out;
-    }
-
-    if constexpr ( sizeof(typename T::value_type) == 1 && requires(T t, typename T::value_type v) { t.push_back(v); } ) {
-      byte chunk[4096];
-      for ( ;; ) {
-        max_t r = read(chunk, sizeof(chunk));
-        if ( r <= 0 ) break;
-        for ( max_t i = 0; i < r; i++ ) out.push_back(static_cast<typename T::value_type>(chunk[i]));
-      }
-    }
+    T out = __impl::__empty_target<T>();
+    if ( __impl::__read_remaining(*this, out) < 0 ) return __impl::__empty_target<T>();
     return out;
   }
 
@@ -1391,12 +1490,9 @@ public:
   void
   close()
   {
-    if ( __handle.fd >= 0 && __eng != nullptr && __eng->live() ) {
-      (void)__oneshot(*__eng, [fd = __handle.fd](uring::sqe *s) { uring::prep_close(s, fd); });
-    } else if ( __handle.fd >= 0 ) {
-      (void)micron::syscall(SYS_close, __handle.fd);
-    }
-    __handle = fd_t{ posix::invalid_fd };
+    if ( __handle.fd >= 0 ) (void)posix::close(__handle.fd);
+    __cursor = 0;
+    __handle = fd_t{ -error::bad_file_number };
   }
 
   template<typename Fn>
@@ -1416,7 +1512,9 @@ public:
     using R = __unit_if_void_t<micron::invoke_result_t<Fn, micron::string>>;
     if ( i32 e = __check() ) [[unlikely]]
       return micron::option<R, io::error_t>{ io::error_t(e) };
-    micron::string s = read<micron::string>();
+    micron::string s;
+    if ( max_t r = __impl::__read_remaining(*this, s); r < 0 )
+      return micron::option<R, io::error_t>{ io::error_t(static_cast<i32>(r)) };
     if constexpr ( micron::is_void_v<micron::invoke_result_t<Fn, micron::string>> ) {
       micron::forward<Fn>(fn)(micron::move(s));
       return micron::option<R, io::error_t>{ unit_t{} };
@@ -1432,53 +1530,25 @@ public:
   {
     if ( i32 e = __check() ) [[unlikely]]
       return e;
-    micron::string in = read<micron::string>();
+    const i32 flags = posix::fcntl(__handle.fd, posix::f_getfl);
+    if ( flags < 0 ) return flags;
+    if ( flags & posix::o_append ) return -error::invalid_arg;
+    rewind();
+    micron::string in;
+    const max_t n = __impl::__read_remaining(*this, in);
+    if ( n < 0 ) return n;
+    if ( size() != n ) return -error::io_error;
     micron::string out = micron::forward<Fn>(fn)(micron::move(in));
-    if ( i32 t = truncate(0); t < 0 ) return t;
-    seek(0);
-    return write(out);
+    rewind();
+    const max_t w = write(out);
+    if ( w < 0 ) return w;
+    if ( static_cast<usize>(w) != out.size() ) return -error::io_error;
+    if ( w < n ) {
+      if ( const i32 e = posix::ftruncate(__handle.fd, w) ) return e;
+    }
+    return w;
   }
 };
-
-namespace __impl
-{
-
-template<typename F, typename T>
-inline max_t
-__fill(F &f, T &buf, usize &got, usize cap) noexcept
-{
-  if ( got >= cap ) return 0;
-  const max_t r = f.read_at(got, static_cast<void *>(buf.data() + got), cap - got);
-  if ( r < 0 ) return r;
-  got += static_cast<usize>(r);
-  return r;
-}
-
-template<typename F, typename T>
-inline i32
-__finish_large(F &f, T &buf, usize &got, usize cap, engine &eng)
-{
-  posix::statx_t sx{};
-  const max_t st = flash::statx(f.raw_fd(), sx, eng);
-  if ( st >= 0 && sx.stx_size > 0 ) {
-    const usize want = static_cast<usize>(sx.stx_size);
-    if ( want <= got ) return 0;
-    buf.reserve(want + 1);
-    buf.set_size(want);
-    const max_t r = __fill(f, buf, got, want);
-    return r < 0 ? static_cast<i32>(r) : 0;
-  }
-
-  while ( got == cap ) {
-    cap *= 4;
-    buf.reserve(cap + 1);
-    buf.set_size(cap);
-    const max_t r = __fill(f, buf, got, cap);
-    if ( r < 0 ) return static_cast<i32>(r);
-  }
-  return 0;
-}
-};      // namespace __impl
 
 inline flash::file
 open_file(const io::path_t &p, const modes m = modes::read, const open_opts &opts = {}, engine &eng = default_engine())
@@ -1505,19 +1575,9 @@ read_file(const io::path_t &p, engine &eng = default_engine())
   flash::file f = open_file(p, modes::read, {}, eng);
   if ( !f.valid() ) return Ret{ io::error_t(f.raw_fd()) };
 
-  T out{};
-  usize cap = __impl::__probe_size;
-  out.reserve(cap + 1);
-  out.set_size(cap);
-  usize got = 0;
-  const max_t pr = __impl::__fill(f, out, got, cap);
-  if ( pr < 0 ) return Ret{ io::error_t(static_cast<i32>(pr)) };
-  if ( got < cap ) {
-    out.set_size(got);
-    return Ret{ micron::move(out) };
-  }
-  if ( i32 e = __impl::__finish_large(f, out, got, cap, eng) ) return Ret{ io::error_t(e) };
-  out.set_size(got);
+  T out = __impl::__empty_target<T>();
+  const max_t r = __impl::__read_remaining(f, out);
+  if ( r < 0 ) return Ret{ io::error_t(static_cast<i32>(r)) };
   return Ret{ micron::move(out) };
 }
 
@@ -1531,51 +1591,7 @@ read_file(const io::path_t &p, T &target, engine &eng = default_engine())
   flash::file f = open_file(p, modes::read, {}, eng);
   if ( !f.valid() ) return f.raw_fd();
 
-  if constexpr ( requires(T t, usize n) {
-                   t.reserve(n);
-                   t.set_size(n);
-                 } ) {
-
-    usize cap = __impl::__probe_size;
-    if constexpr ( requires(T t) { t.capacity(); } ) {
-      if ( target.capacity() > cap + 1 ) cap = target.capacity() - 1;
-    }
-    usize got = 0;
-    target.reserve(cap + 1);
-    target.set_size(cap);
-    const max_t pr = __impl::__fill(f, target, got, cap);
-    if ( pr < 0 ) {
-      target.set_size(0);
-      return pr;
-    }
-    if ( got == cap ) {
-      if ( i32 e = __impl::__finish_large(f, target, got, cap, eng) ) {
-        target.set_size(0);
-        return e;
-      }
-    }
-    target.set_size(got);
-    return static_cast<max_t>(got);
-  } else if constexpr ( requires(T t) { t.max_size(); } ) {
-
-    const usize cap = target.max_size();
-    usize got = 0;
-    while ( got < cap ) {
-      const max_t r = f.read_at(got, static_cast<void *>(target.data() + got), cap - got);
-      if ( r < 0 ) return r;
-      if ( r == 0 ) break;
-      got += static_cast<usize>(r);
-    }
-    if ( got == cap ) {
-      byte probe = 0;
-      if ( f.read_at(got, &probe, 1) > 0 ) [[unlikely]]
-        return -error::file_too_big;
-    }
-    if constexpr ( requires(T t, usize n) { t.set_size(n); } ) target.set_size(got);
-    return static_cast<max_t>(got);
-  } else {
-    return f.read(target);
-  }
+  return __impl::__read_remaining(f, target);
 }
 
 template<typename C>
@@ -1651,7 +1667,7 @@ inline posix::off64_t
 file_size(const io::path_t &p, engine &eng = default_engine())
 {
   auto r = stat(p, eng);
-  if ( r.is_second() ) return -1;
+  if ( r.is_second() ) return -r.template cast<io::error_t>().code;
   return static_cast<posix::off64_t>(r.template cast<posix::statx_t>().stx_size);
 }
 
@@ -1665,9 +1681,11 @@ inline u32
 dio_align(const io::path_t &p, engine &eng = default_engine())
 {
   if ( !kernel::has(kernel::feature::statx_dio_align) ) return 4096;
-  auto r = stat(p, eng);
-  if ( r.is_second() ) return 4096;
-  u32 a = r.template cast<posix::statx_t>().stx_dio_mem_align;
+  constexpr u32 dio_mask = 0x2000u;      // STATX_DIOALIGN
+  posix::statx_t sx{};
+  const max_t r = __oneshot(eng, [&](uring::sqe *s) { uring::prep_statx(s, posix::at_fdcwd, p.c_str(), 0, dio_mask, &sx); });
+  if ( r < 0 || !(sx.stx_mask & dio_mask) ) return 4096;
+  const u32 a = sx.stx_dio_mem_align;
   return a ? a : 4096;
 }
 
@@ -1677,9 +1695,16 @@ copy(const io::path_t &from, const io::path_t &to, engine &eng = default_engine(
   if ( !available(eng) ) return -error::bad_syscall;
   flash::file src = open_file(from, modes::read, {}, eng);
   if ( !src.valid() ) return src.raw_fd();
-  open_opts o{};
-  flash::file dst(to, modes::write, o, eng);
+  stat_t input{}, output{};
+  if ( const i32 e = posix::fstat(src.fd(), input) ) return e;
+  const i32 flags = posix::o_wronly | posix::o_create | posix::o_cloexec | posix::o_largefile;
+  const max_t fd = __oneshot(eng, [&](uring::sqe *s) {
+    uring::prep_openat(s, posix::at_fdcwd, to.c_str(), flags, input.st_mode & 0777u);
+  });
+  flash::file dst(fd_t{ static_cast<i32>(fd) }, to.c_str(), eng);
   if ( !dst.valid() ) return dst.raw_fd();
+  if ( const i32 e = posix::fstat(dst.fd(), output) ) return e;
+  if ( posix::is_same_file(input, output) || !posix::__impl::stat_is_reg(output) ) return -error::invalid_arg;
 
   const i32 sfd = src.raw_fd();
   const i32 dfd = dst.raw_fd();
@@ -1704,6 +1729,10 @@ copy(const io::path_t &from, const io::path_t &to, engine &eng = default_engine(
     }
     total += static_cast<u64>(wrote);
   }
+  if ( output.st_size > 0 && static_cast<u64>(output.st_size) > total ) {
+    if ( const i32 e = posix::ftruncate(dst.fd(), static_cast<posix::off64_t>(total)) ) return e;
+  }
+  if ( const i32 e = dst.sync() ) return e;
   return static_cast<max_t>(total);
 }
 
@@ -1740,7 +1769,7 @@ read_files(const micron::vector<io::path_t> &paths, engine &eng = default_engine
 
   micron::vector<T> bufs;
   bufs.reserve(n);
-  for ( usize i = 0; i < n; i++ ) bufs.push_back(T{});
+  for ( usize i = 0; i < n; i++ ) bufs.push_back(__impl::__empty_target<T>());
 
   usize base = 0;
   while ( base < n ) {
@@ -1764,7 +1793,7 @@ read_files(const micron::vector<io::path_t> &paths, engine &eng = default_engine
         eng, W, __ud::st_open,
         [&](uring::sqe *s, u32 i) {
           if ( st[base + i].err != 0 ) return false;
-          uring::prep_openat(s, posix::at_fdcwd, paths[base + i].c_str(), static_cast<u32>(posix::o_rdonly), 0u);
+          uring::prep_openat(s, posix::at_fdcwd, paths[base + i].c_str(), static_cast<u32>(posix::o_rdonly | posix::o_cloexec | posix::o_largefile), 0u);
           return true;
         },
         [&](u32 i, u8, i32 res) {
@@ -1783,11 +1812,24 @@ read_files(const micron::vector<io::path_t> &paths, engine &eng = default_engine
     for ( u32 i = 0; i < W; i++ ) {
       __impl::__bslot &s = st[base + i];
       if ( s.err != 0 || s.fd < 0 || s.want == 0 ) continue;
-      bufs[base + i].reserve(static_cast<usize>(s.want) + 1);
-      bufs[base + i].set_size(static_cast<usize>(s.want));
+      if ( s.want > __SIZE_MAX__ - micron::page_size ) {
+        s.err = -error::file_too_big;
+        continue;
+      }
+      T &buf = bufs[base + i];
+      const usize count = static_cast<usize>(s.want);
+      if constexpr ( requires(T t) { t.reserve(count); t.set_size(count); } ) {
+        buf.reserve(count + 1);
+        buf.set_size(count);
+        if ( buf.size() < count ) s.err = -error::file_too_big;
+      } else if constexpr ( micron::same_as<T, micron::buffer> ) {
+        buf.resize(count);
+      } else if ( count > buf.max_size() || (is_string<T> && count == buf.max_size()) ) {
+        s.err = -error::file_too_big;
+      }
     }
 
-    for ( u32 round = 0; round < 16; round++ ) {
+    for ( ;; ) {
       bool progressed = false;
       bool interrupted = false;
       const u32 staged = __impl::__stage_and_run(
@@ -1847,7 +1889,10 @@ read_files(const micron::vector<io::path_t> &paths, engine &eng = default_engine
       out.push_back(read_file<T>(paths[k], eng));
       continue;
     }
-    bufs[k].set_size(static_cast<usize>(st[k].done));
+    const usize got = static_cast<usize>(st[k].done);
+    if constexpr ( requires(T t) { t.set_size(got); } ) bufs[k].set_size(got);
+    if constexpr ( micron::same_as<T, micron::buffer> )
+      if ( got < bufs[k].size() ) micron::memset(bufs[k].data() + got, byte{ 0 }, bufs[k].size() - got);
     out.push_back(Opt{ micron::move(bufs[k]) });
   }
   return out;
@@ -1913,7 +1958,7 @@ write_files(const micron::vector<write_spec> &specs, engine &eng = default_engin
         eng, W, __ud::st_open,
         [&](uring::sqe *s, u32 i) {
           uring::prep_openat(s, posix::at_fdcwd, specs[base + i].path.c_str(),
-                             static_cast<u32>(posix::o_wronly | posix::o_create | posix::o_trunc), posix::mode_file);
+                             static_cast<u32>(posix::o_wronly | posix::o_create | posix::o_trunc | posix::o_cloexec | posix::o_largefile), posix::mode_file);
           return true;
         },
         [&](u32 i, u8, i32 res) {
@@ -1929,7 +1974,7 @@ write_files(const micron::vector<write_spec> &specs, engine &eng = default_engin
       if ( s.err == 0 && s.fd < 0 ) s.err = -error::io_error;
     }
 
-    for ( u32 round = 0; round < 16; round++ ) {
+    for ( ;; ) {
       bool progressed = false;
       bool interrupted = false;
       const u32 staged = __impl::__stage_and_run(
@@ -1951,7 +1996,7 @@ write_files(const micron::vector<write_spec> &specs, engine &eng = default_engin
               else
                 s.err = res;
             } else if ( res == 0 ) {
-              s.want = s.done;
+              s.err = -error::io_error;
             } else {
               s.done += static_cast<u64>(res);
               progressed = true;

@@ -63,8 +63,6 @@ individual suite on the current checkout before relying on an old verdict.
 
 ## Bugs / Limitations you should know
 - **`external/bbench` can only be built against the working tree with `-i .`.**
-- **`micron::buffer` is accepted by `io::coro::read_file` but cannot be grown
-- **`io::printk` cannot print a pointer-to-volatile.**
 - **`micron::hashes::z64` and `zz64` are weak. Neither is a default.**
 - **micron is single-TU BY DESIGN.**
 - **`hopscotch_map::begin()`/`end()` iterate the raw slot array**
@@ -81,11 +79,6 @@ individual suite on the current checkout before relying on an old verdict.
 - **`MICRON_ABCMALLOC_STD` is ON by default**
   **`from_chars` is strict and consumes the whole range, no leading or trailing whitespace**
 - **there are now two `%g` semantics in the (d2g_buffered) and (to_general), they don't yield the same results** 
-- io: termios struct layout is kernel-ABI dependent; not fully cross platform
-- io: global stdout/stderr buffers have no thread-safety locks whatsoever
-- io: dir-open does exists/is_dir checks before `open(O_DIRECTORY)`
-- io arm64: `io::path`/`io::dir` directory-open throws `io_error` under qemu-aarch64
-- LSan (and other sanitizers) may report a benign ~8 KB "leak" from the `make_global` stdout/stderr stream process-lifetime allocs
 - `tests/coro/t_aio_inline` is **load-sensitive and flaky in batch runs**
 - width-32 abcmalloc: the buddy needs a sheet strictly exceeding `2 * n` to serve `n`, so a request
   at `__alloc_limit` (64 MB) carves 128 MB + 256 KB from a 1 GB VA reservation, roughly 7 such
