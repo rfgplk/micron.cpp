@@ -11,6 +11,11 @@
 #include "../../src/bsd/sys/stat.hpp"
 #include "../../src/bsd/sys/statfs.hpp"
 #include "../../src/bsd/sysctl.hpp"
+#include "../../src/bsd/sys/input.hpp"
+#include "../../src/io/os/block.hpp"
+
+static_assert(micron::posix::ui_set_evbit() == 0x20045564);
+static_assert(micron::io::diocgsectorsize == 0x40046480);
 #include "../../src/chrono/vdso.hpp"
 #include "../../src/sync/futex.hpp"
 

@@ -81,9 +81,8 @@ struct process_capacity_t {
 inline process_capacity_t
 read_process_capacity()
 {
-  sysinfo info;
   posix::cpu_set_t cpus{};
-  return { info.totalram, info.freeram,
+  return { posix::sysctl_value<u64>("hw.physmem"), posix::sysctl_value<u32>("vm.stats.vm.v_free_count") * getpagesizelive(),
            posix::sched_getaffinity(0, sizeof(cpus), cpus) == 0 ? static_cast<u32>(cpus.cpu_count()) : 1u };
 }
 

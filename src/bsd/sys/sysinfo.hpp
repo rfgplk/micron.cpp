@@ -23,9 +23,39 @@ struct sysinfo {
     timespec_t now{};
     if ( clock_gettime(clock_uptime, now) == 0 ) uptime = now.tv_sec;
     totalram = posix::sysctl_value<u64>("hw.physmem");
-    freeram = posix::sysctl_value<u64>("vm.stats.vm.v_free_count") * posix::sysctl_value<int>("hw.pagesize", 4096);
+    const u64 page = posix::sysctl_value<int>("hw.pagesize", 4096);
+    struct vm_total {
+      u64 vm, avm, rm, arm, vmshr, avmshr, rmshr, armshr, free;
+      i16 queues[8];
+    };
+    const auto vm = posix::sysctl_value<vm_total>("vm.vmtotal");
+    sharedram = vm.rmshr * page;
+    freeram = posix::sysctl_value<u32>("vm.stats.vm.v_free_count") * page;
     totalswap = posix::sysctl_value<u64>("vm.swap_total");
-    procs = static_cast<u16>(posix::sysctl_value<int>("kern.nprocs"));
+    if ( totalswap ) {
+      // vm.swap_info has a dynamic MIB followed by a device index.
+      const int lookup[] = { 0, 3 };
+      int mib[24]{};
+      usize len = sizeof(mib) - sizeof(int);
+      if ( posix::sysctl(lookup, 2, mib, &len, "vm.swap_info", sizeof("vm.swap_info") - 1) == 0 ) {
+        const unsigned last = len / sizeof(int);
+        for ( int i = 0; ; ++i ) {
+          struct {
+            u32 version;
+            u64 dev;
+            int flags, pages, used;
+          } swap{};
+          mib[last] = i;
+          usize bytes = sizeof(swap);
+          if ( posix::sysctl(mib, last + 1, &swap, &bytes) < 0 || bytes != sizeof(swap) || swap.version != 2 ) break;
+          if ( swap.pages > swap.used ) freeswap += (swap.pages - swap.used) * page;
+        }
+      }
+    }
+    const int processes[]{ 1, 14, 8, 0 };      // KERN_PROC_PROC, one record per visible process
+    posix::__sysctl_records(processes, 4, [&](const posix::kinfo_proc &) {
+      if ( procs < 65535 ) ++procs;
+    });
     bufferram = posix::sysctl_value<u64>("vfs.bufspace");
     mem_unit = 1;
     struct { u32 avg[3]; long scale; } load{};
@@ -62,7 +92,7 @@ constexpr const static int __bits_size = posix::cpu_bits_size(65535);
 constexpr int
 getpagesize(void)
 {
-  return __micron_page_size_default;      // arch base page (conservative 64K on arm64)
+  return __micron_page_size_default;
 }
 
 inline usize
@@ -78,10 +108,7 @@ getpagesizelive(void) noexcept
 inline long int
 get_phys_pages(void)
 {
-  sysinfo sys;
-  const u64 unit = sys.mem_unit;
-  if ( !unit || sys.totalram > ~u64(0) / unit ) return -1;
-  const u64 pages = (static_cast<u64>(sys.totalram) * unit) / getpagesizelive();
+  const u64 pages = posix::sysctl_value<u64>("hw.physmem") / getpagesizelive();
   return pages <= static_cast<u64>(__LONG_MAX__) ? static_cast<long>(pages) : -1;
 }
 
