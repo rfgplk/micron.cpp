@@ -14,10 +14,10 @@
 #include "../../type_traits.hpp"
 #include "../../types.hpp"
 
-#include "../../linux/__includes.hpp"
-#include "../../linux/sys/micthread/threads.hpp"
-#include "../../linux/sys/resource.hpp"
-#include "../../linux/sys/system.hpp"
+#include "../../bsd/__includes.hpp"
+#include "../../bsd/sys/micthread/threads.hpp"
+#include "../../bsd/sys/resource.hpp"
+#include "../../bsd/sys/system.hpp"
 #include "../../memory/stack_constants.hpp"
 
 #include "../../except.hpp"

@@ -1,185 +1,91 @@
-//  Copyright (c) 2026- David Lucius Severus
+//  Copyright (c) 2024- David Lucius Severus
 //
 //  Distributed under the Boost Software License, Version 1.0.
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../bits/__arch.hpp"
-#include "../linux/sys/time.hpp"
-#include "../memory/addr.hpp"
-#include "../types.hpp"
 
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// vDSO clock
-//
-// WARNING: OFF BY DEFAULT; define MICRON_CHRONO_VDSO to enable
+#include "../bsd/elf/auxval.hpp"
+#include "../bsd/sys/time.hpp"
 
-#include "../linux/elf/auxval.hpp"
-#include "../linux/elf/consts.hpp"
-#include "../linux/elf/hash.hpp"
-#include "../linux/elf/header.hpp"
-
-namespace micron
+namespace micron::chrono::vdso
 {
-namespace chrono
-{
-namespace vdso
-{
-
-using clock_gettime_fn = int (*)(clockid_t, timespec_t *);
-using getcpu_fn = int (*)(unsigned *, unsigned *, void *);
-
 inline constexpr bool supported = true;
-
-struct resolved {
-  clock_gettime_fn clock_gettime = nullptr;
-  getcpu_fn getcpu = nullptr;
-  bool tried = false;
-};
 
 namespace __impl
 {
-
-inline resolved __slot{};
-inline u32 __state = 0;
-
-// WARNING: entry point has to match micron's timespec_t, for 32b targets { time64_t tv_sec; i64 tv_nsec; }
-inline constexpr const char *__cgt_names[] = {
-#if defined(__micron_arch_width_32)
-  "__vdso_clock_gettime64",
-  "__kernel_clock_gettime64",
-#elif defined(__micron_arch_arm64)
-  "__kernel_clock_gettime",
-  "__vdso_clock_gettime",
-#else
-  "__vdso_clock_gettime",
-  "__kernel_clock_gettime",
-#endif
+// FreeBSD's AT_TIMEKEEP points at a versioned page of rotating timehands.
+// The two FAST clocks need no CPU-specific counter or frequency calibration.
+struct bintime {
+  i64 sec;
+  u64 frac;
 };
-
-// getcpu amd64/arm64 exclusive
-inline constexpr const char *__getcpu_names[] = {
-#if defined(__micron_arch_arm64)
-  "__kernel_getcpu",
-  "__vdso_getcpu",
-#elif defined(__micron_arch_amd64)
-  "__vdso_getcpu",
-  "__kernel_getcpu",
-#else
-  "",
-#endif
+struct hands {
+  u32 algorithm, generation;
+  u64 scale;
+  u32 offset_count, mask;
+  bintime offset, boot;
+  byte machine[32];
 };
-
-struct scan_out {
-  elf::dyn_info_t dyn{};
-  const u8 *bias = nullptr;
-  bool ok = false;
+struct timekeep {
+  u32 version, enabled, current;
+  hands slots[4];
 };
+static_assert(sizeof(hands) == 88 && __builtin_offsetof(timekeep, slots) == 16);
 
-[[gnu::cold, gnu::noinline]] inline scan_out
-__scan(unsigned long base_addr) noexcept
+inline int
+fast(clockid_t id, timespec_t *ts) noexcept
 {
-  scan_out o{};
-  if ( base_addr == 0 ) return o;
-  const u8 *base = reinterpret_cast<const u8 *>(base_addr);
-
-  const elf::nehdr_t *eh = micron::ptr_cast<const elf::nehdr_t *>(base);
-  if ( eh->ident[0] != 0x7f || eh->ident[1] != 'E' || eh->ident[2] != 'L' || eh->ident[3] != 'F' ) return o;
-  if ( eh->phoff == 0 || eh->phentsize == 0 || eh->phnum == 0 ) return o;
-
-  const u8 *ph = base + eh->phoff;
-  const elf::ndyn_t *dyn = nullptr;
-
-  for ( elf::half i = 0; i < eh->phnum; ++i ) {
-    const elf::nphdr_t *p = micron::ptr_cast<const elf::nphdr_t *>(ph + static_cast<usize>(i) * eh->phentsize);
-    if ( p->type == elf::pt_load && o.bias == nullptr ) {
-      o.bias = reinterpret_cast<const u8 *>(base_addr + static_cast<unsigned long>(p->offset) - static_cast<unsigned long>(p->vaddr));
-    } else if ( p->type == elf::pt_dynamic ) {
-      dyn = micron::ptr_cast<const elf::ndyn_t *>(base + p->offset);
-    }
-  }
-  if ( !dyn || !o.bias ) return o;
-
-  for ( const elf::ndyn_t *d = dyn; d->tag != elf::dt_null; ++d ) {
-    switch ( d->tag ) {
-    case elf::dt_strtab:
-      o.dyn.strtab = reinterpret_cast<const char *>(o.bias + d->un.ptr);
-      break;
-    case elf::dt_symtab:
-      o.dyn.symtab = micron::ptr_cast<const elf::nsym_t *>(o.bias + d->un.ptr);
-      break;
-    case elf::dt_hash:
-      o.dyn.hash = micron::ptr_cast<const elf::word *>(o.bias + d->un.ptr);
-      break;
-    case elf::dt_gnu_hash:
-      o.dyn.gnu_hash = micron::ptr_cast<const elf::word *>(o.bias + d->un.ptr);
-      break;
-    default:
-      break;
-    }
-  }
-  if ( !o.dyn.symtab || !o.dyn.strtab ) return o;
-  if ( !o.dyn.hash && !o.dyn.gnu_hash ) return o;
-  o.dyn.symcount = elf::count_dynsyms(o.dyn);
-  o.ok = true;
-  return o;
-}
-
-[[gnu::cold, gnu::noinline]] inline void
-__resolve(void) noexcept
-{
-  resolved r{};
-  r.tried = true;
-
-  const scan_out o = __scan(micron::getauxval(micron::at_sysinfo_ehdr));
-  if ( o.ok ) {
-    for ( const char *n : __cgt_names ) {
-      const elf::nsym_t *s = elf::lookup_sym(o.dyn, n);
-      if ( s && s->value != 0 ) {
-        r.clock_gettime = reinterpret_cast<clock_gettime_fn>(const_cast<u8 *>(o.bias) + s->value);
-        break;
-      }
-    }
-    for ( const char *n : __getcpu_names ) {
-      if ( n[0] == 0 ) break;      // this arch's vDSO exports no getcpu
-      const elf::nsym_t *s = elf::lookup_sym(o.dyn, n);
-      if ( s && s->value != 0 ) {
-        r.getcpu = reinterpret_cast<getcpu_fn>(const_cast<u8 *>(o.bias) + s->value);
-        break;
+  if ( id == clock_monotonic_coarse || id == clock_realtime_coarse ) {
+    const auto *tk = micron::getauxptr<timekeep>(at_timekeep);
+    if ( tk && tk->version == 1 && __atomic_load_n(&tk->enabled, __ATOMIC_ACQUIRE) ) {
+      for ( int retry = 0; retry < 4; ++retry ) {
+        const auto i = __atomic_load_n(&tk->current, __ATOMIC_ACQUIRE);
+        if ( i >= 4 ) continue;
+        const auto &h = tk->slots[i];
+        const auto seq = __atomic_load_n(&h.generation, __ATOMIC_ACQUIRE);
+        auto now = h.offset;
+        if ( id == clock_realtime_coarse ) {
+          now.frac += h.boot.frac;
+          now.sec += h.boot.sec + (now.frac < h.boot.frac);
+        }
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if ( !seq || seq != __atomic_load_n(&h.generation, __ATOMIC_RELAXED)
+             || i != __atomic_load_n(&tk->current, __ATOMIC_RELAXED) ) continue;
+        ts->tv_sec = now.sec;
+        ts->tv_nsec = static_cast<long>((static_cast<__uint128_t>(now.frac) * 1000000000) >> 64);
+        return 0;
       }
     }
   }
-
-  __slot = r;
-  __atomic_store_n(&__state, 1u, __ATOMIC_RELEASE);
+  return static_cast<int>(micron::clock_gettime(id, *ts));
 }
+}      // namespace __impl
 
-};      // namespace __impl
-
-inline const resolved &
-info(void) noexcept
-{
-  if ( __atomic_load_n(&__impl::__state, __ATOMIC_ACQUIRE) == 0u ) [[unlikely]]
-    __impl::__resolve();
-  return __impl::__slot;
-}
+using clock_gettime_fn = int (*)(clockid_t, timespec_t *);
+struct resolved {
+  clock_gettime_fn clock_gettime;
+  bool tried;
+};
 
 inline bool
-available(void) noexcept
+available() noexcept
 {
-  return info().clock_gettime != nullptr;
+  const auto *tk = micron::getauxptr<__impl::timekeep>(at_timekeep);
+  return tk && tk->version == 1 && __atomic_load_n(&tk->enabled, __ATOMIC_ACQUIRE);
 }
 
-[[gnu::always_inline]] inline ssize_t
-clock_gettime(clockid_t clk, timespec_t &ts) noexcept
+inline const resolved &
+info() noexcept
 {
-  const clock_gettime_fn f = info().clock_gettime;
-  if ( f ) [[likely]]
-    return static_cast<ssize_t>(f(clk, &ts));
-  return micron::clock_gettime(clk, ts);
+  static constexpr resolved fast{ __impl::fast, true }, fallback{ nullptr, true };
+  return available() ? fast : fallback;
 }
 
-};      // namespace vdso
-};      // namespace chrono
-};      // namespace micron
+inline ssize_t
+clock_gettime(clockid_t id, timespec_t &ts) noexcept
+{
+  return __impl::fast(id, &ts);
+}
+}      // namespace micron::chrono::vdso

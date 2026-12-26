@@ -5,7 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#if defined(MICRON_CORO_URING)
 
 #include "../../concepts.hpp"
 #include "../../memory_block.hpp"
@@ -37,7 +36,7 @@ namespace coro
 [[nodiscard]] inline bool
 available() noexcept
 {
-  return micron::coro::__io.any_live.get(micron::memory_order_acquire) != 0;
+  return true;
 }
 
 namespace __impl
@@ -100,13 +99,10 @@ __await_ready(i32 fd, u32 __mask)
 {
   const i32 __ev = co_await micron::coro::io::poll(fd, __mask);
   if ( __ev < 0 ) co_return __ev;
-  if ( (static_cast<u32>(__ev) & micron::uring::poll_nval) != 0 ) co_return -error::bad_fd;
+  if ( (static_cast<u32>(__ev) & micron::posix::poll_invalid) != 0 ) co_return -error::bad_fd;
   co_return 0;
 }
 
-// WARNING: *_some on a nonblocking pollable fd must __not__ go through the ring; io_uring arms
-// its own internal poll and parks instead of returning -EAGAIN, which is right for read() and fatal
-// for read_some()
 [[nodiscard]] inline micron::task<max_t>
 __read_once(i32 fd, void *p, usize n, u64 off, i32 &__nb)
 {
@@ -158,7 +154,7 @@ __retry_after2(i32 __res, i32 __in, i32 __out, u32 &__spun, u32 &__turn)
   if ( __res != -error::try_again ) co_return __res;
   const bool __probe_in = (__turn++ & 1u) == 0u;
   if ( !__probe_in && ++__spun > __ready_spins ) co_return __res;      // both ends probed, nothing moved
-  const i32 __r = co_await __await_ready(__probe_in ? __in : __out, __probe_in ? micron::uring::poll_in : micron::uring::poll_out);
+  const i32 __r = co_await __await_ready(__probe_in ? __in : __out, __probe_in ? micron::posix::poll_in : micron::posix::poll_out);
   co_return __r < 0 ? __r : 0;
 }
 
@@ -177,7 +173,7 @@ __read_full(i32 fd, void *p, usize n, u64 off)
     i32 r = co_await micron::coro::io::read(fd, dst + got, static_cast<u32>(want), at);
     if ( r < 0 ) [[unlikely]] {
       if ( r == -4 /*EINTR*/ ) continue;
-      const i32 a = co_await __retry_after(r, fd, micron::uring::poll_in, nb, spun);
+      const i32 a = co_await __retry_after(r, fd, micron::posix::poll_in, nb, spun);
       if ( a == 0 ) continue;
       co_return got ? static_cast<max_t>(got) : static_cast<max_t>(a);
     }
@@ -202,7 +198,7 @@ __write_full(i32 fd, const void *p, usize n, u64 off)
     i32 w = co_await micron::coro::io::write(fd, src + done, static_cast<u32>(want), at);
     if ( w < 0 ) [[unlikely]] {
       if ( w == -4 /*EINTR*/ ) continue;
-      const i32 a = co_await __retry_after(w, fd, micron::uring::poll_out, nb, spun);
+      const i32 a = co_await __retry_after(w, fd, micron::posix::poll_out, nb, spun);
       if ( a == 0 ) continue;
       co_return done ? static_cast<max_t>(done) : static_cast<max_t>(a);
     }
@@ -242,7 +238,7 @@ __read_remainder(i32 fd, u64 off, micron::buffer &out)
     i32 r = co_await micron::coro::io::read(fd, reinterpret_cast<byte *>(grow.data()) + got, static_cast<u32>(want), off + got);
     if ( r < 0 ) [[unlikely]] {
       if ( r == -4 ) continue;
-      const i32 a = co_await __retry_after(r, fd, micron::uring::poll_in, nb, spun);
+      const i32 a = co_await __retry_after(r, fd, micron::posix::poll_in, nb, spun);
       if ( a == 0 ) continue;
       co_return static_cast<max_t>(a);
     }
@@ -359,5 +355,3 @@ template<class X> using __task_inner_t = typename __is_task<micron::remove_cvref
 };      // namespace coro
 };      // namespace io
 };      // namespace micron
-
-#endif

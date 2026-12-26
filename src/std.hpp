@@ -79,7 +79,7 @@
 
 #if !defined(__micron_arch_wasm32)
 #include "io/__std.hpp"
-#include "linux/sys/signal.hpp"
+#include "bsd/sys/signal.hpp"
 #endif
 
 #include "version.hpp"

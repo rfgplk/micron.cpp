@@ -22,13 +22,11 @@ namespace micron
 enum class system_clocks : clockid_t {
   realtime = clock_realtime,                      //  0 – wall-clock time (POSIX epoch)
   realtime_coarse = clock_realtime_coarse,        //  5 – faster, lower-resolution wall clock
-  realtime_alarm = clock_realtime_alarm,          //  8 – realtime, wakes suspended system
   taitime = clock_tai,                            // 11 – International Atomic Time
   monotonic = clock_monotonic,                    //  1 – monotonic, unaffected by NTP steps
   monotonic_coarse = clock_monotonic_coarse,      //  6 – faster, lower-resolution monotonic
   monotonic_raw = clock_monotonic_raw,            //  4 – monotonic, unaffected by frequency scaling
   since_boot = clock_boottime,                    //  7 – monotonic + time spent suspended
-  since_boot_alarm = clock_boottime_alarm,        //  9 – since_boot, wakes suspended system
   cputime = clock_process_cputime_id,             //  2 – per-process CPU time
   cputime_this = clock_thread_cputime_id,         //  3 – per-thread  CPU time
   __end

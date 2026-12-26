@@ -7,9 +7,9 @@
 
 #include "../../string/sstring.hpp"
 
-#include "../../linux/io.hpp"
+#include "../../bsd/io.hpp"
 #include "../bits.hpp"
 
-#include "../../linux/sys/limits.hpp"
+#include "../../bsd/sys/limits.hpp"
 
 // NOTE: only includes headers now

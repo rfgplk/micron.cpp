@@ -6,7 +6,7 @@
 #pragma once
 
 #include "../../except.hpp"
-#include "../../linux/dynamic.hpp"
+#include "../../bsd/dynamic.hpp"
 #include "../../types.hpp"
 
 #include "__bits/__x11_types.hpp"

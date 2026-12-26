@@ -34,7 +34,7 @@ class istring: private Alloc, public __immutable_memory_resource<T, Alloc>
   }
 
   static inline constexpr __attribute__((always_inline)) usize
-  __alloc_size(usize n) noexcept
+  __istring_alloc_size(usize n) noexcept
   {
     return n == 0 ? Alloc::auto_size() : n;
   }
@@ -155,25 +155,25 @@ public:
     if ( __mem::memory ) __mem::memory[0] = T{ 0 };
   };
 
-  constexpr istring(const usize n) : __mem(__alloc_size(n))
+  constexpr istring(const usize n) : __mem(__istring_alloc_size(n))
   {
     if ( __mem::memory ) __mem::memory[0] = T{ 0 };
   };
 
-  istring(usize cnt, T ch) : __mem(__alloc_size(cnt + 1))      // +1 for the trailing NUL
+  istring(usize cnt, T ch) : __mem(__istring_alloc_size(cnt + 1))      // +1 for the trailing NUL
   {
     micron::typeset<T>(&__mem::memory[0], ch, cnt);
     _buf_set_length(cnt);
   }
 
-  constexpr istring(const char *&str) : __mem(__alloc_size(micron::strlen(str)))
+  constexpr istring(const char *&str) : __mem(__istring_alloc_size(micron::strlen(str)))
   {
     usize end = micron::strlen(str);
     micron::memcpy(&(__mem::memory)[0], &str[0], end);      // - 1);
     __mem::length = end;                                    // - 1;
   };
 
-  template<usize M, typename F> constexpr istring(const F (&str)[M]) : __mem(__alloc_size(M))
+  template<usize M, typename F> constexpr istring(const F (&str)[M]) : __mem(__istring_alloc_size(M))
   {
     // WARNING: do NOT blind-bytecpy M*sizeof(F) bytes into an M*sizeof(T)-ELEMENT buffer:
     // for sizeof(F) != sizeof(T) that is a cross-width OOB write

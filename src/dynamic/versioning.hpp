@@ -5,8 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../linux/elf/hash.hpp"
-#include "../linux/elf/header.hpp"
+#include "../bsd/elf/hash.hpp"
+#include "../bsd/elf/header.hpp"
 #include "../memory/cstring.hpp"
 
 namespace micron

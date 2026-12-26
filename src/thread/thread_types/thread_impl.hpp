@@ -12,13 +12,13 @@
 
 #include "../../tuple.hpp"
 
-#include "../../linux/__includes.hpp"
+#include "../../bsd/__includes.hpp"
 
 #include "sig_callbacks.hpp"
 
-#include "../../linux/sys/micthread/threads.hpp"
-#include "../../linux/sys/resource.hpp"
-#include "../../linux/sys/system.hpp"
+#include "../../bsd/sys/micthread/threads.hpp"
+#include "../../bsd/sys/resource.hpp"
+#include "../../bsd/sys/system.hpp"
 #include "../../memory/stack_constants.hpp"
 #include "../../new.hpp"
 #include "../../queue/lambda_queue.hpp"
@@ -379,6 +379,9 @@ __worker_kernel(__worker_payload *payload)
 
 template<auto KFn, typename... Args> struct __launch_box {
   micron::tuple<Args...> args;
+#if !defined(__micron_freestanding)
+  pid_t *published_tid = nullptr;
+#endif
 
   template<typename... U>
     requires(sizeof...(U) == sizeof...(Args))
@@ -403,6 +406,10 @@ template<auto KFn, typename... Args> struct __launch_box {
   static void *
   trampoline(void *p)
   {
+#if !defined(__micron_freestanding)
+    auto *box = static_cast<__launch_box *>(p);
+    __atomic_store_n(box->published_tid, static_cast<pid_t>(micron::__thread_id()), __ATOMIC_RELEASE);
+#endif
 #if defined(MICRON_ENABLE_ATTACH) && !defined(__micron_freestanding)
     if ( __attach_host_tls_init() ) {
       byte *base = __attach_pthread_base();
@@ -454,13 +461,13 @@ __link_tid([[maybe_unused]] pid_t tid, [[maybe_unused]] unsigned long pth) noexc
 #if defined(__micron_freestanding)
   return tid;
 #else
-  return pth ? static_cast<pid_t>(pthread_gettid_np(static_cast<pthread_t>(pth))) : 0;
+  return pth && tid > 0 && micron::syscall(SYS_thr_kill, tid, 0) != -error::no_process ? tid : 0;
 #endif
 }
 
 // A readiness check leaves the native join token for join() or try_join().
 inline int
-__link_ready([[maybe_unused]] pid_t tid, [[maybe_unused]] int *ctid, [[maybe_unused]] unsigned long pth) noexcept
+__link_ready([[maybe_unused]] pid_t tid, [[maybe_unused]] long *ctid, [[maybe_unused]] unsigned long pth) noexcept
 {
 #if defined(__micron_freestanding)
   return micthread::try_join(ctid);
@@ -486,7 +493,7 @@ struct __owned_stack_rollback {
 
 template<auto KFn, typename P, typename... KArgs>
 void
-__link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[maybe_unused]] micron::__tls_frame &tls,
+__link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] long &ctid, [[maybe_unused]] micron::__tls_frame &tls,
                     [[maybe_unused]] unsigned long &pth, P *payload, addr_t *fstack, usize bytes, KArgs &&...kargs)
 {
   if ( payload == nullptr || fstack == nullptr ) micron::exc<except::thread_error>("micron thread::__link_launch(): invalid arguments");
@@ -527,7 +534,7 @@ __link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[m
     if ( frame.base == nullptr ) micron::exc<except::thread_error>("micron thread::__link_launch(): failed to build thread TLS");
   }
   auto *box = new box_t(payload, static_cast<KArgs &&>(kargs)...);
-  pid_t t = posix::clone3_spawn(&box_t::entry, box, reg.low, reg.usable, reinterpret_cast<unsigned long>(frame.tp), nullptr, &ctid);
+  pid_t t = posix::__thr_spawn(&box_t::entry, box, reg.low, reg.usable, reinterpret_cast<unsigned long>(frame.tp), &ctid);
   if ( micron::syscall_failed(t) ) {
     box_t::destroy(box);
     errno = static_cast<int>(micron::syscall_errno(t));
@@ -550,6 +557,10 @@ __link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[m
     box_t::destroy(box);
     micron::exc<except::thread_error>("micron thread::__link_launch(): invalid pthread stack");
   }
+  // FreeBSD can query only the caller's kernel id. Publish it before
+  // entering user code, while the parent still owns the launch arguments.
+  tid = 0;
+  box->published_tid = &tid;
   pthread_t th{};
   err = pthread_create(&th, &attr, &box_t::trampoline, box);
   pthread_attr_destroy(&attr);
@@ -557,27 +568,28 @@ __link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] int &ctid, [[m
     box_t::destroy(box);
     micron::exc<except::thread_error>("micron thread::__link_launch(): thread failed to spawn");
   }
-  pth = static_cast<unsigned long>(th);
+  pth = reinterpret_cast<unsigned long>(th);
+  while ( !__atomic_load_n(&tid, __ATOMIC_ACQUIRE) ) micron::yield();
 #endif
   protection.base = nullptr;
 }
 
 template<usize Stack_Size, auto KFn, typename P, typename... KArgs>
 void
-__link_launch(pid_t &tid, int &ctid, micron::__tls_frame &tls, unsigned long &pth, P *payload, addr_t *fstack, KArgs &&...kargs)
+__link_launch(pid_t &tid, long &ctid, micron::__tls_frame &tls, unsigned long &pth, P *payload, addr_t *fstack, KArgs &&...kargs)
 {
   __link_launch_sized<KFn>(tid, ctid, tls, pth, payload, fstack, static_cast<usize>(Stack_Size), micron::forward<KArgs>(kargs)...);
 }
 
 inline int
-__link_join([[maybe_unused]] pid_t tid, [[maybe_unused]] int *ctid, [[maybe_unused]] unsigned long pth)
+__link_join([[maybe_unused]] pid_t tid, [[maybe_unused]] long *ctid, [[maybe_unused]] unsigned long pth)
 {
   if ( !__link_valid(tid, pth) ) return 0;
 #if defined(__micron_freestanding)
   if ( (micron::__micron_thread_alive_word && tid == micthread::self()) || micthread::join(ctid) != 0 )
     micron::exc<except::thread_error>("micron thread: failed to join worker before releasing its stack");
 #else
-  if ( pthread_join(static_cast<pthread_t>(pth), nullptr) != 0 )
+  if ( pthread_join(reinterpret_cast<pthread_t>(pth), nullptr) != 0 )
     micron::exc<except::thread_error>("micron thread: failed to join worker before releasing its stack");
 #endif
   return 0;
@@ -585,13 +597,13 @@ __link_join([[maybe_unused]] pid_t tid, [[maybe_unused]] int *ctid, [[maybe_unus
 
 // non-blocking: 0 if exited/none, error::busy if still running
 inline int
-__link_try_join([[maybe_unused]] pid_t tid, [[maybe_unused]] int *ctid, [[maybe_unused]] unsigned long pth)
+__link_try_join([[maybe_unused]] pid_t tid, [[maybe_unused]] long *ctid, [[maybe_unused]] unsigned long pth)
 {
   if ( !__link_valid(tid, pth) ) return 0;
 #if defined(__micron_freestanding)
   return micthread::try_join(ctid);
 #else
-  return pthread_tryjoin_np(static_cast<pthread_t>(pth), nullptr);
+  return pthread_tryjoin_np(reinterpret_cast<pthread_t>(pth), nullptr);
 #endif
 }
 
@@ -659,7 +671,7 @@ struct thread_attr_t {
 
   pid_t parent;
   pid_t pid;                    // kernel tid (freestanding; 0 = none/joined)
-  int ctid;                     // CHILD_CLEARTID join futex word (freestanding; address must stay stable while running)
+  long ctid;                     // thr_exit completion word (freestanding; address must stay stable while running)
   micron::__tls_frame tls;      // per-thread TLS block (freestanding; joiner frees)
   unsigned long pth;            // pthread_t handle (hosted backend)
   i32 sched_policy;

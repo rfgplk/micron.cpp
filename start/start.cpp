@@ -128,6 +128,7 @@ __micron_startc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) 
 
   // TLS first: thread_local storage depends on it
   micron::__tls_init(auxv);
+  micron::__initial_thread = true;
 
   // primary stack region
   micron::__stack_init(auxv);
@@ -172,6 +173,7 @@ __micron_directc(int argc, char **argv, char **envp, const micron::auxv_t *auxv)
 
   // TLS first: thread_local storage depends on it
   micron::__tls_init(auxv);
+  micron::__initial_thread = true;
 
   // primary stack region
   micron::__stack_init(auxv);
@@ -195,6 +197,7 @@ __micron_mxc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) noe
   environ = envp;
 
   micron::__tls_init(auxv);
+  micron::__initial_thread = true;
   micron::__stack_init(auxv);
 
   if ( __micron_mem_init ) __micron_mem_init();

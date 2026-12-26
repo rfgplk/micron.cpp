@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../linux/sys/types.hpp"
+#include "../bsd/sys/types.hpp"
 #include "../numerics.hpp"
 #include "../syscall.hpp"
 #include "../types.hpp"
@@ -21,15 +21,7 @@ namespace micron
 inline __attribute__((always_inline)) addr_t *
 mmap(addr_t *__restrict addr, usize len, int prot, int flags, int fd, posix::off_t offset)
 {
-#if defined(__micron_arch_width_32)
-  // NOTE: 32-bit ABIs take the file offset in 4096-byte page units via mmap2 (__always__ 4096, independent of PAGE_SIZE)
-  if ( (offset & 4095) != 0 ) return reinterpret_cast<addr_t *>(-22);      // -EINVAL
-  const u64 pages = static_cast<u64>(offset) >> 12;
-  if ( pages > micron::numeric_limits<unsigned long>::max() ) return reinterpret_cast<addr_t *>(-75);      // -EOVERFLOW
-  return reinterpret_cast<addr_t *>(micron::syscall(SYS_mmap2, addr, len, prot, flags, fd, static_cast<unsigned long>(pages)));
-#else
   return reinterpret_cast<addr_t *>(micron::syscall(SYS_mmap, addr, len, prot, flags, fd, offset));
-#endif
 }
 
 // addr_t *mmap64();
@@ -73,20 +65,17 @@ munlock(const addr_t *addr, usize len)
 inline int
 memfd_create(const char *name, unsigned int flags)
 {
-  return (int)micron::syscall(SYS_memfd_create, name, flags);
+  if ( flags & ~(mfd_cloexec | mfd_allow_sealing) ) return -22;
+  const int oflags = 2 | ((flags & mfd_cloexec) ? 0x100000 : 0);
+  return static_cast<int>(micron::syscall(SYS_shm_open2, 1 /* SHM_ANON */, oflags, 0600, (flags & mfd_allow_sealing) ? 1 : 0, name));
 }
 
-#if !defined(__micron_arch_arm32)
-// >=5.14 (and CONFIG_SECRETMEM / secretmem.enable=1)
 inline int
-memfd_secret(const char *name, unsigned int flags)
+minherit(addr_t *addr, usize length, int inherit)
 {
-  (void)name;      // Kept for callers. Linux memfd_secret takes only flags.
-  return (int)micron::syscall(SYS_memfd_secret, flags);
+  return static_cast<int>(micron::syscall(SYS_minherit, addr, length, inherit));
 }
-#endif
 
-// mlockall flags (mcl_current / mcl_future / mcl_onfault) live in mmap_bits.hpp
 inline int
 mlockall(int flags)
 {
@@ -97,23 +86,6 @@ inline int
 munlockall(void)
 {
   return static_cast<int>(micron::syscall(SYS_munlockall));
-}
-
-// mremap flags
-constexpr int mremap_maymove = 1;
-constexpr int mremap_fixed = 2;
-constexpr int mremap_dontunmap = 4;      // >=5.7
-
-inline addr_t *
-mremap(addr_t *old_addr, usize old_size, usize new_size, int flags)
-{
-  return reinterpret_cast<addr_t *>(micron::syscall(SYS_mremap, old_addr, old_size, new_size, flags, 0));
-}
-
-inline addr_t *
-mremap(addr_t *old_addr, usize old_size, usize new_size, int flags, addr_t *new_addr)
-{
-  return reinterpret_cast<addr_t *>(micron::syscall(SYS_mremap, old_addr, old_size, new_size, flags, new_addr));
 }
 
 inline int
@@ -133,13 +105,13 @@ template<typename T>
 auto
 brk(T *addr)
 {
-  return micron::syscall(SYS_brk, addr);
+  return micron::syscall(SYS_break, addr);
 }
 
 inline addr_t *
 brk(nullptr_t t [[maybe_unused]])
 {
-  return reinterpret_cast<addr_t *>(micron::syscall(SYS_brk, 0));
+  return reinterpret_cast<addr_t *>(micron::syscall(SYS_break, 0));
 }
 
 inline addr_t *
@@ -176,7 +148,7 @@ inline T *
 __as_map(usize sz)
 {
   if constexpr ( micron::is_same_v<C, __default_map> ) {
-    return reinterpret_cast<T *>(micron::mmap(0, sz, prot_read | prot_write, map_private | map_anonymous | map_stack, -1, 0));
+    return reinterpret_cast<T *>(micron::mmap(0, sz, prot_read | prot_write, map_private | map_anonymous, -1, 0));
   }
   return nullptr;
 }

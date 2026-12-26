@@ -5,7 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#if defined(MICRON_CORO_URING)
 
 #include "../pipe.hpp"
 #include "__acore.hpp"
@@ -119,7 +118,7 @@ __each_chunk_fd(i32 fd, Fn fn, usize chunk_sz)
     i32 r = co_await micron::coro::io::read(fd, win.data(), static_cast<u32>(chunk_sz));
     if ( r < 0 ) [[unlikely]] {
       if ( r == -4 /*EINTR*/ ) continue;
-      const i32 a = co_await __retry_after(r, fd, micron::uring::poll_in, nb, spun);
+      const i32 a = co_await __retry_after(r, fd, micron::posix::poll_in, nb, spun);
       if ( a == 0 ) continue;
       co_return static_cast<max_t>(a);
     }
@@ -173,37 +172,24 @@ write_with(upipe &p, Fn fn, usize chunk_sz = 4096)
 [[nodiscard]] inline micron::task<max_t>
 splice(i32 in_fd, i32 out_fd, usize n)
 {
+  byte buffer[8192];
   usize moved = 0;
-  u32 spun = 0;
-  u32 turn = 0;
   while ( moved < n ) {
-    usize want = n - moved;
-    if ( want > __impl::__chunk_cap ) want = __impl::__chunk_cap;
-    i32 r = co_await micron::coro::io::splice(in_fd, static_cast<u64>(-1), out_fd, static_cast<u64>(-1), static_cast<u32>(want));
-    if ( r < 0 ) [[unlikely]] {
-      if ( r == -4 ) continue;
-      const i32 a = co_await __impl::__retry_after2(r, in_fd, out_fd, spun, turn);
-      if ( a == 0 ) continue;
-      co_return moved ? static_cast<max_t>(moved) : static_cast<max_t>(a);
+    const usize want = n - moved < sizeof(buffer) ? n - moved : sizeof(buffer);
+    const i32 count = co_await micron::coro::io::read(in_fd, buffer, want);
+    if ( count == -error::interrupted || count == -error::try_again ) continue;
+    if ( count <= 0 ) co_return moved ? static_cast<max_t>(moved) : count;
+    for ( i32 off = 0; off < count; ) {
+      const i32 r = co_await micron::coro::io::write(out_fd, buffer + off, count - off);
+      if ( r == -error::interrupted || r == -error::try_again ) continue;
+      if ( r <= 0 ) co_return moved ? static_cast<max_t>(moved) : r;
+      off += r;
+      moved += r;
     }
-    if ( r == 0 ) break;
-    moved += static_cast<usize>(r);
-    spun = 0;
-    turn = 0;
   }
   co_return static_cast<max_t>(moved);
-}
-
-[[nodiscard]] inline micron::task<max_t>
-tee(upipe &from, upipe &to, usize n)
-{
-  if ( n > __impl::__chunk_cap ) n = __impl::__chunk_cap;
-  i32 r = co_await micron::coro::io::tee(static_cast<i32>(from.read_fd()), static_cast<i32>(to.write_fd()), static_cast<u32>(n));
-  co_return static_cast<max_t>(r);
 }
 
 };      // namespace coro
 };      // namespace io
 };      // namespace micron
-
-#endif

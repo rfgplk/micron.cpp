@@ -20,24 +20,14 @@ inline void
 __stack_init([[maybe_unused]] const auxv_t *auxv) noexcept
 {
 #if defined(__micron_freestanding)
-  // NOTE: RLIMIT_STACK is resource #3 on every Linux ABI
-  // prlimit64 always uses 64-bit rlimit fields regardless of the arch word size
   constexpr int __rlimit_stack = 3;
-  constexpr u64 __rlim64_infinity = ~static_cast<u64>(0);
+  constexpr u64 __rlim64_infinity = 0x7fffffffffffffffULL;
 
   if ( !auxv ) return;
   uintptr_t pg = __auxv_lookup(auxv, at_pagesz);
   if ( !pg || (pg & (pg - 1)) ) pg = 4096;
 
-  // AT_EXECFN can straddle two pages. Include the page holding its terminator,
-  // including when the final byte is exactly on a page boundary.
-  const char *name = __auxv_lookup_ptr<const char>(auxv, at_execfn);
-  if ( name )
-    while ( *name ) ++name;
-  uintptr_t top = reinterpret_cast<uintptr_t>(name);
-  if ( !top ) top = __auxv_lookup(auxv, at_random);
-  if ( top == 0 ) top = reinterpret_cast<uintptr_t>(auxv);
-  const uintptr_t hi = (top & ~(pg - 1)) + pg;
+  const uintptr_t hi = __auxv_lookup(auxv, at_usrstackbase);
   if ( !hi ) return;
 
   struct __rl64 {
@@ -46,7 +36,7 @@ __stack_init([[maybe_unused]] const auxv_t *auxv) noexcept
   } rl{ 0, 0 };
 
   usize size = static_cast<usize>(default_stack_size);
-  const long pr = micron::syscall(SYS_prlimit64, static_cast<pid_t>(0), __rlimit_stack, nullptr, &rl);
+  const long pr = micron::syscall(SYS_getrlimit, __rlimit_stack, &rl);
   if ( !micron::syscall_failed(pr) ) {
     const u64 cur = rl.cur;
     if ( cur != __rlim64_infinity && cur && cur < hi ) size = static_cast<usize>(cur);

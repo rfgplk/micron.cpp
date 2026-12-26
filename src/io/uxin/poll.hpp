@@ -12,7 +12,7 @@
 #include "reader.hpp"
 
 #include "../../control.hpp"
-#include "../../linux/poll.hpp"
+#include "../../bsd/poll.hpp"
 
 namespace micron
 {

@@ -5,18 +5,14 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE
-#endif
-
 #include "../bits/__abc_mt.hpp"
 #include "../io/console.hpp"
 #include "../io/filesystem.hpp"
-#include "../linux/process/system.hpp"
-#include "../linux/sys/cpu.hpp"
-#include "../linux/sys/limits.hpp"
-#include "../linux/sys/resource.hpp"
-#include "../linux/sys/sysfs.hpp"
+#include "../bsd/process/system.hpp"
+#include "../bsd/sys/cpu.hpp"
+#include "../bsd/sys/limits.hpp"
+#include "../bsd/sys/resource.hpp"
+#include "../bsd/sysctl.hpp"
 #include "../memory/mman.hpp"
 #include "../slice.hpp"
 #include "../string/strings.hpp"
@@ -28,8 +24,7 @@
 #include "../../external/x86/cpuid.h"
 #include "../../external/x86/x86.h"
 #elif defined(__micron_arch_arm_any)
-#include "../../external/arm/arm.h"
-#include "../../external/arm/sysreg.h"
+#include "../bsd/elf/auxval.hpp"
 #endif
 
 namespace micron
@@ -39,13 +34,7 @@ namespace micron
 inline unsigned
 cpu_count(void)
 {
-#if defined(__micron_arch_x86_any)
-  const unsigned n = posix::sysfs::cpu::online_count();
-#elif defined(__micron_arch_arm_any)
-  const unsigned n = posix::sysfs::cpu::present_count();
-#else
-#error "micron: no cpu_count() backend for this architecture. falling off a non-void function is UB; add the /sys node read for this arch."
-#endif
+  const unsigned n = posix::sysctl_value<unsigned>("hw.ncpu");
   return n ? n : 1u;
 }
 
@@ -100,48 +89,41 @@ struct cpu_freq_t {
   u64 cur_hz;
   u64 min_hz;
   u64 max_hz;
-  micron::sstring<32, char> governor;
 };
 
 inline cpu_freq_t
 cpu_freq(unsigned cpu_id = 0)
 {
-  cpu_freq_t f;
-  f.cur_hz = posix::sysfs::cpu::cur_freq_hz(cpu_id);
-  f.min_hz = posix::sysfs::cpu::min_freq_hz(cpu_id);
-  f.max_hz = posix::sysfs::cpu::max_freq_hz(cpu_id);
-  f.governor = posix::sysfs::cpu::scaling_governor(cpu_id);
+  cpu_freq_t f{};
+  char name[40] = "dev.cpu.";
+  usize pos = 8;
+  char digits[10];
+  usize n = 0;
+  do {
+    digits[n++] = '0' + cpu_id % 10;
+    cpu_id /= 10;
+  } while ( cpu_id );
+  while ( n ) name[pos++] = digits[--n];
+  for ( char c : ".freq" ) name[pos++] = c;
+  const auto current = posix::sysctl_value<int>(name);
+  if ( current > 0 ) f.cur_hz = static_cast<u64>(current) * 1000000;
+  --pos;
+  for ( char c : "_levels" ) name[pos++] = c;
+  char levels[4096]{};
+  usize bytes = sizeof(levels) - 1;
+  if ( posix::sysctlbyname(name, levels, &bytes) == 0 ) {
+    const char *p = levels;
+    while ( *p ) {
+      u64 hz = 0;
+      while ( *p >= '0' && *p <= '9' ) hz = hz * 10 + (*p++ - '0');
+      hz *= 1000000;
+      if ( hz && (!f.min_hz || hz < f.min_hz) ) f.min_hz = hz;
+      if ( hz > f.max_hz ) f.max_hz = hz;
+      while ( *p && *p != ' ' ) ++p;
+      while ( *p == ' ' ) ++p;
+    }
+  }
   return f;
-}
-
-inline bool
-cpu_set_freq_max(unsigned cpu_id, u64 hz)
-{
-  return posix::sysfs::cpu::set_max_freq_hz(cpu_id, hz);
-}
-
-inline bool
-cpu_set_freq_min(unsigned cpu_id, u64 hz)
-{
-  return posix::sysfs::cpu::set_min_freq_hz(cpu_id, hz);
-}
-
-inline bool
-cpu_set_governor(unsigned cpu_id, const char *gov)
-{
-  return posix::sysfs::cpu::set_scaling_governor(cpu_id, gov);
-}
-
-inline bool
-cpu_set_governor_all(const char *gov)
-{
-  return posix::sysfs::cpu::set_governor_all(gov, cpu_count());
-}
-
-inline bool
-cpu_set_performance_all()
-{
-  return posix::sysfs::cpu::set_performance_all(cpu_count());
 }
 
 template<bool D = false> class cpu_t: public scheduler_t
@@ -252,45 +234,11 @@ public:
   }
 
   bool
-  set_freq_max(unsigned cpu_id, u64 hz)
-  {
-    return cpu_set_freq_max(cpu_id, hz);
-  }
-
-  bool
-  set_freq_min(unsigned cpu_id, u64 hz)
-  {
-    return cpu_set_freq_min(cpu_id, hz);
-  }
-
-  bool
-  set_governor(const char *gov, unsigned cpu_id)
-  {
-    return micron::cpu_set_governor(cpu_id, gov);
-  }
-
-  bool
-  set_governor_all(const char *gov)
-  {
-    return micron::cpu_set_governor_all(gov);
-  }
-
-  bool
-  performance_mode()
-  {
-    return micron::cpu_set_performance_all();
-  }
-
-  bool
   is_online(unsigned cpu_id) const
   {
-    return posix::sysfs::cpu::is_online(cpu_id);
-  }
-
-  bool
-  set_online(unsigned cpu_id, bool on)
-  {
-    return posix::sysfs::cpu::set_online(cpu_id, on);
+    posix::cpu_set_t cpus;
+    return cpu_id < posix::cpu_setsize && micron::syscall(SYS_cpuset_getaffinity, 1, 1, -1, sizeof(cpus), &cpus) == 0
+           && cpus.cpu_isset(cpu_id);
   }
 
   void
@@ -302,7 +250,8 @@ public:
   u32
   cache_line_size(unsigned core_id = 0) const
   {
-    return posix::sysfs::cpu::cache::l1d_line_size(core_id);
+    (void)core_id;
+    return posix::sysctl_value<u32>("machdep.cacheline_size", 64);
   }
 };
 
@@ -650,120 +599,111 @@ __fill_caches(const processor_t &raw, core_info_t *cores, int n)
 }
 
 #elif defined(__micron_arch_arm_any)
+}      // namespace __impl
 
-inline bool
-__have_cpuid()
-{
-  return have_idreg() != 0;
-}
+struct processor_t {
+  u64 hwcap, hwcap2;
+  u8 implementer, variant, revision;
+  u16 part;
+  char vendor;
+};
 
-inline int
-__max_leaf()
+namespace __impl
 {
-  return maximum_arch();
-}
+inline bool __have_cpuid() { return true; }
+inline int __max_leaf() { return 8; }
 
 inline void
 __fill_features(const processor_t &raw, cpu_features_t &f)
 {
-  micron::memset(&f, 0, sizeof(cpu_features_t));
-  const auto &r = raw.features;
-
-  f.fp = r.fp;
-  f.simd = r.asimd;
-  f.aes = r.aes;
-  f.sha1 = r.sha1;
-  f.sha2 = r.sha2;
-  f.sha3 = r.sha3;
-  f.sha512 = r.sha512;
-  f.sm3 = r.sm3;
-  f.sm4 = r.sm4;
-  f.crc32 = r.crc32;
-  f.popcnt = r.asimd;
-  f.fma = r.fp;
-  f.f16c = r.f16c;
-  f.bf16 = r.bf16;
-  f.i8mm = r.i8mm;
-  f.rdrand = r.rng;
-  f.atomics = r.atomics;
-
-  f.asimd = r.asimd;
-  f.pmull = r.pmull;
-  f.sve = r.sve;
-  f.sve2 = r.sve2;
-  f.sve2p1 = r.sve2p1;
-  f.sve_aes = r.sve_aes;
-  f.sve_bitperm = r.sve_bitperm;
-  f.sve_bf16 = r.sve_bf16;
-  f.sve_i8mm = r.sve_i8mm;
-  f.sve_f32mm = r.sve_f32mm;
-  f.sve_f64mm = r.sve_f64mm;
-  f.sme = r.sme;
-  f.sme2 = r.sme2;
-  f.sme2p1 = r.sme2p1;
-  f.lse128 = r.lse128;
-  f.dotprod = r.asimddp;
-  f.fphp = r.fphp;
-  f.asimdhp = r.asimdhp;
-  f.asimdrdm = r.asimdrdm;
-  f.jscvt = r.jscvt;
-  f.fcma = r.fcma;
-  f.flagm = r.flagm;
-  f.flagm2 = r.flagm2;
-  f.lrcpc = r.lrcpc;
-  f.ilrcpc = r.ilrcpc;
-  f.lrcpc3 = r.lrcpc3;
-  f.dcpop = r.dcpop;
-  f.dcpodp = r.dcpodp;
-  f.dit = r.dit;
-  f.mte = r.mte;
-  f.mte3 = r.mte3;
-  f.bti = r.bti;
-  f.paca = r.paca;
-  f.pacg = r.pacg;
-  f.ssbs = r.ssbs;
-  f.sb = r.sb;
-  f.mops = r.mops;
-  f.hbc = r.hbc;
-  f.cssc = r.cssc;
-  f.frint = r.frint;
-  f.wfxt = r.wfxt;
-  f.rng = r.rng;
-  f.ecv = r.ecv;
-  f.fpmr = r.fpmr;
-  f.lut = r.lut;
-  f.faminmax = r.faminmax;
+  f = {};
+  f.fp = (raw.hwcap >> 0) & 1;
+  f.simd = (raw.hwcap >> 1) & 1;
+  f.aes = (raw.hwcap >> 3) & 1;
+  f.sha1 = (raw.hwcap >> 5) & 1;
+  f.sha2 = (raw.hwcap >> 6) & 1;
+  f.sha3 = (raw.hwcap >> 17) & 1;
+  f.sha512 = (raw.hwcap >> 21) & 1;
+  f.sm3 = (raw.hwcap >> 18) & 1;
+  f.sm4 = (raw.hwcap >> 19) & 1;
+  f.crc32 = (raw.hwcap >> 7) & 1;
+  f.popcnt = (raw.hwcap >> 1) & 1;
+  f.fma = (raw.hwcap >> 0) & 1;
+  f.bf16 = (raw.hwcap2 >> 14) & 1;
+  f.i8mm = (raw.hwcap2 >> 13) & 1;
+  f.rdrand = (raw.hwcap2 >> 16) & 1;
+  f.atomics = (raw.hwcap >> 8) & 1;
+  f.asimd = (raw.hwcap >> 1) & 1;
+  f.pmull = (raw.hwcap >> 4) & 1;
+  f.sve = (raw.hwcap >> 22) & 1;
+  f.sve2 = (raw.hwcap2 >> 1) & 1;
+  f.sve2p1 = (raw.hwcap2 >> 36) & 1;
+  f.sme = (raw.hwcap2 >> 23) & 1;
+  f.sme2 = (raw.hwcap2 >> 37) & 1;
+  f.sme2p1 = (raw.hwcap2 >> 38) & 1;
+  f.lse128 = (raw.hwcap2 >> 47) & 1;
+  f.dotprod = (raw.hwcap >> 20) & 1;
+  f.fphp = (raw.hwcap >> 9) & 1;
+  f.asimdhp = (raw.hwcap >> 10) & 1;
+  f.asimdrdm = (raw.hwcap >> 12) & 1;
+  f.jscvt = (raw.hwcap >> 13) & 1;
+  f.fcma = (raw.hwcap >> 14) & 1;
+  f.flagm = (raw.hwcap >> 27) & 1;
+  f.flagm2 = (raw.hwcap2 >> 7) & 1;
+  f.lrcpc = (raw.hwcap >> 15) & 1;
+  f.ilrcpc = (raw.hwcap >> 26) & 1;
+  f.lrcpc3 = (raw.hwcap2 >> 46) & 1;
+  f.dcpop = (raw.hwcap >> 16) & 1;
+  f.dcpodp = (raw.hwcap2 >> 0) & 1;
+  f.dit = (raw.hwcap >> 24) & 1;
+  f.mte = (raw.hwcap2 >> 18) & 1;
+  f.mte3 = (raw.hwcap2 >> 22) & 1;
+  f.bti = (raw.hwcap2 >> 17) & 1;
+  f.paca = (raw.hwcap >> 30) & 1;
+  f.pacg = (raw.hwcap >> 31) & 1;
+  f.ssbs = (raw.hwcap >> 28) & 1;
+  f.sb = (raw.hwcap >> 29) & 1;
+  f.mops = (raw.hwcap2 >> 43) & 1;
+  f.hbc = (raw.hwcap2 >> 44) & 1;
+  f.cssc = (raw.hwcap2 >> 34) & 1;
+  f.frint = (raw.hwcap2 >> 8) & 1;
+  f.wfxt = (raw.hwcap2 >> 31) & 1;
+  f.rng = (raw.hwcap2 >> 16) & 1;
+  f.ecv = (raw.hwcap2 >> 19) & 1;
+  f.fpmr = (raw.hwcap2 >> 48) & 1;
+  f.lut = (raw.hwcap2 >> 49) & 1;
+  f.faminmax = (raw.hwcap2 >> 50) & 1;
 }
 
 inline cpu_vendor
 __map_vendor(char v)
 {
   switch ( (unsigned char)v ) {
-  case IMPL_ARM:
+  case 0x41:
     return cpu_vendor::arm_ltd;
-  case IMPL_BROADCOM:
+  case 0x42:
     return cpu_vendor::broadcom;
-  case IMPL_CAVIUM:
+  case 0x43:
     return cpu_vendor::cavium;
-  case IMPL_FUJITSU:
+  case 0x46:
     return cpu_vendor::fujitsu;
-  case IMPL_HISILICON:
+  case 0x48:
     return cpu_vendor::hisilicon;
-  case IMPL_NVIDIA:
+  case 0x4E:
     return cpu_vendor::nvidia;
-  case IMPL_QUALCOMM:
+  case 0x51:
     return cpu_vendor::qualcomm;
-  case IMPL_SAMSUNG:
+  case 0x53:
     return cpu_vendor::samsung;
-  case IMPL_APPLE:
+  case 0x61:
     return cpu_vendor::apple;
-  case IMPL_MARVELL:
+  case 0x56:
     return cpu_vendor::marvell;
-  case IMPL_AMPERE:
+  case 0xC0:
     return cpu_vendor::ampere;
-  case IMPL_MICROSOFT:
+  case 0x6D:
     return cpu_vendor::microsoft;
-  case IMPL_PHYTIUM:
+  case 0x70:
     return cpu_vendor::phytium;
   default:
     return cpu_vendor::unknown;
@@ -774,19 +714,9 @@ inline void
 __fill_caches(const processor_t &raw, core_info_t *cores, int n)
 {
   for ( int j = 0; j < n; j++ ) {
-    cores[j].type = CORE_TYPE_CORE;
-    cores[j].cluster = raw.core[j].cluster;
-    cores[j].freq = raw.core[j].timer_freq;
-    for ( int i = 0; i < 4; i++ ) {
-      const auto &c = raw.core[j].caches[i];
-      cores[j].caches[i].type = c.type;
-      cores[j].caches[i].level = c.level;
-      cores[j].caches[i].line_size = c.line_size;
-      cores[j].caches[i].associativity = c.associativity;
-      cores[j].caches[i].sets = c.sets;
-      cores[j].caches[i].size = c.size;
-    }
-    cores[j].caches[4] = {};
+    (void)raw;
+    cores[j].freq = cpu_freq(j).cur_hz;
+    cores[j].caches[0].line_size = posix::sysctl_value<u32>("machdep.cacheline_size", 64);
   }
 }
 
@@ -869,7 +799,18 @@ public:
       probed_.store(2, memory_order_release);
       return;
     }
+#if defined(__micron_arch_arm64)
+    auto &raw = data_->raw;
+    raw.hwcap = getauxval(at_hwcap);
+    raw.hwcap2 = getauxval(at_hwcap2);
+    u64 midr = posix::sysctl_value<u64>("machdep.midr");
+    raw.vendor = raw.implementer = static_cast<u8>(midr >> 24);
+    raw.variant = (midr >> 20) & 15;
+    raw.part = (midr >> 4) & 4095;
+    raw.revision = midr & 15;
+#else
     info(&data_->raw);
+#endif
 
     arch_level_ = __impl::__max_leaf();
     vendor_ = __impl::__map_vendor(data_->raw.vendor);
@@ -889,7 +830,9 @@ public:
       return;
     }
 
+#if defined(__micron_arch_x86_any)
     spec(&data_->raw);
+#endif
 
     int n = static_cast<int>(count_);
     if ( n > 256 ) n = 256;
@@ -1137,7 +1080,7 @@ public:
   {
     if ( core_id >= count_ || core_id >= 256 || probed_full_.get(memory_order_acquire) != 2 || !data_ ) return nullptr;
     for ( int i = 0; i < 5; i++ )
-      if ( data_->cores[core_id].caches[i].level == 1 && data_->cores[core_id].caches[i].type == DATA_CACHE )
+      if ( data_->cores[core_id].caches[i].level == 1 && data_->cores[core_id].caches[i].type == 1 )
         return &data_->cores[core_id].caches[i];
     return nullptr;
   }
@@ -1147,7 +1090,7 @@ public:
   {
     if ( core_id >= count_ || core_id >= 256 || probed_full_.get(memory_order_acquire) != 2 || !data_ ) return nullptr;
     for ( int i = 0; i < 5; i++ )
-      if ( data_->cores[core_id].caches[i].level == 1 && data_->cores[core_id].caches[i].type == INSTRUCTION_CACHE )
+      if ( data_->cores[core_id].caches[i].level == 1 && data_->cores[core_id].caches[i].type == 2 )
         return &data_->cores[core_id].caches[i];
     return nullptr;
   }

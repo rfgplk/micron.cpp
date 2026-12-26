@@ -5,8 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../../linux/io/sys.hpp"
-#include "../../linux/sys/fcntl.hpp"
+#include "../../bsd/io/sys.hpp"
+#include "../../bsd/process/environ.hpp"
 #include "../../memory/cstring.hpp"
 #include "../../memory/mman.hpp"
 #include "../../memory/mmap_bits.hpp"
@@ -28,55 +28,6 @@ enum class backend_tag_t : u8 {
 namespace __env
 {
 
-inline char *__buf = nullptr;
-inline usize __sz = 0;
-inline bool __loaded = false;
-
-inline void
-__load() noexcept
-{
-  if ( __loaded ) return;
-  __loaded = true;
-
-  i32 fd = posix::open("/proc/self/environ", posix::o_rdonly);
-  if ( fd < 0 ) return;
-  constexpr usize cap = 65536;
-  char *buf = reinterpret_cast<char *>(micron::mmap(nullptr, cap, prot_read | prot_write, map_private | map_anonymous, -1, 0));
-  if ( mmap_failed(buf) ) {
-    posix::close(fd);
-    return;
-  }
-  usize total = 0;
-  while ( total + 1 < cap ) {
-    max_t n = posix::read(fd, buf + total, cap - 1 - total);
-    if ( n <= 0 ) break;
-    total += static_cast<usize>(n);
-  }
-  buf[total] = 0;
-  posix::close(fd);
-  __buf = buf;
-  __sz = total;
-}
-
-inline const char *
-__get(const char *key) noexcept
-{
-  __load();
-  if ( !__buf || !key ) return nullptr;
-  const usize klen = micron::strlen(key);
-  usize i = 0;
-  while ( i < __sz ) {
-
-    if ( i + klen < __sz && __buf[i + klen] == '=' && micron::strncmp(__buf + i, key, klen) == 0 ) {
-      return __buf + i + klen + 1;
-    }
-
-    while ( i < __sz && __buf[i] != 0 ) ++i;
-    ++i;
-  }
-  return nullptr;
-}
-
 inline bool
 __nonempty(const char *s) noexcept
 {
@@ -88,7 +39,7 @@ __nonempty(const char *s) noexcept
 inline const char *
 env(const char *key) noexcept
 {
-  return __env::__get(key);
+  return micron::env_get(key);
 }
 
 inline backend_tag_t

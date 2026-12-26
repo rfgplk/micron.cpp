@@ -39,8 +39,8 @@
 // platforms
 #if defined(__micron_os_windows)
 #error "The micron standard library wasn't made for Windows."
-#elif !defined(__micron_os_linux) && defined(__micron_os_posix)
-#pragma GCC warning "Micron was developed for Linux, support on other UNIX-like kernels may not be stable!"
+#elif !defined(__micron_os_freebsd) && !defined(__micron_arch_wasm32)
+#error "micron bsd requires a FreeBSD target"
 #endif
 
 #if !defined(__micron_compiler_gcc_compat)

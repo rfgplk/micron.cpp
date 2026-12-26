@@ -23,18 +23,14 @@ namespace micron::eh
 
 // this allocator is self contained; otherwise we'd risk pulling spaghettified abcmalloc and self recursing
 constexpr int __eh_prot_rw = 0x1 | 0x2;             // PROT_READ | PROT_WRITE
-constexpr int __eh_map_priv_anon = 0x2 | 0x20;      // MAP_PRIVATE | MAP_ANONYMOUS
+constexpr int __eh_map_priv_anon = 0x2 | 0x1000;      // MAP_PRIVATE | MAP_ANONYMOUS
 constexpr usize __eh_page = 4096;
 constexpr usize __eh_prefix = 16;      // stores the mapping size; keeps the object 16-aligned
 
 inline void *
 __eh_raw_map(usize sz) noexcept
 {
-#if defined(__micron_arch_width_32)
-  const long r = micron::syscall(SYS_mmap2, 0, sz, __eh_prot_rw, __eh_map_priv_anon, -1, 0);
-#else
   const long r = micron::syscall(SYS_mmap, 0, sz, __eh_prot_rw, __eh_map_priv_anon, -1, 0);
-#endif
   if ( static_cast<unsigned long>(r) >= static_cast<unsigned long>(-4095) ) return nullptr;
   return reinterpret_cast<void *>(r);
 }

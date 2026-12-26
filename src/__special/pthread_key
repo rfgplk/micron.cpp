@@ -5,9 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-typedef unsigned int pthread_key_t;
+typedef int pthread_key_t;
 
-extern "C" int pthread_key_create(pthread_key_t *key, void (*destructor)(void *)) noexcept;
-extern "C" int pthread_key_delete(pthread_key_t key) noexcept;
-extern "C" void *pthread_getspecific(pthread_key_t key) noexcept;
-extern "C" int pthread_setspecific(pthread_key_t key, const void *value) noexcept;
+extern "C" int pthread_key_create(pthread_key_t *key, void (*destructor)(void *));
+extern "C" int pthread_key_delete(pthread_key_t key);
+extern "C" void *pthread_getspecific(pthread_key_t key);
+extern "C" int pthread_setspecific(pthread_key_t key, const void *value);

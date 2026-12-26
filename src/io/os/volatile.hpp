@@ -11,15 +11,15 @@
 #include "../../except.hpp"
 #include "../../string/strings.hpp"
 
-#include "../../linux/io/inode.hpp"
-#include "../../linux/sys/fcntl.hpp"
-#include "../../linux/sys/ioctl.hpp"
-#include "../../linux/sys/limits.hpp"
+#include "../../bsd/io/inode.hpp"
+#include "../../bsd/sys/fcntl.hpp"
+#include "../../bsd/sys/ioctl.hpp"
+#include "../../bsd/sys/limits.hpp"
 #include "../../memory/mman.hpp"
 #include "../../memory/mmap_bits.hpp"
 #include "../bits.hpp"
 
-#include "../../linux/io.hpp"
+#include "../../bsd/io.hpp"
 #include "os_file.hpp"
 
 namespace micron
@@ -31,8 +31,8 @@ inline constexpr u32 f_seal_seal = 0x0001;
 inline constexpr u32 f_seal_shrink = 0x0002;
 inline constexpr u32 f_seal_grow = 0x0004;
 inline constexpr u32 f_seal_write = 0x0008;
-inline constexpr u32 f_add_seals = 1033;
-inline constexpr u32 f_get_seals = 1034;
+inline constexpr u32 f_add_seals = 19;
+inline constexpr u32 f_get_seals = 20;
 
 class volatile_t
 {
@@ -94,18 +94,12 @@ class volatile_t
         remaining -= static_cast<usize>(n);
       }
     } else {
-      i32 pfd[2] = { -1, -1 };
-      if ( posix::pipe(pfd) >= 0 ) {
-        for ( ;; ) {
-          max_t spliced = micron::splice(src_fd, nullptr, pfd[1], nullptr, chunk, 0u);
-          if ( spliced <= 0 ) {
-            posix::close(pfd[0]);
-            posix::close(pfd[1]);
-            break;
-          }
-          max_t moved = micron::splice(pfd[0], nullptr, __handle.fd, nullptr, static_cast<usize>(spliced), 0u);
-          (void)moved;
-        }
+      byte buffer[8192];
+      for ( ;; ) {
+        const auto n = posix::read(src_fd, buffer, sizeof(buffer));
+        if ( n == -error::interrupted ) continue;
+        if ( n <= 0 ) break;
+        if ( posix::write_all(__handle, buffer, n) != n ) break;
       }
     }
 
@@ -704,44 +698,6 @@ public:
   sendfile_from(const os_file &src, usize count, posix::off64_t *offset = nullptr)
   {
     return sendfile_from(src.raw_fd(), count, offset);
-  }
-
-  max_t
-  splice_to(i32 dst_fd, usize count, posix::off64_t *src_off = nullptr, posix::off64_t *dst_off = nullptr, u32 flags = 0) const
-  {
-    __alive();
-    return micron::splice(__handle.fd, src_off, dst_fd, dst_off, count, flags);
-  }
-
-  max_t
-  splice_to(fd_t dst, usize count, posix::off64_t *src_off = nullptr, posix::off64_t *dst_off = nullptr, u32 flags = 0) const
-  {
-    return splice_to(dst.fd, count, src_off, dst_off, flags);
-  }
-
-  max_t
-  splice_to(const os_file &dst, usize count, posix::off64_t *src_off = nullptr, posix::off64_t *dst_off = nullptr, u32 flags = 0) const
-  {
-    return splice_to(dst.raw_fd(), count, src_off, dst_off, flags);
-  }
-
-  max_t
-  splice_from(i32 src_fd, usize count, posix::off64_t *src_off = nullptr, posix::off64_t *dst_off = nullptr, u32 flags = 0)
-  {
-    __alive();
-    return micron::splice(src_fd, src_off, __handle.fd, dst_off, count, flags);
-  }
-
-  max_t
-  splice_from(fd_t src, usize count, posix::off64_t *src_off = nullptr, posix::off64_t *dst_off = nullptr, u32 flags = 0)
-  {
-    return splice_from(src.fd, count, src_off, dst_off, flags);
-  }
-
-  max_t
-  splice_from(const os_file &src, usize count, posix::off64_t *src_off = nullptr, posix::off64_t *dst_off = nullptr, u32 flags = 0)
-  {
-    return splice_from(src.raw_fd(), count, src_off, dst_off, flags);
   }
 
   // memfd <-> real fs is always cross-fs: needs >=5.3

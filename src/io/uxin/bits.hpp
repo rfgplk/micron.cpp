@@ -5,8 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../../linux/sys/event_codes.hpp"
-#include "../../linux/sys/input.hpp"
+#include "../../bsd/sys/event_codes.hpp"
+#include "../../bsd/sys/input.hpp"
 #include "../../slice.hpp"
 #include "../../stack.hpp"
 

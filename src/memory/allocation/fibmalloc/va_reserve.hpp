@@ -31,7 +31,6 @@
 namespace abc
 {
 
-constexpr static const i32 __map_noreserve_flag = 0x4000;
 
 inline micron::atomic_token<addr_t *> __va_base{ nullptr };      // null until the reservation succeeds
 inline micron::atomic_token<u64> __va_offset{ 0 };               // next unused byte
@@ -60,7 +59,7 @@ __va_reserve_once() noexcept
   if ( base ) return base;
 
   base = micron::mmap(nullptr, __va_reservation_size + __sheet_align, micron::prot_none,
-                      micron::map_private | micron::map_anonymous | __map_noreserve_flag, -1, 0);
+                      micron::map_private | micron::map_anonymous, -1, 0);
   if ( micron::mmap_failed(base) || !base ) {
     return nullptr;
   }
@@ -187,7 +186,7 @@ __va_release(addr_t *slot, usize bytes) noexcept
   const usize rounded = (bytes + __sheet_align_mask) & ~__sheet_align_mask;
   // drop the physical pages and keep the addresses reserved
   if ( micron::mmap(slot, rounded, micron::prot_none,
-                    micron::map_private | micron::map_anonymous | micron::map_fixed | __map_noreserve_flag, -1, 0)
+                    micron::map_private | micron::map_anonymous | micron::map_fixed, -1, 0)
        != slot )
     return;
   const u64 off = static_cast<u64>(si - bi);

@@ -40,7 +40,7 @@ struct micron_attach_info {
   int (*make_child_frame)(micron::__tls_frame *out) noexcept;
   void (*free_frame)(const micron::__tls_frame *f) noexcept;
 
-  // called instead of SYS_exit_group on any guest fatal path
+  // called instead of SYS_exit on any guest fatal path
   void (*fatal)(int code) noexcept;
 
   int (*thread_atexit)(void (*dtor)(void *), void *obj) noexcept;

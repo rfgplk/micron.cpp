@@ -5,7 +5,7 @@
 #include "../../../atomic/flag.hpp"
 #include "../../../atomic/intrin.hpp"
 #include "../../../bits/__pause.hpp"
-#include "../../../linux/sys/system.hpp"
+#include "../../../bsd/sys/system.hpp"
 #include "../../../mutex/locks/guard_lock.hpp"
 #include "../../../type_traits.hpp"
 

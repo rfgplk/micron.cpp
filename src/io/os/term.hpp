@@ -1,8 +1,11 @@
+//  Copyright (c) 2024- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-// termios port
-
-#include "../../linux/sys/ioctl.hpp"
+#include "../../bsd/sys/ioctl.hpp"
 
 #include "../../types.hpp"
 
@@ -19,8 +22,7 @@ struct termios_t {
   tcflag_t c_oflag; /* output mode flags */
   tcflag_t c_cflag; /* control mode flags */
   tcflag_t c_lflag; /* local mode flags */
-  cc_t c_line;      /* line discipline */
-  cc_t c_cc[32];    /* control characters */
+  cc_t c_cc[20];
   speed_t c_ispeed; /* input speed */
   speed_t c_ospeed; /* output speed */
 };
@@ -29,120 +31,114 @@ constexpr static const u64 TCSANOW = 0;
 constexpr static const u64 TCSADRAIN = 1;
 constexpr static const u64 TCSAFLUSH = 2;
 
-/* c_cc characters */
-constexpr static const u64 VINTR = 0;
-constexpr static const u64 VQUIT = 1;
-constexpr static const u64 VERASE = 2;
-constexpr static const u64 VKILL = 3;
-constexpr static const u64 VEOF = 4;
-constexpr static const u64 VTIME = 5;
-constexpr static const u64 VMIN = 6;
-constexpr static const u64 VSWTC = 7;
-constexpr static const u64 VSTART = 8;
-constexpr static const u64 VSTOP = 9;
-constexpr static const u64 VSUSP = 10;
-constexpr static const u64 VEOL = 11;
-constexpr static const u64 VREPRINT = 12;
-constexpr static const u64 VDISCARD = 13;
-constexpr static const u64 VWERASE = 14;
-constexpr static const u64 VLNEXT = 15;
-constexpr static const u64 VEOL2 = 16;
-/* c_oflag bits */
-constexpr static const u64 OPOST = 0000001; /* Post-process output.  */
-constexpr static const u64 OLCUC = 0000002;
-constexpr static const u64 ONLCR = 0000004;  /* Map NL to CR-NL on output.  */
-constexpr static const u64 OCRNL = 0000010;  /* Map CR to NL on output.  */
-constexpr static const u64 ONOCR = 0000020;  /* No CR output at column 0.  */
-constexpr static const u64 ONLRET = 0000040; /* NL performs CR function.  */
-constexpr static const u64 OFILL = 0000100;  /* Use fill characters for delay.  */
-constexpr static const u64 OFDEL = 0000200;  /* Fill is DEL.  */
-constexpr static const u64 NLDLY = 0000400;  /* Select newline delays:  */
-constexpr static const u64 NL0 = 0000000;    /* Newline type 0.  */
-constexpr static const u64 NL1 = 0000400;    /* Newline type 1.  */
-constexpr static const u64 CRDLY = 0003000;  /* Select carriage-return delays:  */
-constexpr static const u64 CR0 = 0000000;    /* Carriage-return delay type 0.  */
-constexpr static const u64 CR1 = 0001000;    /* Carriage-return delay type 1.  */
-constexpr static const u64 CR2 = 0002000;    /* Carriage-return delay type 2.  */
-constexpr static const u64 CR3 = 0003000;    /* Carriage-return delay type 3.  */
-constexpr static const u64 TABDLY = 0014000; /* Select horizontal-tab delays:  */
-constexpr static const u64 TAB0 = 0000000;   /* Horizontal-tab delay type 0.  */
-constexpr static const u64 TAB1 = 0004000;   /* Horizontal-tab delay type 1.  */
-constexpr static const u64 TAB2 = 0010000;   /* Horizontal-tab delay type 2.  */
-constexpr static const u64 TAB3 = 0014000;   /* Expand tabs to spaces.  */
-constexpr static const u64 BSDLY = 0020000;  /* Select backspace delays:  */
-constexpr static const u64 BS0 = 0000000;    /* Backspace-delay type 0.  */
-constexpr static const u64 BS1 = 0020000;    /* Backspace-delay type 1.  */
-constexpr static const u64 FFDLY = 0100000;  /* Select form-feed delays:  */
-constexpr static const u64 FF0 = 0000000;    /* Form-feed delay type 0.  */
-constexpr static const u64 FF1 = 0100000;    /* Form-feed delay type 1.  */
+static_assert(sizeof(termios_t) == 44);
 
-constexpr static const u64 VTDLY = 0040000; /* Select vertical-tab delays:  */
-constexpr static const u64 VT0 = 0000000;   /* Vertical-tab delay type 0.  */
-constexpr static const u64 VT1 = 0040000;   /* Vertical-tab delay type 1.  */
-
-constexpr static const u64 XTABS = 0014000;
-
-constexpr static const u64 ISIG = 0000001;   /* Enable signals.  */
-constexpr static const u64 ICANON = 0000002; /* Canonical input (erase and kill processing).  */
-constexpr static const u64 XCASE = 0000004;
-constexpr static const u64 ECHO = 0000010; /* Enable echo.  */
-constexpr static const u64 ECHOE = 0000020;
-constexpr static const u64 ECHOK = 0000040;  /* Echo KILL.  */
-constexpr static const u64 ECHONL = 0000100; /* Echo NL.  */
-constexpr static const u64 NOFLSH = 0000200; /* Disable flush after interrupt or quit.  */
-constexpr static const u64 TOSTOP = 0000400; /* Send SIGTTOU for background output.  */
-constexpr static const u64 ECHOCTL = 0001000;
-constexpr static const u64 ECHOPRT = 0002000;
-constexpr static const u64 ECHOKE = 0004000;
-constexpr static const u64 FLUSHO = 0010000;
-constexpr static const u64 PENDIN = 0040000;
-constexpr static const u64 IEXTEN = 0100000;
-constexpr static const u64 EXTPROC = 0200000;
-
-constexpr static const u64 IGNBRK = 0000001; /* Ignore break condition.  */
-constexpr static const u64 BRKINT = 0000002; /* Signal interrupt on break.  */
-constexpr static const u64 IGNPAR = 0000004; /* Ignore characters with parity errors.  */
-constexpr static const u64 PARMRK = 0000010; /* Mark parity and framing errors.  */
-constexpr static const u64 INPCK = 0000020;  /* Enable input parity check.  */
-constexpr static const u64 ISTRIP = 0000040; /* Strip 8th bit off characters.  */
-constexpr static const u64 INLCR = 0000100;  /* Map NL to CR on input.  */
-constexpr static const u64 IGNCR = 0000200;  /* Ignore CR.  */
-constexpr static const u64 ICRNL = 0000400;  /* Map CR to NL on input.  */
-constexpr static const u64 IUCLC = 0001000;
-constexpr static const u64 IXON = 0002000;  /* Enable start/stop output control.  */
-constexpr static const u64 IXANY = 0004000; /* Enable any character to restart output.  */
-constexpr static const u64 IXOFF = 0010000; /* Enable start/stop input control.  */
-constexpr static const u64 IMAXBEL = 0020000;
-constexpr static const u64 IUTF8 = 0040000; /* Input is UTF8 (not in POSIX).  */
-
-constexpr static const u64 CSIZE = 0000060;
-constexpr static const u64 CS5 = 0000000;
-constexpr static const u64 CS6 = 0000020;
-constexpr static const u64 CS7 = 0000040;
-constexpr static const u64 CS8 = 0000060;
-constexpr static const u64 CSTOPB = 0000100;
-constexpr static const u64 CREAD = 0000200;
-constexpr static const u64 PARENB = 0000400;
-constexpr static const u64 PARODD = 0001000;
-constexpr static const u64 HUPCL = 0002000;
-constexpr static const u64 CLOCAL = 0004000;
-
-constexpr static const u64 B0 = 0000000;
-constexpr static const u64 B50 = 0000001;
-constexpr static const u64 B75 = 0000002;
-constexpr static const u64 B110 = 0000003;
-constexpr static const u64 B134 = 0000004;
-constexpr static const u64 B150 = 0000005;
-constexpr static const u64 B200 = 0000006;
-constexpr static const u64 B300 = 0000007;
-constexpr static const u64 B600 = 0000010;
-constexpr static const u64 B1200 = 0000011;
-constexpr static const u64 B1800 = 0000012;
-constexpr static const u64 B2400 = 0000013;
-constexpr static const u64 B4800 = 0000014;
-constexpr static const u64 B9600 = 0000015;
-constexpr static const u64 B19200 = 0000016;
-constexpr static const u64 B38400 = 0000017;
+inline constexpr u32 VEOF = 0;
+inline constexpr u32 VEOL = 1;
+inline constexpr u32 VEOL2 = 2;
+inline constexpr u32 VERASE = 3;
+inline constexpr u32 VWERASE = 4;
+inline constexpr u32 VKILL = 5;
+inline constexpr u32 VREPRINT = 6;
+inline constexpr u32 VERASE2 = 7;
+inline constexpr u32 VINTR = 8;
+inline constexpr u32 VQUIT = 9;
+inline constexpr u32 VSUSP = 10;
+inline constexpr u32 VDSUSP = 11;
+inline constexpr u32 VSTART = 12;
+inline constexpr u32 VSTOP = 13;
+inline constexpr u32 VLNEXT = 14;
+inline constexpr u32 VDISCARD = 15;
+inline constexpr u32 VMIN = 16;
+inline constexpr u32 VTIME = 17;
+inline constexpr u32 VSTATUS = 18;
+inline constexpr u32 NCCS = 20;
+inline constexpr u32 IGNBRK = 0x00000001;
+inline constexpr u32 BRKINT = 0x00000002;
+inline constexpr u32 IGNPAR = 0x00000004;
+inline constexpr u32 PARMRK = 0x00000008;
+inline constexpr u32 INPCK = 0x00000010;
+inline constexpr u32 ISTRIP = 0x00000020;
+inline constexpr u32 INLCR = 0x00000040;
+inline constexpr u32 IGNCR = 0x00000080;
+inline constexpr u32 ICRNL = 0x00000100;
+inline constexpr u32 IXON = 0x00000200;
+inline constexpr u32 IXOFF = 0x00000400;
+inline constexpr u32 IXANY = 0x00000800;
+inline constexpr u32 IMAXBEL = 0x00002000;
+inline constexpr u32 IUTF8 = 0x00004000;
+inline constexpr u32 OPOST = 0x00000001;
+inline constexpr u32 ONLCR = 0x00000002;
+inline constexpr u32 TABDLY = 0x00000004;
+inline constexpr u32 TAB0 = 0x00000000;
+inline constexpr u32 TAB3 = 0x00000004;
+inline constexpr u32 ONOEOT = 0x00000008;
+inline constexpr u32 OCRNL = 0x00000010;
+inline constexpr u32 ONOCR = 0x00000020;
+inline constexpr u32 ONLRET = 0x00000040;
+inline constexpr u32 CIGNORE = 0x00000001;
+inline constexpr u32 CSIZE = 0x00000300;
+inline constexpr u32 CS5 = 0x00000000;
+inline constexpr u32 CS6 = 0x00000100;
+inline constexpr u32 CS7 = 0x00000200;
+inline constexpr u32 CS8 = 0x00000300;
+inline constexpr u32 CSTOPB = 0x00000400;
+inline constexpr u32 CREAD = 0x00000800;
+inline constexpr u32 PARENB = 0x00001000;
+inline constexpr u32 PARODD = 0x00002000;
+inline constexpr u32 HUPCL = 0x00004000;
+inline constexpr u32 CLOCAL = 0x00008000;
+inline constexpr u32 CCTS_OFLOW = 0x00010000;
+inline constexpr u32 CRTS_IFLOW = 0x00020000;
+inline constexpr u32 CDTR_IFLOW = 0x00040000;
+inline constexpr u32 CDSR_OFLOW = 0x00080000;
+inline constexpr u32 CCAR_OFLOW = 0x00100000;
+inline constexpr u32 CNO_RTSDTR = 0x00200000;
+inline constexpr u32 ECHOKE = 0x00000001;
+inline constexpr u32 ECHOE = 0x00000002;
+inline constexpr u32 ECHOK = 0x00000004;
+inline constexpr u32 ECHO = 0x00000008;
+inline constexpr u32 ECHONL = 0x00000010;
+inline constexpr u32 ECHOPRT = 0x00000020;
+inline constexpr u32 ECHOCTL = 0x00000040;
+inline constexpr u32 ISIG = 0x00000080;
+inline constexpr u32 ICANON = 0x00000100;
+inline constexpr u32 ALTWERASE = 0x00000200;
+inline constexpr u32 IEXTEN = 0x00000400;
+inline constexpr u32 EXTPROC = 0x00000800;
+inline constexpr u32 TOSTOP = 0x00400000;
+inline constexpr u32 FLUSHO = 0x00800000;
+inline constexpr u32 NOKERNINFO = 0x02000000;
+inline constexpr u32 PENDIN = 0x20000000;
+inline constexpr u32 NOFLSH = 0x80000000;
+inline constexpr u32 B0 = 0;
+inline constexpr u32 B50 = 50;
+inline constexpr u32 B75 = 75;
+inline constexpr u32 B110 = 110;
+inline constexpr u32 B134 = 134;
+inline constexpr u32 B150 = 150;
+inline constexpr u32 B200 = 200;
+inline constexpr u32 B300 = 300;
+inline constexpr u32 B600 = 600;
+inline constexpr u32 B1200 = 1200;
+inline constexpr u32 B1800 = 1800;
+inline constexpr u32 B2400 = 2400;
+inline constexpr u32 B4800 = 4800;
+inline constexpr u32 B9600 = 9600;
+inline constexpr u32 B19200 = 19200;
+inline constexpr u32 B38400 = 38400;
+inline constexpr u32 B7200 = 7200;
+inline constexpr u32 B14400 = 14400;
+inline constexpr u32 B28800 = 28800;
+inline constexpr u32 B57600 = 57600;
+inline constexpr u32 B76800 = 76800;
+inline constexpr u32 B115200 = 115200;
+inline constexpr u32 B230400 = 230400;
+inline constexpr u32 B460800 = 460800;
+inline constexpr u32 B500000 = 500000;
+inline constexpr u32 B921600 = 921600;
+inline constexpr u32 EXTA = 19200;
+inline constexpr u32 EXTB = 38400;
 
 template<int Fd = 1>      // default fd 1 (stdout); pass 0 for stdin
 int

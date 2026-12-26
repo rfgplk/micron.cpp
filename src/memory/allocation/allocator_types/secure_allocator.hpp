@@ -50,7 +50,7 @@ public:
       micron::munmap(address, memory.len);
       exc<except::memory_error>("allocator_secure: mlock failed");
     }
-    if ( micron::madvise(address, memory.len, madv_dontdump) != 0 || micron::madvise(address, memory.len, madv_dontfork) != 0 ) {
+    if ( micron::madvise(address, memory.len, madv_dontdump) != 0 || micron::minherit(address, memory.len, 2 /* INHERIT_NONE */) != 0 ) {
       __allocation_secure_zero(memory.ptr, memory.len);
       micron::munlock(address, memory.len);
       micron::munmap(address, memory.len);

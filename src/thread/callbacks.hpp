@@ -6,6 +6,7 @@
 #pragma once
 
 #include "../bits/__abc_mt.hpp"
+#include "../exit.hpp"
 
 #include "../io/__std.hpp"      // std{in,out,err}_fileno
 #include "../io/os/iosys.hpp"
@@ -72,9 +73,7 @@ __default_daemon_callback(void *)
 inline int
 __default_stop_callback(void *)
 {
-  // NOTE: must be _exit
-  micron::syscall(SYS_exit, 1);
-  return 1;
+  micron::__thr_exit(1);
 }
 
 inline int

@@ -27,6 +27,18 @@ extern void __shutdown_io_buffers(void) __attribute__((weak));
 namespace micron
 {
 
+inline constinit thread_local long *__micron_join_word = nullptr;
+
+[[noreturn]] inline void
+__thr_exit(int result) noexcept
+{
+  // thr_exit stores one in this long and wakes shared umtx waiters after
+  // the last access to the worker stack. Only the last thread may return.
+  micron::syscall(SYS_thr_exit, __micron_join_word);
+  micron::syscall(SYS_exit, result);
+  __builtin_unreachable();
+}
+
 // hard exit path
 __attribute__((noreturn)) inline void
 sys_exit(int ret)
@@ -39,13 +51,13 @@ __attribute__((noreturn)) inline void
 sys_group_exit(int ret)
 {
 #if defined(__micron_attach_capable)
-  // WARNING: an attached guest must NEVER SYS_exit_group the host.
+  // WARNING: an attached guest must NEVER SYS_exit the host.
   if ( micron::__micron_attach_fatal ) {
     micron::__micron_attach_fatal(ret);
-    for ( ;; ) micron::syscall(SYS_exit, ret);
+    micron::__thr_exit(ret);
   }
 #endif
-  micron::syscall(SYS_exit_group, ret);
+  micron::syscall(SYS_exit, ret);
   __builtin_unreachable();
 }
 

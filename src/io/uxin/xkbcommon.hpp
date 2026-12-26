@@ -6,8 +6,8 @@
 #pragma once
 
 #include "../../except.hpp"
-#include "../../linux/dynamic.hpp"
-#include "../../linux/io/sys.hpp"
+#include "../../bsd/dynamic.hpp"
+#include "../../bsd/io/sys.hpp"
 #include "../../memory/mman.hpp"
 #include "../../memory/mmap_bits.hpp"
 #include "../../types.hpp"

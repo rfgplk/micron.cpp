@@ -1301,7 +1301,6 @@ public:
   sync(void) const
   {
     posix::fsync(__handle.fd);
-    posix::syncfs(__handle.fd);
   }
 
   bool

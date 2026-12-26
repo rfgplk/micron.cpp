@@ -11,11 +11,11 @@
 #error "micron: Linux process interfaces are unavailable in WebAssembly"
 #else
 
-#include "linux/process/child.hpp"
-#include "linux/process/exec.hpp"
-#include "linux/process/process.hpp"
-#include "linux/process/spawn.hpp"
-#include "linux/std.hpp"
+#include "bsd/process/child.hpp"
+#include "bsd/process/exec.hpp"
+#include "bsd/process/process.hpp"
+#include "bsd/process/spawn.hpp"
+#include "bsd/std.hpp"
 
 namespace micron
 {

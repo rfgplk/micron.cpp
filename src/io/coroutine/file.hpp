@@ -5,7 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#if defined(MICRON_CORO_URING)
 
 #include "../os/os_file.hpp"
 #include "../paths.hpp"
@@ -521,7 +520,7 @@ public:
   {
     if ( i32 e = __check() ) [[unlikely]]
       co_return e;
-    i32 r = co_await micron::coro::io::fsync(__handle.fd, micron::uring::fsync_datasync);
+    i32 r = co_await micron::coro::io::fsync(__handle.fd, true);
     co_return r;
   }
 
@@ -565,5 +564,3 @@ public:
 };      // namespace coro
 };      // namespace io
 };      // namespace micron
-
-#endif

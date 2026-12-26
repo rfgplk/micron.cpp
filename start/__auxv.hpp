@@ -6,4 +6,4 @@
 #pragma once
 
 // auxv code moved to micron/elf (micron 8)
-#include <micron/linux/elf/auxv.hpp>
+#include <micron/bsd/elf/auxv.hpp>

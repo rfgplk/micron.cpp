@@ -7,7 +7,7 @@
 
 #include "../types.hpp"
 
-#include "../linux/sys/ioctl.hpp"      // posix::isatty (buffering-mode detection)
+#include "../bsd/sys/ioctl.hpp"      // posix::isatty (buffering-mode detection)
 #include "os/iosys.hpp"
 
 #include "stream.hpp"

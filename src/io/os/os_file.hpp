@@ -12,13 +12,13 @@
 #include "../../string/strings.hpp"
 #include "../../tuple.hpp"
 
-#include "../../linux/io/inode.hpp"
-#include "../../linux/sys/fcntl.hpp"
-#include "../../linux/sys/ioctl.hpp"
-#include "../../linux/sys/limits.hpp"
+#include "../../bsd/io/inode.hpp"
+#include "../../bsd/sys/fcntl.hpp"
+#include "../../bsd/sys/ioctl.hpp"
+#include "../../bsd/sys/limits.hpp"
 #include "../bits.hpp"
 
-#include "../../linux/io.hpp"
+#include "../../bsd/io.hpp"
 
 //^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 // posix files
@@ -354,7 +354,6 @@ struct open_opts {
   bool direct = false;
   bool nonblock = false;
   bool cloexec = true;
-  bool noatime = false;
   u32 perms = 0644;
 };
 
@@ -370,7 +369,7 @@ compose_open_flags(const modes mode, const open_opts &o) noexcept
     f = posix::o_rdwr | posix::o_create | posix::o_trunc | posix::o_direct | posix::o_largefile;
     break;
   case modes::quiet:
-    f = posix::o_rdonly | posix::o_noatime;
+    f = posix::o_rdonly;
     break;
   case modes::create:
     f = posix::o_rdonly | posix::o_create | posix::o_excl;
@@ -398,7 +397,6 @@ compose_open_flags(const modes mode, const open_opts &o) noexcept
   if ( o.direct ) f |= posix::o_direct;
   if ( o.nonblock ) f |= posix::o_nonblock;
   if ( o.cloexec ) f |= posix::o_cloexec;
-  if ( o.noatime ) f |= posix::o_noatime;
   return f;
 }
 
@@ -1465,7 +1463,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 0, static_cast<i16>(posix::seek_set), 0, 0, 0 };
+    posix::flock_t fl{ 0, 0, 0, 1, posix::seek_set, 0 };
     return (posix::fcntl(__handle.fd, posix::f_setlkw, &fl));
   }
 
@@ -1474,7 +1472,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 1, static_cast<i16>(posix::seek_set), 0, 0, 0 };
+    posix::flock_t fl{ 0, 0, 0, 3, posix::seek_set, 0 };
     return (posix::fcntl(__handle.fd, posix::f_setlkw, &fl));
   }
 
@@ -1483,7 +1481,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 0, static_cast<i16>(posix::seek_set), 0, 0, 0 };
+    posix::flock_t fl{ 0, 0, 0, 1, posix::seek_set, 0 };
     return (posix::fcntl(__handle.fd, posix::f_setlk, &fl));
   }
 
@@ -1492,7 +1490,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 1, static_cast<i16>(posix::seek_set), 0, 0, 0 };
+    posix::flock_t fl{ 0, 0, 0, 3, posix::seek_set, 0 };
     return (posix::fcntl(__handle.fd, posix::f_setlk, &fl));
   }
 
@@ -1501,7 +1499,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 2, static_cast<i16>(posix::seek_set), 0, 0, 0 };
+    posix::flock_t fl{ 0, 0, 0, 2, posix::seek_set, 0 };
     return (posix::fcntl(__handle.fd, posix::f_setlk, &fl));
   }
 
@@ -1510,7 +1508,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ static_cast<i16>(exclusive ? 1 : 0), static_cast<i16>(posix::seek_set), start, end_pos, 0 };
+    posix::flock_t fl{ start, end_pos, 0, static_cast<i16>(exclusive ? 3 : 1), posix::seek_set, 0 };
     i32 cmd = wait ? posix::f_setlkw : posix::f_setlk;
     return (posix::fcntl(__handle.fd, cmd, &fl));
   }
@@ -1520,7 +1518,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 2, static_cast<i16>(posix::seek_set), start, end_pos, 0 };
+    posix::flock_t fl{ start, end_pos, 0, 2, posix::seek_set, 0 };
     return (posix::fcntl(__handle.fd, posix::f_setlk, &fl));
   }
 
@@ -1574,22 +1572,6 @@ public:
     max_t r = posix::copy_fd(__handle, src, count);
     if ( r > 0 ) micron::zero(&sd);
     return r;
-  }
-
-  max_t
-  splice_to(fd_t dst, usize count, i32 flags = 0) const
-  {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    return micron::splice(__handle.fd, nullptr, dst.fd, nullptr, count, static_cast<u32>(flags));
-  }
-
-  max_t
-  splice_from(fd_t src, usize count, i32 flags = 0)
-  {
-    if ( i32 __e = __check() ) [[unlikely]]
-      return __e;
-    return micron::splice(src.fd, nullptr, __handle.fd, nullptr, count, static_cast<u32>(flags));
   }
 
   // cross-fs copies need >=5.3

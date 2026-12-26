@@ -9,7 +9,7 @@
 #if defined(__micron_arch_wasm_any)
 #include "../../bits/wasm/math/random.hpp"
 #else
-#include "../../linux/sys/time.hpp"
+#include "../../bsd/sys/time.hpp"
 #include "../../types.hpp"
 #include "../__asm/rdrand.hpp"
 #include "engines.hpp"

@@ -28,7 +28,7 @@
 #include "../../../type_traits.hpp"
 #include "../../../types.hpp"
 
-#include "../../../linux/sys/sysinfo.hpp"
+#include "../../../bsd/sys/sysinfo.hpp"
 
 #include "prediction.hpp"
 

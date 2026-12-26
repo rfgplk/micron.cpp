@@ -6,7 +6,8 @@
 #pragma once
 
 #include "../../io/os/iosys.hpp"
-#include "../../linux/sys/event_codes.hpp"
+#include "../../bsd/sys/event_codes.hpp"
+#include "../../bsd/sys/ioctl.hpp"
 
 #include "../bits.hpp"
 
@@ -22,67 +23,15 @@ namespace micron
 namespace uxin
 {
 
-inline auto
-__parse_device(const char *s, const micron::ustr8 &buf)
+inline bool
+__has_key_code(const u64 (&keys)[16], i32 code)
 {
-  auto tk = micron::format::find(buf, s);
-  if ( !tk ) return micron::ustr8{};
-  auto del = micron::format::find(buf, tk, '=');
-  if ( !del ) return micron::ustr8{};
-  auto del_eol = micron::format::find(buf, del, '\n');
-  if ( !del_eol ) del_eol = buf.end();
-  return buf.substr(del + 1, del_eol);
-}
-
-inline usize
-__parse_hex_words(const micron::ustr8 &buf, i64 *words, usize max_words)
-{
-  usize n_words = 0;
-  auto cur = buf.cbegin();
-  const auto end = buf.cend();
-  while ( n_words < max_words ) {
-    while ( cur != end && *cur == ' ' ) ++cur;
-    if ( cur == end ) break;
-    auto next = micron::format::find(buf, cur, ' ');
-    if ( next == nullptr ) {
-      words[n_words++] = hex_string_to_int64(buf.substr(cur, end));
-      break;
-    }
-    words[n_words++] = hex_string_to_int64(buf.substr(cur, next));
-    cur = next + 1;
-  }
-  return n_words;
+  return code >= 0 && code < 1024 && (keys[code / 64] & (1ULL << (code % 64)));
 }
 
 inline bool
-__key_bit_set(const i64 *words, usize n_words, i32 code)
+__has_alnum_keys(const u64 (&keys)[16])
 {
-  const usize k = static_cast<usize>(code);
-  const usize word_from_low = k / 64u;
-  const usize bit_in_word = k % 64u;
-  if ( word_from_low >= n_words ) return false;
-  const usize idx = n_words - 1 - word_from_low;
-  return (words[idx] >> bit_in_word) & i64(1);
-}
-
-inline bool
-__has_key_code(const micron::ustr8 &keybuf, i32 code)
-{
-  constexpr usize __max_words = 16;
-  i64 words[__max_words] = {};
-  const usize n_words = __parse_hex_words(keybuf, words, __max_words);
-  if ( n_words == 0 ) return false;
-  return __key_bit_set(words, n_words, code);
-}
-
-inline bool
-__has_alnum_keys(const micron::ustr8 &buf)
-{
-  constexpr usize __max_words = 16;
-  i64 words[__max_words] = {};
-  const usize n_words = __parse_hex_words(buf, words, __max_words);
-  if ( n_words == 0 ) return false;
-
   constexpr byte alnum[] = {
     key_1, key_2, key_3, key_4, key_5, key_6, key_7, key_8, key_9, key_0, key_q, key_w, key_e, key_r, key_T, key_y, key_u, key_i,
     key_o, key_p, key_a, key_s, key_d, key_f, key_g, key_h, key_j, key_k, key_l, key_z, key_x, key_c, key_v, key_b, key_n, key_m,
@@ -91,7 +40,7 @@ __has_alnum_keys(const micron::ustr8 &buf)
 
   usize count = 0;
   for ( usize i = 0; i < n_alnum; ++i )
-    if ( __key_bit_set(words, n_words, static_cast<i32>(alnum[i])) ) ++count;
+    if ( __has_key_code(keys, alnum[i]) ) ++count;
   return count >= 30;
 }
 
@@ -159,21 +108,22 @@ inline vector<device_t>
 get_devices()
 {
   micron::vector<device_t> vc;
-  auto ps = micron::io::path("/sys/class/input/").all();
+  if ( !io::exists("/dev/input") ) return vc;
+  auto ps = micron::io::path("/dev/input/").all();
   for ( auto &n : ps ) {
-    auto loc = format::find(n, "event");
-    if ( loc == nullptr ) continue;
-
-    // /sys/class/input/[eventX]/device/uevent
-    micron::ustr8 pt = "/sys/class/input/" + n + "/device/uevent";
-    micron::hstring<char> raw;
-    io::open_file(io::path_t(pt.c_str())) >> raw;
-    micron::ustr8 buf(raw);
-
-    if ( !format::contains(buf, "EV") ) continue;
-    const i64 ev = hex_string_to_int64(__parse_device("EV", buf));
-    const i64 prop = hex_string_to_int64(__parse_device("PROP", buf));
-    const micron::ustr8 keybuf = __parse_device("KEY", buf);
+    if ( !format::find(n, "event") ) continue;
+    micron::ustr8 path = "/dev/input/" + n;
+    const i32 fd = posix::open(path.c_str(), posix::o_rdonly | posix::o_nonblock | posix::o_cloexec);
+    if ( fd < 0 ) continue;
+    u64 ev = 0, prop = 0, keybuf[16]{};
+    char name[256]{}, phys[256]{};
+    posix::ioctl(fd, posix::io_read_command<u64>('E', 0x20), &ev);
+    posix::ioctl(fd, posix::io_read_command<u64>('E', 0x09), &prop);
+    posix::ioctl(fd, posix::io_read_command<decltype(keybuf)>('E', 0x20 + ev_key), keybuf);
+    posix::ioctl(fd, posix::io_read_command<decltype(name)>('E', 0x06), name);
+    posix::ioctl(fd, posix::io_read_command<decltype(phys)>('E', 0x07), phys);
+    name[255] = phys[255] = 0;
+    posix::close(fd);
 
     // capability bits (EV_*)
     const bool has_key = ev & (i64(1) << ev_key);
@@ -210,9 +160,7 @@ get_devices()
     }
     if ( type == type_t::unknown ) continue;      // power / lid / audio / WMI / etc: correctly ignored
 
-    auto name = __parse_device("NAME", buf);
-    auto phys = __parse_device("PHYS", buf);
-    vc.emplace_back("/dev/input/" + n, "/sys/class/input/" + n, name, phys, type, -1);
+    vc.emplace_back(path, path, micron::ustr8(name), micron::ustr8(phys), type, io::fd_t{ -1 });
   }
   return vc;
 }

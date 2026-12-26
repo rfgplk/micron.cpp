@@ -9,8 +9,8 @@
 #if defined(__micron_arch_wasm32)
 #include "../bits/wasm/time.hpp"
 #else
-#include "../linux/elf/auxval.hpp"
-#include "../linux/sys/time.hpp"
+#include "../bsd/elf/auxval.hpp"
+#include "../bsd/sys/time.hpp"
 #endif
 
 #include "calendar.hpp"
@@ -450,8 +450,7 @@ clk_tck(void) noexcept
 #if defined(__micron_arch_wasm32)
   return -1;
 #else
-  const unsigned long v = micron::getauxval(micron::at_clktck);
-  return v != 0 ? static_cast<long>(v) : 100l;
+  return 128;
 #endif
 }
 

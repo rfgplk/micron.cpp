@@ -1,0 +1,290 @@
+//  Copyright (c) 2024- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
+#pragma once
+
+#include "../../errno.hpp"
+#include "../../syscall.hpp"
+#include "../../types.hpp"
+#include "../sys/types.hpp"
+
+#include "../../memory/cmemory.hpp"
+
+#include "time.hpp"
+
+namespace micron
+{
+namespace posix
+{
+using sig_t = void (*)(int);
+
+// the only type an object may portably have if it is written by a handler and read outside one
+using sig_atomic_t = int;
+
+// children exit codes
+constexpr static const int cld_exited = 1;
+constexpr static const int cld_killed = 2;
+constexpr static const int cld_dumped = 3;
+constexpr static const int cld_trapped = 4;
+constexpr static const int cld_stopped = 5;
+constexpr static const int cld_continued = 6;
+
+inline constexpr int sig_hup = 1;
+inline constexpr int sig_int = 2;
+inline constexpr int sig_quit = 3;
+inline constexpr int sig_ill = 4;
+inline constexpr int sig_trap = 5;
+inline constexpr int sig_abrt = 6;
+inline constexpr int sig_emt = 7;
+inline constexpr int sig_fpe = 8;
+inline constexpr int sig_kill = 9;
+inline constexpr int sig_bus = 10;
+inline constexpr int sig_segv = 11;
+inline constexpr int sig_sys = 12;
+inline constexpr int sig_pipe = 13;
+inline constexpr int sig_alrm = 14;
+inline constexpr int sig_term = 15;
+inline constexpr int sig_urg = 16;
+inline constexpr int sig_stop = 17;
+inline constexpr int sig_tstp = 18;
+inline constexpr int sig_cont = 19;
+inline constexpr int sig_chld = 20;
+inline constexpr int sig_ttin = 21;
+inline constexpr int sig_ttou = 22;
+inline constexpr int sig_io = 23;
+inline constexpr int sig_xcpu = 24;
+inline constexpr int sig_xfsz = 25;
+inline constexpr int sig_vtalrm = 26;
+inline constexpr int sig_prof = 27;
+inline constexpr int sig_winch = 28;
+inline constexpr int sig_info = 29;
+inline constexpr int sig_usr1 = 30;
+inline constexpr int sig_usr2 = 31;
+inline constexpr int sig_thr = 32;
+inline constexpr int sig_librt = 33;
+inline constexpr int sig_rtmin = 65;
+inline constexpr int sig_rtmax = 126;
+inline constexpr int sig_block = 1;
+inline constexpr int sig_unblock = 2;
+inline constexpr int sig_setmask = 3;
+inline constexpr int sig_iot = sig_abrt;
+inline constexpr int sig_poll = sig_io;
+inline constexpr u32 sa_nocldstop = 0x0008;
+inline constexpr u32 sa_onstack = 0x0001;
+inline constexpr u32 sa_restart = 0x0002;
+inline constexpr u32 sa_resethand = 0x0004;
+inline constexpr u32 sa_nodefer = 0x0010;
+inline constexpr u32 sa_nocldwait = 0x0020;
+inline constexpr u32 sa_siginfo = 0x0040;
+
+constexpr static const u32 sa_nomask = sa_nodefer;
+constexpr static const u32 sa_oneshot = sa_resethand;
+constexpr static const u32 sa_stack = sa_onstack;
+
+constexpr static const u64 __kernel_sigset_bytes = 16;
+
+constexpr static const int __sigwords = static_cast<int>(__kernel_sigset_bytes / sizeof(unsigned long int));
+
+constexpr static const int __sigsize = __sigwords;
+
+struct sigset_t {
+  unsigned long int __val[__sigsize];
+};
+
+union sigval_t {
+  int sival_int;
+  void *sival_ptr;
+};
+
+typedef void (*sighandler_t)(int);
+
+struct siginfo_t {
+  int si_signo, si_errno, si_code;
+  pid_t si_pid;
+  uid_t si_uid;
+  int si_status;
+  void *si_addr;
+  sigval_t si_value;
+  long __reason[5];
+};
+static_assert(sizeof(siginfo_t) == 80);
+
+struct sigaction_t {
+  union {
+    sighandler_t sa_handler;
+    void (*sa_sigaction)(int, siginfo_t *, void *);
+  } sigaction_handler;
+
+  u32 sa_flags;
+  posix::sigset_t sa_mask;
+};
+static_assert(sizeof(sigaction_t) == 32);
+
+// start funcs
+
+// returns a sigset_t word, so it is typed as one -- the shift is already reduced modulo the word
+// width, which is 32 bits on a width-32 target
+inline constexpr unsigned long int
+sigmask(const u64 mask)
+{
+  return (1UL << (((mask)-1) % (8 * sizeof(unsigned long))));
+}
+
+inline constexpr int
+sigword(const int mask)
+{
+  return mask > 0 ? (mask - 1) / static_cast<int>(8 * sizeof(unsigned long)) : 0;
+}
+
+inline void
+sigemptyset(posix::sigset_t &set)
+{
+  auto cnt = __sigsize;
+  while ( --cnt >= 0 ) set.__val[cnt] = 0;
+}
+
+inline void
+sigfillset(posix::sigset_t &set)
+{
+  sigemptyset(set);
+  auto cnt = __sigwords;
+  while ( --cnt >= 0 ) set.__val[cnt] = ~0UL;
+}
+
+inline int
+sigisemptyset(const posix::sigset_t &set)
+{
+  auto cnt = __sigwords;
+  u64 ret = set.__val[--cnt];
+  while ( ret == 0 && --cnt >= 0 ) ret = set.__val[cnt];
+  return (ret == 0);
+}
+
+inline posix::sigset_t
+sigandset(const posix::sigset_t &a, const posix::sigset_t &b)
+{
+  posix::sigset_t ret{};
+  auto cnt = __sigwords;
+  while ( --cnt >= 0 ) ret.__val[cnt] = a.__val[cnt] & b.__val[cnt];
+  return ret;
+}
+
+inline posix::sigset_t
+sigorset(const posix::sigset_t &a, const posix::sigset_t &b)
+{
+  posix::sigset_t ret{};
+  auto cnt = __sigwords;
+  while ( --cnt >= 0 ) ret.__val[cnt] = a.__val[cnt] | b.__val[cnt];
+  return ret;
+}
+
+inline int
+sigismember(const posix::sigset_t &a, int sig)
+{
+  if ( sig < 1 || sig > 128 ) return -1;
+  unsigned long int mask = sigmask(static_cast<u64>(sig));
+  int word = sigword(sig);
+  return a.__val[word] & mask ? 1 : 0;
+}
+
+inline void
+sigaddset(posix::sigset_t &a, int sig)
+{
+  if ( sig < 1 || sig > 128 ) return;
+  unsigned long int mask = sigmask(static_cast<u64>(sig));
+  int word = sigword(sig);
+  a.__val[word] |= mask;
+}
+
+inline void
+sigdelset(posix::sigset_t &a, int sig)
+{
+  if ( sig < 1 || sig > 128 ) return;
+  unsigned long int mask = sigmask(static_cast<u64>(sig));
+  int word = sigword(sig);
+  a.__val[word] &= ~mask;
+}
+
+constexpr usize __sig_syscall_size = __kernel_sigset_bytes;      // size_t-typed: 1 syscall slot on arm32 (a u64 would be 2)
+
+// start of syscalls
+inline int
+sigprocmask(int how, const posix::sigset_t &set, posix::sigset_t *old)
+{
+  int rc = static_cast<int>(micron::syscall(SYS_sigprocmask, how, &set, old));
+  if ( rc == 0 && old )
+    for ( int i = __sigwords; i < __sigsize; ++i ) old->__val[i] = 0;
+  return rc;
+}
+
+inline int
+__sigaction(int sig, const sigaction_t *action, sigaction_t *old)
+{
+  return static_cast<int>(micron::syscall(SYS_sigaction, sig, action, old));
+}
+
+inline int
+sigaction(int sig, const sigaction_t &action, sigaction_t *old)
+{
+  return __sigaction(sig, &action, old);
+}
+
+inline int
+sigwait(const posix::sigset_t &set, int &sig)
+{
+  auto waitable = set;
+  sigdelset(waitable, sig_kill);
+  sigdelset(waitable, sig_stop);
+  if ( sigisemptyset(waitable) ) return error::invalid_arg;
+  siginfo_t info = {};
+  long ret = 0;
+  do {
+    ret = micron::syscall(SYS_sigtimedwait, &set, &info, nullptr);
+  } while ( micron::syscall_failed(ret) && micron::syscall_errno(ret) == EINTR );
+  if ( micron::syscall_failed(ret) ) return micron::syscall_errno(ret);      // POSIX sigwait: positive errno
+  sig = info.si_signo;
+  return 0;
+}
+
+struct stack_t {
+  void *ss_sp;
+  usize ss_size;
+  int ss_flags;
+};
+
+constexpr int ss_onstack = 1;
+constexpr int ss_disable = 2;
+constexpr int ss_autodisarm = static_cast<int>(1u << 31);      // SS_AUTODISARM; build the bit unsigned, then convert
+
+inline int
+sigaltstack(const stack_t *ss, stack_t *old_ss)
+{
+  return static_cast<int>(micron::syscall(SYS_sigaltstack, ss, old_ss));
+}
+
+inline int
+sigpending(posix::sigset_t &set)
+{
+  int rc = static_cast<int>(micron::syscall(SYS_sigpending, &set));
+  if ( rc == 0 )
+    for ( int i = __sigwords; i < __sigsize; ++i ) set.__val[i] = 0;
+  return rc;
+}
+
+inline int
+sigsuspend(const posix::sigset_t &mask)
+{
+  return static_cast<int>(micron::syscall(SYS_sigsuspend, &mask));
+}
+
+inline int
+sigqueue(posix::pid_t pid, int sig, const sigval_t &value)
+{
+  unsigned long bits;
+  __builtin_memcpy(&bits, &value, sizeof(bits));
+  return static_cast<int>(micron::syscall(SYS_sigqueue, pid, sig, bits));
+}
+};      // namespace posix
+};      // namespace micron

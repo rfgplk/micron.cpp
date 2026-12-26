@@ -95,13 +95,6 @@ public:
     if ( old.ptr == nullptr ) return create(bytes, alignment);
     allocation_validate_alignment(alignment);
     const usize capacity = __capacity(bytes);
-    const usize overlap = micron::min(old.len, capacity);
-
-    if ( capacity != 0 && alignment <= __map_alignment_floor && preserve_bytes >= overlap ) {
-      addr_t *result = micron::mremap(micron::ptr_cast<addr_t *>(old.ptr), old.len, capacity, mremap_maymove);
-      if ( !micron::mmap_failed(result) ) return { reinterpret_cast<byte *>(result), capacity };
-    }
-
     chunk<byte> next = create(bytes, alignment);
     const usize copied = micron::min(preserve_bytes, old.len, next.len);
     if ( copied != 0 ) micron::memcpy(next.ptr, old.ptr, copied);

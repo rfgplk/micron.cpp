@@ -6,8 +6,8 @@
 #pragma once
 
 #include "../bits/__arch.hpp"
-#include "../linux/sys/cpu.hpp"
-#include "../linux/sys/sched.hpp"
+#include "../bsd/sys/cpu.hpp"
+#include "../bsd/sys/sched.hpp"
 #include "../type_traits.hpp"
 #include "../types.hpp"
 

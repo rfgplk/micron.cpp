@@ -54,7 +54,6 @@
 #include "io/format.hpp"
 #include "io/pecho.hpp"
 
-// io_uring-native file io
 #include "io/flash.hpp"
 
 #include "io/stdin.hpp"

@@ -14,10 +14,10 @@
 #include "../../type_traits.hpp"
 #include "../../types.hpp"
 
-#include "../../linux/__includes.hpp"
-#include "../../linux/sys/micthread/threads.hpp"
-#include "../../linux/sys/resource.hpp"
-#include "../../linux/sys/system.hpp"
+#include "../../bsd/__includes.hpp"
+#include "../../bsd/sys/micthread/threads.hpp"
+#include "../../bsd/sys/resource.hpp"
+#include "../../bsd/sys/system.hpp"
 #include "../../memory/stack_constants.hpp"
 
 #include "../../except.hpp"
@@ -102,7 +102,7 @@ template<usize Stack_Size = auto_thread_stack_size> class auto_thread
 
   pid_t parent_pid;
   pid_t pid;                        // kernel tid (freestanding; 0 = none/joined)
-  int __ctid = 0;                   // CHILD_CLEARTID join futex word (freestanding; address stable for the object's life)
+  long __ctid = 0;                   // thr_exit completion word (freestanding; address stable for the object's life)
   micron::__tls_frame __tls{};      // per-thread TLS block (freestanding; freed on release)
   unsigned long __pth = 0;          // pthread_t handle (hosted backend)
   addr_t *fstack = nullptr;         // separately mapped; released only after the child is reaped

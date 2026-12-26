@@ -5,8 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../linux/elf/loader.hpp"
-#include "../linux/sys/stat.hpp"
+#include "../bsd/elf/loader.hpp"
+#include "../bsd/sys/stat.hpp"
 #include "../memory/actions.hpp"
 #include "../memory/mman.hpp"
 #include "../memory/mmap_bits.hpp"

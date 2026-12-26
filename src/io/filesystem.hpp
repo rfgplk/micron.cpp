@@ -34,6 +34,8 @@ namespace micron
 namespace io
 {
 
+
+
 // address-stable cache entry; io::file lives in its own heap allocation via a unique_pointer, so heap_swiss_map rehashes (which move its
 // entries) only relocates the unique_pointer
 struct __fs_entry {
@@ -844,10 +846,11 @@ public:
   io::file
   tmpfile(const io::path_t &dir)
   {
-    i32 fd = static_cast<i32>(
-        posix::openat(posix::at_fdcwd, dir.c_str(), posix::o_tmpfile | posix::o_rdwr | posix::o_cloexec, posix::mode_file));
-    if ( fd < 0 )      // O_TMPFILE unsupported (common on tmpfs/overlay/network) or dir not writable: surface it
-      exc<except::io_error>("micron::io::filesystem::tmpfile: O_TMPFILE open failed");
+    const int dfd = posix::open(dir.c_str(), posix::o_directory | posix::o_rdonly | posix::o_cloexec);
+    if ( dfd < 0 ) exc<except::io_error>("tmpfile directory open failed");
+    const int fd = posix::__anonymous_file(dfd);
+    posix::close(dfd);
+    if ( fd < 0 ) exc<except::io_error>("tmpfile creation failed");
     return io::file(fd_t{ fd }, dir.c_str());
   }
 };
@@ -1101,9 +1104,8 @@ public:
   io::file
   tmpfile(void)
   {
-    i32 fd = static_cast<i32>(posix::openat(__root, ".", posix::o_tmpfile | posix::o_rdwr | posix::o_cloexec, posix::mode_file));
-    if ( fd < 0 )      // O_TMPFILE unsupported or root not writable: surface it, don't adopt a buried errno
-      exc<except::io_error>("micron::io::rooted_filesystem::tmpfile: O_TMPFILE open failed");
+    const int fd = posix::__anonymous_file(__root.fd);
+    if ( fd < 0 ) exc<except::io_error>("tmpfile creation failed");
     return io::file(fd_t{ fd }, __root_path.c_str());
   }
 };

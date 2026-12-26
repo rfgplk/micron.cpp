@@ -15,13 +15,13 @@
 
 #include "__cancelpoint.hpp"
 
-#include "../linux/__includes.hpp"
-#include "../linux/process/wait.hpp"
-#include "../linux/sys/signal.hpp"
-#include "../linux/sys/system.hpp"
-#include "../linux/sys/time.hpp"
+#include "../bsd/__includes.hpp"
+#include "../bsd/process/wait.hpp"
+#include "../bsd/sys/signal.hpp"
+#include "../bsd/sys/system.hpp"
+#include "../bsd/sys/time.hpp"
 
-#include "../linux/process/signals.hpp"
+#include "../bsd/process/signals.hpp"
 
 #include "../io/bits.hpp"
 
@@ -102,7 +102,7 @@ can_wait(int tid)
 {
   micron::posix::siginfo_t i{};
   if ( micron::waitid(static_cast<idtype_t>(P_PID), static_cast<posix::id_t>(tid), i, exited | nowait | nohang) < 0 ) return false;
-  if ( i._sifields._sigchld.si_pid == 0 ) return false;
+  if ( i.si_pid == 0 ) return false;
   if ( i.si_code == posix::cld_exited or i.si_code == posix::cld_dumped or i.si_code == posix::cld_killed ) return true;
   return false;
 }

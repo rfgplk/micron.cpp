@@ -11,8 +11,9 @@
 _start:
 	mov	x29, #0                    // outermost frame marker (fp)
 	mov	x30, #0                    // and lr
-	ldr	x0, [sp]                   // argc
-	add	x1, sp, #8                 // argv = sp + 8
+	mov	x1, x0
+	ldr	x0, [x1]                   // argc
+	add	x1, x1, #8                 // argv = sp + 8
 
 	add	x2, x1, x0, lsl #3         // &argv[argc] = argv + argc*8
 	add	x2, x2, #8                 // envp = past argv NULL
@@ -33,10 +34,16 @@ _start:
 
 	bl	__micron_directc            // (x0=argc, x1=argv, x2=envp, x3=auxv) -> w0
 
-	mov	x8, #93                    // SYS_exit (status already in x0)
+	mov	x8, #1                    // SYS_exit (status already in x0)
 	svc	#0
 	brk	#0                         // unreachable
 
 	.size	_start, . - _start
 
 	.section .note.GNU-stack,"",%progbits
+
+	.section .note.tag,"a",%note
+	.p2align 2
+	.long 8, 4, 1
+	.asciz "FreeBSD"
+	.long 1502000

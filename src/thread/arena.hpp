@@ -19,7 +19,7 @@
 #include "../vector/ivector.hpp"
 
 #include "../algorithm/algorithm.hpp"
-#include "../linux/sys/system.hpp"
+#include "../bsd/sys/system.hpp"
 
 #include "../numerics.hpp"
 #include "../type_traits.hpp"
@@ -101,9 +101,9 @@ class __empty_arena
 };
 
 inline bool
-__match_tid(pid_t tid, pthread_t handle) noexcept
+__match_tid(pid_t tid, unsigned long handle) noexcept
 {
-  return tid > 0 && static_cast<pthread_t>(tid) == handle;
+  return tid > 0 && static_cast<unsigned long>(tid) == handle;
 }
 
 inline void
@@ -317,7 +317,7 @@ public:
   }
 
   i32
-  join(pthread_t pid, u64 retries = numeric_limits<u64>::max())
+  join(unsigned long pid, u64 retries = numeric_limits<u64>::max())
   {
     if ( !pid ) return error::invalid_arg;
     for ( ;; ) {
@@ -392,7 +392,7 @@ public:
   }
 
   bool
-  contains(const pthread_t pid) const
+  contains(const unsigned long pid) const
   {
     if ( !pid ) return false;
     micron::lock_guard l(mtx);
@@ -402,7 +402,7 @@ public:
   }
 
   posix::rusage_t
-  stats(const pthread_t pid) const
+  stats(const unsigned long pid) const
   {
     if ( !pid ) return {};
     micron::lock_guard l(mtx);
@@ -695,7 +695,7 @@ public:
   }
 
   bool
-  contains(const pthread_t pid) const
+  contains(const unsigned long pid) const
   {
     if ( !pid ) return false;
     micron::lock_guard l(mtx);
@@ -705,7 +705,7 @@ public:
   }
 
   posix::rusage_t
-  stats(const pthread_t pid) const
+  stats(const unsigned long pid) const
   {
     if ( !pid ) return {};
     micron::lock_guard l(mtx);

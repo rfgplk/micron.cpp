@@ -8,9 +8,9 @@
 #include "../../../except.hpp"
 #include "../../../gfx/platform/display.hpp"
 #include "../../../gfx/platform/wayland.hpp"
-#include "../../../linux/io/sys.hpp"
-#include "../../../linux/sys/event_codes.hpp"
-#include "../../../linux/sys/input.hpp"
+#include "../../../bsd/io/sys.hpp"
+#include "../../../bsd/sys/event_codes.hpp"
+#include "../../../bsd/sys/input.hpp"
 #include "../../../memory/mman.hpp"
 #include "../../../memory/mmap_bits.hpp"
 

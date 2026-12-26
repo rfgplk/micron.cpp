@@ -5,7 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#if defined(MICRON_CORO_URING)
 
 #include "../../tasks/spawn.hpp"
 #include "../../vector/vector.hpp"
@@ -136,12 +135,12 @@ mkdir(io::path_t p, u32 mode = 0755)
   co_return static_cast<max_t>(r);
 }
 
-[[nodiscard]] inline micron::task<micron::option<posix::statx_t, io::error_t>>
+[[nodiscard]] inline micron::task<micron::option<posix::stat_t, io::error_t>>
 stat(io::path_t p)
 {
-  using Ret = micron::option<posix::statx_t, io::error_t>;
-  posix::statx_t sx{};
-  i32 r = co_await micron::coro::io::statx(posix::at_fdcwd, p.c_str(), 0, 0x7ff /*STATX_BASIC_STATS*/, &sx);
+  using Ret = micron::option<posix::stat_t, io::error_t>;
+  posix::stat_t sx{};
+  i32 r = co_await micron::coro::io::fstatat(posix::at_fdcwd, p.c_str(), &sx);
   if ( r != 0 ) [[unlikely]]
     co_return Ret{ io::error_t(r) };
   co_return Ret{ sx };
@@ -150,18 +149,18 @@ stat(io::path_t p)
 [[nodiscard]] inline micron::task<max_t>
 file_size(io::path_t p)
 {
-  posix::statx_t sx{};
-  i32 r = co_await micron::coro::io::statx(posix::at_fdcwd, p.c_str(), 0, 0x7ff, &sx);
+  posix::stat_t sx{};
+  i32 r = co_await micron::coro::io::fstatat(posix::at_fdcwd, p.c_str(), &sx);
   if ( r != 0 ) [[unlikely]]
     co_return static_cast<max_t>(r);
-  co_return static_cast<max_t>(sx.stx_size);
+  co_return static_cast<max_t>(sx.st_size);
 }
 
 [[nodiscard]] inline micron::task<bool>
 exists(io::path_t p)
 {
-  posix::statx_t sx{};
-  i32 r = co_await micron::coro::io::statx(posix::at_fdcwd, p.c_str(), 0, 0x7ff, &sx);
+  posix::stat_t sx{};
+  i32 r = co_await micron::coro::io::fstatat(posix::at_fdcwd, p.c_str(), &sx);
   co_return r == 0;
 }
 
@@ -191,27 +190,22 @@ copy(io::path_t from, io::path_t to)
   file dst = co_await coro::open_file(micron::move(to), modes::write, dopts);
   if ( !dst.valid() ) [[unlikely]]
     co_return dst.raw_fd();
-  const i32 slot = micron::coro::acquire_fixed();
-  byte *buf = slot >= 0 ? micron::coro::fixed_ptr(slot) : nullptr;
-  micron::buffer heap(slot >= 0 ? 0 : (256 * 1024));
-  if ( buf == nullptr ) buf = reinterpret_cast<byte *>(heap.data());
-  const usize cap = slot >= 0 ? micron::coro::fixed_size() : heap.size();
+  micron::buffer heap(256 * 1024);
+  byte *buf = reinterpret_cast<byte *>(heap.data());
+  const usize cap = heap.size();
   max_t total = 0;
   for ( ;; ) {
     max_t r = co_await src.read_at(static_cast<u64>(total), buf, cap);
     if ( r < 0 ) [[unlikely]] {
-      if ( slot >= 0 ) micron::coro::release_fixed(slot);
       co_return r;
     }
     if ( r == 0 ) break;
     max_t w = co_await dst.write_at(static_cast<u64>(total), buf, static_cast<usize>(r));
     if ( w != r ) [[unlikely]] {
-      if ( slot >= 0 ) micron::coro::release_fixed(slot);
       co_return w < 0 ? w : -error::io_error;
     }
     total += r;
   }
-  if ( slot >= 0 ) micron::coro::release_fixed(slot);
 
   i32 fe = co_await dst.sync();
   if ( fe != 0 ) [[unlikely]]
@@ -300,17 +294,17 @@ write_files(micron::vector<write_spec> specs)
   co_return out;
 }
 
-[[nodiscard]] inline micron::task<micron::vector<micron::option<posix::statx_t, io::error_t>>>
+[[nodiscard]] inline micron::task<micron::vector<micron::option<posix::stat_t, io::error_t>>>
 stat_many(micron::vector<io::path_t> paths)
 {
-  micron::vector<micron::option<posix::statx_t, io::error_t>> out;
+  micron::vector<micron::option<posix::stat_t, io::error_t>> out;
   out.reserve(paths.size());
   usize base = 0;
   while ( base < paths.size() ) {
     usize w = paths.size() - base;
     if ( w > __impl::__fan_window ) w = __impl::__fan_window;
     auto part = co_await micron::coro::spawn_many(
-        w, [&paths, base](usize i) -> micron::task<micron::option<posix::statx_t, io::error_t>> { return coro::stat(paths[base + i]); });
+        w, [&paths, base](usize i) -> micron::task<micron::option<posix::stat_t, io::error_t>> { return coro::stat(paths[base + i]); });
     for ( usize i = 0; i < part.size(); ++i ) out.push_back(micron::move(part[i]));
     base += w;
   }
@@ -320,5 +314,3 @@ stat_many(micron::vector<io::path_t> paths)
 };      // namespace coro
 };      // namespace io
 };      // namespace micron
-
-#endif

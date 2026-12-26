@@ -13,10 +13,10 @@
 #include "../../string/strings.hpp"
 #include "../../types.hpp"
 
-#include "../../linux/io.hpp"
-#include "../../linux/io/inode.hpp"
-#include "../../linux/sys/fcntl.hpp"
-#include "../../linux/sys/ioctl.hpp"
+#include "../../bsd/io.hpp"
+#include "../../bsd/io/inode.hpp"
+#include "../../bsd/sys/fcntl.hpp"
+#include "../../bsd/sys/ioctl.hpp"
 #include "../bits.hpp"
 
 #include "os_file.hpp"
@@ -25,7 +25,7 @@ namespace micron
 {
 namespace io
 {
-// NOTE: implementing this in here instead of linux/sys
+// NOTE: implementing this in here instead of bsd/sys
 inline constexpr u32 blkroset = 0x125dU;                                                              // set read-only flag
 inline constexpr u32 blkroget = 0x125eU;                                                              // get read-only flag
 inline constexpr u32 blkrrpart = 0x125fU;                                                             // re-read partition table
@@ -556,7 +556,7 @@ struct block: public os_file {
   do_readahead(posix::off64_t offset, usize count) const
   {
     alive_c();
-    return micron::syscall(SYS_readahead, __handle.fd, static_cast<i64>(offset), count);
+    return micron::syscall(SYS_posix_fadvise, __handle.fd, static_cast<i64>(offset), count, posix::fadv_willneed);
   }
 
   max_t

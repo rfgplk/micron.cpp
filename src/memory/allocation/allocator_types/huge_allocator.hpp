@@ -57,7 +57,7 @@ public:
     const usize capacity = __capacity(bytes);
     if ( capacity == 0 ) return { nullptr, 0 };
     addr_t *memory
-        = micron::mmap(nullptr, capacity, prot_read | prot_write, map_private | map_anonymous | map_hugetlb | HugePageFlag, -1, 0);
+        = micron::mmap(nullptr, capacity, prot_read | prot_write, map_private | map_anonymous | HugePageFlag, -1, 0);
     if ( micron::mmap_failed(memory) ) exc<except::memory_error>("allocator_huge: strict huge-page mapping failed");
     if ( !abc::register_external(reinterpret_cast<byte *>(memory), capacity, abc::external_provenance::huge) ) {
       micron::munmap(memory, capacity);

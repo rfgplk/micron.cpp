@@ -5,7 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#if defined(MICRON_CORO_URING)
 
 #include "file.hpp"
 #include "pipe.hpp"
@@ -84,5 +83,3 @@ static_assert(async_stream<fd_io>);
 };      // namespace coro
 };      // namespace io
 };      // namespace micron
-
-#endif

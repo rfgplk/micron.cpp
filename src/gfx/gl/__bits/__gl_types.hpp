@@ -12,8 +12,8 @@
 #include "../../../bits/__arch.hpp"
 #include "../../../types.hpp"
 
-#if !defined(__micron_os_linux)
-#error "micron::gl is linux-only"
+#if !defined(__micron_os_freebsd)
+#error "micron::gl is FreeBSD only"
 #endif
 
 namespace micron

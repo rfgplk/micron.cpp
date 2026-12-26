@@ -13,9 +13,9 @@
 
 #include "../memory/ptrs.hpp"
 
-#include "../linux/__includes.hpp"
-#include "../linux/process/signals.hpp"
-#include "../linux/sys/micthread/threads.hpp"
+#include "../bsd/__includes.hpp"
+#include "../bsd/process/signals.hpp"
+#include "../bsd/sys/micthread/threads.hpp"
 #include "../memory/stack_constants.hpp"
 
 #include "threads.hpp"

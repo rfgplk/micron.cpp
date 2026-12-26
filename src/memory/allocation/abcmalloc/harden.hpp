@@ -18,7 +18,7 @@ inline __attribute__((noreturn)) void
 abort_state(void)
 {
   __debug_print("abort_state(): fatal allocator error, aborting", 0);
-  // NOTE: sys_exit invokes SYS_exit_group
+  // NOTE: sys_exit invokes SYS_exit
   micron::sys_exit(__MICRON_ABCMALLOC_CRITICAL_EXIT);
 }
 

@@ -6,7 +6,7 @@
 #pragma once
 
 #include "../errno.hpp"
-#include "../linux/sys/fcntl.hpp"
+#include "../bsd/sys/fcntl.hpp"
 #include "../syscall.hpp"
 #include "../types.hpp"
 

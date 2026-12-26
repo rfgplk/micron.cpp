@@ -8,7 +8,7 @@
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // attach fatal hook
 //
-// WARNING: when a micron image is attached into a host process, a process exit must never call SYS_exit_group; only SYS_exit
+// WARNING: when a micron image is attached into a host process, a process exit must never call SYS_exit; only SYS_exit
 // exit.hpp can branch without pulling the full attach ABI
 
 namespace micron

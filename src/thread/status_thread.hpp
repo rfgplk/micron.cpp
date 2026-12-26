@@ -19,7 +19,7 @@ template<usize Stack_Size = auto_thread_stack_size, usize TLS_Limit = 1024 * 102
   static_assert(Stack_Size <= ~usize{ 0 } - TLS_Limit);
   addr_t *__stack = nullptr;
   __tls_frame __tls{};
-  int __ctid = 0;
+  long __ctid = 0;
   pid_t __tid = 0;
   __thread_payload __payload{};
   void (*__callback)(void *) = nullptr;
@@ -96,8 +96,8 @@ public:
     __callback = callback;
     __context = context;
     __payload.alive.store(true, memory_order_release);
-    const auto id = posix::clone3_spawn(__entry, this, reinterpret_cast<byte *>(__stack) + t.pagesz, Stack_Size - t.pagesz,
-                                        reinterpret_cast<unsigned long>(__tls.tp), nullptr, &__ctid);
+    const auto id = posix::__thr_spawn(__entry, this, reinterpret_cast<byte *>(__stack) + t.pagesz, Stack_Size - t.pagesz,
+                                        reinterpret_cast<unsigned long>(__tls.tp), &__ctid);
     if ( id < 0 ) {
       __release();
       return id;

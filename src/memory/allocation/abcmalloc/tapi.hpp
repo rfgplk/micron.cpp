@@ -68,7 +68,7 @@ inline micron::atomic_token<__arena_node *> __overflow_head{ nullptr };
 [[gnu::always_inline]] static inline i32
 __this_tid(void) noexcept
 {
-  return static_cast<i32>(micron::syscall(SYS_gettid));
+  return static_cast<i32>(micron::__thread_id());
 }
 
 // safety net for a thread that died WITHOUT running the exit hook
@@ -78,14 +78,13 @@ __owner_alive(i32 tid) noexcept
   if ( tid == 0 ) return false;
   const i32 pid = static_cast<i32>(micron::syscall(SYS_getpid));
   // A denied or unavailable probe says nothing about the owner's lifetime.
-  return micron::syscall(SYS_tgkill, pid, tid, 0) != -micron::error::no_process;
+  return micron::syscall(SYS_thr_kill2, pid, tid, 0) != -micron::error::no_process;
 }
 
-// the initial thread is the one whose tid == pid; it only ever "exits" at process teardown
 [[gnu::cold]] static inline bool
 __is_initial_thread(void) noexcept
 {
-  return __this_tid() == static_cast<i32>(micron::syscall(SYS_getpid));
+  return micron::__initial_thread;
 }
 
 // runs on the exiting thread (via thread_kernel) and returns its arena slot to the pool

@@ -10,9 +10,10 @@
 
 _start:
 	xor	%rbp, %rbp                 # mark outermost frame for unwinders
-	mov	(%rsp), %rdi               # argc
-	lea	8(%rsp), %rsi              # argv = %rsp + 8
-	lea	16(%rsp,%rdi,8), %rdx      # envp = %rsp + 16 + 8*argc
+	mov	%rdi, %rsi
+	mov	(%rsi), %rdi               # argc
+	lea	8(%rsi), %rsi              # argv = %rsp + 8
+	lea	8(%rsi,%rdi,8), %rdx      # envp = %rsp + 16 + 8*argc
 
 	mov	%rdx, %rcx                 # walk envp searching for the NULL
 .Lscan_envp:
@@ -28,10 +29,16 @@ _start:
 	call	__micron_directc
 
 	mov	%eax, %edi                 # exit(retval)
-	mov	$60, %eax                  # SYS_exit
+	mov	$1, %eax                  # SYS_exit
 	syscall
 	ud2                                # unreachable
 
 	.size	_start, . - _start
 
 	.section .note.GNU-stack,"",@progbits
+
+	.section .note.tag,"a",%note
+	.p2align 2
+	.long 8, 4, 1
+	.asciz "FreeBSD"
+	.long 1502000

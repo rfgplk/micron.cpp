@@ -12,8 +12,8 @@
 #include "../type_traits.hpp"
 #include "../vector/vector.hpp"
 
-#include "../linux/sys/stat.hpp"
-#include "../linux/sys/uring.hpp"
+#include "../bsd/sys/stat.hpp"
+#include "../bsd/io/sys.hpp"
 
 #include "bits.hpp"
 #include "fn.hpp"
@@ -30,442 +30,135 @@ namespace io
 namespace flash
 {
 
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// capability tier
+enum class tier : u8 { none, basic };
+struct engine_opts { u32 entries = 256; };
 
-enum class tier : u8 {
-  none,          // ring dead -> every op returns -error::bad_syscall
-  plumbing,      // 5.1-5.5: readv/writev/fsync/fixed only; path-level surface unavailable
-  basic,         // 5.6+: op_read/write/openat/close/statx/fallocate/...; 2-submission path ops
-  fixed          // 5.19+: sparse fixed-file table -> 1-submission whole-file chains
+struct completion {
+  u64 user_data;
+  i32 res;
 };
 
-inline constexpr u32 auto_slots = 0xffffffffu;
-
-//   bits 63..56  tag   1=oneshot 2=wave 3=chain 0xfe=reclaim(always ignored)
-//   bits 55..40  gen   wave generation, bumped per wave -- wave N-1 leakage cannot count in wave N
-//   bits 39..16  slot  per-wave item index (addresses 16M items; waves are ring-depth capped)
-//   bits 15.. 8  step  0=statx 1=open 2=read 3=write 4=fsync 5=close
-
-namespace __ud
-{
-inline constexpr u8 tag_oneshot = 1;
-inline constexpr u8 tag_wave = 2;
-inline constexpr u8 tag_chain = 3;
-inline constexpr u8 tag_reclaim = 0xfe;
-
-[[gnu::always_inline]] inline constexpr u64
-oneshot(u64 seq) noexcept
-{
-  return (static_cast<u64>(tag_oneshot) << 56) | (seq & 0x00ffffffffffffffull);
-}
-
-[[gnu::always_inline]] inline constexpr u64
-wave(u16 gen, u32 slot, u8 step) noexcept
-{
-  return (static_cast<u64>(tag_wave) << 56) | (static_cast<u64>(gen) << 40) | (static_cast<u64>(slot & 0xffffffu) << 16)
-         | (static_cast<u64>(step) << 8);
-}
-
-[[gnu::always_inline]] inline constexpr u64
-chain_at(u16 gen, u32 idx) noexcept
-{
-  return (static_cast<u64>(tag_chain) << 56) | (static_cast<u64>(gen) << 40) | (static_cast<u64>(idx & 0xffffffu) << 16);
-}
-
-inline constexpr u64 reclaim = static_cast<u64>(tag_reclaim) << 56;
-
-[[gnu::always_inline]] inline constexpr u8
-tag_of(u64 ud) noexcept
-{
-  return static_cast<u8>(ud >> 56);
-}
-
-[[gnu::always_inline]] inline constexpr u16
-gen_of(u64 ud) noexcept
-{
-  return static_cast<u16>((ud >> 40) & 0xffffu);
-}
-
-[[gnu::always_inline]] inline constexpr u32
-slot_of(u64 ud) noexcept
-{
-  return static_cast<u32>((ud >> 16) & 0xffffffu);
-}
-
-[[gnu::always_inline]] inline constexpr u8
-step_of(u64 ud) noexcept
-{
-  return static_cast<u8>((ud >> 8) & 0xffu);
-}
-
-// step ids
-inline constexpr u8 st_statx = 0;
-inline constexpr u8 st_open = 1;
-inline constexpr u8 st_read = 2;
-inline constexpr u8 st_write = 3;
-inline constexpr u8 st_fsync = 4;
-inline constexpr u8 st_close = 5;
-};      // namespace __ud
-
-// tunables; aggregate with defaults (open_opts style)
-struct engine_opts {
-  u32 entries = 256;        // sq depth (kernel gives cq = 2x)
-  bool sqpoll = false;      // opt-in kernel poll thread (burns a core); rarely useful for sync-completing flash
-  u32 sqpoll_idle_ms = 100;
-  bool iopoll = false;                    // OPT-IN: dedicated O_DIRECT engines only
-  u32 fixed_bufs = 8;                     // fixed-buffer slab count (0 = no pool; max 64)
-  usize fixed_buf_size = 256 * 1024;      // slab size (page-aligned)
-  u32 fixed_files = auto_slots;           // sparse fixed-file table size (auto_slots = entries; 0 = disabled; max 256)
-  bool register_ring = true;              // register the ring fd when >=5.18
-};
-
-// not thread safe
+// FreeBSD keeps a reference to each aiocb until aio_return. Keep requests at
+// fixed addresses, including when a batch is submitted in several pieces.
 class engine
 {
-  uring::ring __r;
-  byte *__pool = nullptr;      // fixed-buffer slab backing (page-aligned, mmap'd)
-  usize __pool_len = 0;
-  u64 __buf_free = 0;                    // free-slot bitmap over pool slabs
-  u64 __file_free[4]{ 0, 0, 0, 0 };      // free-slot bitmap over the fixed-file table (<=256 slots)
-  u32 __nbufs = 0, __nfiles = 0;
-  usize __buf_sz = 0;
-  u64 __seq = 0;            // internal user_data sequencer
-  u16 __gen = 0;            // wave generation
-  u32 __pool_want = 0;      // configured pool geometry; the slab is allocated on first use
-  usize __pool_want_sz = 0;
-  tier __tier = tier::none;
+  struct aiocb {
+    int fd;
+    i64 offset;
+    void *buf;
+    usize count;
+    u64 spare[2];
+    int opcode, priority;
+    long kernel[3];
+    sigevent_t event;
+  };
+  static_assert(sizeof(aiocb) == 160 && __builtin_offsetof(aiocb, event) == 80);
 
-  void
-  __free_pool() noexcept
+  struct job {
+    aiocb cb;
+    completion result;
+    long call;
+    bool pending;
+  };
+  job *jobs = nullptr;
+  u32 capacity = 0, head = 0, used = 0, submitted = 0;
+
+  job &at(u32 i) { return jobs[(head + i) % capacity]; }
+
+  static bool
+  finish(job &j, bool block) noexcept
   {
-    if ( __pool != nullptr ) micron::munmap(micron::ptr_cast<addr_t *>(__pool), __pool_len);
-    __pool = nullptr;
-    __pool_len = 0;
-  }
-
-  static u32
-  __setup_flags(const engine_opts &o) noexcept
-  {
-    u32 f = 0;
-    if ( o.sqpoll ) {
-      f |= uring::setup_sqpoll;
-    } else {
-      if ( kernel::has(kernel::feature::uring_single_issuer) && kernel::has(kernel::feature::uring_defer_taskrun) )
-        f |= uring::setup_single_issuer | uring::setup_defer_taskrun;
-      else if ( kernel::has(kernel::feature::uring_coop_taskrun) )
-        f |= uring::setup_coop_taskrun;
-    }
-    if ( o.iopoll ) f |= uring::setup_iopoll;
-    return f;
-  }
-
-public:
-  engine(const engine &) = delete;
-  engine &operator=(const engine &) = delete;
-  engine(engine &&) = delete;
-  engine &operator=(engine &&) = delete;
-
-  engine() noexcept = default;
-
-  explicit engine(const engine_opts &o) noexcept { init(o); }
-
-  ~engine() { shutdown(); }
-
-  i32
-  init(const engine_opts &o = {}) noexcept
-  {
-    if ( __r.live() ) return 0;
-    uring::params p{};
-    p.flags = __setup_flags(o);
-    if ( o.sqpoll ) p.sq_thread_idle = o.sqpoll_idle_ms;
-    int rc = __r.init_best(o.entries, p);
-    if ( rc != 0 ) {
-      __tier = tier::none;
-      return rc;
-    }
-    __tier = kernel::has(kernel::feature::uring_op_read) ? tier::basic : tier::plumbing;
-
-    if ( o.register_ring && kernel::has(kernel::feature::uring_reg_ring_fd) ) (void)__r.register_ring_fd();
-
-    __pool_want = o.fixed_bufs > 64 ? 64 : o.fixed_bufs;
-    __pool_want_sz = o.fixed_buf_size;
-    if ( __pool_want_sz == 0 ) __pool_want = 0;
-
-    if ( __tier == tier::basic && o.fixed_files != 0 && kernel::has(kernel::feature::uring_files_sparse) ) {
-      u32 nf = o.fixed_files == auto_slots ? o.entries : o.fixed_files;
-      if ( nf > 256 ) nf = 256;
-      if ( __r.register_files_sparse(nf) == 0 ) {
-        __nfiles = nf;
-        for ( u32 i = 0; i < nf; i++ ) __file_free[i >> 6] |= 1ull << (i & 63);
-        __tier = tier::fixed;
-      }
-    }
-    return 0;
-  }
-
-  void
-  shutdown() noexcept
-  {
-    if ( __r.live() ) {
-      if ( __nbufs ) (void)__r.unregister_buffers();
-      if ( __nfiles ) (void)__r.unregister_files();
-      __r.shutdown();
-    }
-    __free_pool();
-    __nbufs = __nfiles = 0;
-    __buf_free = 0;
-    __tier = tier::none;
-  }
-
-  [[nodiscard]] bool
-  live() const noexcept
-  {
-    return __r.live();
-  }
-
-  [[nodiscard]] tier
-  level() const noexcept
-  {
-    return __tier;
-  }
-
-  uring::ring &
-  ring() noexcept
-  {
-    return __r;
-  }
-
-  [[nodiscard]] uring::sqe *
-  sqe() noexcept
-  {
-    if ( !__r.live() ) [[unlikely]]
-      return nullptr;
-    uring::sqe *s = __r.get_sqe();
-    if ( s == nullptr ) [[unlikely]] {
-      (void)__r.enter(0);
-      s = __r.get_sqe();
-    }
-    return s;
-  }
-
-  [[nodiscard]] uring::sqe *
-  stage(u32 k) noexcept
-  {
-    if ( !__r.live() ) [[unlikely]]
-      return nullptr;
-    return __r.peek_sqe(k);
-  }
-
-  [[gnu::always_inline]] void
-  publish(u32 n) noexcept
-  {
-    if ( n != 0 ) __r.advance_sq(n);
-  }
-
-  [[nodiscard]] u32
-  sq_room() const noexcept
-  {
-    return __r.live() ? __r.sq_space_left() : 0;
-  }
-
-  [[nodiscard]] u16
-  next_gen() noexcept
-  {
-    return ++__gen;
-  }
-
-  [[gnu::always_inline]] void
-  advance() noexcept
-  {
-    __r.advance_sq();
-  }
-
-  [[gnu::always_inline]] i32
-  submit() noexcept
-  {
-    return static_cast<i32>(__r.submit());
-  }
-
-  [[gnu::always_inline]] i32
-  submit_wait(u32 n) noexcept
-  {
-    return static_cast<i32>(__r.submit_and_wait(n));
-  }
-
-  [[nodiscard]] u64
-  next_seq() noexcept
-  {
-    return __ud::oneshot(++__seq);
-  }
-
-  i32
-  await(u64 ud) noexcept
-  {
+    if ( !j.pending ) return true;
+    const aiocb *cb = &j.cb;
     for ( ;; ) {
-      uring::cqe c{};
-      int rc = __r.wait_cqe(&c);
-      if ( rc < 0 ) return rc;
-      if ( c.user_data == ud ) return c.res;
+      long r = micron::syscall(SYS_aio_error, cb);
+      if ( r != error::in_progress && r != -error::in_progress ) break;
+      if ( !block ) return false;
+      micron::syscall(SYS_aio_suspend, &cb, 1, nullptr);
     }
-  }
-
-  [[nodiscard]] bool
-  has_pool() const noexcept
-  {
-    return __nbufs != 0 || __pool_want != 0;
-  }
-
-  [[nodiscard]] usize
-  pool_slab_size() const noexcept
-  {
-    return __nbufs != 0 ? __buf_sz : __pool_want_sz;
-  }
-
-  [[nodiscard]] u32
-  nbufs() const noexcept
-  {
-    return __nbufs != 0 ? __nbufs : __pool_want;
-  }
-
-  [[gnu::noinline]] bool
-  __realise_pool() noexcept
-  {
-    if ( __nbufs != 0 ) return true;
-    if ( __pool_want == 0 || __pool_want_sz == 0 || !__r.live() ) return false;
-    const u32 nb = __pool_want;
-    const usize total = static_cast<usize>(nb) * __pool_want_sz;
-    void *p = micron::mmap(nullptr, total, prot_read | prot_write, map_private | map_anonymous, -1, 0);
-    if ( uring::ring::__map_failed(p) ) {
-      __pool_want = 0;
-      return false;
-    }
-    __pool = reinterpret_cast<byte *>(p);
-    __pool_len = total;
-    micron::vector<uring::iovec> iov;
-    iov.reserve(nb);
-    for ( u32 i = 0; i < nb; i++ ) iov.push_back(uring::iovec{ __pool + static_cast<usize>(i) * __pool_want_sz, __pool_want_sz });
-    if ( __r.register_buffers(iov.data(), nb) != 0 ) {
-      __free_pool();
-      __pool_want = 0;
-      return false;
-    }
-    __nbufs = nb;
-    __buf_sz = __pool_want_sz;
-    __buf_free = nb >= 64 ? ~0ull : ((1ull << nb) - 1);
+    j.result.res = static_cast<i32>(micron::syscall(SYS_aio_return, cb));
+    j.pending = false;
     return true;
   }
 
-  i32
-  acquire_buf(byte *&out, usize &cap, u16 &index) noexcept
+public:
+  engine() = default;
+  explicit engine(engine_opts opts) { init(opts); }
+  engine(const engine &) = delete;
+  engine &operator=(const engine &) = delete;
+
+  ~engine()
   {
-    if ( __nbufs == 0 ) [[unlikely]] {
-      if ( !__realise_pool() ) return -error::try_again;
-    }
-    if ( __buf_free == 0 ) return -error::try_again;
-    u32 i = static_cast<u32>(__builtin_ctzll(__buf_free));
-    __buf_free &= ~(1ull << i);
-    out = __pool + static_cast<usize>(i) * __buf_sz;
-    cap = __buf_sz;
-    index = static_cast<u16>(i);
+    for ( u32 i = 0; i < submitted; ++i ) finish(at(i), true);
+    if ( jobs ) micron::munmap(reinterpret_cast<addr_t *>(jobs), capacity * sizeof(job));
+  }
+
+  i32 init(engine_opts opts = {})
+  {
+    if ( jobs || !opts.entries || opts.entries > 65536 ) return -error::invalid_arg;
+    auto *mem = micron::mmap(nullptr, sizeof(job) * opts.entries, prot_read | prot_write, map_private | map_anon, -1, 0);
+    if ( mmap_failed(mem) ) return static_cast<i32>(reinterpret_cast<long>(mem));
+    jobs = reinterpret_cast<job *>(mem);
+    capacity = opts.entries;
     return 0;
   }
 
-  void
-  release_buf(u16 index) noexcept
+  bool live() const noexcept { return jobs != nullptr; }
+  tier level() const noexcept { return live() ? tier::basic : tier::none; }
+
+  i32 queue(long call, i32 fd, void *data, u32 count, u64 offset, u64 tag)
   {
-    if ( index < __nbufs ) __buf_free |= 1ull << index;
+    if ( !live() ) return -error::bad_syscall;
+    if ( used == capacity ) return -error::try_again;
+    auto &j = at(used++);
+    j = {};
+    j.call = call;
+    j.cb.fd = fd;
+    j.cb.buf = data;
+    j.cb.count = count;
+    j.cb.offset = static_cast<i64>(offset);
+    j.result.user_data = tag;
+    return 0;
   }
 
-  [[nodiscard]] bool
-  has_file_slots() const noexcept
+  i32 submit()
   {
-    return __nfiles != 0;
-  }
-
-  i32
-  acquire_slot() noexcept
-  {
-    for ( u32 w = 0; w < 4; w++ ) {
-      if ( __file_free[w] == 0 ) continue;
-      u32 b = static_cast<u32>(__builtin_ctzll(__file_free[w]));
-      __file_free[w] &= ~(1ull << b);
-      return static_cast<i32>(w * 64 + b);
+    if ( !live() ) return -error::bad_syscall;
+    const i32 count = used - submitted;
+    while ( submitted < used ) {
+      auto &j = at(submitted++);
+      const long r = j.call == SYS_aio_fsync ? micron::syscall(j.call, posix::o_sync, &j.cb) : micron::syscall(j.call, &j.cb);
+      j.pending = r == 0;
+      j.result.res = static_cast<i32>(r);
     }
-    return -error::try_again;
+    return count;
   }
 
-  void
-  release_slot(u32 slot) noexcept
+  i32 submit_wait(u32 n)
   {
-    if ( slot < __nfiles ) __file_free[slot >> 6] |= 1ull << (slot & 63);
+    if ( n > used ) return -error::invalid_arg;
+    const auto rc = submit();
+    if ( rc < 0 ) return rc;
+    for ( u32 i = 0; i < n; ++i ) finish(at(i), true);
+    return rc;
+  }
+
+  bool pop(completion &out, bool block)
+  {
+    if ( !submitted || !finish(at(0), block) ) return false;
+    out = at(0).result;
+    head = (head + 1) % capacity;
+    --used;
+    --submitted;
+    return true;
   }
 };
 
-[[gnu::noinline]] inline engine &
+inline engine &
 default_engine() noexcept
 {
-  static thread_local engine __e{ engine_opts{} };
-  return __e;
-}
-
-struct pool_buf {
-  byte *data = nullptr;
-  usize cap = 0;
-  u16 index = 0;
-  engine *__e = nullptr;
-
-  pool_buf() = default;
-  pool_buf(const pool_buf &) = delete;
-  pool_buf &operator=(const pool_buf &) = delete;
-
-  pool_buf(pool_buf &&o) noexcept : data(o.data), cap(o.cap), index(o.index), __e(o.__e)
-  {
-    o.__e = nullptr;
-    o.data = nullptr;
-  }
-
-  pool_buf &
-  operator=(pool_buf &&o) noexcept
-  {
-    if ( this != &o ) {
-      if ( __e ) __e->release_buf(index);
-      data = o.data;
-      cap = o.cap;
-      index = o.index;
-      __e = o.__e;
-      o.__e = nullptr;
-      o.data = nullptr;
-    }
-    return *this;
-  }
-
-  ~pool_buf()
-  {
-    if ( __e ) __e->release_buf(index);
-  }
-
-  [[nodiscard]] bool
-  valid() const noexcept
-  {
-    return __e != nullptr;
-  }
-};
-
-inline micron::option<pool_buf, io::error_t>
-acquire_buf(engine &eng = default_engine())
-{
-  pool_buf b;
-  byte *d = nullptr;
-  usize cap = 0;
-  u16 idx = 0;
-  i32 e = eng.acquire_buf(d, cap, idx);
-  if ( e < 0 ) return micron::option<pool_buf, io::error_t>{ io::error_t(e) };
-  b.data = d;
-  b.cap = cap;
-  b.index = idx;
-  b.__e = &eng;
-  return micron::option<pool_buf, io::error_t>{ micron::move(b) };
+  static thread_local engine e{ engine_opts{} };
+  return e;
 }
 
 namespace __impl
@@ -489,19 +182,8 @@ __rw(engine &eng, i32 fd, void *buf, usize cnt, u64 off) noexcept
   const bool positional = off != static_cast<u64>(-1);
   while ( done < cnt ) {
     u32 chunk = static_cast<u32>((cnt - done) < __max_chunk ? (cnt - done) : __max_chunk);
-    uring::sqe *s = eng.sqe();
-    if ( s == nullptr ) [[unlikely]]
-      return done ? static_cast<max_t>(done) : -error::bad_syscall;
-    u64 at = positional ? off + done : static_cast<u64>(-1);
-    if constexpr ( Write )
-      uring::prep_write(s, fd, p + done, chunk, at);
-    else
-      uring::prep_read(s, fd, p + done, chunk, at);
-    u64 ud = eng.next_seq();
-    s->user_data = ud;
-    eng.advance();
-    (void)eng.submit_wait(1);
-    i32 r = eng.await(ud);
+    const long r = positional ? micron::syscall(Write ? SYS_pwrite : SYS_pread, fd, p + done, chunk, off + done)
+                              : micron::syscall(Write ? SYS_write : SYS_read, fd, p + done, chunk);
     if ( r < 0 ) [[unlikely]] {
       if ( r == -error::interrupted ) continue;
       if ( r == -error::try_again && done ) break;
@@ -515,95 +197,6 @@ __rw(engine &eng, i32 fd, void *buf, usize cnt, u64 off) noexcept
 
 inline constexpr usize __probe_size = 64 * 1024;
 
-struct __bslot {
-  i32 fd = -1;
-  i32 err = 0;
-  u64 want = 0;
-  u64 done = 0;
-};
-
-[[gnu::always_inline]] inline u32
-__batch_window(engine &eng, usize remaining) noexcept
-{
-  u32 w = eng.ring().__sq_entries;
-  w = w > 8 ? w - 8 : 1;
-  if ( w > 64 ) w = 64;
-  if ( static_cast<usize>(w) < remaining ) return w ? w : 1;
-  return remaining ? static_cast<u32>(remaining) : 1;
-}
-
-template<typename Dispatch>
-inline i32
-__run_wave(engine &eng, u8 tag, u16 gen, u32 expect, Dispatch &&d) noexcept
-{
-  uring::ring &r = eng.ring();
-  if ( expect == 0 ) return 0;
-
-  for ( ;; ) {
-    const u32 before = r.to_submit;
-    if ( before == 0 ) break;
-    if ( r.submit() < 0 ) break;
-    if ( r.to_submit >= before ) break;
-  }
-
-  const u32 left = r.to_submit;
-  const u32 in_flight = left >= expect ? 0u : expect - left;
-  if ( in_flight == 0 ) return 0;
-
-  u32 got = 0;
-  u32 idle = 0;
-  while ( got < in_flight ) {
-    if ( r.cq_ready() == 0 ) {
-      if ( r.submit_and_wait(1) < 0 ) return -error::bad_syscall;
-    }
-    u32 matched = 0;
-    u32 seen = 0;
-    if ( r.__cqe_mixed ) [[unlikely]] {
-      uring::cqe c{};
-      while ( r.peek_cqe(&c) ) {
-        seen++;
-        if ( __ud::tag_of(c.user_data) == tag && __ud::gen_of(c.user_data) == gen ) {
-          d(__ud::slot_of(c.user_data), __ud::step_of(c.user_data), c.res);
-          matched++;
-        }
-      }
-    } else {
-      seen = r.for_each_cqe([&](const uring::cqe &c) {
-        if ( __ud::tag_of(c.user_data) == tag && __ud::gen_of(c.user_data) == gen ) {
-          d(__ud::slot_of(c.user_data), __ud::step_of(c.user_data), c.res);
-          matched++;
-        }
-      });
-    }
-    got += matched;
-    if ( seen == 0 ) {
-      if ( ++idle > 3 ) break;
-    } else {
-      idle = 0;
-    }
-  }
-  return 0;
-}
-
-template<typename Fill, typename Dispatch>
-inline u32
-__stage_and_run(engine &eng, u32 count, u8 step, Fill &&fill, Dispatch &&d) noexcept
-{
-  const u16 gen = eng.next_gen();
-  const u32 room = eng.sq_room();
-  u32 staged = 0;
-  for ( u32 i = 0; i < count && staged < room; i++ ) {
-    uring::sqe *s = eng.stage(staged);
-    if ( s == nullptr ) break;
-    if ( !fill(s, i) ) continue;
-    s->user_data = __ud::wave(gen, i, step);
-    staged++;
-  }
-  if ( staged == 0 ) return 0;
-  eng.publish(staged);
-  (void)__run_wave(eng, __ud::tag_wave, gen, staged, d);
-  return staged;
-}
 };      // namespace __impl
 
 template<typename T>
@@ -662,147 +255,78 @@ pwrite(fd_t fd, const T *buf, usize cnt, u64 off, engine &eng = default_engine()
   return __impl::__rw<true>(eng, fd.fd, const_cast<T *>(buf), cnt * sizeof(T), off);
 }
 
-template<typename Fill>
-inline max_t
-__oneshot(engine &eng, Fill &&fill) noexcept
-{
-  if ( i32 e = __impl::__guard(eng) ) [[unlikely]]
-    return e;
-  uring::sqe *s = eng.sqe();
-  if ( s == nullptr ) [[unlikely]]
-    return -error::bad_syscall;
-  fill(s);
-  u64 ud = eng.next_seq();
-  s->user_data = ud;
-  eng.advance();
-  (void)eng.submit_wait(1);
-  return eng.await(ud);
-}
-
 inline max_t
 fsync(i32 fd, engine &eng = default_engine())
 {
-  return __oneshot(eng, [fd](uring::sqe *s) { uring::prep_fsync(s, fd); });
+  if ( !eng.live() ) return -error::bad_syscall;
+  return posix::fsync(fd);
 }
 
 inline max_t
 fsync(fd_t fd, engine &eng = default_engine())
 {
-  return fsync(fd.fd, eng);
+  if ( !eng.live() ) return -error::bad_syscall;
+  return posix::fsync(fd);
 }
 
 inline max_t
 fdatasync(i32 fd, engine &eng = default_engine())
 {
-  return __oneshot(eng, [fd](uring::sqe *s) { uring::prep_fsync(s, fd, uring::fsync_datasync); });
+  if ( !eng.live() ) return -error::bad_syscall;
+  return posix::fdatasync(fd);
 }
 
 inline max_t
 fdatasync(fd_t fd, engine &eng = default_engine())
 {
-  return fdatasync(fd.fd, eng);
+  if ( !eng.live() ) return -error::bad_syscall;
+  return posix::fdatasync(fd);
 }
 
 inline max_t
 fallocate(i32 fd, i32 mode, u64 off, u64 len, engine &eng = default_engine())
 {
-  return __oneshot(eng, [=](uring::sqe *s) { uring::prep_fallocate(s, fd, mode, off, len); });
-}
-
-inline max_t
-ftruncate(i32 fd, u64 len, engine &eng = default_engine())
-{
-  if ( !kernel::has(kernel::feature::uring_ftruncate) ) return -error::bad_syscall;
-  return __oneshot(eng, [=](uring::sqe *s) { uring::prep_ftruncate(s, fd, len); });
+  if ( !eng.live() ) return -error::bad_syscall;
+  return posix::fallocate(fd, mode, off, len);
 }
 
 inline max_t
 fadvise(i32 fd, u64 off, u64 len, i32 advice, engine &eng = default_engine())
 {
-  return __oneshot(eng, [=](uring::sqe *s) { uring::prep_fadvise(s, fd, off, static_cast<u32>(len), advice); });
+  if ( !eng.live() ) return -error::bad_syscall;
+  return posix::fadvise(fd, off, len, advice);
 }
 
 inline max_t
-statx(i32 fd, posix::statx_t &out, engine &eng = default_engine())
+ftruncate(i32 fd, u64 len, engine &eng = default_engine())
 {
-  if ( !kernel::has(kernel::feature::uring_op_read) ) return -error::bad_syscall;
-  return __oneshot(eng, [fd, &out](uring::sqe *s) { uring::prep_statx(s, fd, "", posix::at_empty_path, posix::statx_basic_stats, &out); });
+  if ( !eng.live() ) return -error::bad_syscall;
+  return posix::ftruncate(fd, len);
 }
 
 inline max_t
-read_fixed(i32 fd, pool_buf &b, usize cnt, u64 off, engine &eng = default_engine())
+fstat(i32 fd, posix::stat_t &out, engine &eng = default_engine())
 {
-  if ( !b.valid() ) return -error::invalid_arg;
-  u16 idx = b.index;
-  return __oneshot(eng, [=, &b](uring::sqe *s) { uring::prep_read_fixed(s, fd, b.data, static_cast<u32>(cnt), off, idx); });
-}
-
-inline max_t
-write_fixed(i32 fd, const pool_buf &b, usize cnt, u64 off, engine &eng = default_engine())
-{
-  if ( !b.valid() ) return -error::invalid_arg;
-  u16 idx = b.index;
-  return __oneshot(eng, [=, &b](uring::sqe *s) { uring::prep_write_fixed(s, fd, b.data, static_cast<u32>(cnt), off, idx); });
+  if ( !eng.live() ) return -error::bad_syscall;
+  return posix::fstat(fd, out);
 }
 
 inline i32
-queue_read(engine &eng, i32 fd, void *buf, u32 n, u64 off, u64 user_data, u8 sqe_flags = 0)
+queue_read(engine &eng, i32 fd, void *buf, u32 n, u64 off, u64 tag)
 {
-  if ( i32 e = __impl::__guard(eng) ) [[unlikely]]
-    return e;
-  uring::sqe *s = eng.sqe();
-  if ( s == nullptr ) [[unlikely]]
-    return -error::bad_syscall;
-  uring::prep_read(s, fd, buf, n, off);
-  s->flags |= sqe_flags;
-  s->user_data = user_data;
-  eng.advance();
-  return 0;
+  return eng.queue(SYS_aio_read, fd, buf, n, off, tag);
 }
 
 inline i32
-queue_write(engine &eng, i32 fd, const void *buf, u32 n, u64 off, u64 user_data, u8 sqe_flags = 0)
+queue_write(engine &eng, i32 fd, const void *buf, u32 n, u64 off, u64 tag)
 {
-  if ( i32 e = __impl::__guard(eng) ) [[unlikely]]
-    return e;
-  uring::sqe *s = eng.sqe();
-  if ( s == nullptr ) [[unlikely]]
-    return -error::bad_syscall;
-  uring::prep_write(s, fd, buf, n, off);
-  s->flags |= sqe_flags;
-  s->user_data = user_data;
-  eng.advance();
-  return 0;
+  return eng.queue(SYS_aio_write, fd, const_cast<void *>(buf), n, off, tag);
 }
 
 inline i32
-queue_fsync(engine &eng, i32 fd, u64 user_data, u8 sqe_flags = 0)
+queue_fsync(engine &eng, i32 fd, u64 tag)
 {
-  if ( i32 e = __impl::__guard(eng) ) [[unlikely]]
-    return e;
-  uring::sqe *s = eng.sqe();
-  if ( s == nullptr ) [[unlikely]]
-    return -error::bad_syscall;
-  uring::prep_fsync(s, fd);
-  s->flags |= sqe_flags;
-  s->user_data = user_data;
-  eng.advance();
-  return 0;
-}
-
-inline i32
-queue_statx(engine &eng, const char *path, posix::statx_t *out, u64 user_data, u8 sqe_flags = 0)
-{
-  if ( i32 e = __impl::__guard(eng) ) [[unlikely]]
-    return e;
-  uring::sqe *s = eng.sqe();
-  if ( s == nullptr ) [[unlikely]]
-    return -error::bad_syscall;
-  uring::prep_statx(s, posix::at_fdcwd, path, 0, posix::statx_basic_stats, out);
-  s->flags |= sqe_flags;
-  s->user_data = user_data;
-  eng.advance();
-  return 0;
+  return eng.queue(SYS_aio_fsync, fd, nullptr, 0, 0, tag);
 }
 
 inline i32
@@ -822,17 +346,17 @@ submit_wait(engine &eng, u32 n)
 }
 
 [[nodiscard]] inline bool
-reap(engine &eng, uring::cqe &out) noexcept
+reap(engine &eng, completion &out) noexcept
 {
-  return eng.live() && eng.ring().peek_cqe(&out);
+  return eng.live() && eng.pop(out, false);
 }
 
 inline i32
-wait(engine &eng, uring::cqe &out) noexcept
+wait(engine &eng, completion &out) noexcept
 {
   if ( i32 e = __impl::__guard(eng) ) [[unlikely]]
     return e;
-  return eng.ring().wait_cqe(&out);
+  return eng.pop(out, true) ? 0 : -error::try_again;
 }
 
 template<typename Fn>
@@ -844,8 +368,8 @@ drain(engine &eng, u32 n, Fn &&fn)
     return e;
   u32 got = 0;
   while ( got < n ) {
-    uring::cqe c{};
-    int rc = eng.ring().wait_cqe(&c);
+    completion c{};
+    int rc = flash::wait(eng, c);
     if ( rc < 0 ) return rc;
     fn(c.user_data, c.res);
     got++;
@@ -854,245 +378,6 @@ drain(engine &eng, u32 n, Fn &&fn)
 }
 
 inline constexpr usize chain_max = 8;
-
-class chain
-{
-  engine &__e;
-  i32 __res[chain_max];
-  u8 __tag[chain_max];
-  u32 __n = 0;
-  i32 __slot = -1;
-  i32 __build_err = 0;
-  u16 __gen = 0;
-  uring::sqe *__prev = nullptr;
-
-  uring::sqe *
-  __next(u8 tag) noexcept
-  {
-    if ( __build_err != 0 ) return nullptr;
-    if ( __n >= chain_max ) {
-      __build_err = -error::invalid_arg;
-      return nullptr;
-    }
-    uring::sqe *s = __e.stage(__n);
-    if ( s == nullptr ) {
-      __build_err = -error::try_again;
-      return nullptr;
-    }
-    if ( __prev != nullptr ) __prev->flags |= uring::sqe_io_link;
-    __tag[__n] = tag;
-    __prev = s;
-    return s;
-  }
-
-public:
-  explicit chain(engine &eng = default_engine()) noexcept : __e(eng)
-  {
-    for ( usize i = 0; i < chain_max; i++ ) {
-      __res[i] = -1;
-      __tag[i] = 0;
-    }
-    if ( !eng.live() ) __build_err = -error::bad_syscall;
-    __gen = eng.next_gen();
-  }
-
-  chain(const chain &) = delete;
-  chain &operator=(const chain &) = delete;
-
-  ~chain()
-  {
-    if ( __slot >= 0 ) __e.release_slot(static_cast<u32>(__slot));
-  }
-
-  chain &
-  open(const char *path, i32 flags, u32 mode = posix::mode_file) noexcept
-  {
-    if ( __build_err != 0 ) return *this;
-    if ( __e.level() != tier::fixed ) {
-      __build_err = -error::bad_syscall;
-      return *this;
-    }
-    i32 slot = __e.acquire_slot();
-    if ( slot < 0 ) {
-      __build_err = -error::try_again;
-      return *this;
-    }
-    __slot = slot;
-    uring::sqe *s = __next(1);
-    if ( s == nullptr ) return *this;
-    uring::prep_openat_direct(s, posix::at_fdcwd, path, static_cast<u32>(flags), mode, static_cast<u32>(slot));
-    s->user_data = __ud::chain_at(__gen, __n);
-    __n++;
-    return *this;
-  }
-
-  chain &
-  read(void *buf, u32 n, u64 off) noexcept
-  {
-    if ( __slot < 0 ) {
-      if ( __build_err == 0 ) __build_err = -error::bad_syscall;
-      return *this;
-    }
-    uring::sqe *s = __next(0);
-    if ( s == nullptr ) return *this;
-    uring::prep_read(s, __slot, buf, n, off);
-    uring::sqe_set_fixed_file(s);
-    s->user_data = __ud::chain_at(__gen, __n);
-    __n++;
-    return *this;
-  }
-
-  chain &
-  read(i32 fd, void *buf, u32 n, u64 off) noexcept
-  {
-    uring::sqe *s = __next(0);
-    if ( s == nullptr ) return *this;
-    uring::prep_read(s, fd, buf, n, off);
-    s->user_data = __ud::chain_at(__gen, __n);
-    __n++;
-    return *this;
-  }
-
-  chain &
-  write(const void *buf, u32 n, u64 off) noexcept
-  {
-    if ( __slot < 0 ) {
-      if ( __build_err == 0 ) __build_err = -error::bad_syscall;
-      return *this;
-    }
-    uring::sqe *s = __next(0);
-    if ( s == nullptr ) return *this;
-    uring::prep_write(s, __slot, buf, n, off);
-    uring::sqe_set_fixed_file(s);
-    s->user_data = __ud::chain_at(__gen, __n);
-    __n++;
-    return *this;
-  }
-
-  chain &
-  write(i32 fd, const void *buf, u32 n, u64 off) noexcept
-  {
-    uring::sqe *s = __next(0);
-    if ( s == nullptr ) return *this;
-    uring::prep_write(s, fd, buf, n, off);
-    s->user_data = __ud::chain_at(__gen, __n);
-    __n++;
-    return *this;
-  }
-
-  chain &
-  fsync() noexcept
-  {
-    if ( __slot < 0 ) {
-      if ( __build_err == 0 ) __build_err = -error::bad_syscall;
-      return *this;
-    }
-    uring::sqe *s = __next(0);
-    if ( s == nullptr ) return *this;
-    uring::prep_fsync(s, __slot);
-    uring::sqe_set_fixed_file(s);
-    s->user_data = __ud::chain_at(__gen, __n);
-    __n++;
-    return *this;
-  }
-
-  chain &
-  fsync(i32 fd) noexcept
-  {
-    uring::sqe *s = __next(0);
-    if ( s == nullptr ) return *this;
-    uring::prep_fsync(s, fd);
-    s->user_data = __ud::chain_at(__gen, __n);
-    __n++;
-    return *this;
-  }
-
-  chain &
-  close() noexcept
-  {
-    if ( __slot < 0 ) {
-      if ( __build_err == 0 ) __build_err = -error::bad_syscall;
-      return *this;
-    }
-    uring::sqe *s = __next(2);
-    if ( s == nullptr ) return *this;
-    uring::prep_close_direct(s, static_cast<u32>(__slot));
-    s->user_data = __ud::chain_at(__gen, __n);
-    __n++;
-    return *this;
-  }
-
-  chain &
-  close(i32 fd) noexcept
-  {
-    uring::sqe *s = __next(2);
-    if ( s == nullptr ) return *this;
-    uring::prep_close(s, fd);
-    s->user_data = __ud::chain_at(__gen, __n);
-    __n++;
-    return *this;
-  }
-
-  i32
-  run() noexcept
-  {
-
-    if ( __build_err != 0 ) return __build_err;
-    if ( i32 e = __impl::__guard(__e) ) [[unlikely]]
-      return e;
-    if ( __n == 0 ) return 0;
-
-    __prev = nullptr;
-    __e.publish(__n);
-
-    u32 done = 0;
-    bool open_ok = false;
-    (void)__impl::__run_wave(__e, __ud::tag_chain, __gen, __n, [&](u32 idx, u8, i32 res) {
-      if ( idx >= __n ) return;
-      __res[idx] = res;
-      done |= 1u << idx;
-      if ( __tag[idx] == 1 && res >= 0 ) open_ok = true;
-    });
-
-    i32 first_err = 0;
-    for ( u32 i = 0; i < __n; i++ )
-      if ( ((done >> i) & 1u) != 0 && __res[i] < 0 && __res[i] != -error::operation_canceled ) {
-        first_err = __res[i];
-        break;
-      }
-
-    if ( open_ok && __slot >= 0 ) {
-      bool closed = false;
-      for ( u32 i = 0; i < __n; i++ )
-        if ( __tag[i] == 2 && __res[i] == 0 ) closed = true;
-      if ( !closed ) {
-        uring::sqe *s = __e.sqe();
-        if ( s != nullptr ) {
-          uring::prep_close_direct(s, static_cast<u32>(__slot));
-          s->user_data = __ud::reclaim;
-          __e.advance();
-          (void)__e.submit_wait(1);
-          uring::cqe cc{};
-          (void)__e.ring().wait_cqe(&cc);
-        }
-      }
-    }
-    return first_err;
-  }
-
-  [[nodiscard]] i32
-  res(usize i) const noexcept
-  {
-    return i < __n ? __res[i] : -1;
-  }
-
-  [[nodiscard]] usize
-  size() const noexcept
-  {
-    return __n;
-  }
-};
-
 [[nodiscard]] inline bool
 available(engine &eng = default_engine()) noexcept
 {
@@ -1135,9 +420,7 @@ public:
       __handle = fd_t{ -error::bad_syscall };
       return;
     }
-    max_t r = __oneshot(eng, [&](uring::sqe *s) {
-      uring::prep_openat(s, posix::at_fdcwd, p.c_str(), static_cast<u32>(compose_open_flags(m, opts)), opts.perms);
-    });
+    const auto r = posix::open(p.c_str(), compose_open_flags(m, opts), opts.perms);
     __handle = fd_t{ static_cast<i32>(r) };
   }
 
@@ -1331,21 +614,21 @@ public:
   }
 
   i32
-  stat(posix::statx_t &out)
+  stat(posix::stat_t &out)
   {
     if ( i32 e = __check() ) [[unlikely]]
       return e;
-    max_t r = flash::statx(__handle.fd, out, *__eng);
+    max_t r = flash::fstat(__handle.fd, out, *__eng);
     return static_cast<i32>(r);
   }
 
   max_t
   size()
   {
-    posix::statx_t sx{};
+    posix::stat_t sx{};
     i32 e = stat(sx);
     if ( e < 0 ) return e;
-    return static_cast<max_t>(sx.stx_size);
+    return static_cast<max_t>(sx.st_size);
   }
 
   i32
@@ -1391,11 +674,7 @@ public:
   void
   close()
   {
-    if ( __handle.fd >= 0 && __eng != nullptr && __eng->live() ) {
-      (void)__oneshot(*__eng, [fd = __handle.fd](uring::sqe *s) { uring::prep_close(s, fd); });
-    } else if ( __handle.fd >= 0 ) {
-      (void)micron::syscall(SYS_close, __handle.fd);
-    }
+    if ( __handle.fd >= 0 ) (void)posix::close(__handle.fd);
     __handle = fd_t{ posix::invalid_fd };
   }
 
@@ -1458,10 +737,10 @@ template<typename F, typename T>
 inline i32
 __finish_large(F &f, T &buf, usize &got, usize cap, engine &eng)
 {
-  posix::statx_t sx{};
-  const max_t st = flash::statx(f.raw_fd(), sx, eng);
-  if ( st >= 0 && sx.stx_size > 0 ) {
-    const usize want = static_cast<usize>(sx.stx_size);
+  posix::stat_t sx{};
+  const max_t st = flash::fstat(f.raw_fd(), sx, eng);
+  if ( st >= 0 && sx.st_size > 0 ) {
+    const usize want = static_cast<usize>(sx.st_size);
     if ( want <= got ) return 0;
     buf.reserve(want + 1);
     buf.set_size(want);
@@ -1619,30 +898,30 @@ inline max_t
 remove(const io::path_t &p, engine &eng = default_engine())
 {
   if ( !available(eng) ) return -error::bad_syscall;
-  return __oneshot(eng, [&](uring::sqe *s) { uring::prep_unlinkat(s, posix::at_fdcwd, p.c_str(), 0); });
+  return micron::syscall(SYS_unlinkat, posix::at_fdcwd, p.c_str(), 0);
 }
 
 inline max_t
 rename(const io::path_t &from, const io::path_t &to, engine &eng = default_engine())
 {
-  if ( !available(eng) || !kernel::has(kernel::feature::uring_renameat) ) return -error::bad_syscall;
-  return __oneshot(eng, [&](uring::sqe *s) { uring::prep_renameat(s, posix::at_fdcwd, from.c_str(), posix::at_fdcwd, to.c_str()); });
+  if ( !available(eng) ) return -error::bad_syscall;
+  return micron::syscall(SYS_rename, from.c_str(), to.c_str());
 }
 
 inline max_t
 mkdir(const io::path_t &p, u32 mode = posix::mode_dir, engine &eng = default_engine())
 {
-  if ( !available(eng) || !kernel::has(kernel::feature::uring_mkdirat) ) return -error::bad_syscall;
-  return __oneshot(eng, [&](uring::sqe *s) { uring::prep_mkdirat(s, posix::at_fdcwd, p.c_str(), mode); });
+  if ( !available(eng) ) return -error::bad_syscall;
+  return micron::syscall(SYS_mkdir, p.c_str(), mode);
 }
 
-inline micron::option<posix::statx_t, io::error_t>
+inline micron::option<posix::stat_t, io::error_t>
 stat(const io::path_t &p, engine &eng = default_engine())
 {
-  using Ret = micron::option<posix::statx_t, io::error_t>;
+  using Ret = micron::option<posix::stat_t, io::error_t>;
   if ( !available(eng) ) return Ret{ io::error_t(-error::bad_syscall) };
-  posix::statx_t sx{};
-  max_t r = __oneshot(eng, [&](uring::sqe *s) { uring::prep_statx(s, posix::at_fdcwd, p.c_str(), 0, posix::statx_basic_stats, &sx); });
+  posix::stat_t sx{};
+  max_t r = posix::stat(p.c_str(), sx);
   if ( r < 0 ) return Ret{ io::error_t(static_cast<i32>(r)) };
   return Ret{ sx };
 }
@@ -1652,23 +931,13 @@ file_size(const io::path_t &p, engine &eng = default_engine())
 {
   auto r = stat(p, eng);
   if ( r.is_second() ) return -1;
-  return static_cast<posix::off64_t>(r.template cast<posix::statx_t>().stx_size);
+  return static_cast<posix::off64_t>(r.template cast<posix::stat_t>().st_size);
 }
 
 inline bool
 exists(const io::path_t &p, engine &eng = default_engine())
 {
   return stat(p, eng).is_first();
-}
-
-inline u32
-dio_align(const io::path_t &p, engine &eng = default_engine())
-{
-  if ( !kernel::has(kernel::feature::statx_dio_align) ) return 4096;
-  auto r = stat(p, eng);
-  if ( r.is_second() ) return 4096;
-  u32 a = r.template cast<posix::statx_t>().stx_dio_mem_align;
-  return a ? a : 4096;
 }
 
 inline max_t
@@ -1684,12 +953,8 @@ copy(const io::path_t &from, const io::path_t &to, engine &eng = default_engine(
   const i32 sfd = src.raw_fd();
   const i32 dfd = dst.raw_fd();
 
-  micron::option<pool_buf, io::error_t> got = acquire_buf(eng);
-  pool_buf slab = got.is_first() ? micron::move(got.cast<pool_buf>()) : pool_buf{};
-  byte fallback[16384];
-  byte *buf = slab.valid() ? slab.data : fallback;
-  const usize cap = slab.valid() ? slab.cap : sizeof(fallback);
-
+  byte buf[16384];
+  constexpr usize cap = sizeof(buf);
   u64 total = 0;
   for ( ;; ) {
     const max_t r = flash::pread(sfd, buf, cap, total, eng);
@@ -1723,133 +988,8 @@ read_files(const micron::vector<io::path_t> &paths, engine &eng = default_engine
 {
   using Opt = micron::option<T, io::error_t>;
   micron::vector<Opt> out;
-  const usize n = paths.size();
-  out.reserve(n);
-  if ( n == 0 ) return out;
-  if ( !available(eng) ) {
-    for ( usize i = 0; i < n; i++ ) out.push_back(Opt{ io::error_t(-error::bad_syscall) });
-    return out;
-  }
-
-  micron::vector<posix::statx_t> sx;
-  sx.reserve(n);
-  sx.set_size(n);
-  micron::vector<__impl::__bslot> st;
-  st.reserve(n);
-  for ( usize i = 0; i < n; i++ ) st.push_back(__impl::__bslot{});
-
-  micron::vector<T> bufs;
-  bufs.reserve(n);
-  for ( usize i = 0; i < n; i++ ) bufs.push_back(T{});
-
-  usize base = 0;
-  while ( base < n ) {
-    const u32 W = __impl::__batch_window(eng, n - base);
-
-    (void)__impl::__stage_and_run(
-        eng, W, __ud::st_statx,
-        [&](uring::sqe *s, u32 i) {
-          uring::prep_statx(s, posix::at_fdcwd, paths[base + i].c_str(), 0, posix::statx_size, &sx[base + i]);
-          return true;
-        },
-        [&](u32 i, u8, i32 res) {
-          if ( i >= W ) return;
-          if ( res < 0 )
-            st[base + i].err = res;
-          else
-            st[base + i].want = sx[base + i].stx_size;
-        });
-
-    (void)__impl::__stage_and_run(
-        eng, W, __ud::st_open,
-        [&](uring::sqe *s, u32 i) {
-          if ( st[base + i].err != 0 ) return false;
-          uring::prep_openat(s, posix::at_fdcwd, paths[base + i].c_str(), static_cast<u32>(posix::o_rdonly), 0u);
-          return true;
-        },
-        [&](u32 i, u8, i32 res) {
-          if ( i >= W ) return;
-          if ( res < 0 )
-            st[base + i].err = res;
-          else
-            st[base + i].fd = res;
-        });
-
-    for ( u32 i = 0; i < W; i++ ) {
-      __impl::__bslot &s = st[base + i];
-      if ( s.err == 0 && s.fd < 0 ) s.err = -error::io_error;
-    }
-
-    for ( u32 i = 0; i < W; i++ ) {
-      __impl::__bslot &s = st[base + i];
-      if ( s.err != 0 || s.fd < 0 || s.want == 0 ) continue;
-      bufs[base + i].reserve(static_cast<usize>(s.want) + 1);
-      bufs[base + i].set_size(static_cast<usize>(s.want));
-    }
-
-    for ( u32 round = 0; round < 16; round++ ) {
-      bool progressed = false;
-      bool interrupted = false;
-      const u32 staged = __impl::__stage_and_run(
-          eng, W, __ud::st_read,
-          [&](uring::sqe *s_, u32 i) {
-            __impl::__bslot &s = st[base + i];
-            if ( s.err != 0 || s.fd < 0 || s.want == 0 || s.done >= s.want ) return false;
-            const u64 rem = s.want - s.done;
-            const u32 chunk = rem > __impl::__max_chunk ? __impl::__max_chunk : static_cast<u32>(rem);
-            uring::prep_read(s_, s.fd, static_cast<byte *>(static_cast<void *>(bufs[base + i].data())) + s.done, chunk, s.done);
-            return true;
-          },
-          [&](u32 i, u8, i32 res) {
-            if ( i >= W ) return;
-            __impl::__bslot &s = st[base + i];
-            if ( res < 0 ) {
-
-              if ( res == -error::interrupted )
-                interrupted = true;
-              else
-                s.err = res;
-            } else if ( res == 0 ) {
-              s.want = s.done;
-            } else {
-              s.done += static_cast<u64>(res);
-              progressed = true;
-            }
-          });
-      if ( staged == 0 || (!progressed && !interrupted) ) break;
-    }
-
-    for ( u32 i = 0; i < W; i++ ) {
-      __impl::__bslot &s = st[base + i];
-      if ( s.err == 0 && s.fd >= 0 && s.want != 0 && s.done < s.want ) s.err = -error::io_error;
-    }
-
-    (void)__impl::__stage_and_run(
-        eng, W, __ud::st_close,
-        [&](uring::sqe *s_, u32 i) {
-          if ( st[base + i].fd < 0 ) return false;
-          uring::prep_close(s_, st[base + i].fd);
-          return true;
-        },
-        [](u32, u8, i32) { });
-    for ( u32 i = 0; i < W; i++ ) st[base + i].fd = -1;
-
-    base += W;
-  }
-
-  for ( usize k = 0; k < n; k++ ) {
-    if ( st[k].err != 0 ) {
-      out.push_back(Opt{ io::error_t(st[k].err) });
-      continue;
-    }
-    if ( st[k].want == 0 ) {
-
-      out.push_back(read_file<T>(paths[k], eng));
-      continue;
-    }
-    bufs[k].set_size(static_cast<usize>(st[k].done));
-    out.push_back(Opt{ micron::move(bufs[k]) });
-  }
+  out.reserve(paths.size());
+  for ( usize i = 0; i < paths.size(); ++i ) out.push_back(read_file<T>(paths[i], eng));
   return out;
 }
 
@@ -1889,143 +1029,23 @@ write_files(const micron::vector<write_spec> &specs, engine &eng = default_engin
 {
   using Opt = micron::option<max_t, io::error_t>;
   micron::vector<Opt> out;
-  const usize n = specs.size();
-  out.reserve(n);
-  if ( n == 0 ) return out;
-  if ( !available(eng) ) {
-    for ( usize i = 0; i < n; i++ ) out.push_back(Opt{ io::error_t(-error::bad_syscall) });
-    return out;
-  }
-
-  micron::vector<__impl::__bslot> st;
-  st.reserve(n);
-  for ( usize i = 0; i < n; i++ ) {
-    __impl::__bslot b{};
-    b.want = specs[i].len;
-    st.push_back(b);
-  }
-
-  usize base = 0;
-  while ( base < n ) {
-    const u32 W = __impl::__batch_window(eng, n - base);
-
-    (void)__impl::__stage_and_run(
-        eng, W, __ud::st_open,
-        [&](uring::sqe *s, u32 i) {
-          uring::prep_openat(s, posix::at_fdcwd, specs[base + i].path.c_str(),
-                             static_cast<u32>(posix::o_wronly | posix::o_create | posix::o_trunc), posix::mode_file);
-          return true;
-        },
-        [&](u32 i, u8, i32 res) {
-          if ( i >= W ) return;
-          if ( res < 0 )
-            st[base + i].err = res;
-          else
-            st[base + i].fd = res;
-        });
-
-    for ( u32 i = 0; i < W; i++ ) {
-      __impl::__bslot &s = st[base + i];
-      if ( s.err == 0 && s.fd < 0 ) s.err = -error::io_error;
-    }
-
-    for ( u32 round = 0; round < 16; round++ ) {
-      bool progressed = false;
-      bool interrupted = false;
-      const u32 staged = __impl::__stage_and_run(
-          eng, W, __ud::st_write,
-          [&](uring::sqe *s_, u32 i) {
-            __impl::__bslot &s = st[base + i];
-            if ( s.err != 0 || s.fd < 0 || s.done >= s.want ) return false;
-            const u64 rem = s.want - s.done;
-            const u32 chunk = rem > __impl::__max_chunk ? __impl::__max_chunk : static_cast<u32>(rem);
-            uring::prep_write(s_, s.fd, specs[base + i].data + s.done, chunk, s.done);
-            return true;
-          },
-          [&](u32 i, u8, i32 res) {
-            if ( i >= W ) return;
-            __impl::__bslot &s = st[base + i];
-            if ( res < 0 ) {
-              if ( res == -error::interrupted )
-                interrupted = true;
-              else
-                s.err = res;
-            } else if ( res == 0 ) {
-              s.want = s.done;
-            } else {
-              s.done += static_cast<u64>(res);
-              progressed = true;
-            }
-          });
-      if ( staged == 0 || (!progressed && !interrupted) ) break;
-    }
-
-    for ( u32 i = 0; i < W; i++ ) {
-      __impl::__bslot &s = st[base + i];
-      if ( s.err == 0 && s.fd >= 0 && s.done < s.want ) s.err = -error::io_error;
-    }
-
-    (void)__impl::__stage_and_run(
-        eng, W, __ud::st_close,
-        [&](uring::sqe *s_, u32 i) {
-          if ( st[base + i].fd < 0 ) return false;
-          uring::prep_close(s_, st[base + i].fd);
-          return true;
-        },
-        [](u32, u8, i32) { });
-    for ( u32 i = 0; i < W; i++ ) st[base + i].fd = -1;
-
-    base += W;
-  }
-
-  for ( usize k = 0; k < n; k++ ) {
-    if ( st[k].err != 0 )
-      out.push_back(Opt{ io::error_t(st[k].err) });
-    else
-      out.push_back(Opt{ static_cast<max_t>(st[k].done) });
+  out.reserve(specs.size());
+  for ( usize i = 0; i < specs.size(); ++i ) {
+    auto f = open_file(specs[i].path, modes::write, {}, eng);
+    const auto r = f.valid() ? f.write(specs[i].data, specs[i].len) : f.raw_fd();
+    if ( r < 0 ) out.push_back(Opt{ io::error_t(static_cast<i32>(r)) });
+    else out.push_back(Opt{ static_cast<max_t>(r) });
   }
   return out;
 }
 
-inline micron::vector<micron::option<posix::statx_t, io::error_t>>
+inline micron::vector<micron::option<posix::stat_t, io::error_t>>
 stat_many(const micron::vector<io::path_t> &paths, engine &eng = default_engine())
 {
-  using Opt = micron::option<posix::statx_t, io::error_t>;
+  using Opt = micron::option<posix::stat_t, io::error_t>;
   micron::vector<Opt> out;
-  const usize n = paths.size();
-  out.reserve(n);
-  if ( !available(eng) ) {
-    for ( usize i = 0; i < n; i++ ) out.push_back(Opt{ io::error_t(-error::bad_syscall) });
-    return out;
-  }
-  micron::vector<posix::statx_t> sx;
-  sx.reserve(n);
-  sx.set_size(n);
-
-  micron::vector<i32> res;
-  res.reserve(n);
-  for ( usize i = 0; i < n; i++ ) res.push_back(-error::io_error);
-
-  usize base = 0;
-  while ( base < n ) {
-    const u32 W = __impl::__batch_window(eng, n - base);
-    (void)__impl::__stage_and_run(
-        eng, W, __ud::st_statx,
-        [&](uring::sqe *s, u32 i) {
-          uring::prep_statx(s, posix::at_fdcwd, paths[base + i].c_str(), 0, posix::statx_basic_stats, &sx[base + i]);
-          return true;
-        },
-        [&](u32 i, u8, i32 r) {
-          if ( i < W ) res[base + i] = r;
-        });
-    base += W;
-  }
-  for ( usize k = 0; k < n; k++ ) {
-    if ( res[k] < 0 )
-      out.push_back(Opt{ io::error_t(res[k]) });
-    else
-      out.push_back(Opt{ sx[k] });
-  }
+  out.reserve(paths.size());
+  for ( usize i = 0; i < paths.size(); ++i ) out.push_back(stat(paths[i], eng));
   return out;
 }
 

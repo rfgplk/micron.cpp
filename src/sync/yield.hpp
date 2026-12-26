@@ -19,7 +19,7 @@ yield() noexcept
 }      // namespace micron
 #else
 
-#include "../linux/sys/sched.hpp"
+#include "../bsd/sys/sched.hpp"
 
 namespace micron
 {

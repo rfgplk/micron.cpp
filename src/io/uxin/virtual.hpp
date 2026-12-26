@@ -7,9 +7,9 @@
 
 #include "../bits.hpp"
 
-#include "../../linux/sys/event_codes.hpp"
-#include "../../linux/sys/input.hpp"
-#include "../../linux/sys/ioctl.hpp"
+#include "../../bsd/sys/event_codes.hpp"
+#include "../../bsd/sys/input.hpp"
+#include "../../bsd/sys/ioctl.hpp"
 #include "../../types.hpp"
 #include "../os/iosys.hpp"
 

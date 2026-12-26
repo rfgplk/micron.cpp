@@ -17,8 +17,8 @@
 #include "../../platform/__bits/__wayland_types.hpp"
 #include "../../platform/__bits/__x11_types.hpp"
 
-#if !defined(__micron_os_linux)
-#error "micron::gfx::vk is linux-only"
+#if !defined(__micron_os_freebsd)
+#error "micron::gfx::vk is FreeBSD only"
 #endif
 
 namespace micron

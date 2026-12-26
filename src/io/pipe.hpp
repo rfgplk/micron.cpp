@@ -18,7 +18,7 @@
 #include "stream.hpp"
 
 #include "../attributes.hpp"
-#include "../linux/process/signals.hpp"
+#include "../bsd/process/signals.hpp"
 
 namespace micron
 {
@@ -286,22 +286,6 @@ public:
   }
 
   i32
-  capacity() const
-  {
-    int target = __w_open ? fd[__w] : (__r_open ? fd[__r] : -1);
-    if ( target < 0 ) return -1;
-    return static_cast<i32>(micron::syscall(SYS_fcntl, target, posix::f_getpipe_sz));
-  }
-
-  i32
-  set_capacity(i32 new_size)
-  {
-    int target = __w_open ? fd[__w] : (__r_open ? fd[__r] : -1);
-    if ( target < 0 ) return -1;
-    return static_cast<i32>(micron::syscall(SYS_fcntl, target, posix::f_setpipe_sz, new_size));
-  }
-
-  i32
   dup_write_to(int newfd)
   {
     if ( !__w_open ) return -1;
@@ -498,37 +482,6 @@ public:
       total += static_cast<usize>(n);
     }
     return total;
-  }
-
-  max_t
-  splice_to(int out_fd, usize len, bool more = false)
-  {
-    if ( !__r_open ) return -1;
-    u32 flags = more ? posix::splice_f_more | posix::splice_f_move : posix::splice_f_move;
-    return micron::syscall(SYS_splice, fd[__r], nullptr, out_fd, nullptr, len, flags);
-  }
-
-  max_t
-  splice_from(int in_fd, usize len, bool more = false)
-  {
-    if ( !__w_open ) return -1;
-    u32 flags = more ? posix::splice_f_more | posix::splice_f_move : posix::splice_f_move;
-    return micron::syscall(SYS_splice, in_fd, nullptr, fd[__w], nullptr, len, flags);
-  }
-
-  max_t
-  splice_to_pipe(upipe &dst, usize len)
-  {
-    if ( !__r_open || !dst.__w_open ) return -1;
-    return splice_to(dst.fd[__w], len);
-  }
-
-  max_t
-  tee_to(upipe &dst, usize len, bool nonblock = false)
-  {
-    if ( !__r_open || !dst.__w_open ) return -1;
-    u32 flags = nonblock ? posix::splice_f_nonblock : 0u;
-    return micron::syscall(SYS_tee, fd[__r], dst.fd[__w], len, flags);
   }
 
   max_t
@@ -972,25 +925,6 @@ public:
     return *this;
   }
 
-  max_t
-  splice_to(int out_fd, usize len)
-  {
-    if ( !valid() ) return -1;
-    return micron::syscall(SYS_splice, _fd, nullptr, out_fd, nullptr, len, posix::splice_f_move);
-  }
-
-  max_t
-  splice_from(int in_fd, usize len)
-  {
-    if ( !valid() ) return -1;
-    return micron::syscall(SYS_splice, in_fd, nullptr, _fd, nullptr, len, posix::splice_f_move);
-  }
-
-  max_t
-  splice_to_pipe(npipe &dst, usize len)
-  {
-    return splice_to(dst._fd, len);
-  }
 };
 
 struct pipe_pair_t {

@@ -14,7 +14,7 @@
 #include "eh_debug.hpp"
 #include "unwind.hpp"
 
-// rerolling src/linux/elf we can't include it here
+// rerolling src/bsd/elf we can't include it here
 
 // the ELF header of the running executable, provided by the linker
 extern "C" const byte __ehdr_start[] __attribute__((visibility("hidden")));

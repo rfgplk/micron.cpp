@@ -12,12 +12,12 @@
 #include "../../string/strings.hpp"
 #include "../../tuple.hpp"
 
-#include "../../linux/io/inode.hpp"
-#include "../../linux/sys/fcntl.hpp"
-#include "../../linux/sys/ioctl.hpp"
+#include "../../bsd/io/inode.hpp"
+#include "../../bsd/sys/fcntl.hpp"
+#include "../../bsd/sys/ioctl.hpp"
 #include "../bits.hpp"
 
-#include "../../linux/io.hpp"
+#include "../../bsd/io.hpp"
 #include "../../vector/vector.hpp"
 
 #include "os_file.hpp"

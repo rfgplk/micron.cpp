@@ -22,7 +22,7 @@
 #pragma once
 
 #include "config.hpp"
-#include "../../../linux/sys/sysinfo.hpp"
+#include "../../../bsd/sys/sysinfo.hpp"
 
 namespace abc
 {

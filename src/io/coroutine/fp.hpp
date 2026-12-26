@@ -5,7 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#if defined(MICRON_CORO_URING)
 
 #include "fsys.hpp"
 
@@ -131,7 +130,7 @@ interact(Fn fn)
     i32 r = co_await micron::coro::io::read(0, chunk.data(), static_cast<u32>(chunk.size()));
     if ( r < 0 ) [[unlikely]] {
       if ( r == -4 /*EINTR*/ ) continue;
-      const i32 a = co_await __impl::__retry_after(r, 0, micron::uring::poll_in, nb, spun);
+      const i32 a = co_await __impl::__retry_after(r, 0, micron::posix::poll_in, nb, spun);
       if ( a == 0 ) continue;
       co_return static_cast<max_t>(a);
     }
@@ -147,5 +146,3 @@ interact(Fn fn)
 };      // namespace coro
 };      // namespace io
 };      // namespace micron
-
-#endif

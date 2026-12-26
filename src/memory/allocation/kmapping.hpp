@@ -29,7 +29,7 @@ map_frozen(addr_t *ptr, usize bytes)
 inline addr_t *
 map_large(addr_t *ptr, usize bytes)
 {
-  return mmap(ptr, bytes, prot_read | prot_write, map_private | map_anonymous | map_hugetlb, -1, 0);
+  return mmap(ptr, bytes, prot_read | prot_write, map_private | map_anonymous | map_aligned_super, -1, 0);
 }
 };      // namespace micron
 #endif

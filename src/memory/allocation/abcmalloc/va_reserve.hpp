@@ -57,7 +57,6 @@ static_assert(__va_reservation_size >= __sheet_align, "abcmalloc: MICRON_ABC_VA_
 static_assert((__va_reservation_size & __sheet_align_mask) == 0,
               "abcmalloc: MICRON_ABC_VA_RESERVE_SIZE must be a whole multiple of the sheet granule.");
 
-constexpr static const i32 __map_noreserve_flag = 0x4000;
 
 inline micron::atomic_token<addr_t *> __va_base{ nullptr };      // PROT_NONE base, or nullptr if not yet reserved
 inline micron::atomic_token<u64> __va_offset{ 0 };               // bump cursor in bytes
@@ -89,7 +88,7 @@ __va_reserve_once() noexcept
   base = __va_base.get(micron::memory_order_relaxed);
   if ( base ) return base;
 
-  base = micron::mmap(nullptr, __va_reservation_size, micron::prot_none, micron::map_private | micron::map_anonymous | __map_noreserve_flag,
+  base = micron::mmap(nullptr, __va_reservation_size, micron::prot_none, micron::map_private | micron::map_anonymous,
                       -1, 0);
   if ( micron::mmap_failed(base) || !base ) {
     return nullptr;
@@ -207,7 +206,7 @@ __va_release(addr_t *slot, usize bytes) noexcept
   const usize rounded = (bytes + __sheet_align_mask) & ~__sheet_align_mask;
   // replace the populated region with PROT_NONE again to release physical pages (keeps the VA reserved)
   (void)micron::mmap(slot, rounded, micron::prot_none,
-                     micron::map_private | micron::map_anonymous | micron::map_fixed | __map_noreserve_flag, -1, 0);
+                     micron::map_private | micron::map_anonymous | micron::map_fixed, -1, 0);
   const u64 off = static_cast<u64>(si - bi);
   const u32 granules = static_cast<u32>(rounded >> __sheet_align_log2);
   micron::free_guard<> guard{ &__va_free_lock };

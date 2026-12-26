@@ -722,8 +722,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::fsync(__handle.fd);
-    return posix::syncfs(__handle.fd);
+    return posix::fsync(__handle.fd);
   }
 };
 

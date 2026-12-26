@@ -11,10 +11,10 @@
 #define _GNU_SOURCE
 #endif
 #include "../except.hpp"
-#include "../linux/process/sched.hpp"
-#include "../linux/process/system.hpp"
-#include "../linux/sys/sched.hpp"
-#include "../linux/sys/system.hpp"
+#include "../bsd/process/sched.hpp"
+#include "../bsd/process/system.hpp"
+#include "../bsd/sys/sched.hpp"
+#include "../bsd/sys/system.hpp"
 #include "../memory/actions.hpp"
 #include "../syscall.hpp"
 
@@ -24,10 +24,7 @@ namespace micron
 enum class schedulers : u32 {
   fifo = posix::sched_fifo,
   roundrobin = posix::sched_rr,
-  deadline = posix::sched_deadline,
   normal = posix::sched_other,
-  idle = posix::sched_idle,
-  batch = posix::sched_batch,
   none = 0xFFFFFFFFu      // explicit out-of-range sentinel (was implicitly 4 == SCHED_ISO, a real policy)
 };
 
@@ -99,22 +96,12 @@ public:
   void
   set_scheduler(const schedulers s)
   {
-    sched = s;      // keep the cached policy in sync so is_*()/get_priority()/enable_deadline() reflect it
+    sched = s;      // keep the cached policy in sync so is_*()/get_priority() reflect it
     properties = {};
     properties.size = sizeof(struct sched_attr);
     properties.sched_policy = static_cast<u32>(s);
-    properties.sched_flag = 0x01;
+    properties.sched_flag = 0;
     if ( is_realtime(s) ) properties.sched_priority = 99;
-  }
-
-  void
-  enable_deadline(u64 time)
-  {
-    if ( !is_deadline() or time < 1024 ) return;
-    // integer arithmetic preserves runtime <= deadline <= period exactly (double math drifts under -Ofast/-ffast-math)
-    properties.sched_runtime = time / 2;
-    properties.sched_deadline = time / 4 * 3;
-    properties.sched_period = time;
   }
 
   void
@@ -122,7 +109,6 @@ public:
   {
     if ( sched == schedulers::none )
       exc<except::system_error>("micron::scheduler_t::load_scheduler(): no policy set (moved-from / uninitialized)");
-    // sched_setattr applies the whole policy atomically and supports SCHED_DEADLINE.
     if ( posix::set_attrs(pid, properties, 0x00) < 0 ) exc<except::system_error>("micron::scheduling unable to set scheduler");
   }
 
@@ -136,16 +122,10 @@ public:
   static bool
   is_scheduled(const schedulers s)
   {
-    if ( s == schedulers::normal or s == schedulers::batch or s == schedulers::idle ) return true;
+    if ( s == schedulers::normal ) return true;
     return false;
   }
 
-  static bool
-  is_deadline(const schedulers s)
-  {
-    if ( s == schedulers::deadline ) return true;
-    return false;
-  }
 
   bool
   is_realtime(void) const
@@ -157,16 +137,10 @@ public:
   bool
   is_scheduled(void) const
   {
-    if ( sched == schedulers::normal or sched == schedulers::batch or sched == schedulers::idle ) return true;
+    if ( sched == schedulers::normal ) return true;
     return false;
   }
 
-  bool
-  is_deadline(void) const
-  {
-    if ( sched == schedulers::deadline ) return true;
-    return false;
-  }
 };
 
 };      // namespace micron

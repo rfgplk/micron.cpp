@@ -30,7 +30,7 @@
 
 #if !defined(__micron_freestanding)
 // micron's errno macro may refer to a different TLS slot from the C caller's
-extern "C" int *__errno_location(void) noexcept;
+extern "C" int *__error(void) noexcept;
 #endif
 
 namespace abc
@@ -40,7 +40,7 @@ __c_result(void *p, int error = micron::error::out_of_memory) noexcept
 {
 #if !defined(__micron_freestanding)
   if ( !p ) [[unlikely]]
-    *__errno_location() = error;
+    *__error() = error;
 #else
   (void)error;
 #endif

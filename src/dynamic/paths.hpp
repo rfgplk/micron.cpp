@@ -5,10 +5,10 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../linux/elf/auxval.hpp"
-#include "../linux/elf/search.hpp"
-#include "../linux/process/environ.hpp"
-#include "../linux/sys/system.hpp"
+#include "../bsd/elf/auxval.hpp"
+#include "../bsd/elf/search.hpp"
+#include "../bsd/process/environ.hpp"
+#include "../bsd/sys/system.hpp"
 #include "../string/format.hpp"
 
 #include "flags.hpp"
@@ -25,9 +25,8 @@ inline u32 __secure_exec_state = 0;      // 0 = unprobed, 1 = ordinary, 2 = secu
 [[gnu::cold, gnu::noinline]] inline bool
 __secure_exec_probe() noexcept
 {
-  if ( micron::auxval_has(micron::at_secure) ) return micron::getauxval(micron::at_secure) != 0;
-  // auxv unreadable (no /proc)
-  return posix::getuid() != posix::geteuid() || posix::getgid() != posix::getegid();
+  return micron::syscall(SYS_issetugid) != 0;
+
 }
 
 inline bool

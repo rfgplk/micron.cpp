@@ -73,11 +73,6 @@ inline constexpr unsigned __micron_width = __wordsize;
 #define __micron_arch_arm_any 1
 #endif
 
-// arches whose kernel ABI is the asm-generic unified syscall table (arm64; riscv64 in the future)
-#if defined(__micron_arch_arm64)
-#define __micron_syscall_generic 1
-#endif
-
 #if defined(__micron_arch_width_64)
 #define __micron_ptr_size 8
 #define __micron_ptr_bits 64

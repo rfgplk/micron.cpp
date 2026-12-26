@@ -105,8 +105,10 @@ make(const io::path_t &p, u32 mode = posix::mode_file)
 inline io::file
 tmpfile(const io::path_t &dir)
 {
-  i32 fd = static_cast<i32>(
-      posix::openat(posix::at_fdcwd, dir.c_str(), posix::o_tmpfile | posix::o_rdwr | posix::o_cloexec, posix::mode_file));
+  const int dfd = posix::open(dir.c_str(), posix::o_directory | posix::o_rdonly | posix::o_cloexec);
+  if ( dfd < 0 ) return io::file(fd_t{ dfd }, dir.c_str());
+  const int fd = posix::__anonymous_file(dfd);
+  posix::close(dfd);
   return io::file(fd_t{ fd }, dir.c_str());
 }
 

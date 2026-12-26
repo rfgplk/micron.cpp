@@ -10,8 +10,8 @@
 #include "../../type_traits.hpp"
 #include "../../types.hpp"
 
-#include "../../linux/process/signals.hpp"
-#include "../../linux/sys/micthread/threads.hpp"
+#include "../../bsd/process/signals.hpp"
+#include "../../bsd/sys/micthread/threads.hpp"
 
 #include "../../atomic/atomic.hpp"
 #include "../../bits/__thread_exit_hook.hpp"
