@@ -26,6 +26,12 @@
 namespace micron
 {
 
+#if defined(__micron_arch_wasm32)
+constexpr static const i32 __wait_timeout = -110;
+#else
+constexpr static const i32 __wait_timeout = -error::timed_out;
+#endif
+
 constexpr static const u32 futex_wait = 0;
 constexpr static const u32 futex_wake = 1;
 constexpr static const u32 futex_fd = 2;
@@ -55,7 +61,7 @@ __futex(u32 *addr, int op, u32 val, timespec_t *timeout, u32 *, u32 bits) noexce
 {
   const bool local = op & futex_private_flag;
   const int cmd = op & ~(futex_private_flag | futex_clock_realtime);
-  if ( cmd == futex_wake ) return micron::syscall(SYS__umtx_op, addr, local ? 16 : 3, val, nullptr, nullptr);
+  if ( cmd == futex_wake || (cmd == futex_wake_bitset && bits == ~0u) ) return micron::syscall(SYS__umtx_op, addr, local ? 16 : 3, val, nullptr, nullptr);
   if ( cmd != futex_wait && (cmd != futex_wait_bitset || bits != ~0u) ) return -error::op_not_supported;
   struct {
     timespec_t time;

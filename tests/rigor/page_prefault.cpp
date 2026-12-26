@@ -6,13 +6,7 @@
 
 // Regression: prefaulting must stride the RUNTIME page size.
 //
-// io::coro::wave pre-faults its slab because io_uring cannot fault a page from the submit path -- a
-// read landing on an unfaulted page gets punted to io-wq, which is the entire cost the wave exists
-// to avoid. The loop strode micron::page_size, which is the COMPILE-TIME arch default
-// (__micron_page_size_default: 65536 on arm64, 4096 elsewhere). On an aarch64 kernel configured
-// with 4K pages -- the Fedora/Debian/Ubuntu aarch64 default -- that touches one byte per 64 KiB and
-// leaves fifteen of every sixteen pages cold.
-//
+// A coarser stride can leave pages cold even after a prefault pass.
 // The property is checked directly with mincore(): stride by getpagesizelive() and EVERY page is
 // resident; stride by a multiple of it and they are not. The second half is what makes this test
 // able to fail -- it is the exact shape of the arm64 bug, reproduced on whatever arch you run on.
@@ -20,7 +14,7 @@
 #include "../../src/syscall.hpp"
 #include "../../src/types.hpp"
 
-#include "../../src/linux/sys/sysinfo.hpp"
+#include "../../src/bsd/sys/sysinfo.hpp"
 #include "../../src/memory/mman.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -108,7 +102,7 @@ main(int, char **)
   test_case("striding a MULTIPLE of it leaves most of the slab cold (the arm64 bug shape)");
   {
     const usize len = PAGES * ps;
-    const usize coarse = 16 * ps;      // what micron::page_size is to a 4K-page arm64 kernel
+    const usize coarse = 16 * ps;
     byte *b = fresh(len);
     require(b != nullptr);
     unsigned char vec[4096];
@@ -116,7 +110,7 @@ main(int, char **)
     for ( usize o = 0; o < len; o += coarse ) b[o] = 0;
 
     const usize live = count_resident(b, len, ps, vec);
-    sb::print("  stride ", coarse, ": ", live, " of ", len / ps, " pages resident -- ", (len / ps) - live, " would be punted to io-wq");
+    sb::print("  stride ", coarse, ": ", live, " of ", len / ps, " pages resident -- ", (len / ps) - live, " still cold");
     require(live < len / ps);
     require(live == len / coarse);
 

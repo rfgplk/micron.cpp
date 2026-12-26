@@ -268,17 +268,11 @@ tick_aux(u32 &cpu_node) noexcept
   return __impl::__tick_p(cpu_node);
 }
 
-// IA32_TSC_AUX is loaded by Linux with (numa_node << 12) | cpu
+// FreeBSD writes PCPU_GET(cpuid) to IA32_TSC_AUX.
 inline constexpr u32
 aux_cpu(u32 aux) noexcept
 {
-  return aux & 0xFFFu;
-}
-
-inline constexpr u32
-aux_node(u32 aux) noexcept
-{
-  return aux >> 12;
+  return aux;
 }
 #endif
 
@@ -286,7 +280,7 @@ aux_node(u32 aux) noexcept
 // rdpmc
 // (instruction only)
 //
-// WARNING: this faults unless /sys/bus/event_source/devices/cpu/rdpmc allows it && the counter is actually scheduled
+// WARNING: requires user access to an active hardware counter.
 // never call it speculatively
 
 #if defined(__micron_arch_x86_any)

@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include <micron/bsd/process/resource.hpp>
 #include "../../src/atomic/atomic.hpp"
 #include "../../src/bits/__pause.hpp"
 #include "../../src/syscall.hpp"
@@ -28,7 +29,7 @@ scaled(u64 base) noexcept
 [[nodiscard]] inline i32
 this_tid(void) noexcept
 {
-  return static_cast<i32>(micron::syscall(SYS_gettid));
+  return static_cast<i32>(micron::__thread_id());
 }
 
 struct live_registry {
@@ -243,26 +244,7 @@ fd_watermark(void) noexcept
 [[nodiscard]] inline u64
 rss_kb(void) noexcept
 {
-  const long fd = micron::syscall(SYS_openat, -100, "/proc/self/statm", 0 /*O_RDONLY*/, 0);
-  if ( fd < 0 ) return 0;
-  char buf[128];
-  const long n = micron::syscall(SYS_read, fd, buf, sizeof(buf) - 1);
-  micron::syscall(SYS_close, fd);
-  if ( n <= 0 ) return 0;
-  buf[n] = '\0';
-
-  usize i = 0;
-  while ( buf[i] && buf[i] != ' ' ) ++i;
-  while ( buf[i] == ' ' ) ++i;
-  u64 pages = 0;
-  bool any = false;
-  while ( buf[i] >= '0' && buf[i] <= '9' ) {
-    pages = pages * 10u + static_cast<u64>(buf[i] - '0');
-    any = true;
-    ++i;
-  }
-  if ( !any ) return 0;
-  return pages * 4u;
+  return micron::read_proc_status().vm_rss;
 }
 
 }      // namespace ltest

@@ -19,47 +19,62 @@ io_pending() noexcept
   return __io_pending.get(memory_order_acquire);
 }
 
+// One queue per scheduler. A user event interrupts a timed kevent when a
+// worker inserts an earlier deadline. Kernel events never hold frame pointers.
+inline int __timer_queue = -1;
+
+inline void
+__open_timer_queue() noexcept
+{
+  const int fd = micron::syscall(SYS_kqueuex, 1 /* KQUEUE_CLOEXEC */);
+  if ( fd < 0 ) return;
+  posix::kevent_t user{};
+  user.filter = posix::evfilt_user;
+  user.flags = posix::ev_add | posix::ev_clear;
+  if ( posix::kevent(fd, &user, 1, nullptr, 0) < 0 ) {
+    micron::syscall(SYS_close, fd);
+    return;
+  }
+  __timer_queue = fd;
+}
+
 struct __io_wait {
-  int queue = -1;
   posix::pollfd event;
 
   __io_wait(int fd, i16 mask) : event{ fd, mask, 0 } { __io_pending.fetch_add(1, memory_order_acq_rel); }
-  ~__io_wait()
-  {
-    if ( queue >= 0 ) micron::syscall(SYS_close, queue);
-    __io_pending.sub_fetch(1, memory_order_acq_rel);
-  }
+  ~__io_wait() { __io_pending.sub_fetch(1, memory_order_acq_rel); }
 
-  i32 ready()
+  i32 ready() noexcept
   {
     if ( event.fd < 0 ) return -error::bad_fd;
-    // Poll first to avoid allocating a queue for ready descriptors and regular files.
-    if ( queue < 0 ) {
-      int r = posix::poll(event, 1, 0);
-      if ( r != 0 ) return r < 0 ? r : event.revents;
-      queue = posix::kqueue();
-      if ( queue < 0 ) return queue;
-      posix::kevent_t changes[2]{};
-      int n = 0;
-      for ( int mask : { posix::poll_in, posix::poll_out } ) {
-        if ( !(event.events & mask) ) continue;
-        auto &ev = changes[n++];
-        ev.ident = event.fd;
-        ev.filter = mask == posix::poll_in ? posix::evfilt_read : posix::evfilt_write;
-        ev.flags = posix::ev_add;
-      }
-      if ( !n ) return -error::invalid_arg;
-      r = posix::kevent(queue, changes, n, nullptr, 0);
-      if ( r < 0 ) return r;
-    }
-    const timespec_t zero{};
-    posix::kevent_t ev{};
-    const int r = posix::kevent(queue, nullptr, 0, &ev, 1, &zero);
+    const int r = posix::poll(event, 1, 0);
     if ( r <= 0 ) return r;
-    if ( ev.flags & posix::ev_error ) return -static_cast<int>(ev.data);
-    int flags = ev.filter == posix::evfilt_read ? posix::poll_in : posix::poll_out;
-    if ( ev.flags & posix::ev_eof ) flags |= posix::poll_hangup;
-    return flags;
+    return event.revents & posix::poll_invalid ? -error::bad_fd : event.revents;
+  }
+
+  bool arm() const noexcept
+  {
+    if ( __timer_queue < 0 ) return false;
+    posix::kevent_t changes[2]{};
+    int n = 0;
+    for ( int mask : { posix::poll_in, posix::poll_out } ) {
+      if ( !(event.events & mask) ) continue;
+      auto &ev = changes[n++];
+      ev.ident = event.fd;
+      ev.filter = mask == posix::poll_in ? posix::evfilt_read : posix::evfilt_write;
+      ev.flags = posix::ev_add | posix::ev_oneshot;
+    }
+    return n && posix::kevent(__timer_queue, changes, n, nullptr, 0) == 0;
+  }
+
+  bool matches(const posix::kevent_t *events, int count) const noexcept
+  {
+    for ( int i = 0; i < count; ++i ) {
+      if ( events[i].ident != static_cast<uintptr_t>(event.fd) ) continue;
+      if ( events[i].filter == posix::evfilt_read && (event.events & posix::poll_in) ) return true;
+      if ( events[i].filter == posix::evfilt_write && (event.events & posix::poll_out) ) return true;
+    }
+    return false;
   }
 };
 }      // namespace micron::coro

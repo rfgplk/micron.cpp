@@ -19,8 +19,6 @@
 // The predicate is the fix, so the predicate is what gets pinned here: "nonblocking" has to mean
 // nonblocking AND pollable, and a positional op is only legal on something seekable.
 
-#define MICRON_CORO_URING
-
 #include "../../src/coroio.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -189,7 +187,7 @@ main()
   sb::test_case("a nonblocking pipe IS a nonblocking fd, and is never seekable");
   {
     i32 nr = -1, nw = -1, br = -1, bw = -1;
-    sb::require(mkpipe(nr, nw, 04000 /*O_NONBLOCK*/));
+    sb::require(mkpipe(nr, nw, micron::posix::o_nonblock));
     sb::require(mkpipe(br, bw, 0));
 
     const fdclass nb = classify(nr);
@@ -210,7 +208,7 @@ main()
   have_ring = coro::sync_wait([]() -> micron::task<bool> { co_return cio::available(); }());
   coro::stop_coroutine_runtime();
   if ( !have_ring ) {
-    sb::print("no live io_uring ring - skipping the transfer cases");
+    sb::print("coroutine I/O unavailable - skipping the transfer cases");
     sb::require(FAILS == 0);
     sb::print("=== CORO STREAM *_some PARTIALLY SKIPPED ===");
     return 1;

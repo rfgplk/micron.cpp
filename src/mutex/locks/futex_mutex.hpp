@@ -148,7 +148,7 @@ public:
         return false;
       }
       auto r = micron::__futex(__s.ptr(), futex_wait | futex_private_flag, __contended, &rel, nullptr, 0);
-      if ( r == -110 ) {      // ETIMEDOUT
+      if ( r == __wait_timeout ) {
         if ( __s.get(memory_order::relaxed) == __contended ) micron::wake_futex(__s.ptr(), 1);
         return false;
       }

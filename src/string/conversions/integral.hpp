@@ -508,7 +508,7 @@ parse_hex(const char *&ptr, const char *end)
 //
 // The three above (parse_int/parse_uint/parse_hex) skip only ' ', and parse_hex accumulates into
 // an i64 and BREAKS once the value would pass 2^63 -- so it cannot read a full 64-bit address,
-// which is the main thing a /proc/self/maps-style caller wants. Rather than change either (their
+// which is the main thing a VM address parser wants. Rather than change either (their
 // current behaviour is what their existing callers see), these are the forms the kernel-facing
 // parsers actually need: tab/newline tolerant, and unsigned across the whole range.
 

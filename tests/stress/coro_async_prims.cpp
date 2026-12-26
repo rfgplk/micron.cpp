@@ -16,7 +16,6 @@
 // and async_rwlock is constructed but never checked for the property that makes it an rwlock.
 
 #define MICRON_ABC_MT 1
-#define MICRON_CORO_URING
 
 #include "../../src/stdcoro.hpp"
 

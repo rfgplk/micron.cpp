@@ -281,6 +281,7 @@ struct __timer_node {
   timespec_t __deadline;
   __frame_base *__frame = nullptr;
   __timer_node *__next = nullptr;
+  const __io_wait *__io = nullptr;
 };
 
 inline __timer_node *__timer_head = nullptr;
@@ -333,8 +334,24 @@ __ts_add_ns(timespec_t &__t, u64 __ns) noexcept
 }
 
 inline void
+__timer_notify() noexcept
+{
+  if ( __timer_queue >= 0 ) {
+    posix::kevent_t user{};
+    user.filter = posix::evfilt_user;
+    user.fflags = posix::note_trigger;
+    while ( posix::kevent(__timer_queue, &user, 1, nullptr, 0) == -error::interrupted ) { }
+    return;
+  }
+  __timer_epoch.fetch_add(1, micron::memory_order_release);
+  micron::wake_futex(__timer_epoch.ptr(), 1);
+}
+
+inline void
 __timer_main() noexcept
 {
+  posix::kevent_t events[32]{};
+  int count = 0;
   for ( ;; ) {
     engine *__e = __global_engine;
     if ( __e == nullptr || __e->stopping.get(micron::memory_order_acquire) ) break;
@@ -347,7 +364,7 @@ __timer_main() noexcept
     __timer_lock();
     __timer_node **__pp = &__timer_head;
     while ( *__pp != nullptr ) {
-      if ( __ts_le((*__pp)->__deadline, __now) ) {
+      if ( __ts_le((*__pp)->__deadline, __now) || ((*__pp)->__io && (*__pp)->__io->matches(events, count)) ) {
         __timer_node *__n = *__pp;
         *__pp = __n->__next;
         __n->__next = __fired;
@@ -368,16 +385,21 @@ __timer_main() noexcept
       __e->pending_timers.sub_fetch(1, micron::memory_order_acq_rel);
       __fired = __nx;
     }
+    count = 0;
+    timespec_t __rel{};
     if ( __have_next ) {
-      timespec_t __rel{ __next.tv_sec - __now.tv_sec, __next.tv_nsec - __now.tv_nsec };
+      micron::clock_gettime(micron::clock_monotonic, __now);
+      __rel = { __next.tv_sec - __now.tv_sec, __next.tv_nsec - __now.tv_nsec };
       if ( __rel.tv_nsec < 0 ) {
         __rel.tv_sec -= 1;
         __rel.tv_nsec += 1000000000l;
       }
       if ( __rel.tv_sec < 0 ) continue;      // already due; rescan
-      micron::__futex(__timer_epoch.ptr(), futex_wait | futex_private_flag, __ep, &__rel, nullptr, 0);
+    }
+    if ( __timer_queue >= 0 ) {
+      count = posix::kevent(__timer_queue, nullptr, 0, events, 32, __have_next ? &__rel : nullptr);
     } else {
-      micron::__futex(__timer_epoch.ptr(), futex_wait | futex_private_flag, __ep, nullptr, nullptr, 0);
+      micron::__futex(__timer_epoch.ptr(), futex_wait | futex_private_flag, __ep, __have_next ? &__rel : nullptr, nullptr, 0);
     }
   }
 }
@@ -388,6 +410,7 @@ __ensure_timer_thread() noexcept
   if ( __timer_state.get(micron::memory_order_acquire) == 2u ) return;
   u32 __e = 0;
   if ( __timer_state.compare_exchange_strong(__e, 1u, micron::memory_order_acq_rel, micron::memory_order_acquire) ) {
+    __open_timer_queue();
     __timer_thread = micron::solo::spawn<micron::auto_thread<>>([]() { __timer_main(); });
     __timer_state.store(2u, micron::memory_order_release);
     return;
@@ -501,9 +524,10 @@ stop_coroutine_runtime() noexcept
 
   e->stopping.store(1, micron::memory_order_release);
   if ( __timer_state.get(micron::memory_order_acquire) != 0u ) {
-    __timer_epoch.fetch_add(1, micron::memory_order_release);      // the timer may be in an indefinite wait
-    micron::wake_futex(__timer_epoch.ptr(), 1);
+    __timer_notify();
     __timer_thread.reset();
+    if ( __timer_queue >= 0 ) micron::syscall(SYS_close, __timer_queue);
+    __timer_queue = -1;
     __timer_state.store(0u, micron::memory_order_release);
   }
   __timer_lock();
@@ -1059,11 +1083,18 @@ struct [[nodiscard]] __sleep_awaiter {
     __node.__frame = &__h.promise();
     __global_engine->pending_timers.fetch_add(1, micron::memory_order_acq_rel);
     __timer_lock();
+    // Publish under the same lock as registration so a delivered event
+    // cannot be consumed before its waiter becomes visible.
+    if ( __node.__io && !__node.__io->arm() ) {
+      timespec_t retry{};
+      micron::clock_gettime(micron::clock_monotonic, retry);
+      __ts_add_ns(retry, 1000000);
+      if ( __ts_le(retry, __node.__deadline) ) __node.__deadline = retry;
+    }
     __node.__next = __timer_head;
     __timer_head = &__node;
     __timer_unlock();
-    __timer_epoch.fetch_add(1, micron::memory_order_release);
-    micron::wake_futex(__timer_epoch.ptr(), 1);
+    __timer_notify();
     return true;
   }
 

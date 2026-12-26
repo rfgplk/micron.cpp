@@ -30,7 +30,7 @@
 #include "../../src/chrono/tz.hpp"
 
 // utime / utimes / futimesat / lutimes are FILE functions and live next to utimensat, not in chrono
-#include "../../src/linux/io/sys.hpp"
+#include "../../src/bsd/io/sys.hpp"
 
 namespace ch = micron::chrono;
 namespace pp = micron::posix;
@@ -217,7 +217,7 @@ use_cycles(void)
 #if defined(__micron_arch_x86_any)
   u32 aux = 0;
   g_sink_u = ch::tick_aux(aux);
-  g_sink_u = ch::aux_cpu(aux) + ch::aux_node(aux);
+  g_sink_u = ch::aux_cpu(aux);
   g_sink_u = ch::pmc_delta(100, 1, 48);
 #endif
 
@@ -304,7 +304,7 @@ use_posix(void)
   g_sink_i = pp::lutimes("/nonexistent", tvs);
 
   g_sink_u = micron::getauxval(micron::at_pagesz);
-  g_sink_u = micron::auxval_has(micron::at_clktck) ? 1u : 0u;
+  g_sink_u = micron::auxval_has(micron::at_ncpus) ? 1u : 0u;
 }
 
 void

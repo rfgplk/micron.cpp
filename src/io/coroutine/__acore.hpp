@@ -164,8 +164,8 @@ __read_full(i32 fd, void *p, usize n, u64 off)
   byte *dst = static_cast<byte *>(p);
   usize got = 0;
   i32 nb = __nb_unknown;
+  off = __off_for(fd, off, nb);
   u32 spun = 0;
-  // NOTE: no seekability probe
   while ( got < n ) {
     usize want = n - got;
     if ( want > __chunk_cap ) want = __chunk_cap;
@@ -190,6 +190,7 @@ __write_full(i32 fd, const void *p, usize n, u64 off)
   const byte *src = static_cast<const byte *>(p);
   usize done = 0;
   i32 nb = __nb_unknown;
+  off = __off_for(fd, off, nb);
   u32 spun = 0;
   while ( done < n ) {
     usize want = n - done;
@@ -225,6 +226,7 @@ __read_remainder(i32 fd, u64 off, micron::buffer &out)
   micron::buffer grow(cap);
   usize got = 0;
   i32 nb = __nb_unknown;
+  off = __off_for(fd, off, nb);
   u32 spun = 0;
   for ( ;; ) {
     if ( got == cap ) {
@@ -235,7 +237,7 @@ __read_remainder(i32 fd, u64 off, micron::buffer &out)
     }
     usize want = cap - got;
     if ( want > __chunk_cap ) want = __chunk_cap;
-    i32 r = co_await micron::coro::io::read(fd, reinterpret_cast<byte *>(grow.data()) + got, static_cast<u32>(want), off + got);
+    i32 r = co_await micron::coro::io::read(fd, reinterpret_cast<byte *>(grow.data()) + got, static_cast<u32>(want), off == static_cast<u64>(-1) ? off : off + got);
     if ( r < 0 ) [[unlikely]] {
       if ( r == -4 ) continue;
       const i32 a = co_await __retry_after(r, fd, micron::posix::poll_in, nb, spun);

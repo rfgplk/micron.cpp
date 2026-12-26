@@ -8,7 +8,9 @@
 #include "bits/__arch.hpp"
 #include "type_traits.hpp"
 
-#if !defined(__micron_os_freebsd)
+#if defined(__micron_arch_wasm32)
+#error "micron: FreeBSD syscalls are unavailable in the native WebAssembly backend"
+#elif !defined(__micron_os_freebsd)
 #error "Use a FreeBSD compiler target for the native syscall ABI"
 #elif defined(__micron_arch_amd64)
 #include "bsd/sys/syscall_x86_64.hpp"

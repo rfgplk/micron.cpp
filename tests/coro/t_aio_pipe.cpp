@@ -6,11 +6,9 @@
 
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
-#define MICRON_CORO_URING
-
 #include "../../src/io/coroutine/coro_io.hpp"
 
-#include "../../src/linux/sys/signal.hpp"
+#include "../../src/bsd/sys/signal.hpp"
 #include "../snowball/snowball.hpp"
 
 // async pipes + stdio: ping-pong, EOF/EPIPE edges, chunk streaming,
@@ -30,30 +28,9 @@ msleep(long ms)
 static long
 self_cpu_ticks()
 {
-  // /proc/self/stat fields 14+15 (utime+stime)
-  long fd = micron::syscall(SYS_openat, -100, "/proc/self/stat", 0, 0);
-  if ( fd < 0 ) return -1;
-  char buf[512];
-  long n = micron::syscall(SYS_read, fd, buf, sizeof(buf) - 1);
-  micron::syscall(SYS_close, fd);
-  if ( n <= 0 ) return -1;
-  buf[n] = 0;
-  // skip past "comm" (may contain spaces inside parens)
-  long i = 0;
-  while ( i < n && buf[i] != ')' ) ++i;
-  i += 2;
-  long field = 3, val = 0, total = 0;
-  while ( i < n && field <= 15 ) {
-    if ( buf[i] == ' ' ) {
-      if ( field == 14 || field == 15 ) total += val;
-      val = 0;
-      ++field;
-    } else if ( buf[i] >= '0' && buf[i] <= '9' ) {
-      val = val * 10 + (buf[i] - '0');
-    }
-    ++i;
-  }
-  return total;
+  micron::timespec_t ts{};
+  if ( micron::clock_gettime(micron::clock_process_cputime_id, ts) < 0 ) return -1;
+  return ts.tv_sec * 100 + ts.tv_nsec / 10000000;
 }
 
 static micron::task<i32>
@@ -114,13 +91,6 @@ main()
 {
   sb::check_callback([]() { ++FAILS; });
 
-  {
-    micron::uring::ring probe;
-    if ( int rc = probe.init(4); rc != 0 ) {
-      sb::print("io_uring unavailable (rc=", rc, "); pipe tests SKIPPED");
-      return 1;
-    }
-  }
 
   // widowed-pipe writes must surface -EPIPE, not kill the process
   {
@@ -221,11 +191,10 @@ main()
     const long t0 = self_cpu_ticks();
     msleep(2000);
     const long t1 = self_cpu_ticks();
-    // the watcher keeps a 1ms sweep cadence while io is pending: ~2-3% of one
-    // core (4-6 ticks). a spinning engine burns ~200 ticks here - gate at 12
-    // (6%) so scheduling jitter can't flake the property being proven.
+    // A spinning worker would use ~200 centiseconds here. Allow 6% of
+    // one core for scheduler wakeups and cancellation checks.
     sb::print("idle 2s cpu ticks: ", t1 - t0, " (gate < 12)");
-    sb::check(t1 - t0 >= 0 && t1 - t0 < 12);
+    sb::check(t0 >= 0 && t1 >= t0 && t1 - t0 < 12);
     u32 v = 1;
     micron::syscall(SYS_write, idle_pfd[1], &v, sizeof(v));
     sb::check(parked.get() == 4);

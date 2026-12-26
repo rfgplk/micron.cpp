@@ -46,7 +46,12 @@ template<class Fn> struct [[nodiscard]] operation {
       if ( events > 0 ) co_return fn(events);
       const u64 elapsed = __now() - start;
       if ( elapsed >= limit ) co_return -error::timed_out;
-      co_await sleep_for(limit - elapsed < 500000 ? limit - elapsed : 500000);
+      // Readiness wakes immediately. Bound the interval between cancellation
+      // checks even when the descriptor remains silent or closes elsewhere.
+      const u64 interval = token ? 20000000 : 100000000;
+      auto wait = sleep_for(limit - elapsed < interval ? limit - elapsed : interval);
+      wait.__node.__io = &waiter;
+      co_await wait;
     }
   }
 

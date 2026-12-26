@@ -27,9 +27,9 @@ namespace micron
 
 struct auxv_t {
   int a_type;
-  int __pad;
   unsigned long a_val;
 };
+static_assert(sizeof(auxv_t) == 16 && __builtin_offsetof(auxv_t, a_val) == 8);
 
 // generic / sysv-abi
 constexpr static const unsigned long at_null = 0;           // end of vector

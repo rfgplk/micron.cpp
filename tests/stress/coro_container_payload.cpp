@@ -5,7 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #define MICRON_ABC_MT 1
-#define MICRON_CORO_URING
 
 #include "../../src/stdcoro.hpp"
 

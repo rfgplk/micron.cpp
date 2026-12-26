@@ -5,7 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #define MICRON_ABC_MT 1
-#define MICRON_CORO_URING
 
 #include "../../src/coroio.hpp"
 
@@ -21,7 +20,7 @@ namespace
 {
 
 constexpr const char *DIR = "/var/tmp/micron_stress_io";
-constexpr i32 c_eagain = -11;
+constexpr i32 c_eagain = -micron::error::try_again;
 constexpr u64 ROUNDS = 64;
 constexpr u64 LINES = 4096;
 
@@ -29,7 +28,7 @@ bool
 mkpipe(i32 &rfd, i32 &wfd, bool nonblock)
 {
   i32 fds[2] = { -1, -1 };
-  if ( micron::syscall(SYS_pipe2, fds, nonblock ? 04000 : 0) < 0 ) return false;
+  if ( micron::syscall(SYS_pipe2, fds, nonblock ? posix::o_nonblock : 0) < 0 ) return false;
   rfd = fds[0];
   wfd = fds[1];
   return true;
@@ -166,28 +165,6 @@ splice_moves(bool nb_in, bool nb_out, usize n)
 }
 
 micron::task<i32>
-tee_duplicates(usize n)
-{
-  micron::io::upipe from{};
-  micron::io::upipe to{};
-
-  const micron::string payload = body_for(0xFEE0u, n);
-  const long put = micron::syscall(SYS_write, from.write_fd(), payload.c_str(), n);
-  if ( put != static_cast<long>(n) ) co_return -3300;
-
-  const max_t t = co_await cio::tee(from, to, n);
-  if ( t != static_cast<max_t>(n) ) co_return -3301;
-
-  micron::buffer a(n + 16), b(n + 16);
-  const long ga = micron::syscall(SYS_read, to.read_fd(), a.data(), n);
-  const long gb = micron::syscall(SYS_read, from.read_fd(), b.data(), n);
-  if ( ga != static_cast<long>(n) || gb != static_cast<long>(n) ) co_return -3302;
-  for ( usize k = 0; k < n; ++k )
-    if ( a.data()[k] != b.data()[k] || static_cast<char>(a.data()[k]) != payload[k] ) co_return -3303;
-  co_return 0;
-}
-
-micron::task<i32>
 lines_roundtrip(const char *name, u64 nlines)
 {
   char full[512];
@@ -286,10 +263,6 @@ main(void)
   micron::syscall(SYS_mkdirat, -100, DIR, 0755);
   const i32 wm0 = ltest::fd_watermark();
 
-  coro::start_coroutine_runtime(2);
-  const bool have_ring = coro::sync_wait([]() -> micron::task<bool> { co_return cio::available(); }());
-  coro::stop_coroutine_runtime();
-
   test_case("*_some contract on pipes: nonblocking says -EAGAIN, both flavours round-trip");
   {
     coro::start_coroutine_runtime(2);
@@ -303,13 +276,7 @@ main(void)
   }
   end_test_case();
 
-  if ( !have_ring ) {
-    sb::print("no live io_uring ring (qemu-user provides none) - ring-backed cases SKIPPED");
-    sb::print("=== CORO IO NONBLOCK PARTIALLY SKIPPED ===");
-    return 1;
-  }
-
-  test_case("blocking pipe: *_some still round-trips through the ring");
+  test_case("blocking pipe: *_some still round-trips through the scheduler");
   {
     coro::start_coroutine_runtime(2);
     const u64 n = ltest::scaled(ROUNDS);
@@ -340,7 +307,8 @@ main(void)
     coro::start_coroutine_runtime(2);
     const u64 n = ltest::scaled(ROUNDS / 4);
     for ( u64 i = 0; i < n; ++i ) {
-      const usize sz = 1024u + static_cast<usize>((i * 40503u) % 8192u);
+      // Both pipes are drained by this same coroutine. Keep each write below the direct-write threshold.
+      const usize sz = 1u + static_cast<usize>((i * 40503u) % 4096u);
       for ( int c = 0; c < 4; ++c ) {
         const bool nin = (c & 1) != 0;
         const bool nout = (c & 2) != 0;
@@ -351,19 +319,6 @@ main(void)
     }
     coro::stop_coroutine_runtime();
     sb::print("     splice combinations=", static_cast<usize>(n * 4));
-  }
-  end_test_case();
-
-  test_case("tee porcelain: duplicates without consuming the source");
-  {
-    coro::start_coroutine_runtime(2);
-    const u64 n = ltest::scaled(ROUNDS / 4);
-    for ( u64 i = 0; i < n; ++i ) {
-      const i32 rc = coro::sync_wait(tee_duplicates(2048));
-      if ( rc != 0 ) sb::print("     tee round ", static_cast<usize>(i), " rc=", rc);
-      require(rc, 0);
-    }
-    coro::stop_coroutine_runtime();
   }
   end_test_case();
 
@@ -382,7 +337,7 @@ main(void)
   }
   end_test_case();
 
-  test_case("all of the above concurrently: retry paths compete for sq room");
+  test_case("all of the above concurrently: concurrent readiness waits");
   {
     coro::start_coroutine_runtime();
     const u64 n = ltest::scaled(ROUNDS / 4);
@@ -390,7 +345,6 @@ main(void)
     for ( u64 i = 0; i < n; ++i ) {
       fs.push_back(coro::schedule(some_contract((i & 1) != 0)));
       fs.push_back(coro::schedule(splice_moves((i & 1) != 0, (i & 2) != 0, 4096)));
-      fs.push_back(coro::schedule(tee_duplicates(1024)));
     }
     u64 ok = 0;
     for ( usize i = 0; i < fs.size(); ++i ) {

@@ -39,7 +39,7 @@ constexpr u64 PROBE_DEAD = 0xD1EDD1EDD1EDD1EDull;
 [[nodiscard]] inline i32
 this_tid(void) noexcept
 {
-  return static_cast<i32>(micron::syscall(SYS_gettid));
+  return static_cast<i32>(micron::__thread_id());
 }
 
 struct probe {

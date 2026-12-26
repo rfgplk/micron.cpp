@@ -16,8 +16,6 @@
 // function's blocking-fd branch did reschedule_fair() and returned "retry" without touching the
 // spin counter -- an unbounded loop, i.e. a task that never completes and a worker at 100%.
 
-#define MICRON_CORO_URING
-
 #include "../../src/coroio.hpp"
 
 #include "../snowball/snowball.hpp"
@@ -28,8 +26,8 @@ namespace posix = micron::posix;
 
 static int FAILS = 0;
 
-static constexpr usize SINK_SZ = 4096;      // one page, the smallest a pipe can be
-static constexpr usize PAYLOAD = 8192;      // twice the sink, so it CANNOT fit without a reader
+static usize sink_size;
+static constexpr usize PAYLOAD = 8192;
 
 static bool
 mkpipe(i32 &r, i32 &w, i32 flags)
@@ -66,7 +64,7 @@ drains(i32 rfd, usize total)
   while ( got < total ) {
     const max_t r = co_await cio::read_some(rfd, buf, sizeof(buf));
     if ( r < 0 ) {
-      if ( r == -11 ) {
+      if ( r == -micron::error::try_again ) {
         co_await coro::sleep_for_ms(1);
         continue;
       }
@@ -81,7 +79,7 @@ drains(i32 rfd, usize total)
 static micron::task<i32>
 splice_into_full_sink(i32 src_r, i32 dst_r, i32 dst_w)
 {
-  coro::detach(drains(dst_r, SINK_SZ + PAYLOAD));
+  coro::detach(drains(dst_r, sink_size + PAYLOAD));
   const max_t moved = co_await cio::splice(src_r, dst_w, PAYLOAD);
   if ( moved < 0 ) co_return static_cast<i32>(moved);
   co_return static_cast<i32>(moved);
@@ -96,7 +94,7 @@ retry_after_is_bounded(i32 blocking_fd)
   i32 nb = cio::__impl::__nb_unknown;
   u32 spun = 0;
   for ( u32 i = 0; i < 4u * cio::__impl::__ready_spins + 8u; ++i ) {
-    const i32 a = co_await cio::__impl::__retry_after(-11 /*EAGAIN*/, blocking_fd, micron::uring::poll_out, nb, spun);
+    const i32 a = co_await cio::__impl::__retry_after(-EAGAIN, blocking_fd, micron::posix::poll_out, nb, spun);
     if ( a != 0 ) co_return static_cast<i32>(i);      // surrendered on round i
   }
   co_return -1;      // never gave up: the hang
@@ -108,7 +106,7 @@ retry_after2_is_bounded(i32 ready_in, i32 blocking_out)
   u32 spun = 0;
   u32 turn = 0;
   for ( u32 i = 0; i < 8u * cio::__impl::__ready_spins + 16u; ++i ) {
-    const i32 a = co_await cio::__impl::__retry_after2(-11, ready_in, blocking_out, spun, turn);
+    const i32 a = co_await cio::__impl::__retry_after2(-EAGAIN, ready_in, blocking_out, spun, turn);
     if ( a != 0 ) co_return static_cast<i32>(i);
   }
   co_return -1;
@@ -120,10 +118,10 @@ retry_after2_alternates(i32 ready_in, i32 blocking_out)
 {
   u32 spun = 0;
   u32 turn = 0;
-  (void)co_await cio::__impl::__retry_after2(-11, ready_in, blocking_out, spun, turn);
+  (void)co_await cio::__impl::__retry_after2(-EAGAIN, ready_in, blocking_out, spun, turn);
   if ( turn != 1u ) co_return -1;      // probed in
   if ( spun != 0u ) co_return -2;      // an "in" probe does not charge the budget
-  (void)co_await cio::__impl::__retry_after2(-11, ready_in, blocking_out, spun, turn);
+  (void)co_await cio::__impl::__retry_after2(-EAGAIN, ready_in, blocking_out, spun, turn);
   if ( turn != 2u ) co_return -3;      // probed out
   if ( spun != 1u ) co_return -4;      // one round charged per PAIR
   co_return 0;
@@ -158,7 +156,7 @@ main()
   sb::test_case("__retry_after2 probes both ends and charges one round per pair");
   {
     i32 nr = -1, nw = -1, br = -1, bw = -1;
-    sb::require(mkpipe(nr, nw, 04000 /*O_NONBLOCK*/));
+    sb::require(mkpipe(nr, nw, posix::o_nonblock));
     sb::require(mkpipe(br, bw, 0));
     sb::require(fill(nw, 64) == 64);      // make the "in" end genuinely readable
     coro::start_coroutine_runtime(2);
@@ -175,7 +173,7 @@ main()
   sb::end_test_case();
 
   if ( !have_ring ) {
-    sb::print("no live io_uring ring - skipping the end-to-end splice case");
+    sb::print("coroutine I/O unavailable - skipping the end-to-end splice case");
     sb::require(FAILS == 0);
     sb::print("=== CORO SPLICE RETRY PARTIALLY SKIPPED ===");
     return 1;
@@ -184,12 +182,12 @@ main()
   sb::test_case("splice waits on the SINK, not the source, when the sink is what is full");
   {
     i32 src_r = -1, src_w = -1, dst_r = -1, dst_w = -1;
-    sb::require(mkpipe(src_r, src_w, 04000 /*O_NONBLOCK: the exact shape that misrouted the poll*/));
-    sb::require(mkpipe(dst_r, dst_w, 0));
+    sb::require(mkpipe(src_r, src_w, posix::o_nonblock));
+    sb::require(mkpipe(dst_r, dst_w, posix::o_nonblock));
 
     // shrink the sink and stuff it full, so the ONLY way forward is waiting for writability
-    micron::syscall(SYS_fcntl, dst_w, posix::f_setpipe_sz, SINK_SZ);
-    sb::require(fill(dst_w, SINK_SZ) == SINK_SZ);
+    sink_size = fill(dst_w, 1024 * 1024);
+    sb::require(sink_size > 0 && sink_size < 1024 * 1024);
     sb::require(fill(src_w, PAYLOAD) == PAYLOAD);
     micron::syscall(SYS_close, src_w);
 

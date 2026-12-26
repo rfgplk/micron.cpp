@@ -48,7 +48,7 @@ getauxval(unsigned long type) noexcept
   if ( __atomic_load_n(&__auxv_cache.state, __ATOMIC_ACQUIRE) != 1u ) [[unlikely]]
     __auxv_load();
   for ( usize i = 0; i < __auxv_cache.n; ++i ) {
-    if ( __auxv_cache.e[i].a_type == type ) return __auxv_cache.e[i].a_val;
+    if ( static_cast<unsigned long>(__auxv_cache.e[i].a_type) == type ) return __auxv_cache.e[i].a_val;
   }
   return 0;
 }
@@ -59,7 +59,7 @@ auxval_has(unsigned long type) noexcept
   if ( __atomic_load_n(&__auxv_cache.state, __ATOMIC_ACQUIRE) != 1u ) [[unlikely]]
     __auxv_load();
   for ( usize i = 0; i < __auxv_cache.n; ++i ) {
-    if ( __auxv_cache.e[i].a_type == type ) return true;
+    if ( static_cast<unsigned long>(__auxv_cache.e[i].a_type) == type ) return true;
   }
   return false;
 }

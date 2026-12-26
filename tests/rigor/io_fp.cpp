@@ -18,6 +18,7 @@
 #include "../../src/io/ftw.hpp"
 #include "../../src/io/os/dir.hpp"
 #include "../../src/io/pipe.hpp"
+#include "../../src/bsd/process/wait.hpp"
 #include "../../src/list.hpp"
 #include "../../src/vector/vector.hpp"
 
@@ -254,9 +255,9 @@ main()
     sb::require(rl.is_first(), true);
     sb::require(rl.cast<mc::vector<mc::string>>().size(), 3ull);
 
-    // virtual (/proc) file: fstat-size-0 growth path
-    mio::file pf("/proc/self/status", mio::rd);
-    sb::require(pf.each_line([](const mc::string &) { }) > 5, true);
+    // A device reporting size zero can return immediate EOF.
+    mio::file pf("/dev/null", mio::rd);
+    sb::require(pf.each_line([](const mc::string &) { }) == 0, true);
   }
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -339,9 +340,9 @@ main()
     sb::require(mio::read_file(mio::path_t("/tmp/micron_io_fp/nope2"), s) < 0, true);
     sb::require(s == mc::string("abc"), true);
 
-    // virtual file (/proc): size-0 chunk path replaces prior contents
-    sb::require(mio::read_file(mio::path_t("/proc/self/status"), s) > 0, true);
-    sb::require(s.size() > 0, true);
+    // A successful empty read replaces prior contents.
+    sb::require(mio::read_file(mio::path_t("/dev/null"), s) == 0, true);
+    sb::require(s.size() == 0, true);
 
     // read_lines target: replaced across calls, returns the line count
     const mio::path_t lp2("/tmp/micron_io_fp/lines2.txt");
@@ -436,12 +437,18 @@ main()
   }
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-  // pipes: drain loops and producers (single process; capacity 64K)
+  // Drain concurrently. A blocking pipe can wait for a reader before write returns.
   {
     mio::upipe up;
     micron::buffer payload(16384);
     for ( usize i = 0; i < 16384; ++i ) payload.begin()[i] = static_cast<byte>(i & 0xff);
-    (void)up.write_bytes(payload.begin(), 16384);
+    auto child = mc::syscall(SYS_fork);
+    sb::require_true(child >= 0);
+    if ( !child ) {
+      up.close_read();
+      const auto wrote = up.write_bytes(payload.begin(), 16384);
+      mc::sys_exit(wrote.ok && wrote.bytes == 16384 ? 0 : 6);
+    }
     up.close_write();
     usize total = 0;
     u64 sum = 0, expect = 0;
@@ -453,22 +460,30 @@ main()
                 16384);
     sb::require(total, 16384ull);
     sb::require(sum, expect);
+    int status{};
+    sb::require_true(mc::waitpid(child, &status, 0) == child && status == 0);
     sb::require(up.write_with([](byte *, usize) { return usize{ 0 }; }) < 0, true);      // write end closed
 
     mio::upipe up2;
-    usize fed = 0;
-    sb::require(up2.write_with([&](byte *dst, usize cap) -> usize {
-      if ( fed >= 12288 ) return 0;
-      usize n = cap < 4096 ? cap : 4096;
-      for ( usize i = 0; i < n; ++i ) dst[i] = static_cast<byte>('q');
-      fed += n;
-      return n;
-    }),
-                12288);
+    child = mc::syscall(SYS_fork);
+    sb::require_true(child >= 0);
+    if ( !child ) {
+      up2.close_read();
+      usize fed = 0;
+      const auto wrote = up2.write_with([&](byte *dst, usize cap) -> usize {
+        if ( fed >= 12288 ) return 0;
+        usize n = cap < 4096 ? cap : 4096;
+        for ( usize i = 0; i < n; ++i ) dst[i] = static_cast<byte>('q');
+        fed += n;
+        return n;
+      });
+      mc::sys_exit(wrote == 12288 ? 0 : 6);
+    }
     up2.close_write();
     usize got = 0;
     sb::require(up2.each_chunk([&](const byte *, usize len) { got += len; }), 12288);
     sb::require(got, 12288ull);
+    sb::require_true(mc::waitpid(child, &status, 0) == child && status == 0);
 
     mio::upipe up3;
     up3.set_read_nonblocking();

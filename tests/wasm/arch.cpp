@@ -3,7 +3,7 @@
 #include "../../src/bits/__ctasserts.hpp"
 #include "../../src/types.hpp"
 
-#if !defined(__micron_arch_wasm32) || defined(__micron_arch_x86) || defined(__micron_arch_x86_any) || defined(__micron_os_linux)
+#if !defined(__micron_arch_wasm32) || defined(__micron_arch_x86) || defined(__micron_arch_x86_any) || defined(__micron_os_freebsd)
 #error "WebAssembly must select its own architecture and environment"
 #endif
 #if defined(__micron_x86_sse2) || defined(__micron_x86_avx2) || defined(__micron_arm_neon)

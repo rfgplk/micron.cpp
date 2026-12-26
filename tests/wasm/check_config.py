@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = ['clang++-22', '--no-default-config', '--target=wasm32-unknown-unknown', '-std=c++23',
+BASE = ['clang++', '--no-default-config', '--target=wasm32-unknown-unknown', '-std=c++23',
         '-ffreestanding', '-fno-exceptions', '-fno-rtti', '-nostdinc', '-nostdinc++', '-I.', '-Isrc', '-fsyntax-only', '-x', 'c++', '-']
 failures = []
 count = 0
@@ -34,18 +34,18 @@ for name, flags, diagnostic in [
     ('workers without TLS', ['-DMICRON_WASM_THREADS', '-matomics', '-mbulk-memory', '-DMICRON_NO_TLS'], 'require thread-local storage'),
     ('legacy exception selector', ['-D__micron_eh'], 'require -fwasm-exceptions'),
     ('fast math', ['-ffast-math'], 'requires strict floating-point'),
-    ('ELF runtime', ['-DMICRON_ATTACH_MODULE'], 'cannot use a Linux, metal or ELF'),
+    ('ELF runtime', ['-DMICRON_ATTACH_MODULE'], 'cannot use a FreeBSD, metal or ELF'),
 ]:
     check(name, BASE[:-1] + flags + ['-'], foundation, diagnostic)
 for header, diagnostic in [
-    ('syscall.hpp', 'Linux syscalls are unavailable'),
+    ('syscall.hpp', 'FreeBSD syscalls are unavailable'),
     ('io.hpp', 'native filesystem I/O is unavailable'),
     ('vector/reserved_vector.hpp', 'requires virtual memory reservation'),
     ('tasks/coroutine/fiber.hpp', 'stack switching is unavailable'),
     ('parallel/engine.hpp', 'task-based parallel engine is unavailable'),
     ('elf.hpp', 'ELF loading is unavailable'),
     ('dynamic.hpp', 'native dynamic loading is unavailable'),
-    ('sec.hpp', 'Linux security controls are unavailable'),
+    ('sec.hpp', 'FreeBSD security controls are unavailable'),
 ]:
     check('unsupported ' + header, BASE, f'#include <micron/{header}>\n', diagnostic)
 
