@@ -1,8 +1,7 @@
-//  Copyright (c) 2024- David Lucius Severus
+//  copyright since 2024 david lucius severus
 //
-//  Distributed under the Boost Software License, Version 1.0.
-//  See accompanying file LICENSE_1_0.txt or copy at
-//  http://www.boost.org/LICENSE_1_0.txt
+//  distributed under the boost software license version one point zero
+//  see the accompanying license file
 #pragma once
 
 #ifdef FFT_BENCH_MICRON
@@ -19,8 +18,29 @@ using std::complex;
 
 namespace vs
 {
-enum class operation { c2c, inverse, square, r2c, c2r, dct2, dct3, dct4, dst2, dst3, dst4 };
-constexpr const char *names[] = { "c2c", "inverse", "square", "r2c", "c2r", "dct2", "dct3", "dct4", "dst2", "dst3", "dst4" };
+enum class operation {
+  c2c,
+  inverse,
+  square,
+  r2c,
+  c2r,
+  dct1,
+  dct2,
+  dct3,
+  dct4,
+  dst1,
+  dst2,
+  dst3,
+  dst4,
+  dht,
+  fftw_hc,
+  fftw_inv,
+  fftpack_hc,
+  fftpack_inv,
+  dht2d
+};
+constexpr const char *names[] = { "c2c",  "inverse", "square", "r2c", "c2r",     "dct1",     "dct2",       "dct3",        "dct4", "dst1",
+                                  "dst2", "dst3",    "dst4",   "dht", "fftw_hc", "fftw_inv", "fftpack_hc", "fftpack_inv", "dht2d" };
 constexpr unsigned capacity = 1u << 18;
 
 static auto
@@ -63,7 +83,7 @@ template<typename F> struct benchmark {
   int
   measure(Function execute)
   {
-    unsigned count = op == operation::square ? n * n : n;
+    unsigned count = op == operation::square || op == operation::dht2d ? n * n : n;
     unsigned seed = 0x7d36c109u;
     auto sample = [&] {
       seed = seed * 1664525u + 1013904223u;
@@ -129,7 +149,8 @@ number(const char *s)
 }
 }      // namespace vs
 
-// OP f32|f64 N SAMPLES [ITERATIONS]. Zero samples emits the entire binary result.
+// operation precision length samples and optional iterations
+// zero samples writes the full binary result
 int
 main(int argc, char **argv)
 {
@@ -140,7 +161,8 @@ main(int argc, char **argv)
   for ( unsigned i = 0; i < sizeof(names) / sizeof(*names); ++i ) {
     if ( !equal(argv[1], names[i]) ) continue;
     auto op = operation(i);
-    if ( op == operation::square && n > capacity / n ) return 2;
+    if ( op == operation::dct1 && n == 1 ) return 2;
+    if ( (op == operation::square || op == operation::dht2d) && n > capacity / n ) return 2;
     if ( equal(argv[2], "f32") ) return benchmark<float>{ op, n, samples, iters }.run();
     if ( equal(argv[2], "f64") ) return benchmark<double>{ op, n, samples, iters }.run();
   }

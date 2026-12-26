@@ -1,4 +1,37 @@
-# FFT baseline — 2026-11-06
+# FFT benchmarks
+
+## PocketFFT and FFTW · 26 December 2026
+
+[Per-call timings and numerical errors](versus.csv) and [raw perf stat counters](versus-perf.csv) compare micron `3f8f0695`, the pre-tuning driver `b48cb12c`, PocketFFT `2b80f5e` and FFTW `a7b679c5`. The run used GCC 16.2.1, x86-64-v3 and one thread pinned to CPU 5 of a shared i7-5960X. The adapters reuse plans or a warmed PocketFFT cache. FFTW uses `FFTW_ESTIMATE | FFTW_PRESERVE_INPUT`.
+
+The manifest reads headers under `/code/Git`. Build the two FFTW archives before linking so the linker uses the intended source revision. The Git build requires Autotools, Libtool, GNU indent, OCaml, ocamlbuild, findlib and Num. Run from the micron root with the usual `bin/fft/bench` output directory available.
+
+```sh
+out="$PWD/bin/fft/bench"
+build=$(mktemp -d)
+git -C /code/Git/fftw3 archive a7b679c5 | tar -xf - -C "$build"
+(
+  set -e
+  cd "$build"
+  touch ChangeLog
+  autoreconf --install --symlink --force
+  set -- --disable-shared --disable-fortran --disable-doc --enable-sse2 --enable-avx --enable-avx2
+  ./configure "$@" --enable-maintainer-mode CFLAGS="-O3 -march=x86-64-v3"
+  make -j5
+  cp .libs/libfftw3.a "$out/"
+  ./configure "$@" --enable-single CFLAGS="-O3 -march=x86-64-v3"
+  make -j5
+  cp .libs/libfftw3f.a "$out/"
+)
+bin/duck batch duckfiles/fft_versus.duck
+python3 scripts/compare_fft.py --cpu 5 --check
+python3 scripts/compare_fft.py --cpu 5 --rounds 8 --samples 5
+python3 scripts/compare_fft.py --cpu 5 --perf --rounds 3
+```
+
+For the `before` rows, pass `--baseline` with a saved `v_fft_micron` built at `b48cb12c` using the same manifest. A timing sample is elapsed nanoseconds divided by repetitions. Each counter group measures a separate process, including startup, planning, eight warm-ups and the recorded repetitions. Normalize each total by `iterations + 8` before taking medians. The event names and groups target Haswell.
+
+## Historical baseline — 2026-11-06
 
 This is the historical baseline from before the SIMD tuning pass. The subsequent implementation, measurements, counter analysis, and reproduction instructions are in [the tuning report](../../../docs/FFT_TUNING.md). Current sources include those optimizations; use `original-to-tuned.patch` in an isolated copy to reconstruct the earlier benchmark, as described there.
 

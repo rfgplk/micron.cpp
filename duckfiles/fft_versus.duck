@@ -1,4 +1,4 @@
-# Hosted reference adapters. See benches/results/fft/README.md for the FFTW archive build.
+# NOTE: build both fftw archives as described in the fft benchmark readme
 build benches/versus/v_fft_micron.cpp --std c++23 --isa v3 --perf --fp --no-ssp --no-lto -i . -i src -o bin/fft/bench
-build benches/versus/v_fft_pocket.cpp --std c++23 --isa v3 --perf --fp --no-ssp --no-lto -i /code/Git/pocketfft -o bin/fft/bench
-build benches/versus/v_fft_fftw.cpp --std c++23 --isa v3 --perf --fp --no-ssp --no-lto -i /code/Git/fftw3/api -l bin/fft/bench --lib fftw3 --lib fftw3f -o bin/fft/bench
+build benches/versus/v_fft_pocket.cpp --std c++23 --isa v3 --perf --fp --no-ssp --no-lto -i . -i /code/Git/pocketfft -o bin/fft/bench
+build benches/versus/v_fft_fftw.cpp --std c++23 --isa v3 --perf --fp --no-ssp --no-lto -i . -i /code/Git/fftw3/api -l bin/fft/bench --lib fftw3 --lib fftw3f -o bin/fft/bench

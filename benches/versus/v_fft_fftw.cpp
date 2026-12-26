@@ -1,15 +1,15 @@
-//  Copyright (c) 2024- David Lucius Severus
+//  copyright since 2024 david lucius severus
 //
-//  Distributed under the Boost Software License, Version 1.0.
-//  See accompanying file LICENSE_1_0.txt or copy at
-//  http://www.boost.org/LICENSE_1_0.txt
-#include <fftw3.h>
+//  distributed under the boost software license version one point zero
+//  see the accompanying license file
 #include "v_fft.hpp"
+#include <fftw3.h>
 
 template<typename F>
 int
 vs::benchmark<F>::run()
 {
+  if ( op >= operation::fftpack_hc ) return 2;
   auto bench = [&](auto dft, auto r2c, auto c2r, auto r2r, auto execute, auto destroy) {
     using pair = F[2];
     auto *in = reinterpret_cast<pair *>(x), *out = reinterpret_cast<pair *>(y);
@@ -18,9 +18,10 @@ vs::benchmark<F>::run()
     auto prepare = [&] {
       if ( op == operation::r2c ) return r2c(n, a, out, flags);
       if ( op == operation::c2r ) return c2r(n, in, b, flags);
-      if ( op >= operation::dct2 ) {
-        constexpr fftw_r2r_kind kinds[] = { FFTW_REDFT10, FFTW_REDFT01, FFTW_REDFT11, FFTW_RODFT10, FFTW_RODFT01, FFTW_RODFT11 };
-        return r2r(n, a, b, kinds[unsigned(op) - unsigned(operation::dct2)], flags);
+      if ( op >= operation::dct1 ) {
+        constexpr fftw_r2r_kind kinds[] = { FFTW_REDFT00, FFTW_REDFT10, FFTW_REDFT01, FFTW_REDFT11, FFTW_RODFT00, FFTW_RODFT10,
+                                            FFTW_RODFT01, FFTW_RODFT11, FFTW_DHT,     FFTW_R2HC,    FFTW_HC2R };
+        return r2r(n, a, b, kinds[unsigned(op) - unsigned(operation::dct1)], flags);
       }
       return dft(op == operation::square ? 2 : 1, dims, in, out, op == operation::inverse ? FFTW_BACKWARD : FFTW_FORWARD, flags);
     };
