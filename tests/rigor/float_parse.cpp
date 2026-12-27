@@ -40,6 +40,9 @@ static_assert(literal<f64>("0x1.00000000000000001p-1075", 1));
 static_assert(literal<f64>("45035996273704965e-1", 0x4330000000000000ull));
 static_assert(literal<f32>("12800002288818359375e-17", 0x43000002u));
 
+static_assert(micron::read_decimal_digits8("123456789", 9).value == 12345678);
+static_assert(micron::read_decimal_digits8("987e0", 5).count == 3);
+
 u64 seed = 0xc481a978d97bf243ull;
 
 u64
@@ -123,7 +126,7 @@ strides(const F (&values)[4])
   sb::require(micron::to_chars4(nullptr, 32, values)[0], usize{ 0 });
   sb::require(micron::to_chars4(storage, ~usize{ 0 }, values)[3], usize{ 0 });
 }
-}      // namespace
+}
 
 int
 main()
@@ -139,12 +142,25 @@ main()
       = reinterpret_cast<char *>(micron::mmap(nullptr, 3 * page, micron::prot_none, micron::map_private | micron::map_anonymous, -1, 0));
   sb::require_true(!micron::mmap_failed(base));
   sb::require(micron::mprotect(base + page, page, micron::prot_read | micron::prot_write), 0);
+  for ( usize size = 0; size <= 9; ++size ) {
+    char *p = base + 2 * page - size;
+    for ( usize lane = 0; lane < 8; ++lane ) {
+      for ( u32 byte = 0; byte <= 255; ++byte ) {
+        for ( usize j = 0; j < size; ++j ) p[j] = static_cast<char>(j == lane ? byte : '0' + next() % 10);
+        u32 value = 0, count = 0;
+        while ( count < size && count < 8 && p[count] >= '0' && p[count] <= '9' ) value = value * 10 + p[count++] - '0';
+        const auto digits = micron::read_decimal_digits8(p, size);
+        sb::require(digits.count, count);
+        sb::require(digits.value, value);
+      }
+    }
+  }
   char oracle[98];
   constexpr char separators[] = ".,eE+-\t X";
   for ( usize n = 0; n <= 96; ++n ) {
     for ( u32 trial = 0; trial < 256; ++trial ) {
       for ( usize i = 0; i < n; ++i ) oracle[i] = static_cast<char>('0' + next() % 10);
-      if ( n && trial & 1 ) oracle[0] = '-';
+      if ( n && (trial & 1) ) oracle[0] = '-';
       if ( n >= 3 ) oracle[1 + next() % (n - 1)] = '.';
       if ( n && trial % 3 ) oracle[next() % n] = static_cast<char>(trial);
       if ( n && trial % 5 == 0 ) oracle[next() % n] = separators[next() % sizeof(separators)];
