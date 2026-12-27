@@ -20,7 +20,7 @@ using __ulongword_type = unsigned long int;
 // for pthreads compatibility, we don't really use this at all
 
 #ifdef __micron_arch_amd64
-#if __wordsize == 64
+#if defined(__micron_arch_width_64)
 constexpr static const int __sizeof_pthread_mutex_t = 40;
 constexpr static const int __sizeof_pthread_attr_t = 56;
 constexpr static const int __sizeof_pthread_rwlock_t = 56;
@@ -50,7 +50,7 @@ constexpr static const int __sizeof_pthread_condattr_t = 4;
 constexpr static const int __sizeof_pthread_rwlockattr_t = 8;
 constexpr static const int __sizeof_pthread_barrierattr_t = 4;
 
-#if __wordsize == 32
+#if defined(__micron_arch_width_32)
 using __squad_type = __INT64_TYPE__;
 using __uquad_type = __UINT64_TYPE__;
 using __sword_type = int;
@@ -60,7 +60,7 @@ using __ulong32_type = unsigned long int;
 using __s64_type = __INT64_TYPE__;
 using __u64_type = __UINT64_TYPE__;
 using __ptrdiff_type = signed int;
-#elif __wordsize == 64
+#elif defined(__micron_arch_width_64)
 using __squad_type = long int;
 using __uquad_type = unsigned long int;
 using __sword_type = long int;
@@ -74,7 +74,7 @@ using __ptrdiff_type = signed long long;
 #error "__wordsize invalid"
 #endif
 
-#if defined(__micron_arch_amd64) && defined(__ILP32__)
+#if defined(__micron_arch_amd64) && defined(__micron_ilp32)
 using __syscall_slong_type = __squad_type;
 using __syscall_ulong_type = __uquad_type;
 #else

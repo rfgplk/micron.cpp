@@ -215,7 +215,7 @@ public:
   set_value(Args &&...args)
   {
     if ( !claims.take(__futex_claims::producer) ) exc<except::future_error>("promise already satisfied");
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
     try {
       ::new (static_cast<void *>(__builtin_addressof(storage.value))) T(micron::forward<Args>(args)...);
     } catch ( ... ) {

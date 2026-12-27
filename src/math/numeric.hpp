@@ -407,7 +407,7 @@ bounded_double_factorial(u64 n, u64 maximum) noexcept
   return { value <= maximum ? value : 0, value > maximum };
 }
 
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_begin
 #endif
     // Prefer exact integer arithmetic while the count fits. Beyond that point
@@ -498,7 +498,7 @@ multinomial(const C &groups) noexcept
 {
   return multinomial(groups.cbegin(), groups.size());
 }
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_end
 #endif
 

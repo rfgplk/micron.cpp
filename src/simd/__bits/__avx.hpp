@@ -280,7 +280,7 @@ _mm256_stream_si256(__m256i *p, __m256i v) noexcept
 __inline_g void
 _mm256_stream_pd(double *p, __m256d v) noexcept
 {
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   __builtin_ia32_movntpd256(reinterpret_cast<__v4df *>(__builtin_assume_aligned(p, 32)), (__v4df)v);
 #else
   __builtin_ia32_movntpd256(p, (__v4df)v);
@@ -290,7 +290,7 @@ _mm256_stream_pd(double *p, __m256d v) noexcept
 __inline_g void
 _mm256_stream_ps(float *p, __m256 v) noexcept
 {
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   __builtin_ia32_movntps256(reinterpret_cast<__v8sf *>(__builtin_assume_aligned(p, 32)), (__v8sf)v);
 #else
   __builtin_ia32_movntps256(p, (__v8sf)v);

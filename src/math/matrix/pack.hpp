@@ -2352,7 +2352,7 @@ micro_kernel<4, 8, float>(const float *Ap, const float *Bp, usize k, float alpha
     const float32x4_t a1 = simd::neon::splat_f32(Ap[p * 4 + 1]);
     const float32x4_t a2 = simd::neon::splat_f32(Ap[p * 4 + 2]);
     const float32x4_t a3 = simd::neon::splat_f32(Ap[p * 4 + 3]);
-#if defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
     c00 = simd::neon::fma_f32(c00, a0, b0);
     c01 = simd::neon::fma_f32(c01, a0, b1);
     c10 = simd::neon::fma_f32(c10, a1, b0);
@@ -2388,7 +2388,7 @@ micro_kernel<4, 8, float>(const float *Ap, const float *Bp, usize k, float alpha
     simd::neon::store_f32(r3 + 4, simd::neon::mul(valpha, c31));
   } else {
     const float32x4_t vbeta = simd::neon::splat_f32(beta);
-#if defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
     simd::neon::store_f32(r0 + 0, simd::neon::fma_f32(simd::neon::mul(vbeta, simd::neon::load_f32(r0 + 0)), valpha, c00));
     simd::neon::store_f32(r0 + 4, simd::neon::fma_f32(simd::neon::mul(vbeta, simd::neon::load_f32(r0 + 4)), valpha, c01));
     simd::neon::store_f32(r1 + 0, simd::neon::fma_f32(simd::neon::mul(vbeta, simd::neon::load_f32(r1 + 0)), valpha, c10));

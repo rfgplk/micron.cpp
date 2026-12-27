@@ -10,7 +10,7 @@
 #include "../concepts.hpp"
 #include "../types.hpp"
 // x87 evaluates the scalar polynomial in extended precision
-#if !defined(MICRON_NO_SIMD) && !defined(__micron_simd_generic) && (!defined(__FLT_EVAL_METHOD__) || __FLT_EVAL_METHOD__ != 2)             \
+#if !defined(MICRON_NO_SIMD) && !defined(__micron_simd_generic) && (!defined(__micron_flt_eval_method) || __micron_flt_eval_method != 2) \
     && (defined(__micron_x86_sse2) || (defined(__micron_arm_neon) && defined(__micron_arch_arm64)))
 #include "../simd/simd.hpp"
 #define MICRON_ACTIVATION_PACKETS

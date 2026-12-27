@@ -28,7 +28,7 @@ int
 main()
 {
   const f32 v = blas_input;
-#if defined(__AVX2__) && defined(__FMA__)
+#if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
   float a[8]{ 1, 0, 0, 0, 0, 0, 0, 0 }, b[8]{ float(v), 0, 0, 0, 0, 0, 0, 0 }, c[8]{};
   const auto mul
       = micron::simd::fma::fma_f32(micron::simd::avx::loadu_f32(a), micron::simd::avx::loadu_f32(b), micron::simd::avx::zero_f32());

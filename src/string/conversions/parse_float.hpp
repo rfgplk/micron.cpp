@@ -411,8 +411,8 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     constexpr static i32 largest_power = 38;
   };
 
-#if defined(__FLT_EVAL_METHOD__)
-  constexpr static const bool __fpu_evaluates_narrow = (__FLT_EVAL_METHOD__ == 0);
+#if defined(__micron_flt_eval_method)
+  constexpr static const bool __fpu_evaluates_narrow = (__micron_flt_eval_method == 0);
 #else
   constexpr static const bool __fpu_evaluates_narrow = false;
 #endif

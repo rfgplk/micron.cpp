@@ -23,7 +23,7 @@ mapped(addr_t *base)
   return mc::mincore(base, 1, &page) == 0;
 }
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 struct refused { };
 
 struct refusing_capture {
@@ -96,7 +96,7 @@ main()
   sb::require(!mc::micthread::guard_stack(base, guard).low);
   sb::require(!mc::micthread::guard_stack(base, guard + 1).low);
   sb::require(!mc::micthread::guard_stack(base, ~usize(0)).low);
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   for ( usize bytes : { usize{ 0 }, guard, guard + 1, ~usize(0) } ) {
     auto attr = mc::__thread_attr_with_stack(mc::posix::getpid(), mc::posix::sched_other, base, bytes);
     bool rejected = false;
@@ -112,7 +112,7 @@ main()
   sb::require(mc::munmap(base, capacity) == 0);
   sb::end_test_case();
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   sb::test_case("a failed launch reclaims an adopted stack and preserves borrowed stacks");
   capture_failure<mc::group_thread<>>(true);
   capture_failure<mc::void_thread<>>(false);

@@ -53,7 +53,7 @@ drain()
   }
   w.stop();
   w.stop();
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   bool rejected = false;
   auto extra = [&] { ++sum; };
   try {
@@ -71,7 +71,7 @@ drain()
   sb::require(mc::munmap(stack, bytes) == 0);
 }
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 struct refused { };
 
 struct refusing_capture {
@@ -145,7 +145,7 @@ persistent()
 {
   mc::concurrent_arena arena;
   sb::require(arena.count() == 0 && arena.list().size() == 0 && !arena.contains(pthread_t{}));
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   bool rejected = false;
   try {
     arena.create(refusing_capture{});

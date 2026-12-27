@@ -303,7 +303,7 @@ sbb(T a, T b, T borrow_in) noexcept
 [[nodiscard, gnu::always_inline]] inline constexpr micron::tuple<u64, u64>
 mul64(u64 a, u64 b) noexcept
 {
-#if defined(__micron_arch_width_64) && defined(__SIZEOF_INT128__)
+#if defined(__micron_arch_width_64) && defined(__micron_has_int128)
   __uint128_t p = static_cast<__uint128_t>(a) * static_cast<__uint128_t>(b);
   return micron::make_tuple(u64(p), u64(p >> 64));
 #else

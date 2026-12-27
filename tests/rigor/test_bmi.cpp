@@ -37,7 +37,7 @@ main()
   require_true(mb::andn_u64(0xFFul, 0xF0ul) == 0u);      // ~0xFF=0xFFF...0, & 0xF0 = 0
   end_test_case();
 
-#if defined(__BMI2__)
+#if defined(__micron_x86_bmi2)
   test_case("bmi: pext / pdep");
   // pext: gather selected bits per mask
   require_true(mb::parallel_extract_u32(0xC0F0u, 0xFFFFu) == 0xC0F0u);

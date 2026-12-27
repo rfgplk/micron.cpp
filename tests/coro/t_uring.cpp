@@ -31,7 +31,7 @@ static_assert(sizeof(ur::rsrc_register) == 32 && sizeof(ur::rsrc_update) == 16 &
               && sizeof(ur::getevents_arg) == 24 && sizeof(ur::sync_cancel_reg) == 64 && sizeof(ur::reg_wait) == 64
               && sizeof(ur::region_desc) == 64 && sizeof(ur::zcrx_ifq_reg) == 96 && sizeof(ur::query_opcode) == 48);
 
-#if __has_include(<linux/io_uring.h>)
+#if __micron_has_include(<linux/io_uring.h>)
 #define T_URING_HAVE_UAPI 1
 
 namespace uapi
@@ -258,7 +258,7 @@ static_assert(sizeof(ur::region_desc) == sizeof(uapi::io_uring_region_desc)
 #endif
 
 // tier 6.15: zcrx ops (58..61) + zcrx structs + register zcrx_ifq
-#if __has_include(<linux/io_uring/zcrx.h>)
+#if __micron_has_include(<linux/io_uring/zcrx.h>)
 static_assert(ur::op_recv_zc == uapi::IORING_OP_RECV_ZC && ur::op_epoll_wait == uapi::IORING_OP_EPOLL_WAIT
               && ur::op_readv_fixed == uapi::IORING_OP_READV_FIXED && ur::op_writev_fixed == uapi::IORING_OP_WRITEV_FIXED);
 static_assert(sizeof(ur::zcrx_rqe) == sizeof(uapi::io_uring_zcrx_rqe) && sizeof(ur::zcrx_cqe) == sizeof(uapi::io_uring_zcrx_cqe)

@@ -270,7 +270,7 @@ _mm512_storeu_epi64(void *p, __m512i v) noexcept
 __inline_g void
 _mm512_stream_ps(void *p, __m512 v) noexcept
 {
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   __builtin_ia32_movntps512(reinterpret_cast<__v16sf *>(__builtin_assume_aligned(p, 64)), (__v16sf)v);
 #else
   __builtin_ia32_movntps512((float *)p, (__v16sf)v);
@@ -280,7 +280,7 @@ _mm512_stream_ps(void *p, __m512 v) noexcept
 __inline_g void
 _mm512_stream_pd(void *p, __m512d v) noexcept
 {
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   __builtin_ia32_movntpd512(reinterpret_cast<__v8df *>(__builtin_assume_aligned(p, 64)), (__v8df)v);
 #else
   __builtin_ia32_movntpd512((double *)p, (__v8df)v);

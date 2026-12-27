@@ -5,6 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "bits/__arch.hpp"
+
 #ifndef __MICRON
 #define __MICRON
 #define __MICRONTL
@@ -22,7 +24,19 @@ constexpr static const int MICRON_VERSION_HOTFIX = 0x0000;
 
 enum kernel_support : int { kernel_linux = 0, kernel_darwin = 1, kernel_obsd, kernel_netbsd, kernel_freebsd, kernel_none };
 
+#if defined(__micron_os_linux)
 constexpr static const int MICRON_KERNEL_TYPE = kernel_linux;
+constexpr static const char MICRON_KERNEL_NAME[] = "Linux";
+#elif defined(__micron_os_freebsd)
+constexpr static const int MICRON_KERNEL_TYPE = kernel_freebsd;
+constexpr static const char MICRON_KERNEL_NAME[] = "FreeBSD";
+#elif defined(__micron_os_netbsd)
+constexpr static const int MICRON_KERNEL_TYPE = kernel_netbsd;
+constexpr static const char MICRON_KERNEL_NAME[] = "NetBSD";
+#elif defined(__micron_os_wasm)
+constexpr static const int MICRON_KERNEL_TYPE = kernel_none;
+constexpr static const char MICRON_KERNEL_NAME[] = "none";
+#endif
 
 template<int __major, int __minor, int __patch>
 constexpr bool

@@ -166,7 +166,7 @@ main(void)
   }
   end_test_case();
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   test_case("global spin lock is released on exception unwind");
   try {
     lock_guard<spin_lock> g(registry_lock);

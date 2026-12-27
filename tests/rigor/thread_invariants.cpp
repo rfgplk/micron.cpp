@@ -118,7 +118,7 @@ missed_checkpoint()
   return mc::waitpid(pid, &result, 0) == pid && mc::wifexited(result) && mc::wexitstatus(result) == 1;
 }
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 struct refused { };
 
 struct refusing_argument {
@@ -190,7 +190,7 @@ main()
   sb::require(t.result<bool>() && t.join() == 0);
   sb::end_test_case();
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   sb::test_case("failed relaunch leaves a reusable owner");
   rollback<mc::thread<>>();
   rollback<mc::auto_thread<>>();

@@ -589,7 +589,7 @@ ehabi_phase2(_Unwind_Exception *ue, _Unwind_Context ctx) noexcept
 
 extern "C" {
 
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__micron_compiler_gcc)
 [[gnu::noipa]]
 #endif
 inline _Unwind_Reason_Code

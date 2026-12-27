@@ -822,7 +822,7 @@ _mm_stream_si128(__m128i *p, __m128i v) noexcept
 __inline_g void
 _mm_stream_pd(double *p, __m128d v) noexcept
 {
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   __builtin_ia32_movntpd(reinterpret_cast<__v2df *>(__builtin_assume_aligned(p, 16)), (__v2df)v);
 #else
   __builtin_ia32_movntpd(p, (__v2df)v);
@@ -832,7 +832,7 @@ _mm_stream_pd(double *p, __m128d v) noexcept
 __inline_g void
 _mm_stream_ps(float *p, __m128 v) noexcept
 {
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   __builtin_ia32_movntps(reinterpret_cast<__v4sf *>(__builtin_assume_aligned(p, 16)), (__v4sf)v);
 #else
   __builtin_ia32_movntps(p, (__v4sf)v);

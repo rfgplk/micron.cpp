@@ -19,7 +19,7 @@ using __dwords4 = u32 __attribute__((vector_size(16)));
 inline bool
 read16(const char *source, __prefix16 &value) noexcept
 {
-#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#if defined(__micron_endian_big)
   return __scalar16(source, value);
 #else
   __bytes16 input;
@@ -63,7 +63,7 @@ read8(const char *source, u32 &value) noexcept
   const auto invalid = digits > __bytes8{ 9, 9, 9, 9, 9, 9, 9, 9 };
   if ( __builtin_bit_cast(u64, invalid) ) return false;
   const auto words = __builtin_bit_cast(__words4, digits);
-#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#if defined(__micron_endian_big)
   const auto pairs = (words >> 8) * __words4{ 10, 10, 10, 10 } + (words & __words4{ 255, 255, 255, 255 });
   const auto packed = __builtin_bit_cast(__dwords2, pairs);
   const auto groups = (packed >> 16) * __dwords2{ 100, 100 } + (packed & __dwords2{ 65535, 65535 });
@@ -84,7 +84,7 @@ write8(u8 *destination, u32 value) noexcept
   const auto tens = (pairs * __dwords4{ 52429, 52429, 52429, 52429 }) >> 19;
   const auto ones = pairs - tens * __dwords4{ 10, 10, 10, 10 };
   const auto q = __builtin_convertvector(tens, __words4), r = __builtin_convertvector(ones, __words4);
-#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#if defined(__micron_endian_big)
   const auto digits = (q << 8) | r;
 #else
   const auto digits = q | (r << 8);

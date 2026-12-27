@@ -20,7 +20,7 @@ namespace cio = micron::io::coro;
 namespace mio = micron::io;
 static int FAILS = 0;
 
-#if defined(__SANITIZE_ADDRESS__)
+#if defined(__micron_sanitize_asan)
 static constexpr u32 N_WORKERS_TASKS = 16;
 static constexpr u32 OPS_PER_TASK = 50;
 static constexpr u32 CHURN_N = 200;

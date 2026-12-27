@@ -98,7 +98,7 @@ typedef float __x86_float_u __attribute__((__may_alias__, __aligned__(1)));
 typedef double __x86_double_u __attribute__((__may_alias__, __aligned__(1)));
 
 // half-precision (FP16)
-#if defined(__FLT16_MAX__) || defined(__STDCPP_FLOAT16_T__)
+#if defined(__micron_has_float16)
 typedef _Float16 __v8hf __attribute__((__vector_size__(16)));
 typedef _Float16 __v16hf __attribute__((__vector_size__(32)));
 typedef _Float16 __v32hf __attribute__((__vector_size__(64)));
@@ -111,7 +111,7 @@ typedef _Float16 __m512h_u __attribute__((__vector_size__(64), __may_alias__, __
 #endif
 
 // brain-float (BF16)
-#if defined(__BFLT16_MAX__) || defined(__BF16_MIN__) || defined(__AVX512BF16__) || defined(__AVX10_2__)
+#if defined(__micron_has_bfloat16) || defined(__micron_x86_avx512bf16) || defined(__micron_x86_avx10_2)
 typedef __bf16 __v8bf __attribute__((__vector_size__(16)));
 typedef __bf16 __v16bf __attribute__((__vector_size__(32)));
 typedef __bf16 __v32bf __attribute__((__vector_size__(64)));
@@ -148,13 +148,13 @@ static_assert(sizeof(__m512) == 64);
 static_assert(sizeof(__m512d) == 64);
 static_assert(sizeof(__m512i) == 64);
 
-#if defined(__micron_x86_avx2) || defined(__AVX2__)
+#if defined(__micron_x86_avx2)
 static_assert(alignof(__m256) == 32);
 static_assert(alignof(__m256d) == 32);
 static_assert(alignof(__m256i) == 32);
 #endif
 
-#if defined(__micron_x86_avx512f) || defined(__AVX512F__)
+#if defined(__micron_x86_avx512f)
 static_assert(alignof(__m512) == 64);
 static_assert(alignof(__m512d) == 64);
 static_assert(alignof(__m512i) == 64);
@@ -203,7 +203,7 @@ using ::micron::simd::__bits::__m512d_u;
 using ::micron::simd::__bits::__m512i_u;
 using ::micron::simd::__bits::__m64_u;
 
-#if defined(__FLT16_MAX__) || defined(__STDCPP_FLOAT16_T__)
+#if defined(__micron_has_float16)
 using ::micron::simd::__bits::__m128h;
 using ::micron::simd::__bits::__m128h_u;
 using ::micron::simd::__bits::__m256h;
@@ -212,7 +212,7 @@ using ::micron::simd::__bits::__m512h;
 using ::micron::simd::__bits::__m512h_u;
 #endif
 
-#if defined(__BFLT16_MAX__) || defined(__BF16_MIN__) || defined(__AVX512BF16__) || defined(__AVX10_2__)
+#if defined(__micron_has_bfloat16) || defined(__micron_x86_avx512bf16) || defined(__micron_x86_avx10_2)
 using ::micron::simd::__bits::__bfloat16;
 using ::micron::simd::__bits::__m128bh;
 using ::micron::simd::__bits::__m256bh;

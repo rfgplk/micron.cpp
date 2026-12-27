@@ -101,7 +101,7 @@ main()
 {
   print("=== TEST AVX-512 ===");
 
-#if defined(__AVX512F__)
+#if defined(__micron_x86_avx512f)
   test_case("avx512: f32 loop");
   alignas(64) float fdata[16] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
   require_true(kernel_f32(fdata) == 1);
@@ -113,7 +113,7 @@ main()
   require_true(kernel_minmax(idata) == 1);
   require_true(kernel_bitwise(idata) == 1);
   end_test_case();
-#if defined(__AVX512BW__)
+#if defined(__micron_x86_avx512bw)
   test_case("avx512bw: byte arith");
   alignas(64) char bdata[64];
   for ( int i = 0; i < 64; ++i ) bdata[i] = (char)(i + 1);

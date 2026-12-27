@@ -110,7 +110,7 @@ inline constexpr u32 __pow10_fixups[21] = { 0x8d8fc810u, 0x06100293u, 0x19000000
                                             0x09405033u, 0x034376d9u, 0x09000000u, 0x4e100501u, 0x076d14dcu, 0xf964f45eu, 0x0000003du };
 
 struct pow10_significand_table {
-#if defined(__OPTIMIZE_SIZE__)
+#if defined(__micron_optimize_size)
   static constexpr bool compressed = true;
 #else
   static constexpr bool compressed = false;
@@ -149,7 +149,7 @@ struct pow10_significand_table {
 };
 
 struct exp_shift_table {
-#if defined(__OPTIMIZE_SIZE__)
+#if defined(__micron_optimize_size)
   static constexpr bool enabled = false;
 #else
   static constexpr bool enabled = true;

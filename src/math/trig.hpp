@@ -192,7 +192,7 @@ exp2(long double x) noexcept
   return static_cast<long double>(mkbits::exp_ns::exp2<f64>(f64(x)));
 }
 
-#if defined(__STDCPP_FLOAT16_T__) && defined(_GLIBCXX_FLOAT_IS_IEEE_BINARY32)
+#if defined(__micron_stdfloat16) && defined(_GLIBCXX_FLOAT_IS_IEEE_BINARY32)
 constexpr _Float16
 sin(_Float16 x) noexcept
 {
@@ -334,7 +334,7 @@ modf(_Float16 x, _Float16 *iptr) noexcept
 }
 #endif
 
-#if defined(__STDCPP_FLOAT128_T__) && defined(_GLIBCXX_HAVE_FLOAT128_MATH)
+#if defined(__micron_stdfloat128) && defined(_GLIBCXX_HAVE_FLOAT128_MATH)
 constexpr _Float128
 sin(_Float128 x) noexcept
 {

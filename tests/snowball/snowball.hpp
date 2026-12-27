@@ -170,7 +170,7 @@ stdout(const char *str)
 inline void
 verify_debug(void)
 {
-#if defined(__OPTIMIZE__) || (defined(__has_feature) && __has_feature(debug_info))
+#if defined(__micron_optimizing) || defined(__micron_debug_info)
   __print("\033[34msnowball warning:\033[0m the executable *wasn't* compiled in debug mode (-g).\n\r");
 #endif
 }
@@ -667,7 +667,7 @@ require_false(Object &object, Fn &&fn, const Dt_In &input, const Dt_Ex &expected
 };
 
 // throw variants
-#if defined(__EXCEPTIONS) || defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 template<typename Fn>
 void
 require_throw(Fn &&fn)
@@ -906,7 +906,7 @@ check_false(Object &object, Fn &&fn, const Dt_In &input, const Dt_Ex &expected_o
 };
 
 // throw variants
-#if defined(__EXCEPTIONS) || defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 
 template<typename Fn>
   requires((micron::is_function_v<micron::remove_pointer_t<Fn>> or micron::is_function_v<Fn>) && micron::is_invocable_v<Fn>)

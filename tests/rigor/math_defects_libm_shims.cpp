@@ -101,7 +101,7 @@ denormals_live() noexcept
 // code, and clang acts on it: measured, ieee::is_nan answers false there for a real NaN bit
 // pattern loaded out of memory, and ieee::qnan_v comes back as +inf. nothing to assert in such a
 // build -- and no runtime probe can detect it either, since the probe folds the same way
-#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0
+#if defined(__micron_finite_math_only)
 constexpr bool __nonfinite_testable = false;
 #else
 constexpr bool __nonfinite_testable = true;
@@ -110,7 +110,7 @@ constexpr bool __nonfinite_testable = true;
 // -fno-signed-zeros, likewise implied by -Ofast, is a promise that the sign of a zero is not
 // observable. measured on aarch64 -Ofast: the literal -0.0 in THIS file loads as +0.0, so the
 // expectation dies before the function under test is even called
-#if defined(__NO_SIGNED_ZEROS__) || defined(__FAST_MATH__)
+#if defined(__micron_no_signed_zeros) || defined(__micron_fast_math)
 constexpr bool __signed_zero_testable = false;
 #else
 constexpr bool __signed_zero_testable = true;

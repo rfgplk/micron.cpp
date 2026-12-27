@@ -881,7 +881,7 @@ select(uint8x16_t mask, int8x16_t a, int8x16_t b) noexcept
   return vbslq_s8(mask, a, b);
 }
 
-#if defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
 __inline_neon float32x4_t
 fma(float32x4_t a, float32x4_t b, float32x4_t c) noexcept
 {
@@ -1026,7 +1026,7 @@ rcp_step(float32x4_t a, float32x4_t b) noexcept
   return vrecpsq_f32(a, b);
 }
 
-#if defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
 __inline_neon float32x4_t
 fma_f32(float32x4_t acc, float32x4_t a, float32x4_t b) noexcept
 {

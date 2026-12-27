@@ -54,14 +54,14 @@ _mm_clflush(const void *p) noexcept
   __builtin_ia32_clflush(p);
 }
 
-#if defined(__micron_x86_clflushopt) || defined(__CLFLUSHOPT__)
+#if defined(__micron_x86_clflushopt)
 __inline_g void
 _mm_clflushopt(const void *p) noexcept
 {
   __builtin_ia32_clflushopt(p);
 }
 #endif
-#if defined(__micron_x86_clwb) || defined(__CLWB__)
+#if defined(__micron_x86_clwb)
 __inline_g void
 _mm_clwb(const void *p) noexcept
 {
@@ -91,10 +91,10 @@ __inject_i(_mm_lfence);
 __inject_i(_mm_mfence);
 __inject_i(_mm_clflush);
 __inject_i(_mm_pause);
-#if defined(__micron_x86_clflushopt) || defined(__CLFLUSHOPT__)
+#if defined(__micron_x86_clflushopt)
 __inject_i(_mm_clflushopt);
 #endif
-#if defined(__micron_x86_clwb) || defined(__CLWB__)
+#if defined(__micron_x86_clwb)
 __inject_i(_mm_clwb);
 #endif
 #undef __inject_i

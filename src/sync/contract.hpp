@@ -165,7 +165,7 @@ template<contract_state S, typename T> class contract
   bool
   __check(fduration_t budget) noexcept
   {
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
     try {
       return __evaluate(budget);
     } catch ( ... ) {

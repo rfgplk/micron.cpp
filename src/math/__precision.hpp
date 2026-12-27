@@ -43,7 +43,7 @@ concept writable_sample = real_sample<C> && requires(C &values) {
 // Hosted fast-math startup can also enable hardware flushing of subnormals.
 // Scope the change to the calling thread and preserve accrued exception flags.
 struct gradual_underflow {
-#if defined(__FAST_MATH__) && (defined(__micron_x86_sse2) || defined(__micron_arm_neon))
+#if defined(__micron_fast_math) && (defined(__micron_x86_sse2) || defined(__micron_arm_neon))
 #if defined(__micron_x86_sse2)
   static constexpr u32 mask = 0x8040;
 
