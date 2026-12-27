@@ -1219,12 +1219,16 @@ is_constant_evaluated(void) noexcept
   }
 }
 
+#if __micron_has_builtin(__builtin_is_within_lifetime)
 template<class T>
 consteval bool
 is_within_lifetime(const T *ptr) noexcept
 {
   return __builtin_is_within_lifetime(ptr);
 }
+#else
+template<class T> consteval bool is_within_lifetime(const T *) noexcept = delete;
+#endif
 
 inline constexpr auto identity = [](auto &&x) -> decltype(auto) { return micron::forward<decltype(x)>(x); };
 
