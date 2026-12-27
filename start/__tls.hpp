@@ -76,6 +76,8 @@ __tls_init([[maybe_unused]] const auxv_t *auxv) noexcept
   if ( micron::syscall_failed(micron::syscall(SYS_arch_prctl, __arch_set_fs, tp)) ) micron::sys_exit(127);
 #elif defined(__micron_arch_arm32)
   if ( micron::syscall_failed(micron::syscall(SYS_arm_set_tls, tp)) ) micron::sys_exit(127);
+#elif defined(__micron_arch_riscv64)
+  asm volatile("mv tp, %0" : : "r"(tp) : "memory");
 #elif defined(__micron_arch_arm64)
   asm volatile("msr tpidr_el0, %0" : : "r"(tp) : "memory");
 #elif defined(__micron_arch_x86)
@@ -109,6 +111,8 @@ __tls_destroy() noexcept
   if ( micron::syscall_failed(micron::syscall(SYS_arch_prctl, __arch_set_fs, 0UL)) ) return;
 #elif defined(__micron_arch_arm32)
   if ( micron::syscall_failed(micron::syscall(SYS_arm_set_tls, 0UL)) ) return;
+#elif defined(__micron_arch_riscv64)
+  asm volatile("mv tp, zero" : :  : "memory");
 #elif defined(__micron_arch_arm64)
   asm volatile("msr tpidr_el0, xzr" : : : "memory");
 #elif defined(__micron_arch_x86)

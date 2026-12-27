@@ -55,6 +55,11 @@ __tls_frame_layout(const byte *image, u64 filesz, u64 memsz, u64 align, usize pa
   const usize image_offset = tp_offset - block;
   usize used;
   if ( __builtin_add_overflow(tp_offset, __micron_tcb_sz, &used) ) return {};
+#elif defined(__micron_arch_riscv64)
+  // NOTE: riscv local exec tls starts at the thread pointer
+  constexpr usize tp_offset = 0;
+  constexpr usize image_offset = 0;
+  const usize used = block ? block : __micron_tls_min_align;
 #elif defined(__micron_arch_arm_any)
   // Variant I. The image follows the two-word header at a multiple of PT_TLS.p_align.
   constexpr usize head = sizeof(void *) == 8 ? __arm64_tcbhead_sz : __arm_tcbhead_sz;

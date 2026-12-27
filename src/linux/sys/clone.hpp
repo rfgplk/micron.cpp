@@ -96,6 +96,31 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wreturn-type")
                "popl %ebp\n\t"
                "ret\n\t");
 }
+#elif defined(__micron_arch_riscv64)
+extern "C" long __micron_clone_entry(int (*)(void *), void *, unsigned long, void *, int *, void *, int *);
+asm(".pushsection .text\n\t"
+    ".weak __micron_clone_entry\n\t"
+    ".type __micron_clone_entry, @function\n\t"
+    ".p2align 2\n\t"
+    "__micron_clone_entry:\n\t"
+    "mv t0, a0\n\t"
+    "mv t1, a3\n\t"
+    "mv a0, a2\n\t"
+    "mv a2, a4\n\t"
+    "mv a3, a5\n\t"
+    "mv a4, a6\n\t"
+    "li a7, 220\n\t"
+    "ecall\n\t"
+    "bnez a0, 1f\n\t"
+    "li s0, 0\n\t"
+    "mv a0, t1\n\t"
+    "jalr t0\n\t"
+    "li a7, 93\n\t"
+    "ecall\n\t"
+    "ebreak\n\t"
+    "1: ret\n\t"
+    ".size __micron_clone_entry, . - __micron_clone_entry\n\t"
+    ".popsection\n");
 #elif defined(__micron_arch_arm64)
     // NOTE: aarch64 GCC __IGNORES__ __attribute__((naked)) (?!?!) which would wrap the body in a prologue/epilogue
     // and corrupt the child SP pivot
@@ -211,6 +236,29 @@ __micron_clone3_entry(int (*)(void *), void *, void *, unsigned long)
                "popl %ebp\n\t"
                "ret\n\t");
 }
+#elif defined(__micron_arch_riscv64)
+extern "C" long __micron_clone3_entry(int (*)(void *), void *, void *, unsigned long);
+asm(".pushsection .text\n\t"
+    ".weak __micron_clone3_entry\n\t"
+    ".type __micron_clone3_entry, @function\n\t"
+    ".p2align 2\n\t"
+    "__micron_clone3_entry:\n\t"
+    "mv t0, a0\n\t"
+    "mv t1, a1\n\t"
+    "mv a0, a2\n\t"
+    "mv a1, a3\n\t"
+    "li a7, 435\n\t"
+    "ecall\n\t"
+    "bnez a0, 1f\n\t"
+    "li s0, 0\n\t"
+    "mv a0, t1\n\t"
+    "jalr t0\n\t"
+    "li a7, 93\n\t"
+    "ecall\n\t"
+    "ebreak\n\t"
+    "1: ret\n\t"
+    ".size __micron_clone3_entry, . - __micron_clone3_entry\n\t"
+    ".popsection\n");
 #elif defined(__micron_arch_arm64)
 extern "C" long __micron_clone3_entry(int (*)(void *), void *, void *, unsigned long);
 asm(".text\n\t"
@@ -313,8 +361,7 @@ __micron_diagnostic_pop namespace micron
   inline auto
   clone_kernel(unsigned long flags, void *stack, int *parent_tid, int *child_tid, unsigned long tls)
   {
-#if defined(__micron_arch_arm_any) || defined(__micron_arch_x86)
-    // Both ARM targets and i386 select CONFIG_CLONE_BACKWARDS.
+#if defined(__micron_arch_arm_any) || defined(__micron_arch_x86) || defined(__micron_arch_riscv64)
     return micron::syscall(SYS_clone, flags, stack, parent_tid, tls, child_tid);
 #else
     return micron::syscall(SYS_clone, flags, stack, parent_tid, child_tid, tls);

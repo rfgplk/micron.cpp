@@ -195,6 +195,8 @@ using native_traits = elf_traits<native_class>;
 inline constexpr half expected_machine
 #if defined(__micron_arch_amd64)
     = em_x86_64;
+#elif defined(__micron_arch_riscv64)
+    = em_riscv;
 #elif defined(__micron_arch_arm64)
     = em_aarch64;
 #elif defined(__micron_arch_x86)

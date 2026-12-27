@@ -39,6 +39,8 @@ stack_pointer() noexcept
   asm volatile("movl %%esp, %0" : "=r"(sp));
 #elif defined(__micron_arch_arm64) || defined(__micron_arch_arm32)
   asm volatile("mov %0, sp" : "=r"(sp));
+#elif defined(__micron_arch_riscv64)
+  asm volatile("mv %0, sp" : "=r"(sp));
 #endif
   return sp;
 }
@@ -61,6 +63,8 @@ program_counter() noexcept
                : "=r"(pc));
 #elif defined(__micron_arch_arm64)
   asm volatile("adr %0, ." : "=r"(pc));
+#elif defined(__micron_arch_riscv64)
+  asm volatile("auipc %0, 0" : "=r"(pc));
 #elif defined(__micron_arch_arm32)
   asm volatile("mov %0, pc" : "=r"(pc));
 #endif
@@ -95,6 +99,8 @@ thread_pointer() noexcept
   asm volatile("movl %%gs:0, %0" : "=r"(tp));
 #elif defined(__micron_arch_arm64)
   asm volatile("mrs %0, tpidr_el0" : "=r"(tp));
+#elif defined(__micron_arch_riscv64)
+  asm volatile("mv %0, tp" : "=r"(tp));
 #elif defined(__micron_arch_arm32)
   asm volatile("mrc p15, 0, %0, c13, c0, 3" : "=r"(tp));
 #endif
@@ -106,6 +112,9 @@ set_thread_pointer([[maybe_unused]] void *tp) noexcept
 {
 #if defined(__micron_arch_arm64)
   asm volatile("msr tpidr_el0, %0" ::"r"(tp));
+  return true;
+#elif defined(__micron_arch_riscv64)
+  asm volatile("mv tp, %0" : : "r"(tp) : "memory");
   return true;
 #elif defined(__micron_arch_amd64) && defined(__micron_x86_fsgsbase)
   asm volatile("wrfsbase %0" ::"r"(tp));
@@ -207,6 +216,8 @@ set_stack_pointer(void *sp) noexcept
   asm volatile("movl %0, %%esp" ::"r"(sp) : "memory");
 #elif defined(__micron_arch_arm64) || defined(__micron_arch_arm32)
   asm volatile("mov sp, %0" ::"r"(sp) : "memory");
+#elif defined(__micron_arch_riscv64)
+  asm volatile("mv sp, %0" : : "r"(sp) : "memory");
 #endif
 }
 
@@ -234,6 +245,17 @@ call_on_stack([[maybe_unused]] void *stack_top, [[maybe_unused]] void (*fn)(void
                : "+r"(stack_top)
                : "r"(fn), "r"(arg)
                : "edi", "eax", "ecx", "edx", "memory", "cc");
+#elif defined(__micron_arch_riscv64)
+  asm volatile("mv s1, sp\n\t"
+               "andi sp, %0, -16\n\t"
+               "mv a0, %2\n\t"
+               "jalr %1\n\t"
+               "mv sp, s1"
+               :
+               : "r"(stack_top), "r"(fn), "r"(arg)
+               : "s1", "ra", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "t0", "t1", "t2", "t3", "t4", "t5", "t6",
+                 "ft0", "ft1", "ft2", "ft3", "ft4", "ft5", "ft6", "ft7", "ft8", "ft9", "ft10", "ft11", "fa0", "fa1", "fa2",
+                 "fa3", "fa4", "fa5", "fa6", "fa7", "memory");
 #elif defined(__micron_arch_arm64)
   asm volatile("mov x19, sp\n\t"      // save old sp (callee-saved)
                "and %0, %0, #-16\n\t"
@@ -436,6 +458,105 @@ make_context(__fiber_ctx *ctx, void *stack_top, void (*fn)(void *), void *arg) n
   ctx->mxcsr = __mx & ~0x3Fu;
 #endif
 #endif
+}
+
+#elif defined(__micron_arch_riscv64)
+
+struct __fiber_ctx {
+  u64 s[12];
+  u64 sp, ra;
+  u64 fs[12];
+  u32 fcsr;
+};
+
+static_assert(__builtin_offsetof(__fiber_ctx, sp) == 96 && __builtin_offsetof(__fiber_ctx, ra) == 104);
+static_assert(__builtin_offsetof(__fiber_ctx, fs) == 112 && __builtin_offsetof(__fiber_ctx, fcsr) == 208);
+
+extern "C" void __micron_swap_context(__fiber_ctx *from, __fiber_ctx *to) noexcept;
+extern "C" void __micron_fiber_trampoline() noexcept;
+
+asm(".pushsection .text\n\t"
+    ".weak __micron_swap_context\n\t"
+    ".type __micron_swap_context, @function\n\t"
+    ".p2align 2\n\t"
+    "__micron_swap_context:\n\t"
+    "sd s0, 0(a0)\n\t"
+    "sd s1, 8(a0)\n\t"
+    "sd s2, 16(a0)\n\t"
+    "sd s3, 24(a0)\n\t"
+    "sd s4, 32(a0)\n\t"
+    "sd s5, 40(a0)\n\t"
+    "sd s6, 48(a0)\n\t"
+    "sd s7, 56(a0)\n\t"
+    "sd s8, 64(a0)\n\t"
+    "sd s9, 72(a0)\n\t"
+    "sd s10, 80(a0)\n\t"
+    "sd s11, 88(a0)\n\t"
+    "sd sp, 96(a0)\n\t"
+    "sd ra, 104(a0)\n\t"
+    "fsd fs0, 112(a0)\n\t"
+    "fsd fs1, 120(a0)\n\t"
+    "fsd fs2, 128(a0)\n\t"
+    "fsd fs3, 136(a0)\n\t"
+    "fsd fs4, 144(a0)\n\t"
+    "fsd fs5, 152(a0)\n\t"
+    "fsd fs6, 160(a0)\n\t"
+    "fsd fs7, 168(a0)\n\t"
+    "fsd fs8, 176(a0)\n\t"
+    "fsd fs9, 184(a0)\n\t"
+    "fsd fs10, 192(a0)\n\t"
+    "fsd fs11, 200(a0)\n\t"
+    "frcsr t0\n\t"
+    "sw t0, 208(a0)\n\t"
+    "lw t0, 208(a1)\n\t"
+    "fscsr t0\n\t"
+    "ld s0, 0(a1)\n\t"
+    "ld s1, 8(a1)\n\t"
+    "ld s2, 16(a1)\n\t"
+    "ld s3, 24(a1)\n\t"
+    "ld s4, 32(a1)\n\t"
+    "ld s5, 40(a1)\n\t"
+    "ld s6, 48(a1)\n\t"
+    "ld s7, 56(a1)\n\t"
+    "ld s8, 64(a1)\n\t"
+    "ld s9, 72(a1)\n\t"
+    "ld s10, 80(a1)\n\t"
+    "ld s11, 88(a1)\n\t"
+    "ld sp, 96(a1)\n\t"
+    "ld ra, 104(a1)\n\t"
+    "fld fs0, 112(a1)\n\t"
+    "fld fs1, 120(a1)\n\t"
+    "fld fs2, 128(a1)\n\t"
+    "fld fs3, 136(a1)\n\t"
+    "fld fs4, 144(a1)\n\t"
+    "fld fs5, 152(a1)\n\t"
+    "fld fs6, 160(a1)\n\t"
+    "fld fs7, 168(a1)\n\t"
+    "fld fs8, 176(a1)\n\t"
+    "fld fs9, 184(a1)\n\t"
+    "fld fs10, 192(a1)\n\t"
+    "fld fs11, 200(a1)\n\t"
+    "ret\n\t"
+    ".size __micron_swap_context, . - __micron_swap_context\n\t"
+    ".weak __micron_fiber_trampoline\n\t"
+    ".type __micron_fiber_trampoline, @function\n\t"
+    ".p2align 2\n\t"
+    "__micron_fiber_trampoline:\n\t"
+    "mv a0, s1\n\t"
+    "jalr s2\n\t"
+    "ebreak\n\t"
+    ".size __micron_fiber_trampoline, . - __micron_fiber_trampoline\n\t"
+    ".popsection\n");
+
+[[gnu::always_inline]] inline void
+make_context(__fiber_ctx *ctx, void *stack_top, void (*fn)(void *), void *arg) noexcept
+{
+  *ctx = {};
+  ctx->sp = reinterpret_cast<u64>(stack_top) & ~u64(15);
+  ctx->ra = reinterpret_cast<u64>(&__micron_fiber_trampoline);
+  ctx->s[1] = reinterpret_cast<u64>(arg);
+  ctx->s[2] = reinterpret_cast<u64>(fn);
+  asm volatile("frcsr %0" : "=r"(ctx->fcsr));
 }
 
 #elif defined(__micron_arch_arm64)

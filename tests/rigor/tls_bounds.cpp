@@ -76,6 +76,9 @@ check_frames()
 #if defined(__micron_arch_x86_any)
       const byte *image = frame.tp - block;
       sb::require(*reinterpret_cast<byte **>(frame.tp) == frame.tp);
+#elif defined(__micron_arch_riscv64)
+      const byte *image = frame.tp;
+      sb::require(frame.tp == frame.base);
 #else
       const byte *image = frame.tp + ((2 * sizeof(void *) + align - 1) / align) * align;
 #endif

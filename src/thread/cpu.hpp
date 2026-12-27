@@ -39,7 +39,7 @@ namespace micron
 inline unsigned
 cpu_count(void)
 {
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_arch_x86_any) || defined(__micron_arch_riscv64)
   const unsigned n = posix::sysfs::cpu::online_count();
 #elif defined(__micron_arch_arm_any)
   const unsigned n = posix::sysfs::cpu::present_count();
@@ -794,10 +794,18 @@ __fill_caches(const processor_t &raw, core_info_t *cores, int n)
 
 };      // namespace __impl
 
+#if defined(__micron_arch_riscv64)
+struct processor_t {};
+#endif
+
 // NOTE: this class is huge (70KB roughly)
 // use with caution
 class proc_t
 {
+#if defined(__micron_arch_riscv64)
+  static constexpr u8 DATA_CACHE = 1;
+  static constexpr u8 INSTRUCTION_CACHE = 2;
+#endif
   struct __data {
     processor_t raw;
     core_info_t cores[256];
@@ -859,6 +867,10 @@ public:
       return;
     }
 
+#if defined(__micron_arch_riscv64)
+    features_.atomics = 1;
+    features_.fma = 1;
+#else
     if ( !__impl::__have_cpuid() ) {
       probed_.store(2, memory_order_release);
       return;
@@ -874,6 +886,7 @@ public:
     arch_level_ = __impl::__max_leaf();
     vendor_ = __impl::__map_vendor(data_->raw.vendor);
     __impl::__fill_features(data_->raw, features_);
+#endif
 
     probed_.store(2, memory_order_release);
   }
@@ -882,6 +895,7 @@ public:
   probe_full()
   {
     if ( probed_.get(memory_order_acquire) != 2 ) probe();
+#if !defined(__micron_arch_riscv64)
     if ( probed_full_.get(memory_order_acquire) == 2 || !data_ ) return;
     u8 expected = 0;
     if ( !probed_full_.compare_exchange_strong(expected, 1, memory_order_acq_rel, memory_order_acquire) ) {
@@ -894,6 +908,7 @@ public:
     int n = static_cast<int>(count_);
     if ( n > 256 ) n = 256;
     __impl::__fill_caches(data_->raw, data_->cores, n);
+#endif
 
     probed_full_.store(2, memory_order_release);
   }

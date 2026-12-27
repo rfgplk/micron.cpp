@@ -87,6 +87,8 @@ reloc_view_of(const typename elf_traits<C>::rel &r) noexcept
 
 #if defined(__micron_arch_amd64)
 #include "arch/reloc_amd64.hpp"
+#elif defined(__micron_arch_riscv64)
+#include "arch/reloc_riscv64.hpp"
 #elif defined(__micron_arch_arm64)
 #include "arch/reloc_arm64.hpp"
 #elif defined(__micron_arch_x86)
@@ -182,6 +184,35 @@ apply_reloc(const reloc_ctx_t &ctx, const reloc_view &r) noexcept
   default:
     return reloc_result::unsupported;
   }
+}
+
+#elif defined(__micron_arch_riscv64)
+
+inline reloc_result
+apply_reloc(const reloc_ctx_t &ctx, const reloc_view &r) noexcept
+{
+  if ( r.type == r_riscv_none ) return reloc_result::applied;
+  if ( !r.rela ) return reloc_result::unsupported;
+  u8 *const p = ctx.load_base + r.offset;
+  if ( r.type == r_riscv_relative ) {
+    *reinterpret_cast<u64 *>(p) = reinterpret_cast<u64>(ctx.load_base) + static_cast<u64>(r.addend);
+    return reloc_result::applied;
+  }
+  if ( r.type != r_riscv_64 && r.type != r_riscv_32 && r.type != r_riscv_jump_slot ) return reloc_result::unsupported;
+  u64 value = 0;
+  if ( r.sym != stn_undef ) {
+    if ( !ctx.d || !ctx.d->symtab || r.sym >= ctx.d->symcount ) return reloc_result::unresolved;
+    if ( elf_st_type(ctx.d->symtab[r.sym].info) == stt_tls ) return reloc_result::unsupported;
+    bool weak = false;
+    value = reinterpret_cast<u64>(__resolve_for(ctx, r.sym, weak));
+    if ( !value && !weak ) return reloc_result::unresolved;
+  }
+  if ( r.type != r_riscv_jump_slot ) value += static_cast<u64>(r.addend);
+  if ( r.type == r_riscv_32 )
+    *reinterpret_cast<u32 *>(p) = static_cast<u32>(value);
+  else
+    *reinterpret_cast<u64 *>(p) = value;
+  return reloc_result::applied;
 }
 
 #elif defined(__micron_arch_arm64)

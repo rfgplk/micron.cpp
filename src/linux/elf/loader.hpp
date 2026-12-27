@@ -353,6 +353,8 @@ __reloc_is_relative(u32 t) noexcept
 {
 #if defined(__micron_arch_amd64)
   return t == r_x86_64_relative || t == r_x86_64_irelative;
+#elif defined(__micron_arch_riscv64)
+  return t == r_riscv_relative;
 #elif defined(__micron_arch_arm64)
   return t == r_aarch64_relative || t == r_aarch64_irelative;
 #elif defined(__micron_arch_x86)

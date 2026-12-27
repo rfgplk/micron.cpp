@@ -20,7 +20,7 @@ def main():
     for root, _, files in os.walk(src_path):
         for f in files:
             if (
-                f.endswith((".h", ".hh", ".hpp", ".c", ".cc", ".cpp", ".s"))
+                f.endswith((".h", ".hh", ".hpp", ".c", ".cc", ".cpp", ".s", ".ld"))
                 or f in ("initializer_list", "index_sequence", "pthread")
             ):
                 src_file = os.path.join(root, f)
