@@ -13,6 +13,7 @@
 #include "../snowball/snowball.hpp"
 
 extern "C" int __cxa_atexit(void (*)(void *), void *, void *) noexcept;
+extern "C" void *__dso_handle;
 
 namespace
 {
@@ -167,16 +168,13 @@ main()
 #endif
   }
 
-  sb::test_case("abrupt cancellation reclaims dynamic TLS without native unwinding");
+  sb::test_case("cancellation preserves dynamic TLS through thread destruction");
   {
     ready = 0;
     micron::auto_thread<> thread(cancel_worker);
     while ( !__atomic_load_n(&ready, __ATOMIC_ACQUIRE) ) __cpu_pause();
     sb::require(thread.cancel() == 0);
-#if defined(__micron_freestanding)
-    ++expected;
-#endif
-    check(expected);
+    check(++expected);
   }
 
   sb::test_case("explicit dynamic TLS cleanup is idempotent");
@@ -189,6 +187,6 @@ main()
 
   sb::test_case("main TLS remains available to process finalizers");
   worker(false);
-  sb::require(__cxa_atexit(check_main, reinterpret_cast<void *>(static_cast<uintptr_t>(expected + 1)), nullptr) == 0);
+  sb::require(__cxa_atexit(check_main, reinterpret_cast<void *>(static_cast<uintptr_t>(expected + 1)), &__dso_handle) == 0);
   return 1;
 }

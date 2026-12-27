@@ -7,6 +7,8 @@ batch duckfiles/process.duck
 test tests/rigor/libc_interop.cpp --std c++23 --clang -O2 --no-lto -f -i . -i src -i tests --timeout 180 -o bin/bsd
 test tests/rigor/libc_interop.cpp --std c++23 --clang -O2 --no-lto -f --def MICRON_INTEROP_STD_FIRST -i . -i src -i tests --timeout 180 -o bin/bsd
 test tests/rigor/abcmalloc_c_aligned.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/dynamic_tls_keys.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/rigor/dynamic_tls_lifetime.cpp dynamic_tls_pthread --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
 test tests/rigor/memory_boundaries.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
 test tests/rigor/elf_corpus.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 900 -o bin/bsd
 test tests/rigor/elf_basic.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests --timeout 180 -o bin/bsd
@@ -19,7 +21,6 @@ test tests/rigor/thread_group.cpp --std c++23 --clang -O2 --no-lto -i . -i src -
 
 # Freestanding TLS, thread lifetime, file I/O and synchronization.
 test tests/rigor/dynamic_tls_lifetime.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
-test tests/rigor/dynamic_tls_keys.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
 test tests/rigor/thread_stack_launch.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
 test tests/rigor/thread_stack_lifetime.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
 test tests/rigor/thread_stack_sizes.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
