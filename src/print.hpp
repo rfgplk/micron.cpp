@@ -116,6 +116,7 @@ arith_to_buf(char *buf, [[maybe_unused]] usize buf_sz, f64 val)
 }
 
 // wide floats
+#if !defined(__micron_no_long_double)
 inline usize
 arith_to_buf(char *buf, [[maybe_unused]] usize buf_sz, long double val)
 {
@@ -126,6 +127,7 @@ arith_to_buf(char *buf, [[maybe_unused]] usize buf_sz, long double val)
   return micron::__impl::__ryu::x2a_buffered(val, buf, buf_sz);
 #endif
 }
+#endif
 
 #if defined(__micron_f128_distinct)
 // on amd64 f128 is _Float128
@@ -278,8 +280,10 @@ printk(S &s, const T &x)
       n = __impl::arith_to_buf(buf, 128, static_cast<f32>(x));      // f16 widens exactly
     } else if constexpr ( sizeof(T) <= sizeof(f64) ) {
       n = __impl::arith_to_buf(buf, 128, static_cast<f64>(x));
+#if !defined(__micron_no_long_double)
     } else if constexpr ( micron::is_same_v<T, long double> || micron::is_same_v<T, flong> ) {
       n = __impl::arith_to_buf(buf, 128, static_cast<long double>(x));
+#endif
 #if defined(__micron_f128_distinct)
     } else if constexpr ( micron::is_same_v<T, f128> ) {
       n = __impl::arith_to_buf(buf, 128, static_cast<f128>(x));

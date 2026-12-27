@@ -628,6 +628,11 @@ inline constexpr unsigned __micron_width = __wordsize;
 #define __micron_no_fp 1
 #endif
 
+// clang still reports the long double layout when x87 is disabled but rejects definitions using it
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86_any) && defined(__micron_no_fp)
+#define __micron_no_long_double 1
+#endif
+
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // __micron_simd_generic -- the scalar SIMD tier selector
 //

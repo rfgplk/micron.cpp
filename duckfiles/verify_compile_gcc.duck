@@ -36,6 +36,10 @@ compile tests/compiletests/ --x86 --isa v3 -O2 --raw-obj -i . -i src -i tests -o
 compile tests/compiletests/ --x86 --isa v4 -O2 --raw-obj -i . -i src -i tests -o bin/compiletests/amd64_v4_O2_k -ke --start ./start
 compile tests/compiletests/ --x86 --isa v4 -O2 --raw-obj -i . -i src -i tests -o bin/compiletests/amd64_v4_O2_knoeh -k --start ./start
 
+# integer only headers with x87 and vector registers disabled
+compile tests/compiletests/barebones_core.cpp --x86 --isa base -O2 --kernel --raw-obj --start ./start -i . -i src -i tests -o bin/compiletests/amd64_kernel_core
+compile tests/compiletests/barebones_kernel.cpp --x86 --isa base -O2 --kernel --raw-obj --start ./start -i . -i src -i tests -o bin/compiletests/amd64_kernel
+
 # and link real binaries at the two ends of the range
 compile tests/compiletests/ --x86 --isa base -O2 -i . -i src -i tests -o bin/compiletests/amd64_base_O2_link
 compile tests/compiletests/ --x86 --isa v4 -O2 -i . -i src -i tests -o bin/compiletests/amd64_v4_O2_link

@@ -38,7 +38,7 @@ cbrtd(const f64 x)
 inline flong
 cbrtdl(const flong x)
 {
-  return math::powerflong(x, 1.0L / 3.0L);
+  return math::powerflong(x, flong(1) / flong(3));
 };
 
 constexpr float
@@ -53,6 +53,7 @@ fsqrt(double x) noexcept
   return double(mkbits::sqrt_ns::sqrt<f64>(f64(x)));
 }
 
+#if !defined(__micron_no_long_double)
 constexpr long double
 fsqrt(long double x) noexcept
 {
@@ -62,6 +63,7 @@ fsqrt(long double x) noexcept
   return static_cast<long double>(mkbits::sqrt_ns::sqrt<f64>(f64(x)));
 #endif
 }
+#endif
 
 constexpr float
 frsqrt(float x) noexcept
@@ -75,6 +77,7 @@ frsqrt(double x) noexcept
   return double(mkbits::sqrt_ns::rsqrt<f64>(f64(x)));
 }
 
+#if !defined(__micron_no_long_double)
 constexpr long double
 frsqrt(long double x) noexcept
 {
@@ -84,6 +87,7 @@ frsqrt(long double x) noexcept
   return static_cast<long double>(mkbits::sqrt_ns::rsqrt<f64>(f64(x)));
 #endif
 }
+#endif
 
 constexpr u32
 fsqrt(u32 x) noexcept
