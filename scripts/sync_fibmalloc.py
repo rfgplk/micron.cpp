@@ -9,9 +9,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 DEST = ROOT / "src/memory/allocation/fibmalloc"
-REVISION = "a21b134af1ea4c6d9bfa6a73d8bb09c2795185b6"
-LINUX_BASE = "5e1dfd3ceb18702c3c1589d3804582adb94eebdd"
-FREEBSD_PORT = "493a0134df59e90112bc11323521e4770ff59df1"
+REVISION = "ebe5bca076be3e47c568fcb831b36adeab1295db"
+LINUX_BASE = "0acb0a77841cb53c12d247f7eb75a0e4442c6bc7"
+FREEBSD_PORT = "10968e8bce00befbecdc6f12163b954e20a0e535"
 INCLUDE = re.compile(rb'^(\s*#\s*include\s*)<micron/([^>]+)>', re.MULTILINE)
 
 
