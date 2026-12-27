@@ -33,6 +33,9 @@ def main():
             source = Path(temp.name)
             if name == "external/x86/processor.h":
                 source.write_bytes(source.read_bytes().replace(b"micron/linux/sys/time.hpp", b"micron/bsd/sys/time.hpp"))
+            if name == "external/bbench/clock.hpp":
+                source.write_bytes(source.read_bytes().replace(b"if ( laps.empty() ) return -1.0f;",
+                                                               b"if ( laps.empty() ) return -1.0;"))
             source.chmod(int(mode, 8) & 0o777)
             dest.hardlink_to(source)
             print(f"Restored {name}")
