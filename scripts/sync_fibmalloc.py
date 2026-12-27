@@ -12,6 +12,29 @@ REVISION = "110a841ade41f856d359a7cb3d3164d3e5371d7b"
 INCLUDE = re.compile(rb'^(\s*#\s*include\s*)<micron/([^>]+)>', re.MULTILINE)
 
 
+# NOTE: adapt signed bit counts and checked slot indices to the allocator types
+CONVERSIONS = {
+    "arena.hpp": (
+        (b"unsigned source = micron::countr_zero(bits);",
+         b"unsigned source = unsigned(micron::countr_zero(bits));"),
+        (b"r->capacity = usize(cls) * 32;", b"r->capacity = u32(cls) * 32;"),
+        (b"return micron::log2_floor(size);", b"return unsigned(micron::log2_floor(size));"),
+        (b"slot >= 0 && r->has(slot) ? (r->cls ? r->lengths.get(slot,",
+         b"slot >= 0 && r->has(unsigned(slot)) ? (r->cls ? r->lengths.get(unsigned(slot),"),
+        (b"i < 0 || !r->has(i)", b"i < 0 || !r->has(unsigned(i))"),
+        (b"slot = i;", b"slot = unsigned(i);"),
+        (b"slot >= 0 && r.has(slot)", b"slot >= 0 && r.has(unsigned(slot))"),
+        (b"slot < 0 || !r->has(slot)", b"slot < 0 || !r->has(unsigned(slot))"),
+        (b"unsigned bit = micron::countr_zero(d->ready[word]);",
+         b"unsigned bit = unsigned(micron::countr_zero(d->ready[word]));"),
+    ),
+    "fib_tree.hpp": (
+        (b"unsigned source = micron::countr_zero(eligible);",
+         b"unsigned source = unsigned(micron::countr_zero(eligible));"),
+    ),
+}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, default=ROOT.parent / "fibmalloc")
@@ -28,6 +51,10 @@ def main():
         # Micron provides its own umbrella, including the implementation selector.
         if name.endswith(".hpp") and name != "cmalloc.hpp":
             original = git("show", f"{REVISION}:src/{name}")
+            for before, after in CONVERSIONS.get(name, ()):
+                if before not in original:
+                    raise ValueError(f"{name} no longer contains {before!r}")
+                original = original.replace(before, after)
             files[name] = INCLUDE.sub(rb'\1"../../../\2"', original)
 
     if args.write:
