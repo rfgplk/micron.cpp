@@ -168,9 +168,9 @@ Yes, *micron* relies on no external code other than what is included in this rep
 |------|---------------|--------|
 | 🟢 **Full** | `amd64` / `x86_64`, `arm64` / `aarch64` | Linux on `master` and FreeBSD 15.2 on [`bsd`](https://github.com/rfgplk/micron.cpp/tree/bsd). |
 | 🟢 **Full** | `i386` / `x86`, `arm32` / `armv7-a` | Linux on `master`. |
-| 🟢 **Tested** | `i386` (SSE2), `amd64` / `x86_64`, `arm64` / `aarch64` | NetBSD 11.1 on [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd). |
 | 🟢 **Browser** | `wasm32` (WebAssembly) | Tested freestanding backend with optional SIMD128, worker threads, and C++ exceptions. |
-| 🟡 **Experimental** | `riscv64` | Freestanding RV64GC Linux on the separate `micron-riscv` branch. |
+| 🟠 **Tested** | `i386` (SSE2), `amd64` / `x86_64`, `arm64` / `aarch64` | NetBSD 11.1 on [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd). |
+| ⚪ **Experimental** | `riscv64` | Freestanding RV64GC Linux on the separate `micron-riscv` branch. |
 | 🔵 **Future** | `POWER` (`ppc64`) | Planned in the future. No backend present today. |
 
 > [!IMPORTANT]
