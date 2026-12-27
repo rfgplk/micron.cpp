@@ -19,7 +19,7 @@ now()
 {
   micron::timespec_t t{};
   micron::clock_gettime(micron::clock_thread_cputime_id, t);
-  return u64(t.tv_sec) * 1000000000 + t.tv_nsec;
+  return u64(t.tv_sec) * 1000000000 + u64(t.tv_nsec);
 }
 
 template<class Fn>

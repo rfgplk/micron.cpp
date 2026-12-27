@@ -435,7 +435,7 @@ __d2g_core(f64 val, char *buf, usize buf_sz, u32 precision, bool alt, bool upper
 
   usize len = 0;
   if ( X >= -4 && X < static_cast<i64>(P) )
-    len = __fx::__emit_fixed(buf, buf_sz, p.neg, dig, n, pt, static_cast<i64>(P) - 1 - X);
+    len = __fx::__emit_fixed(buf, buf_sz, p.neg, dig, n, pt, static_cast<u64>(static_cast<i64>(P) - 1 - X));
   else
     len = __fx::__emit_sci(buf, buf_sz, p.neg, dig, n, X, P - 1u);
   if ( len == 0 ) return 0;
