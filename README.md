@@ -97,9 +97,11 @@ bin/duck build examples/array.cpp --std c++23 -k -s --start ./start -i . -i src
 bin/duck batch duckfiles/freestanding.duck
 ```
 
-###### GCC and Clang
+###### Compiler Support
 
-Duck has separate GCC and Clang flag profiles. For `--gcc`, set `MICRON_GXX` and `MICRON_GCC` to the paths of the GCC 15 or newer C++ and C drivers. The base GCC 12.5 lacks required C++23 features. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers amd64 and AArch64. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
+Micron supports only GCC and Clang (LLVM). Its C++23 headers use GNU-style inline assembly, atomic builtins and compiler type traits. The estimated minimum versions are **GCC 15** and **Clang 21**.
+
+For `--gcc`, set `MICRON_GXX` and `MICRON_GCC` to the paths of the GCC 15 or newer C++ and C drivers. The base GCC 12.5 lacks required C++23 features. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers amd64 and AArch64. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
 
 ###### x86 ISA levels
 
@@ -143,6 +145,7 @@ Hosted builds use the system startup and pthread runtime. Duck is a separate bui
 | 🟢 **Tested** | `i386` (SSE2) | NetBSD 11.1 under QEMU. |
 | 🟢 **Tested** | `amd64` / `x86_64` | NetBSD 11.1 under QEMU. |
 | 🟢 **Tested** | `arm64` / `aarch64` | NetBSD 11.1 under QEMU. |
+| 🟡 **Experimental** | `riscv64` | Freestanding RV64GC NetBSD on the separate `micron-riscv-netbsd` branch. |
 
 > [!IMPORTANT]
 > Native OS support on `netbsd` is specific to **NetBSD** and uses its syscall ABI and kernel conventions. The separate WebAssembly backend runs through micron's JavaScript host.
