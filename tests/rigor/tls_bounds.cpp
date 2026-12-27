@@ -201,7 +201,8 @@ check_attach()
 
   bool caught = false;
   try {
-    auto_thread<> unused(throw_on_copy{});
+    throw_on_copy source;
+    auto_thread<> unused(source);
   } catch ( int n ) {
     caught = n == 37;
   }
