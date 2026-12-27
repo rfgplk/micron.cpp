@@ -26,11 +26,11 @@ transform(workspace<T, W> &ws, const C &in, const D &rhs, O &out, __type_identit
 {
   const usize n = in.size();
   if ( out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
-  __uploads pending;
-  if ( i32 err = ws.__pair(in, rhs, pending) ) return err;
-  if ( i32 err = ws.reserve(ws.z, n) ) return err;
-  if ( i32 err = __par::transform<Expr>(ws.work, ws.x, ws.y, ws.z, n, a, b) ) return err;
-  return ws.download(ws.z, out, n);
+  return ws.__pair(in, rhs, [&](auto &x, auto &y) {
+    if ( i32 err = ws.reserve(ws.z, n) ) return err;
+    if ( i32 err = __par::transform<Expr>(ws.work, x, y, ws.z, n, a, b) ) return err;
+    return ws.download(ws.z, out, n);
+  });
 }
 
 template<fixed_string Expr, element T, usize W, __output<T> C>
@@ -197,11 +197,10 @@ merge(workspace<T, W> &ws, const C &left, const D &right, O &out) noexcept
   if ( left.size() > __par::max_count || right.size() > __par::max_count - left.size() ) return cl::invalid_value;
   const usize n = left.size() + right.size();
   if ( out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
-  __uploads pending;
-  if ( i32 err = ws.__upload(ws.x, left, pending.first) ) return err;
-  if ( i32 err = ws.__upload(ws.y, right, pending.second) ) return err;
-  if ( i32 err = ws.reserve(ws.z, n) ) return err;
-  if ( i32 err = __par::merge(ws.work, ws.x, ws.y, ws.z, left.size(), right.size()) ) return err;
-  return ws.download(ws.z, out, n);
+  return ws.template __pair<false>(left, right, [&](auto &x, auto &y) {
+    if ( i32 err = ws.reserve(ws.z, n) ) return err;
+    if ( i32 err = __par::merge(ws.work, x, y, ws.z, left.size(), right.size()) ) return err;
+    return ws.download(ws.z, out, n);
+  });
 }
 }      // namespace micron::gpu

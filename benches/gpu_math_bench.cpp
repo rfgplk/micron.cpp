@@ -58,16 +58,23 @@ dense(micron::cl::device &dev, usize m, usize n, usize pad)
   bench.run("host.matrix.subtract", ops, [&] { return mx::subtract(ws, a, b, c); });
   bench.run("matrix.hadamard", ops, [&] { return mx::hadamard(p, left, right, out); });
   bench.run("host.matrix.hadamard", ops, [&] { return mx::hadamard(ws, a, b, c); });
+  bench.run("host.matrix.square", ops, [&] { return mx::hadamard(ws, a, a, c); });
   bench.run("linalg.lerp", 3 * count, [&] { return la::lerp(p, x, y, z, count, 0.375f); });
   bench.run("linalg.outer", ops, [&] { return la::outer(p, x, y, out); });
   bench.run("linalg.normalize", 3 * ops, [&] { return la::normalize(p, left, out); });
   bench.run("linalg.project", 5 * ops, [&] { return la::project(p, left, right, out); });
   bench.run("linalg.reflect", 4 * ops, [&] { return la::reflect(p, left, right, out); });
-  bench.run("batch16.linalg.normalize", 48 * ops, [&] {
-    for ( usize i = 0; i < 16; ++i )
-      if ( i32 e = la::normalize(p, left, out) ) return e;
-    return 0;
-  });
+  auto batch = [&](const char *name, u64 work, auto fn) {
+    bench.run(name, 16 * work, [&] {
+      for ( usize i = 0; i < 16; ++i )
+        if ( i32 e = fn() ) return e;
+      return 0;
+    });
+  };
+  batch("batch16.matrix.transpose", 0, [&] { return mx::transpose(p, left, tr); });
+  batch("batch16.linalg.normalize", 3 * ops, [&] { return la::normalize(p, left, out); });
+  batch("batch16.linalg.project", 5 * ops, [&] { return la::project(p, left, right, out); });
+  batch("batch16.linalg.reflect", 4 * ops, [&] { return la::reflect(p, left, right, out); });
 }
 }      // namespace gpu_math
 

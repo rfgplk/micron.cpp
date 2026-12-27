@@ -65,10 +65,25 @@ inline Pair combine(Pair a, Pair b, uint norm) {
 kernel void mc_norm(global const T *x, global const Pair *partial, global Pair *out, uint n, uint pass, uint norm) {
   Pair acc = {0, 0};
   uint lane = get_local_id(0);
-  for (uint i = get_global_id(0); i < n; i += get_global_size(0)) {
-    if (pass) acc = combine(acc, partial[i], norm);
-    else if (norm) acc = combine(acc, (Pair){fabs(x[i]), 1}, norm);
-    else acc.sum += fabs(x[i]);
+  if (pass) {
+    for (uint i = lane; i < n; i += W) acc = combine(acc, partial[i], norm);
+  } else {
+    uint i = get_global_id(0) * 4;
+    for (; i + 4 <= n; i += get_global_size(0) * 4) {
+      T4 v = fabs(vload4(0, x + i));
+      if (norm) {
+        // NOTE: scale a full vector before squaring to avoid overflow and underflow
+        T scale = any(isnan(v)) ? NAN : fmax(fmax(v.x, v.y), fmax(v.z, v.w));
+        if (scale != 0) {
+          T4 unit = v / scale;
+          acc = combine(acc, (Pair){scale, isinf(scale) ? (T)1 : dot(unit, unit)}, 1);
+        }
+      } else acc.sum += (v.x + v.y) + (v.z + v.w);
+    }
+    for (; i < n; ++i) {
+      if (norm) acc = combine(acc, (Pair){fabs(x[i]), 1}, 1);
+      else acc.sum += fabs(x[i]);
+    }
   }
   local Pair tile[W];
   tile[lane] = acc;
@@ -91,8 +106,12 @@ inline void store_y(global T *y, uint i, T sum, T alpha, T beta) {
 
 kernel void mc_rows(global const T *a, global const T *x, global T *y, uint m, uint n, uint ld, T alpha, T beta) {
   uint row = get_group_id(0), lane = get_local_id(0);
-  T sum = 0;
-  for (uint j = lane; j < n; j += W) sum = fma(a[row * ld + j], x[j], sum);
+  uint j = lane * 4;
+  T4 acc = (T4)0;
+  for (; j + 4 <= n; j += W * 4)
+    acc = fma(vload4(0, a + row * ld + j), vload4(0, x + j), acc);
+  T sum = (acc.x + acc.y) + (acc.z + acc.w);
+  for (; j < n; ++j) sum = fma(a[row * ld + j], x[j], sum);
   local T tile[W];
   tile[lane] = sum;
   for (uint step = W / 2; step; step >>= 1) {
@@ -134,6 +153,13 @@ COLUMNS(1)
 COLUMNS(4)
 COLUMNS(16)
 
+kernel void mc_ger4(global T *a, global const T *x, global const T *y, uint size, uint n, uint ld, T alpha) {
+  uint i = get_global_id(0) * 4;
+  if (i >= size) return;
+  uint r = i / n, c = i - r * n, at = r * ld + c;
+  vstore4(fma((T4)(alpha * x[r]), vload4(0, y + c), vload4(0, a + at)), 0, a + at);
+}
+
 kernel void mc_ger(global T *a, global const T *x, global const T *y, uint size, uint n, uint ld, T alpha) {
   uint i = get_global_id(0);
   if (i >= size) return;
@@ -153,7 +179,7 @@ __norm(plan<T, W> &p, const buffer<T> &x, usize n, T &result) noexcept
   if ( i32 e = p.check(n, x) ) return e;
   constexpr usize stride = sizeof(T) * 2;
   const usize blocks = 1 + (n - 1) / (4 * W);
-  const usize groups = blocks < 512 ? blocks : 512;
+  const usize groups = blocks < 256 ? blocks : 256;
   if ( i32 e = p.reserve(groups * stride, groups > 1 ? stride : 0) ) return e;
   auto pass = [&](bool final, usize work, usize count) {
     return p.template launch<__blas_source>("mc_norm", work, x.storage(), p.scratch(), p.scratch(final), static_cast<u32>(count),
@@ -221,7 +247,9 @@ ger(plan<T, W> &p, view<T> a, const buffer<T> &x, const buffer<T> &y, __value_t<
   if ( i32 e = p.check(a.rows, x) ) return e;
   if ( i32 e = p.check(a.cols, y) ) return e;
   if ( &a.data == &x || &a.data == &y ) return cl::copy_overlap;
-  return p.template launch<__blas_source>("mc_ger", a.rows * a.cols, a.data.storage(), x.storage(), y.storage(),
-                                          static_cast<u32>(a.rows * a.cols), static_cast<u32>(a.cols), static_cast<u32>(a.ld), alpha);
+  const bool wide = a.cols % 4 == 0;
+  return p.template launch<__blas_source>(wide ? "mc_ger4" : "mc_ger", a.rows * (wide ? a.cols / 4 : a.cols), a.data.storage(), x.storage(),
+                                          y.storage(), static_cast<u32>(a.rows * a.cols), static_cast<u32>(a.cols), static_cast<u32>(a.ld),
+                                          alpha);
 }
 }      // namespace micron::math::blas::gpu

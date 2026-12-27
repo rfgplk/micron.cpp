@@ -100,10 +100,10 @@ limits(cl::device &dev)
   sb::test_case("scaled row norms avoid square overflow and underflow");
   la::plan<T> p(dev);
   la::buffer<T> a, b;
-  constexpr usize cap = 512;
+  constexpr usize cap = 4 * 129;
   check(a.allocate(dev, cap));
   check(b.allocate(dev, cap));
-  for ( usize n : { 3u, 16u, 129u } ) {
+  for ( usize n : { 2u, 3u, 4u, 16u, 129u } ) {
     T x[cap]{};
     const T big = micron::numeric_limits<T>::max() / T(8);
     const T small = sizeof(T) == 4 ? T(1e-30) : T(1e-200);
@@ -111,14 +111,16 @@ limits(cl::device &dev)
     x[1] = -big * 4;
     x[n] = -small * 3;
     x[n + 1] = small * 4;
-    check(a.write(dev, x, 3 * n));
-    check(la::normalize(p, la::view(a, 3, n), la::view(b, 3, n)));
-    check(b.read(dev, x, 3 * n));
+    x[3 * n + 1] = static_cast<T>(__builtin_nan(""));
+    check(a.write(dev, x, 4 * n));
+    check(la::normalize(p, la::view(a, 4, n), la::view(b, 4, n)));
+    check(b.read(dev, x, 4 * n));
     close_to(x[0], 0.6);
     close_to(x[1], -0.8);
     close_to(x[n], -0.6);
     close_to(x[n + 1], 0.8);
     for ( usize j = 2 * n; j < 3 * n; ++j ) require_true(x[j] == T(0));
+    for ( usize j = 3 * n; j < 4 * n; ++j ) require_true(__builtin_isnan(x[j]));
   }
   const auto stats = dev.stats();
   la::view empty(a, 0, 9), same(a, 3, 4), other(b, 3, 4);

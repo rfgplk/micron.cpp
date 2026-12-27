@@ -78,6 +78,38 @@ kernel void mc_packed(global const T *a, global const T *b, global T *out, uint 
   else out[i * ldc + j] = fma(-2 * dot, y, x);
 }
 
+// NOTE: keep all coordinates of a short vector in registers
+inline T4 load_row(global const T *a, uint n) {
+  if (n == 4) return vload4(0, a);
+  if (n == 3) return (T4)(vload3(0, a), (T)0);
+  return (T4)(a[0], a[1], 0, 0);
+}
+
+kernel void mc_short(global const T *a, global const T *b, global T *out, uint rows, uint n,
+                    uint lda, uint ldb, uint ldc, uint op) {
+  uint i = get_global_id(0);
+  if (i >= rows) return;
+  T4 x = load_row(a + i * lda, n);
+  out += i * ldc;
+  if (op == NORMALIZE) {
+    T4 t = fabs(x);
+    T scale = fmax(fmax(t.s0, t.s1), fmax(t.s2, t.s3));
+    x /= scale == 0 ? (T)1 : scale;
+    T sq = dot(x, x);
+    if (sq != 0) x *= rsqrt(sq);
+  } else {
+    T4 y = load_row(b + i * ldb, n);
+    T d = dot(x, y);
+    x = op == PROJECT ? d / dot(y, y) * y : fma((T4)(-2 * d), y, x);
+  }
+  if (n == 4) vstore4(x, 0, out);
+  else if (n == 3) vstore3(x.s012, 0, out);
+  else {
+    out[0] = x.s0;
+    out[1] = x.s1;
+  }
+}
+
 kernel void mc_rows(global const T *a, global const T *b, global T *out, uint rows, uint n,
                     uint lda, uint ldb, uint ldc, uint op) {
   uint i = get_global_id(0);
@@ -154,9 +186,10 @@ apply(plan<T, W> &p, view<T> a, view<T> b, view<T> out) noexcept
                                        static_cast<u32>(out.ld), static_cast<u32>(Op), shift);
   }
   const bool wide = a.cols > 4 && a.rows <= matrix::gpu::max_count / W;
-  return p.template launch<source>(wide ? "mc_wide" : "mc_rows", wide ? W * a.rows : a.rows, a.data.storage(), b.data.storage(),
-                                   out.data.storage(), static_cast<u32>(a.rows), static_cast<u32>(a.cols), static_cast<u32>(a.ld),
-                                   static_cast<u32>(b.ld), static_cast<u32>(out.ld), static_cast<u32>(Op));
+  const char *entry = wide ? "mc_wide" : a.cols >= 2 && a.cols <= 4 ? "mc_short" : "mc_rows";
+  return p.template launch<source>(entry, wide ? W * a.rows : a.rows, a.data.storage(), b.data.storage(), out.data.storage(),
+                                   static_cast<u32>(a.rows), static_cast<u32>(a.cols), static_cast<u32>(a.ld), static_cast<u32>(b.ld),
+                                   static_cast<u32>(out.ld), static_cast<u32>(Op));
 }
 }      // namespace __rows
 

@@ -64,8 +64,8 @@ maps(cl::device &dev)
   u32 seed = 0x9fe0c747;
   for ( usize t = 0; t < 25; ++t ) {
     seed = seed * 1664525u + 1013904223u;
-    const usize sizes[] = { 0, 1, 2, W - 1, W, W + 1, 2 * W - 1, capacity - 1 };
-    const usize n = t < 8 ? sizes[t] : seed % capacity;
+    const usize sizes[] = { 0, 1, 2, W - 1, W, W + 1, 2 * W - 1, 8 * W - 1, 8 * W, 8 * W + 1, capacity - 1 };
+    const usize n = t < sizeof(sizes) / sizeof(usize) ? sizes[t] : seed % capacity;
     const usize k = t % 3 == 0 ? t : t % 3 == 1 ? n + 1 : n / 2;
     auto verify = [&](const auto &buf, auto oracle) {
       check(buf.read(dev, out, n + 1));
@@ -101,10 +101,16 @@ maps(cl::device &dev)
     verify(b, [&](usize i) { return i + k < n ? i + k + 1 : 0; });
     check(gpu::shift_right(p, a, b, n, k));
     verify(b, [&](usize i) { return i >= k ? i - k + 1 : 0; });
+    const auto moved = dev.stats().copied_bytes;
     check(gpu::rotate_left(p, a, n, k));
     verify(a, [&](usize i) { return (i + k) % n + 1; });
     check(gpu::rotate_right(p, a, n, k));
     verify(a, [](usize i) { return i + 1; });
+    check(gpu::shift_left(p, a, n, 1));
+    verify(a, [&](usize i) { return i + 1 < n ? i + 2 : 0; });
+    check(gpu::shift_right(p, a, n, 1));
+    verify(a, [](usize i) { return i ? i + 1 : 0; });
+    if ( n <= 8 * W && 8 * W * sizeof(T) <= dev.info().limits.local_bytes ) require_true(dev.stats().copied_bytes == moved);
   }
   sb::end_test_case();
 }
@@ -181,6 +187,14 @@ errors(cl::device &dev)
   require_true(required > 1);
   require_true(p.launch<store>("missing", 1) == cl::api::value::cl_invalid_kernel_name);
   require_true(p.launch<store>("test", 1) == cl::invalid_kernel_args);
+  cl::buffer scalar;
+  require_true(other.allocate_host(scalar, 4) == cl::invalid_context);
+  require_true(dev.allocate_host(scalar, 0) == cl::invalid_buffer_size);
+  check(dev.allocate_host(scalar, 8));
+  require_true(dev.allocate_host(scalar, 8) == cl::invalid_operation);
+  cl::api::cl_mem_flags flags{};
+  check(cl::api::clGetMemObjectInfo(scalar.native_handle(), cl::api::value::cl_mem_flags, sizeof(flags), &flags, nullptr));
+  require_true(flags & cl::api::value::cl_mem_alloc_host_ptr);
   open_device(other);
   gpu::buffer<u32> foreign;
   check(foreign.allocate(other, 1));

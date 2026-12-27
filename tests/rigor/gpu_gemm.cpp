@@ -88,6 +88,7 @@ shapes(gpu::plan<T, W> &p)
 {
   product<A, B>(p, 1, 1, 1, 0, T(1), T(0));
   product<A, B>(p, 64, 64, 64, 0, T(1), T(0));
+  product<A, B>(p, 576, 512, 16, 3, T(0.5), T(-1));
   product<A, B>(p, 513, 521, 31, 1, T(-1), T(0.5));
   product<A, B>(p, 63, 65, 17, 3, T(-2), T(0.5));
   product<A, B>(p, 129, 127, 97, 5, T(0.25), T(1));

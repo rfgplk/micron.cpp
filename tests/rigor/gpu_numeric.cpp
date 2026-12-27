@@ -144,7 +144,7 @@ sweep(cl::device &dev)
   check(gpu::search_n(p, a, cap, cap + 1, 0, at));
   require_true(at == cap && dev.stats().dispatches == before.dispatches);
   check(b.allocate(dev, cap));
-  const usize sizes[] = { 1, 2, 3, W - 1, W, W + 1, tile - 1, tile, tile + 1, 2 * tile + 7, 1024 * tile + 39, cap };
+  const usize sizes[] = { 1, 2, 3, W - 1, W, W + 1, tile - 1, tile, tile + 1, 2 * tile, 2 * tile + 1, 2 * tile + 7, 1024 * tile + 39, cap };
   for ( usize n : sizes ) {
     for ( usize i = 0; i < n; ++i ) {
       const auto shift = micron::is_signed_v<T> ? 3 : 0;
@@ -184,13 +184,15 @@ edge_cases(cl::device &dev)
   gpu::plan<i64> pi(dev);
   gpu::buffer<i64> a;
   constexpr i64 limit = micron::numeric_limits<i64>::max();
-  const i64 data[] = { limit, 1, -3 };
-  check(a.allocate(dev, 3));
-  check(a.write(dev, data, 3));
+  const i64 data[] = { limit, 1, -3, 0 };
+  check(a.allocate(dev, 4));
+  check(a.write(dev, data, 4));
   i64 r{};
   check(gpu::sum(pi, a, 2, r));
   require_true(r == micron::numeric_limits<i64>::min());
   check(gpu::inner_product(pi, a, a, 3, 5, r));
+  require_true(r == 16);
+  check(gpu::inner_product(pi, a, a, 4, 5, r));
   require_true(r == 16);
   check(gpu::reduce<gpu::reduction::product>(pi, a, 0, 3, r));
   require_true(r == 3);

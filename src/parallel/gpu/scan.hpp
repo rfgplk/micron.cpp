@@ -26,33 +26,59 @@ inline V OFFSET(local V *banks, V x) {
   return lane ? banks[idx - 1] : (V)0;
 }
 
-kernel void PREFIX(global const V *src, global V *dst, global V *totals, uint n,
+kernel void PREFIX(global const V *src, global V *dst, global const V *totals, uint n,
                    uint base, uint next, V init, uint mode) {
-  uint i = 4 * get_global_id(0), m = n + (mode == 2);
-  local V banks[2 * W];
-  V4 x = (V4)0;
-  if (i + 4 <= n) x = vload4(0, src + base + i);
-  else for (uint j = 0; j < 4; ++j) if (i + j < n) x[j] = src[base + i + j];
-  if (!i) x.s0 += init;
-  x.s1 += x.s0;
-  x.s2 += x.s1;
-  x.s3 += x.s2;
-  V carry = OFFSET(banks, x.s3);
-  if (get_num_groups(0) > 1 && get_local_id(0) == W - 1) totals[next + get_group_id(0)] = carry + x.s3;
-  if (mode) x = (V4)(i ? (V)0 : init, x.s012);
-  if (get_local_id(0)) x += carry;
-  if (i + 4 <= m) vstore4(x, 0, dst + base + i);
-  else for (uint j = 0; j < 4; ++j) if (i + j < m) dst[base + i + j] = x[j];
+  uint lane = get_local_id(0), m = n + (mode == 2);
+  local V banks[2 * W], previous;
+  V seed = get_group_id(0) ? totals[next + get_group_id(0) - 1] : init;
+  for (uint start = 4 * W * get_group_id(0); start < m; start += 4 * W) {
+    uint i = start + 4 * lane;
+    V4 x = (V4)0;
+    if (i + 4 <= n) x = vload4(0, src + base + i);
+    else for (uint j = 0; j < 4; ++j) if (i + j < n) x[j] = src[base + i + j];
+    if (!lane) x.s0 += seed;
+    x.s1 += x.s0;
+    x.s2 += x.s1;
+    x.s3 += x.s2;
+    V carry = OFFSET(banks, x.s3);
+    if (lane == W - 1) previous = carry + x.s3;
+    if (mode) x = (V4)(lane ? (V)0 : seed, x.s012);
+    if (lane) x += carry;
+    if (i + 4 <= m) vstore4(x, 0, dst + base + i);
+    else for (uint j = 0; j < 4; ++j) if (i + j < m) dst[base + i + j] = x[j];
+    if (get_num_groups(0) > 1 || start + 4 * W >= m) break;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    seed = previous;
+  }
 }
 
-kernel void CARRY(global V *dst, global const V *totals, uint m, uint base, uint next) {
-  uint i = 4 * W + get_global_id(0);
-  if (i < m) dst[base + i] += totals[next + i / (4 * W) - 1];
+// NOTE: only complete tiles preceding the last tile contribute to subsequent prefixes
+kernel void REDUCE(global const V *src, global V *totals, uint base, uint next, V init) {
+  uint g = get_group_id(0), lane = get_local_id(0);
+#if MC_FLOAT
+  // NOTE: keep adjacent values together just as in the final prefix pass
+  local V banks[2 * W];
+  V4 x = vload4(lane, src + base + 4 * W * g);
+  if (!lane && !g) x.s0 += init;
+  V sum = ((x.s0 + x.s1) + x.s2) + x.s3;
+  V carry = OFFSET(banks, sum);
+  if (lane == W - 1) totals[next + g] = carry + sum;
+#else
+  uint i = base + 4 * W * g + lane;
+  local V scratch[W];
+  scratch[lane] = src[i] + src[i + W] + src[i + 2 * W] + src[i + 3 * W];
+  for (uint d = W / 2; d; d >>= 1) {
+    barrier(CLK_LOCAL_MEM_FENCE);
+    if (lane < d) scratch[lane] += scratch[lane + d];
+  }
+  if (!lane) totals[next + g] = g ? scratch[0] : scratch[0] + init;
+#endif
 }
+
 #undef V
 #undef V4
 #undef PREFIX
-#undef CARRY
+#undef REDUCE
 #undef OFFSET
 )");
 
@@ -71,25 +97,45 @@ typedef uint4 Prefix4;
 #define V Prefix
 #define V4 Prefix4
 #define PREFIX mc_prefix
-#define CARRY mc_prefix_carry
+#define REDUCE mc_prefix_totals
 #define OFFSET mc_prefix_offset
 )"),
                                                __body, fixed_string(R"(
 #define V uint
 #define V4 uint4
 #define PREFIX mc_counts
-#define CARRY mc_counts_carry
+#define REDUCE mc_counts_totals
 #define OFFSET mc_counts_offset
 )"),
                                                __body, fixed_string(R"(
-inline uint mc_keep(global const T *src, uint i, T x, T value, uint pred) {
-  return pred == 6 ? (!i || src[i - 1] != x) : mc_test(x, value, pred);
+inline T4 mc_load4(global const T *src, uint i, uint n) {
+  if (i + 4 <= n) return vload4(0, src + i);
+  T4 x = (T4)0;
+  for (uint j = 0; j < 4; ++j) if (i + j < n) x[j] = src[i + j];
+  return x;
+}
+
+inline uint4 mc_keep(global const T *src, uint i, T4 x, T value, uint pred, uint n) {
+  uint4 keep;
+  switch (pred) {
+    case 0: keep = convert_uint4(-(x == value)); break;
+    case 1: keep = convert_uint4(-(x != value)); break;
+    case 2: keep = convert_uint4(-(x < value)); break;
+    case 3: keep = convert_uint4(-(x <= value)); break;
+    case 4: keep = convert_uint4(-(x > value)); break;
+    case 5: keep = convert_uint4(-(x >= value)); break;
+    default:
+      keep = convert_uint4(-(x != (T4)(i && i < n ? src[i - 1] : (T)0, x.s012)));
+      if (!i) keep.s0 = 1;
+  }
+  return keep & convert_uint4(-((i + (uint4)(0, 1, 2, 3)) < n));
 }
 
 kernel void mc_tally(global const T *src, global uint *totals, uint n, T value, uint pred) {
-  uint lane = get_local_id(0), i = 4 * W * get_group_id(0) + lane, sum = 0;
+  uint lane = get_local_id(0), i = 4 * get_global_id(0);
   local uint counts[W];
-  for (uint j = 0; j < 4; ++j, i += W) if (i < n) sum += mc_keep(src, i, src[i], value, pred);
+  uint4 keep = mc_keep(src, i, mc_load4(src, i, n), value, pred, n);
+  uint sum = keep.s0 + keep.s1 + keep.s2 + keep.s3;
   counts[lane] = sum;
   for (uint d = W / 2; d; d >>= 1) {
     barrier(CLK_LOCAL_MEM_FENCE);
@@ -99,17 +145,32 @@ kernel void mc_tally(global const T *src, global uint *totals, uint n, T value, 
 }
 
 kernel void mc_scatter(global const T *src, global T *dst, global uint *totals, uint n, T value, uint pred) {
-  uint i = 4 * get_global_id(0), g = get_group_id(0);
-  local uint banks[2 * W];
-  uint4 keep = (uint4)0;
-  T4 x = (T4)0;
-  if (i + 4 <= n) x = vload4(0, src + i);
-  else for (uint j = 0; j < 4; ++j) if (i + j < n) x[j] = src[i + j];
-  for (uint j = 0; j < 4; ++j) if (i + j < n) keep[j] = mc_keep(src, i + j, x[j], value, pred);
-  uint sum = keep.s0 + keep.s1 + keep.s2 + keep.s3;
-  uint pos = mc_counts_offset(banks, sum) + (g ? totals[g - 1] : 0);
-  if (get_num_groups(0) == 1 && get_local_id(0) == W - 1) totals[0] = pos + sum;
-  for (uint j = 0; j < 4; ++j) if (keep[j]) dst[pos++] = x[j];
+  uint g = get_group_id(0), lane = get_local_id(0);
+  uint base = g ? totals[g - 1] : 0;
+  if (get_num_groups(0) > 1) {
+    uint count = totals[g] - base;
+    if (!count) return;
+    if (count == 4 * W) {
+      vstore4(vload4(0, src + 4 * get_global_id(0)), 0, dst + base + 4 * lane);
+      return;
+    }
+  }
+  local uint banks[2 * W], previous;
+  for (uint start = 4 * W * g; start < n; start += 4 * W) {
+    uint i = start + 4 * lane;
+    T4 x = mc_load4(src, i, n);
+    uint4 keep = mc_keep(src, i, x, value, pred, n);
+    uint sum = keep.s0 + keep.s1 + keep.s2 + keep.s3;
+    uint pos = mc_counts_offset(banks, sum) + base;
+    if (get_num_groups(0) == 1 && lane == W - 1) {
+      if (start + 4 * W >= n) totals[0] = pos + sum;
+      else previous = pos + sum;
+    }
+    for (uint j = 0; j < 4; ++j) if (keep[j]) dst[pos++] = x[j];
+    if (get_num_groups(0) > 1 || start + 4 * W >= n) break;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    base = previous;
+  }
 }
 
 kernel void mc_difference(global const Prefix *src, global Prefix *dst, uint n) {
@@ -134,11 +195,12 @@ kernel void mc_difference_inplace(global Prefix *data, global const Prefix *prev
 
 enum class __mode : u32 { inclusive, exclusive, seeded };
 
+// NOTE: processing up to eight tiles in one group avoids two extra launches for small ranges
 template<usize W>
 constexpr u32
 __groups(u32 n) noexcept
 {
-  return (n + 4 * W - 1) / (4 * W);
+  return n <= 32 * W ? 1 : (n + 4 * W - 1) / (4 * W);
 }
 
 // NOTE: all levels of the prefix tree share one allocation
@@ -147,8 +209,8 @@ constexpr usize
 __space(u32 n) noexcept
 {
   usize entries = 0;
-  while ( n > 4 * W ) {
-    n = __groups<W>(n);
+  while ( n > 32 * W ) {
+    n = __groups<W>(n) - 1;
     entries += n;
   }
   return entries;
@@ -160,13 +222,15 @@ __level(plan<T, W> &p, const cl::buffer &in, const cl::buffer &out, const cl::bu
         __mode mode) noexcept
 {
   constexpr auto kernel = Counts ? "mc_counts" : "mc_prefix";
-  constexpr auto carry = Counts ? "mc_counts_carry" : "mc_prefix_carry";
+  constexpr auto reduce = Counts ? "mc_counts_totals" : "mc_prefix_totals";
   const u32 m = n + (mode == __mode::seeded);
   const u32 blocks = __groups<W>(m);
-  if ( i32 e = p.template launch<__source>(kernel, blocks * W, in, out, totals, n, base, next, init, static_cast<u32>(mode)) ) return e;
-  if ( blocks == 1 ) return 0;
-  if ( i32 e = __level<Counts>(p, totals, totals, totals, blocks, next, next + blocks, U{}, __mode::inclusive) ) return e;
-  return p.template launch<__source>(carry, m - 4 * W, out, totals, m, base, next);
+  if ( blocks > 1 ) {
+    const u32 count = blocks - 1;
+    if ( i32 e = p.template launch<__source>(reduce, count * W, in, totals, base, next, init) ) return e;
+    if ( i32 e = __level<Counts>(p, totals, totals, totals, count, next, next + count, U{}, __mode::inclusive) ) return e;
+  }
+  return p.template launch<__source>(kernel, blocks * W, in, out, totals, n, base, next, init, static_cast<u32>(mode));
 }
 
 template<__mode Mode, element T, usize W>

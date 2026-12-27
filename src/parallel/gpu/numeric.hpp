@@ -51,18 +51,28 @@ kernel void mc_numeric(global const Acc *partials, global Acc *out, uint n, uint
                        global const T *x, global const T *y, uint op, Acc init) {
   uint stride = get_global_size(0);
   Acc acc = op == PRODUCT;
-  for (uint i = get_global_id(0); i < n; i += stride) {
-    Acc v;
-    if (n != total) v = partials[i];
-    else {
-      v = (Acc)x[i];
+  if (n != total) {
+    for (uint i = get_local_id(0); i < n; i += W) acc = combine(acc, partials[i], op);
+  } else {
+    uint i = get_global_id(0) * 4;
+    for (; i + 4 <= n; i += stride * 4) {
+      T4 a = vload4(0, x + i);
+      T4 b = op == DOT ? vload4(0, y + i) : (T4)1;
+#if MC_FLOAT
+      if (op == GEOMETRIC) a = log(a);
+      else if (op == HARMONIC) a = (T4)1 / a;
+#endif
+      for (uint k = 0; k < 4; ++k) acc = combine(acc, (Acc)a[k] * (Acc)b[k], op);
+    }
+    for (; i < n; ++i) {
+      Acc v = (Acc)x[i];
       if (op == DOT) v *= (Acc)y[i];
 #if MC_FLOAT
       else if (op == GEOMETRIC) v = log(v);
       else if (op == HARMONIC) v = (T)1 / v;
 #endif
+      acc = combine(acc, v, op);
     }
-    acc = combine(acc, v, op);
   }
   MC_FOLD(Acc, combine);
   if (get_num_groups(0) == 1) {
@@ -91,9 +101,15 @@ inline Candidate select_at(Candidate a, Candidate b, uint largest) {
 kernel void mc_extreme(global const Candidate *partials, global Candidate *out, uint n, uint total,
                        global const T *x, uint op) {
   Candidate acc = {0, UINT_MAX};
-  for (uint i = get_global_id(0); i < n; i += get_global_size(0)) {
-    Candidate item = n == total ? (Candidate){x[i], i} : partials[i];
-    acc = select_at(acc, item, op);
+  if (n != total) {
+    for (uint i = get_local_id(0); i < n; i += W) acc = select_at(acc, partials[i], op);
+  } else {
+    uint i = get_global_id(0) * 4;
+    for (; i + 4 <= n; i += get_global_size(0) * 4) {
+      T4 a = vload4(0, x + i);
+      for (uint k = 0; k < 4; ++k) acc = select_at(acc, (Candidate){a[k], i + k}, op);
+    }
+    for (; i < n; ++i) acc = select_at(acc, (Candidate){x[i], i}, op);
   }
   MC_FOLD(Candidate, select_at);
   out[get_group_id(0)] = acc;
@@ -127,14 +143,30 @@ inline int matches(global const T *x, global const T *y, uint i, uint n, uint op
 kernel void mc_hits(global const uint *partials, global uint *out, uint n, uint total,
                     global const T *x, global const T *y, uint op, T value, uint pred, uint length) {
   uint acc = op == COUNT ? 0 : total;
-  // NOTE: visit last matches in reverse so every lane can stop at its first hit
-  for (uint i = get_global_id(0); i < n; i += get_global_size(0)) {
-    if (n != total) acc = merge_hits(acc, partials[i], op);
-    else {
+  if (n != total) {
+    for (uint i = get_local_id(0); i < n; i += W) acc = merge_hits(acc, partials[i], op);
+  } else {
+    uint i = get_global_id(0), stride = get_global_size(0);
+    if (op <= MISMATCH) {
+      i *= 4;
+      for (; i + 4 <= n; i += stride * 4) {
+        // NOTE: reverse the lanes as well as the blocks for a last match
+        T4 a = op == LAST ? vload4(0, x + n - i - 4).wzyx : vload4(0, x + i);
+        T4 b = op == MISMATCH ? vload4(0, y + i) : (T4)value;
+        for (uint k = 0; k < 4; ++k) {
+          int hit = op == MISMATCH ? a[k] != b[k] : mc_test(a[k], b[k], pred & 7) != (pred >> 3);
+          if (op == COUNT) acc += hit;
+          else if (hit) acc = min(acc, i + k);
+        }
+        if (op != COUNT && acc != total) break;
+      }
+      stride = 1;
+    }
+    for (; i < n && (op == COUNT || acc == total); i += stride) {
       uint at = op == LAST ? n - 1 - i : i;
       if (matches(x, y, at, n, op, value, pred, length)) {
         if (op == COUNT) ++acc;
-        else { acc = i; break; }
+        else acc = i;
       }
     }
   }
@@ -150,7 +182,7 @@ template<usize Stride, usize Offset = 0, element T, usize W, class R, class... A
 dispatch(plan<T, W> &p, const char *entry, usize n, R &result, const Args &...args) noexcept
 {
   constexpr usize items = 4 * W;
-  const usize blocks = 1 + (n - 1) / items;
+  const usize blocks = n <= 8 * W ? 1 : 1 + (n - 1) / items;
   const usize limit = n <= 512 * W * 16 ? 512 : 1024;
   const usize groups = blocks < limit ? blocks : limit;
   if ( i32 e = p.reserve(groups * Stride, groups > 1 ? Stride : 0) ) return e;

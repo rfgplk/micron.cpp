@@ -104,6 +104,7 @@ integers(cl::device &dev, usize n)
   RUN("transform", gpu::transform<"x*a+y">(p, x, y, z, n, 3));
   RUN("host.transform", host::transform<"x*a+y">(ws, a, b, out, 3));
   RUN("unary", gpu::transform<"x*a+b">(p, x, z, n, 3, 7));
+  RUN("host.transform.shared", host::transform<"x*a+y">(ws, a, a, out, 3));
   RUN("host.unary", host::transform<"x*a+b">(ws, a, out, 3, 7));
   MUTATE("for_each", gpu::for_each<"x*a+b">(p, z, n, 3, 7));
   HOST("for_each", host::for_each<"x*a+b">(ws, out, 3, 7));
@@ -146,6 +147,16 @@ integers(cl::device &dev, usize n)
   HOST("rotate_left", host::rotate_left(ws, out, 137));
   MUTATE("rotate_right", gpu::rotate_right(p, z, n, 137));
   HOST("rotate_right", host::rotate_right(ws, out, 137));
+  MUTATE("batch16.rotate_left", [&] {
+    for ( usize i = 0; i < 16; ++i )
+      if ( i32 e = gpu::rotate_left(p, z, n, 137) ) return e;
+    return 0;
+  }());
+  MUTATE("batch16.shift_right", [&] {
+    for ( usize i = 0; i < 16; ++i )
+      if ( i32 e = gpu::shift_right(p, z, n, 137) ) return e;
+    return 0;
+  }());
   MUTATE("add", gpu::add(p, z, n, 7));
   HOST("add", host::add(ws, out, 7));
   MUTATE("subtract", gpu::subtract(p, z, n, 7));
@@ -194,6 +205,8 @@ integers(cl::device &dev, usize n)
   RUN("host.is_sorted", host::is_sorted(ws, b, answer));
   RUN("inner_product", gpu::inner_product(p, x, y, n, 1, total));
   RUN("host.inner_product", host::inner_product(ws, a, b, 1, total));
+  RUN("host.inner_product.shared", host::inner_product(ws, a, a, 1, total));
+  RUN("host.equal.distinct", host::equal(ws, a, b, answer));
   RUN("equal", gpu::equal(p, x, x, n, answer));
   RUN("host.equal", host::equal(ws, a, a, answer));
   RUN("mismatch", gpu::mismatch(p, x, x, n, at));
@@ -230,6 +243,28 @@ integers(cl::device &dev, usize n)
   micron::raw_slice<u32> left(b.begin(), n / 2), right(b.begin(), n - n / 2);
   RUN("merge", gpu::merge(p, y, y, z, n / 2, n - n / 2));
   RUN("host.merge", host::merge(ws, left, right, out));
+}
+
+void
+large_prefixes(cl::device &dev)
+{
+  constexpr usize n = (1u << 24) + 3;
+  suite bench{ dev, n, "u32" };
+  gpu::plan<u32> p(dev);
+  gpu::buffer<u32> x, z;
+  micron::vector<u32> input(n);
+  u32 state = 0x70ca96;
+  for ( usize i = 0; i < n; ++i ) input[i] = (state = state * 1664525u + 1013904223u) >> 8;
+  check(x.allocate(dev, n));
+  check(z.allocate(dev, n));
+  check(x.write(dev, input.data(), n));
+  usize at{};
+  bench.run("scan", [&] { return gpu::scan(p, x, z, n); });
+  bench.run("filter", [&] { return gpu::filter<predicate::gt>(p, x, z, n, 8388608, at); });
+  bench.run("where", [&] { return gpu::where<predicate::gt>(p, x, z, n, 15099494, at); });
+  bench.run("filter.all", [&] { return gpu::filter<predicate::ge>(p, x, z, n, 0, at); });
+  bench.run("filter.none", [&] { return gpu::filter<predicate::lt>(p, x, z, n, 0, at); });
+  bench.run("unique", [&] { return gpu::unique(p, x, z, n, at); });
 }
 
 void
@@ -310,6 +345,7 @@ main()
     integers(dev, n);
     floats(dev, n);
   }
+  large_prefixes(dev);
   println("]}");
   return 0;
 }

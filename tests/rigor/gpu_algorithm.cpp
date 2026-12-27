@@ -211,12 +211,54 @@ math_ops(cl::device &dev)
   sb::end_test_case();
 }
 
+void
+shared_inputs(cl::device &dev)
+{
+  sb::test_case("identical inputs and shared prefixes use one upload");
+  host::workspace<float> ws(dev);
+  micron::aggregate_array<float, 4> a{ 1, 2, 3, 4 };
+  micron::raw_slice<float> same(a.begin(), 4), prefix(a.begin(), 2), shifted(a.begin() + 1, 2);
+  micron::aggregate_array<float, 6> out{};
+  float total{};
+  usize at{};
+  bool equal{};
+  auto start = dev.stats();
+  check(host::inner_product(ws, a, same, 0, total));
+  require_true(total == 30 && dev.stats().uploaded_bytes - start.uploaded_bytes == 4 * sizeof(float) && !ws.y.size());
+  start = dev.stats();
+  check(host::transform<"x+y">(ws, same, a, out));
+  for ( usize i = 0; i < 4; ++i ) require_true(out[i] == 2 * a[i]);
+  check(host::search(ws, a, prefix, at));
+  require_true(at == 0);
+  check(host::merge(ws, prefix, a, out));
+  require_true(out[0] == 1 && out[1] == 1 && out[2] == 2 && out[3] == 2 && out[4] == 3 && out[5] == 4);
+  require_true(dev.stats().uploaded_bytes - start.uploaded_bytes == 12 * sizeof(float) && !ws.y.size());
+  check(host::search(ws, a, shifted, at));
+  require_true(at == 1);
+  check(host::inner_product(ws, prefix, shifted, 0, total));
+  require_true(total == 8);
+  start = dev.stats();
+  a[1] = __builtin_nanf("");
+  check(host::equal(ws, a, same, equal));
+  check(host::mismatch(ws, same, a, at));
+  require_true(!equal && at == 1 && dev.stats().uploaded_bytes - start.uploaded_bytes == 8 * sizeof(float));
+  require_true(host::transform<"x+y">(ws, same, prefix, out) == cl::invalid_value);
+  host::workspace<usize> indices(dev);
+  micron::aggregate_array<usize, 3> words{ 9, 8, 7 };
+  micron::raw_slice<usize> part(words.begin(), 2);
+  check(host::search(indices, part, words, words[0]));
+  check(host::search_n(indices, words, 0, 7, words[1]));
+  require_true(words[0] == 2 && words[1] == 0 && words[2] == 7);
+  sb::end_test_case();
+}
+
 int
 main()
 {
   cl::device dev;
   open_device(dev);
   queries(dev);
+  shared_inputs(dev);
   containers(dev);
   math_ops(dev);
   return 1;

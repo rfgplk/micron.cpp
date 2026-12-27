@@ -81,6 +81,18 @@ kernel void mc_reverse_copy(global const T *in, global T *out, uint n) {
   if (i < n) out[i] = in[n-1-i];
 }
 
+// NOTE: one work group can move a short range without a temporary buffer
+kernel void mc_shift_local(global T *data, uint n, uint offset, uint begin, uint end) {
+  local T block[8 * W];
+  uint lane = get_local_id(0);
+  for (uint i = lane; i < n; i += W) block[i] = data[i];
+  barrier(CLK_LOCAL_MEM_FENCE);
+  for (uint i = lane; i < n; i += W) {
+    uint j = i + offset;
+    data[i] = (i >= begin && i < end) ? block[j >= n ? j - n : j] : (T)0;
+  }
+}
+
 kernel void mc_shift(global const T *in, global T *out, uint n, uint offset, uint begin, uint end) {
   uint i = get_global_id(0);
   if (i >= n) return;
@@ -130,12 +142,14 @@ __shift(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n, usize k) no
   if ( !k ) return copy_n(p, in, out, n);
   if ( k >= n ) return fill(p, out, n, T{});
   const bool alias = &in == &out;
-  if ( alias )
-    if ( i32 err = p.reserve(n * sizeof(T)) ) return err;
-  const auto &dst = alias ? p.scratch() : out.storage();
   const auto offset = static_cast<u32>(Right ? n - k : k);
   const auto begin = static_cast<u32>(Right && !Rotate ? k : 0);
   const auto end = static_cast<u32>(!Right && !Rotate ? n - k : n);
+  if ( alias && n <= 8 * W && 8 * W * sizeof(T) <= p.device().info().limits.local_bytes )
+    return p.template launch<__memory_source>("mc_shift_local", W, out.storage(), static_cast<u32>(n), offset, begin, end);
+  if ( alias )
+    if ( i32 err = p.reserve(n * sizeof(T)) ) return err;
+  const auto &dst = alias ? p.scratch() : out.storage();
   if ( i32 err = p.template launch<__memory_source>("mc_shift", n, in.storage(), dst, static_cast<u32>(n), offset, begin, end) ) return err;
   return alias ? p.device().copy(dst, out.storage(), n * sizeof(T)) : 0;
 }

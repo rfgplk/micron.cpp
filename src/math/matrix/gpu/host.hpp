@@ -94,6 +94,10 @@ apply(workspace<T, W> &ws, const A &a, const B &b, O &out, bool inputs, bool acc
   micron::gpu::__uploads pending;
   if ( inputs ) {
     if ( i32 e = upload(ws, x, a, pending.first) ) return e;
+    if ( ptr(a) == ptr(b) && x.size() >= y.size() ) {
+      const auto shared = bind(ws.x, b);
+      return store(ws, z, out, accumulate, [&] { return fn(x, shared, z); });
+    }
     if ( i32 e = upload(ws, y, b, pending.second) ) return e;
   }
   return store(ws, z, out, accumulate, [&] { return fn(x, y, z); });

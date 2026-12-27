@@ -387,6 +387,10 @@ reusing it with a reopened device. After a compiler failure use
 `work.build_log(buf, sizeof(buf))` or `ws.work.build_log`. Resident range
 operations enqueue on the in-order queue. Read a buffer or call `dev.finish()`
 to wait. Scalar queries and compaction read back the result before returning.
+When a plan needs a new scratch buffer of at most 16 bytes, it tries
+`dev.allocate_host(buffer, bytes)` for host-accessible read-write storage
+and falls back to ordinary device allocation. It reuses larger existing
+buffers without reallocating.
 
 Both layers support `i32`, `u32`, `i64`, `u64`, `float` and `double`, including
 Micron's corresponding floating types. Double kernels require fp64. A plan's
@@ -428,13 +432,24 @@ timed interval. The final sample supplies the per-call device counters.
 by 16 for amortized latency. Driver caches, transfer costs and host scheduling
 affect the results, especially on short inputs.
 
-For example, the Radeon RX 7600 XT baseline used 1,048,576 `u32` elements
-for its largest case. The binary transform took a median 0.16 ms on resident
-buffers. The host call uploaded 8 MiB and downloaded 4 MiB, taking 3.53 ms
-in total. Micron's CPU transform took 0.97 ms. Keep intermediate buffers on
-the device when chaining maps. For 16 successive in-place updates, fusing
-`x*a+b` into one expression per update cut the dispatch count from 32 to 16
-and reduced the batch median from 0.88 ms to 0.47 ms on this machine.
+The `shared` cases use two views of the same input. A single upload serves
+both operands. Comparisons still run on the device so NaNs keep their usual
+semantics. The 16,777,219-element cases exercise multiple levels of tile sums
+and an incomplete final tile. The `filter` and `where` thresholds retain
+about 50% and 10% of the input. The two extreme cases retain all or none.
+
+On 1,048,576 `u32` elements the resident transform took 0.13 ms.
+Uploading two 4 MiB inputs and downloading 4 MiB of output brought the
+host call to 3.51 ms. Sharing the inputs cut that to 2.41 ms.
+Micron’s CPU transform took 0.84 ms. For 16 successive updates,
+fusing `x*a+b` cut dispatches from 32 to 16 and reduced the batch time
+from 0.93 ms to 0.60 ms.
+
+The 16,777,219-element scan fell from 1.29 ms to 0.99 ms. Compaction
+depends on selectivity. Keeping no elements cut the median from 756 µs
+to 530 µs. Keeping about 10% increased it from 778 µs to 815 µs. A tile
+that keeps some of its elements still needs per-lane offsets, while empty
+and full tiles can skip that step.
 
 ### GPU math
 
@@ -523,13 +538,55 @@ multiply-add counted as two operations. GEMM multiplies M × K by K × N.
 For SpMM, K is the sparse column count and N the number of dense columns.
 `sparse.upload` measures validation and transfer of the CSR arrays.
 `sparse.spmv.roundtrip` reuses that matrix and includes both vector transfers.
-`batch16.linalg.normalize` times 16 dispatches and one finish.
+The `batch16.` rows time 16 dispatches and one finish. The 31-column
+sparse case includes two padding elements per row and a partial vector
+at the right edge.
 
-On the Radeon RX 7600 XT, the median for 1024 × 1024 single-precision
-GEMM was 0.71 ms with resident operands and 3.44 ms with host transfers.
-Micron's CPU GEMM took 93.99 ms on this system. At 64 × 64 the CPU took
-5.3 µs and the resident GPU call took 96 µs. Choose the execution path
-based on the dimensions and where the operands live.
+For 1024 × 1024 single-precision matrices, resident GEMM without
+transposes went from 0.78 ms to 0.68 ms. The optimized host call took
+3.95 ms including transfers. Micron’s CPU implementation took 110.44 ms.
+At 64 × 64 the CPU took 9.76 µs and the resident GPU call took
+123.91 µs. For the padded 31-column sparse product, the median went
+from 0.40 ms to 0.23 ms.
+
+### Comparing GPU builds
+
+The [paired measurements](../benches/results/gpu_sweep.json) compare the
+same two benchmark programs built against revision `822a13a0` and the
+optimized headers. Each of seven pairs runs both versions on the Radeon
+RX 7600 XT with CPU affinity set to `0,7,8,15`. The order reverses after
+each pair. The [runner](../scripts/bench_gpu.py) checks adapter and driver
+identity, case order, timing bounds and per-build device counters. It
+rejects any allocation during the final warmed call.
+
+The JSON baselines give the median of each timing column across the seven
+optimized runs. The comparison uses the per-run medians. Negative
+`change_pct` means less time. `faster_pairs` counts pairs in which the
+optimized build finished sooner. The low and high columns bound the
+per-run medians. For range algorithms, `n` is the element count. CPU
+rows are controls. The machine was shared, so check the spread and the
+pair count when interpreting differences.
+
+For example, the median wall time for normalization of 65,536 × 16
+matrices rose from 160 µs to 241 µs. Both builds use the same
+`mc_packed` kernel for that shape. A separate check on the same adapter
+alternated the two programs for 256 pairs on one profiling queue after
+16 warmups each. OpenCL events gave the same median device time of
+131.12 µs for both builds. The wall time includes queue and host delays.
+
+To repeat the comparison, run these commands from the checkout root with
+Chef running. Choose a CPU set available on the measurement host. The
+runner keeps raw samples and driver logs under `bin/gpu_sweep`.
+
+```sh
+mkdir -p bin/gpu_ref
+git archive 822a13a0 src micron | tar -x -C bin/gpu_ref
+cat duckfiles/gpu_bench.duck duckfiles/gpu_math_bench.duck > bin/gpu_compare.duck
+sed 's@-i \. @-i bin/gpu_ref @; s@bin/benches@bin/gpu_before@' \
+  duckfiles/gpu_bench.duck duckfiles/gpu_math_bench.duck >> bin/gpu_compare.duck
+chef batch parallel --wait --nice 1 bin/gpu_compare.duck
+RUSTICL_ENABLE=radeonsi python3 scripts/bench_gpu.py --before bin/gpu_before --cpus 0,7,8,15
+```
 
 ## Vulkan ray queries
 

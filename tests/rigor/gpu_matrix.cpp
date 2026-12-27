@@ -31,9 +31,9 @@ sweep(cl::device &dev)
   }
   check(a.write(dev, x.data(), cap));
   check(b.write(dev, y.data(), cap));
-  constexpr usize edges[]{ 1, 2, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129 };
+  constexpr usize edges[]{ 1, 2, 3, 4, 5, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129 };
   for ( usize t = 0; t < 27; ++t ) {
-    const usize m = t < 14 ? edges[t] : 1 + next() % 142, n = t < 14 ? edges[13 - t] : 1 + next() % 142;
+    const usize m = t < 17 ? edges[t] : 1 + next() % 142, n = t < 17 ? edges[16 - t] : 1 + next() % 142;
     const usize u = n + (t % 2 ? 0 : 3), v = n + (t % 2 ? 0 : 5), w = n + (t % 2 ? 0 : 7);
     mx::view left(a, m, n, u), right(b, m, n, v), out(c, m, n, w);
     require_true(left.size() == (m - 1) * u + n);
@@ -157,7 +157,9 @@ host_matrices(cl::device &dev)
   check(mx::matmul(ws, left_empty, right_empty, padded, 1, 2));
   verify(padded, 6, -36);
 
+  const auto shared = dev.stats();
   check(mx::matmul(ws, square, square, square, 1, 1));
+  transfers(shared, 8, 4);
   require_true(square[0] == 8 && square[1] == 18 && square[2] == 12 && square[3] == 26);
   sb::end_test_case();
 

@@ -82,27 +82,29 @@ vectors(gpu::plan<T, W> &p)
   }
 
   const T scale = sizeof(T) == 4 ? static_cast<T>(1e24) : static_cast<T>(1e210);
-  T pair[] = { 3 * scale, -4 * scale };
-  check(x.write(dev, pair, 2));
-  check(b::nrm2(p, x, 2, result));
-  require_true(result / scale > 4.99999 && result / scale < 5.00001);
-  pair[0] = 3 / scale;
-  pair[1] = -4 / scale;
-  check(x.write(dev, pair, 2));
-  check(b::nrm2(p, x, 2, result));
-  require_true(result * scale > 4.99999 && result * scale < 5.00001);
-  pair[0] = pair[1] = 0;
-  check(x.write(dev, pair, 2));
-  check(b::nrm2(p, x, 2, result));
-  require_true(result == 0);
-  pair[0] = pair[1] = static_cast<T>(__builtin_inf());
-  check(x.write(dev, pair, 2));
-  check(b::nrm2(p, x, 2, result));
-  require_true(__builtin_isinf(result));
-  pair[1] = static_cast<T>(__builtin_nan(""));
-  check(x.write(dev, pair, 2));
-  check(b::nrm2(p, x, 2, result));
-  require_true(__builtin_isnan(result));
+  for ( usize len = 2; len <= 4; len += 2 ) {
+    T pair[] = { 3 * scale, -4 * scale, 0, 0 };
+    check(x.write(dev, pair, len));
+    check(b::nrm2(p, x, len, result));
+    require_true(result / scale > 4.99999 && result / scale < 5.00001);
+    pair[0] = 3 / scale;
+    pair[1] = -4 / scale;
+    check(x.write(dev, pair, len));
+    check(b::nrm2(p, x, len, result));
+    require_true(result * scale > 4.99999 && result * scale < 5.00001);
+    pair[0] = pair[1] = 0;
+    check(x.write(dev, pair, len));
+    check(b::nrm2(p, x, len, result));
+    require_true(result == 0);
+    pair[0] = pair[1] = static_cast<T>(__builtin_inf());
+    check(x.write(dev, pair, len));
+    check(b::nrm2(p, x, len, result));
+    require_true(__builtin_isinf(result));
+    pair[1] = static_cast<T>(__builtin_nan(""));
+    check(x.write(dev, pair, len));
+    check(b::nrm2(p, x, len, result));
+    require_true(__builtin_isnan(result));
+  }
 }
 
 template<class T, usize W>

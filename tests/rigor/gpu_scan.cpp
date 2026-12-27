@@ -9,8 +9,9 @@
 using gpu::predicate;
 
 static_assert(gpu::__scan::__space<128>(512) == 0);
-static_assert(gpu::__scan::__space<128>(513) == 2);
-static_assert(gpu::__scan::__space<128>(512 * 512 + 1) == 515);
+static_assert(gpu::__scan::__space<128>(4096) == 0);
+static_assert(gpu::__scan::__space<128>(4097) == 8);
+static_assert(gpu::__scan::__space<128>(4096 * 512 + 513) == 4105);
 
 template<class T, usize W>
 void
@@ -42,6 +43,9 @@ exercise(cl::device &dev)
                           tile + 1,
                           2 * tile,
                           3 * tile + 3,
+                          8 * tile - 1,
+                          8 * tile,
+                          8 * tile + 1,
                           tile * tile - 1,
                           tile * tile,
                           tile * tile + 1,
@@ -170,6 +174,21 @@ main()
   check(gpu::adjacent_difference(signed_plan, values, values, 5));
   check(values.read(dev, got, 5));
   for ( usize i = 0; i < 5; ++i ) require_true(got[i] == src[i]);
+  sb::end_test_case();
+  sb::test_case("floating tile totals preserve adjacent cancellation");
+  constexpr usize n = 32 * 128 + 1;
+  gpu::plan<float> fp(dev);
+  gpu::buffer<float> input;
+  check(input.allocate(dev, n));
+  float data[n]{};
+  const float limit = micron::numeric_limits<float>::max();
+  data[0] = data[2] = limit;
+  data[1] = data[3] = -limit;
+  check(input.write(dev, data, n));
+  check(gpu::scan(fp, input, input, n));
+  check(input.read(dev, data, n));
+  require_true(data[0] == limit && data[2] == limit && data[1] == 0);
+  for ( usize i = 3; i < n; ++i ) require_true(data[i] == 0);
   sb::end_test_case();
   exercise<u32, 128>(dev);
   exercise<i32, 2>(dev);

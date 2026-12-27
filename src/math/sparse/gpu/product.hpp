@@ -31,26 +31,33 @@ kernel void mc_csr_scale(global T *y, uint4 shape, T beta) {
 #define MC_ARGS global const uint *rows, global const uint *indices, global const T *a, \
                 global const T *x, global T *y, uint4 shape, T alpha, T beta
 
-inline void mc_store(global T *y, uint pos, T sum, T alpha, T beta) {
+inline void mc_store(global T *y, uint pos, T sum, T alpha, T beta, uint skip) {
   y[pos] = beta == 0 ? alpha * sum : fma(alpha, sum, beta * y[pos]);
 }
 
-inline void mc_store4(global T *y, uint pos, T4 sum, T alpha, T beta) {
+inline void mc_store4(global T *y, uint pos, T4 sum, T alpha, T beta, uint skip) {
+  if (skip) {
+    for (uint j = skip; j < 4; ++j) mc_store(y, pos + j, sum[j], alpha, beta, 0);
+    return;
+  }
   T4 out = beta == 0 ? alpha * sum : fma((T4)alpha, sum, beta * vload4(0, y + pos));
   vstore4(out, 0, y + pos);
 }
 
 // NOTE: each team reduces one row of one or four right hand sides
+// NOTE: slide the final load back into the row and skip overlapping columns on store
 #define MC_LOAD(p) (*(p))
 #define MC_LOAD4(p) vload4(0, p)
 #define MC_PRODUCT(name, V, width, lanes, load, store)                                    \
 kernel void name(MC_ARGS) {                                                               \
   uint t = get_local_id(0), lane = t % (lanes), id = get_global_id(0) / (lanes);          \
-  uint chunks = shape.y / (width), i = id, col = 0;                                       \
+  uint chunks = (shape.y + (width) - 1) / (width), i = id, col = 0;                       \
   if (chunks > 1) {                                                                       \
     i = id / chunks;                                                                      \
     col = (width) * (id % chunks);                                                        \
   }                                                                                       \
+  uint skip = sub_sat(col + (width), shape.y);                                            \
+  col -= skip;                                                                            \
   V sum = (V)0;                                                                           \
   if (i < shape.x)                                                                        \
     for (uint j = rows[i] + lane; j < rows[i + 1]; j += (lanes))                          \
@@ -66,7 +73,7 @@ kernel void name(MC_ARGS) {                                                     
       }                                                                                   \
     }                                                                                     \
   }                                                                                       \
-  if (!lane && i < shape.x) store(y, i * shape.w + col, sum, alpha, beta);                \
+  if (!lane && i < shape.x) store(y, i * shape.w + col, sum, alpha, beta, skip);          \
 }
 
 MC_PRODUCT(mc_csr_row, T, 1, 1, MC_LOAD, mc_store)
@@ -93,8 +100,8 @@ template<usize W>
 select(usize rows, usize n, usize nnz) noexcept
 {
   const usize average = nnz / rows;
-  const bool wide = n % 4 == 0;
-  const usize items = rows * (wide ? n / 4 : n);
+  const bool wide = n >= 4;
+  const usize items = rows * (wide ? (n + 3) / 4 : n);
   if ( n == 1 && average >= 2 * W ) return { "mc_csr_block", items * W };
   if constexpr ( W >= 32 )
     if ( average >= (n == 1 ? 48u : 128u) && items <= max_count / 32 ) return { wide ? "mc_csr_4x32" : "mc_csr_warp", items * 32 };

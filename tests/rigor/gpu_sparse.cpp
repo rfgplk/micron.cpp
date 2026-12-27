@@ -15,7 +15,9 @@ static_assert(sg::__product::select<128>(4096, 1, 8192).items == 4096);
 static_assert(sg::__product::select<128>(4096, 4, 4096 * 8).items == 4096 * 8);
 static_assert(sg::__product::select<128>(4096, 1, 4096 * 64).items == 4096 * 32);
 static_assert(sg::__product::select<128>(4096, 1, 4096 * 512).items == 4096 * 128);
-static_assert(sg::__product::select<128>(1, gpu::max_count, 512).items == gpu::max_count);
+static_assert(sg::__product::select<128>(1, gpu::max_count, 512).items == (gpu::max_count + 3) / 4);
+static_assert(sg::__product::select<128>(4096, 7, 4096 * 8).items == 4096 * 2 * 8);
+static_assert(sg::__product::select<128>(4096, 3, 4096 * 8).items == 4096 * 3 * 8);
 
 template<class T, usize W>
 void
@@ -33,7 +35,7 @@ products(cl::device &dev)
   auto random = [&] { return state = 1664525u * state + 1013904223u; };
   auto sample = [&] { return T(static_cast<i32>((random() >> 24) % 17) - 8) / T(4); };
   constexpr usize degrees[] = { 0, 1, 7, 9, 36, 64, 129, 257, 513 };
-  constexpr usize widths[] = { 1, 1, 3, 4, 8, 17, 20 };
+  constexpr usize widths[] = { 1, 1, 2, 3, 4, 5, 6, 7, 8, 17, 20, 31 };
   for ( usize degree : degrees ) {
     const usize m = 127 + random() % 3, k = 257;
     sp::csr<T> a(m, k);

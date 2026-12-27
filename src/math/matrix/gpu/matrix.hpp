@@ -32,6 +32,25 @@ kernel void mc_transpose(global const T *a, global T *b, uint rows, uint cols, u
   }
 }
 
+// NOTE: stream short rows directly instead of staging a mostly empty tile
+kernel void mc_strip(global const T *a, global T *b, uint rows, uint cols, uint lda, uint ldb) {
+  uint i = get_global_id(0);
+  if (cols <= 4) {
+    if (i >= rows) return;
+    if (cols == 4) {
+      T4 v = vload4(0, a + i * lda);
+      for (uint j = 0; j < 4; ++j) b[j * ldb + i] = v[j];
+    } else for (uint j = 0; j < cols; ++j) b[j * ldb + i] = a[i * lda + j];
+  } else {
+    if (i >= cols) return;
+    if (rows == 4) {
+      T4 v;
+      for (uint j = 0; j < 4; ++j) v[j] = a[j * lda + i];
+      vstore4(v, 0, b + i * ldb);
+    } else for (uint j = 0; j < rows; ++j) b[i * ldb + j] = a[j * lda + i];
+  }
+}
+
 kernel void mc_binary(global const T *a, global const T *b, global T *out, uint rows, uint cols,
                       uint lda, uint ldb, uint ldc, uint op) {
   uint i = get_global_id(0);
@@ -51,6 +70,10 @@ transpose(plan<T, W> &p, view<T> a, view<T> out) noexcept
   if ( i32 e = out.check(p) ) return e;
   if ( !a.size() ) return 0;
   if ( &a.data == &out.data ) return cl::copy_overlap;
+  if ( a.cols <= 4 || a.rows <= 4 )
+    return p.template launch<__matrix_source>("mc_strip", a.cols <= 4 ? a.rows : a.cols, a.data.storage(), out.data.storage(),
+                                              static_cast<u32>(a.rows), static_cast<u32>(a.cols), static_cast<u32>(a.ld),
+                                              static_cast<u32>(out.ld));
   constexpr usize tile = W >= 128 ? 32 : 16;
   const usize cols = (a.cols + tile - 1) / tile, rows = (a.rows + tile - 1) / tile;
   if ( rows > max_count / W / cols ) return cl::invalid_value;

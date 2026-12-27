@@ -78,6 +78,7 @@ bench_sparse(micron::cl::device &dev)
   gpu_math::__sparse::shape(p, 257, 7, 131, 4, 3);
   gpu_math::__sparse::shape(p, 65536, 16, 4096, 4);
   gpu_math::__sparse::shape(p, 16384, 8, 4096, 16);
+  gpu_math::__sparse::shape(p, 8193, 31, 4096, 64, 2);
   gpu_math::__sparse::shape(p, 32768, 32, 8192, 64);
   gpu_math::__sparse::shape(p, 8192, 4, 4096, 256);
 }

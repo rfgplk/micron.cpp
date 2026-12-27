@@ -112,13 +112,24 @@ public:
     return download(y, out, n + extra);
   }
 
-  template<__input<T> C, __input<T> D>
+  // NOTE: overlapping prefixes need only one upload even for nonreflexive comparisons
+  template<bool SameSize = true, __input<T> C, __input<T> D, class Fn>
   [[nodiscard]] i32
-  __pair(const C &a, const D &b, __uploads &pending) noexcept
+  __pair(const C &a, const D &b, Fn fn) noexcept
   {
-    if ( a.size() != b.size() ) return cl::invalid_value;
-    if ( i32 err = __upload(x, a, pending.first) ) return err;
-    return __upload(y, b, pending.second);
+    if constexpr ( SameSize )
+      if ( a.size() != b.size() ) return cl::invalid_value;
+    __uploads pending;
+    if ( static_cast<const T *>(a.begin()) == static_cast<const T *>(b.begin()) ) {
+      if ( a.size() >= b.size() ) {
+        if ( i32 e = __upload(x, a, pending.first) ) return e;
+      } else if ( i32 e = __upload(x, b, pending.first) )
+        return e;
+      return fn(x, x);
+    }
+    if ( i32 e = __upload(x, a, pending.first) ) return e;
+    if ( i32 e = __upload(y, b, pending.second) ) return e;
+    return fn(x, y);
   }
 };
 }      // namespace micron::gpu

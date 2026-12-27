@@ -196,6 +196,8 @@ public:
     auto grow = [&](cl::buffer &b, usize size) -> i32 {
       if ( b.size() >= size ) return 0;
       b.reset();
+      // NOTE: prefer host accessible memory for scalar readback
+      if ( size <= 2 * sizeof(u64) && !__dev.allocate_host(b, size) ) return 0;
       return __dev.allocate(b, size);
     };
     if ( i32 err = grow(__scratch, bytes) ) return err;

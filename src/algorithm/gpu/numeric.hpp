@@ -33,9 +33,7 @@ template<element T, usize W, __input<T> C, __input<T> D>
 [[nodiscard]] i32
 inner_product(workspace<T, W> &ws, const C &in, const D &rhs, accumulator_t<T> init, accumulator_t<T> &result) noexcept
 {
-  __uploads pending;
-  if ( i32 err = ws.__pair(in, rhs, pending) ) return err;
-  return __par::inner_product(ws.work, ws.x, ws.y, in.size(), init, result);
+  return ws.__pair(in, rhs, [&](auto &x, auto &y) { return __par::inner_product(ws.work, x, y, in.size(), init, result); });
 }
 
 template<element T, usize W, __input<T> C, class R>
@@ -108,36 +106,40 @@ equal(workspace<T, W> &ws, const C &in, const D &rhs, bool &result) noexcept
     result = false;
     return 0;
   }
-  __uploads pending;
-  if ( i32 err = ws.__pair(in, rhs, pending) ) return err;
-  return __par::equal(ws.work, ws.x, ws.y, in.size(), result);
+  return ws.__pair(in, rhs, [&](auto &x, auto &y) { return __par::equal(ws.work, x, y, in.size(), result); });
 }
 
 template<element T, usize W, __input<T> C, __input<T> D>
 [[nodiscard]] i32
 mismatch(workspace<T, W> &ws, const C &in, const D &rhs, usize &result) noexcept
 {
-  __uploads pending;
-  if ( i32 err = ws.__pair(in, rhs, pending) ) return err;
-  return __par::mismatch(ws.work, ws.x, ws.y, in.size(), result);
+  return ws.__pair(in, rhs, [&](auto &x, auto &y) { return __par::mismatch(ws.work, x, y, in.size(), result); });
 }
 
 template<element T, usize W, __input<T> C, __input<T> D>
 [[nodiscard]] i32
 search(workspace<T, W> &ws, const C &in, const D &pattern, usize &result) noexcept
 {
-  __uploads pending;
-  if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;
-  if ( i32 err = ws.__upload(ws.y, pattern, pending.second) ) return err;
-  return __par::search(ws.work, ws.x, ws.y, in.size(), pattern.size(), result);
+  // NOTE: the result may alias an input even when the search needs no kernel
+  usize at{};
+  if ( i32 e = ws.template __pair<false>(in, pattern,
+                                         [&](auto &x, auto &y) { return __par::search(ws.work, x, y, in.size(), pattern.size(), at); }) )
+    return e;
+  result = at;
+  return 0;
 }
 
 template<element T, usize W, __input<T> C>
 [[nodiscard]] i32
 search_n(workspace<T, W> &ws, const C &in, usize length, __type_identity_t<T> value, usize &result) noexcept
 {
-  __uploads pending;
-  if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;
-  return __par::search_n(ws.work, ws.x, in.size(), length, value, result);
+  usize at{};
+  {
+    __uploads pending;
+    if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;
+    if ( i32 err = __par::search_n(ws.work, ws.x, in.size(), length, value, at) ) return err;
+  }
+  result = at;
+  return 0;
 }
 }      // namespace micron::gpu

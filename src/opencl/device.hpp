@@ -337,6 +337,28 @@ class device
     return err;
   }
 
+  template<bool Host>
+  [[nodiscard]] i32
+  __allocate(buffer &b, usize bytes, buffer_access access) noexcept
+  {
+    if ( !__ctx ) return invalid_context;
+    if ( b.__mem ) return invalid_operation;
+    if ( !bytes || bytes > __info.limits.allocation_bytes ) return invalid_buffer_size;
+    if ( access > buffer_access::write_only ) return invalid_value;
+    const u64 flags = access == buffer_access::read_only    ? api::value::cl_mem_read_only
+                      : access == buffer_access::write_only ? api::value::cl_mem_write_only
+                                                            : api::value::cl_mem_read_write;
+    i32 err{};
+    auto mem = __api::clCreateBuffer(__ctx, flags | (Host ? api::value::cl_mem_alloc_host_ptr : 0), bytes, nullptr, &err);
+    if ( err ) return err;
+    b.__mem = mem;
+    b.__ctx = __ctx;
+    b.__bytes = bytes;
+    ++__stats.allocations;
+    __stats.allocated_bytes += bytes;
+    return 0;
+  }
+
   [[nodiscard]] i32
   __build(program &p, api::cl_program code, const char *options) const noexcept
   {
@@ -433,22 +455,13 @@ public:
   [[nodiscard]] i32
   allocate(buffer &b, usize bytes, buffer_access access = buffer_access::read_write) noexcept
   {
-    if ( !__ctx ) return invalid_context;
-    if ( b.__mem ) return invalid_operation;
-    if ( !bytes || bytes > __info.limits.allocation_bytes ) return invalid_buffer_size;
-    if ( access > buffer_access::write_only ) return invalid_value;
-    const u64 flags = access == buffer_access::read_only    ? api::value::cl_mem_read_only
-                      : access == buffer_access::write_only ? api::value::cl_mem_write_only
-                                                            : api::value::cl_mem_read_write;
-    i32 err{};
-    auto mem = __api::clCreateBuffer(__ctx, flags, bytes, nullptr, &err);
-    if ( err ) return err;
-    b.__mem = mem;
-    b.__ctx = __ctx;
-    b.__bytes = bytes;
-    ++__stats.allocations;
-    __stats.allocated_bytes += bytes;
-    return 0;
+    return __allocate<false>(b, bytes, access);
+  }
+
+  [[nodiscard]] i32
+  allocate_host(buffer &b, usize bytes) noexcept
+  {
+    return __allocate<true>(b, bytes, buffer_access::read_write);
   }
 
   [[nodiscard]] i32
