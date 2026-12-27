@@ -152,7 +152,7 @@ void
 resize_vector_foreign()
 {
   micron::vector<u32> local(micron::move(transferred_vector));
-  local.reserve(4096);
+  local.reserve(local.max_size() + 4096);
   bool ok = local.size() == 128 && owned_here(reinterpret_cast<const byte *>(local.data()));
   for ( usize i = 0; i < local.size(); ++i ) ok = ok && local[i] == static_cast<u32>(i * 13 + 7);
   operation_valid = ok;
