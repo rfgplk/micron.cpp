@@ -138,9 +138,9 @@ main()
 
   sb::test_case("bounded tokens at both page edges agree with the scalar scanner");
   constexpr usize page = 65536;
-  auto *base
-      = reinterpret_cast<char *>(micron::mmap(nullptr, 3 * page, micron::prot_none, micron::map_private | micron::map_anonymous, -1, 0));
-  sb::require_true(!micron::mmap_failed(base));
+  auto *mapping = micron::mmap(nullptr, 3 * page, micron::prot_none, micron::map_private | micron::map_anonymous, -1, 0);
+  sb::require_true(!micron::mmap_failed(mapping));
+  auto *base = reinterpret_cast<char *>(mapping);
   sb::require(micron::mprotect(base + page, page, micron::prot_read | micron::prot_write), 0);
   for ( usize size = 0; size <= 9; ++size ) {
     char *p = base + 2 * page - size;
@@ -172,7 +172,7 @@ main()
       }
     }
   }
-  sb::require(micron::munmap(reinterpret_cast<addr_t *>(base), page * 3), 0);
+  sb::require(micron::munmap(mapping, page * 3), 0);
   sb::end_test_case();
 
   sb::test_case("wide strings use whole code units");
