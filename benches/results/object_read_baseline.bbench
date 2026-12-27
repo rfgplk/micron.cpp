@@ -1,0 +1,2 @@
+name,time_us,cycles,instructions,branches,branch_misses,total_cycles,cpu_time,context_switches,migrations,cache_misses,l1_cache,l1t_cache,ll_cache,cache_node,bpu
+./bin/benches/object_read,188916.101,727738025,1507349980,341356228,212846,549345124,189130565,0,0,48485,343782080,0,161334,12713,310997972

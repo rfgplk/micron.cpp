@@ -1,0 +1,8 @@
+# Copyright (c) 2026- David Lucius Severus
+# Distributed under the Boost Software License, Version 1.0
+# See LICENSE or http://www.boost.org/LICENSE_1_0.txt
+
+test tests/rigor/object_formats.cpp -i . -i src -i tests --timeout 120 -o bin/proofs
+test tests/rigor/object_formats.cpp -i . -i src -i tests --i386 --timeout 120 -o bin/proofs/i386
+test tests/rigor/object_formats.cpp -i . -i src -i tests --arm -s --timeout 120 -o bin/proofs/arm
+test tests/rigor/object_formats.cpp -i . -i src -i tests --arm64 -s --timeout 120 -o bin/proofs/arm64

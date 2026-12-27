@@ -41,6 +41,8 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | --- | --- |
 | `test`, `smoke` | Short C++23 checks in `tests/smoke/`. Both entry points run the same suite. |
 | `core`, `io`, `pointers` | Linux, threading, file I/O, allocation and ownership checks. |
+| `object_formats` | Mach-O, universal images, PE, COFF, BigObj and import libraries on amd64, i386, ARM and AArch64. |
+| `elf` | ELF files, extended numbering, native ABI, TLS and dynamic linking. Build the shared library fixtures listed in the recipe first. |
 | `linux`, `process`, `process_cross` | Linux files, polling, procfs, process management, signals and timers. The process fixtures use the host shell and core utilities. |
 | `threads`, `thread_stacks`, `thread_stacks_cross` | Worker lifecycle, launch failures, TLS isolation and destruction, stack pressure and reuse on all four targets. |
 | `sync` | All 18 original synchronization suites in hosted and freestanding builds. Tests that assert exceptions use `-ke`. |
@@ -131,6 +133,29 @@ uses the host compiler and GNU linker directly for the shared libraries. Set `CX
 Cross execution needs the matching Linux toolchain and QEMU user-mode emulator. Hosted i386
 requires multilib. Check individual manifests for ISA and environment requirements. Use
 `bin/duck splat` to inspect the commands without compiling or executing a test.
+
+## Object readers
+
+Run `chef batch --wait duckfiles/object_formats.duck` for the four target builds.
+The tests construct the file bytes in memory and require no macOS or Windows runtime.
+Use `scripts/fetch_object_specs.sh` to refresh the format references in `references/`.
+
+Include `<micron/macho.hpp>` or `<micron/winpe.hpp>` and pass a
+`micron::object_file::view{data, size}` over the file bytes. Keep the input and
+the parsed image alive while using borrowed names or payloads. The readers return
+`micron::option<T, const char *>`. The second alternative explains a parse failure.
+
+* `micron::macho::open_image` reads a thin image. For universal files, enumerate
+  `micron::macho::architectures` and call `micron::macho::open_slice` with the
+  original view and the selected architecture.
+* `micron::winpe::open_image` reads a PE image or COFF object. For a library,
+  call `micron::winpe::open_archive` and pass each non-special member's
+  `bytes` to `open_image`.
+
+Build the in-memory benchmark with
+`chef build --wait benches/object_read.cpp -k --start ./start --std c++23 --perf --fp --no-ssp --no-lto -i . -o bin/benches`.
+Run `bin/benches/object_read` for sizes, repetition counts, checksums and nine CPU
+time samples in nanoseconds per batch. Fixture preparation precedes timing.
 
 ## Vulkan ray queries
 
