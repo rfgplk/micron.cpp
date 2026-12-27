@@ -37,3 +37,127 @@ The measurement host was a shared Linux amd64 machine with an Intel Core
 i7-5960X, pinned to logical CPU 4. Both builds used GCC 16.2.1, C++23,
 ``-march=native`` and Duck's ``--perf --fp --no-ssp --no-lto`` options.
 Scheduling, CPU frequency and cache contention can affect small differences.
+
+Float parsing and conversion
+============================
+
+Run from the root of a Micron checkout. The filter argument selects one
+case and increases its repeat count eightfold. Choose an available core.
+
+.. code-block:: sh
+
+   chef batch --wait duckfiles/float_parse.duck
+   chef batch parallel --wait duckfiles/float_bench.duck
+   taskset -c 0 bin/benches/float_parse
+   taskset -c 0 bin/benches/float_kernels
+   taskset -c 0 perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u bin/benches/float_parse prefix_mixed64
+   python3 scripts/bench_float_parse.py /tmp/before bin/benches --cpu 0 > /tmp/float.csv
+
+For the paired run, build both executables in the baseline checkout
+first and save them in the first directory. Use identical compiler flags.
+The two builds in ``benches/results/float_parse_baseline.csv`` used the
+Linux master benchmark commit ``a98136a4`` and the optimized implementation
+at ``c2c86d8d``. Both used GCC 16.2.1, C++23, native ISA and Chef
+``--perf --fp --no-ssp --no-lto`` on logical CPU 0 of a shared i7-5960X.
+
+Each row reports the median of seven alternating pairs of processes. Each
+process measures seven samples after two warmups. Picoseconds per call
+use the median thread CPU time inside the timed loop. The counters cover
+the whole process including setup, divided by nine times the calls per
+sample. This matters most for small kernels. The runner checks the count
+and checksum for every pair. Separate tests check the results bit by bit.
+
+Workloads
+---------
+
+Each synthetic corpus contains 4096 signed or unsigned decimal tokens
+with one to three integer digits and a comma delimiter. Strict cases pass
+the exact length to ``from_chars``. Prefix cases pass all remaining bytes
+to ``format::to_float`` or ``format::to_double``. The suffix gives the
+binary width. Short, long and mixed cases have 1–7, 14–16 and 1–17
+fractional digits. Exponent cases add a signed exponent to 3–17 digits.
+Tail cases have 23–33 fractional digits and exercise discarded digits.
+
+The kernels separate eight and sixteen digit loads, dot compaction, the
+bounded scanner, conversion, Clinger scaling, Eisel–Lemire, exact decimal
+rounding and shortest output. Input offsets cover all sixteen byte
+alignments. The exact rounding cases force the decimal path at a midpoint.
+The product kernels measure the candidate calculation alone.
+
+Findings
+--------
+
+* Scanning short fractions cost 310 instructions per token before the
+  change and 160 after it. The original full block probe often failed at
+  the delimiter and left a digit loop. The new path counts the valid
+  prefix and reduces up to eight digits at once. After two blocks, it
+  continues from the first unread byte. Restarting the general scanner
+  on long tails raised the trial count from 529 to 733 instructions.
+* Mixed f64 prefix parsing fell from 213 to 129 cycles, 325 to 208
+  instructions and 4.25 to 2.24 branch misses per token. Strict mixed
+  parsing fell from 159 to 130 cycles. The f32 mixed prefix dropped from
+  204 to 147 cycles. All twenty parsing rows retired fewer instructions.
+* Prescaled f64 inputs fell from 42 to 16 cycles after replacing a
+  variable integer division with a table of exact mantissa limits.
+  Ordinary Clinger and Eisel–Lemire conversions were already much
+  cheaper than the scanner. Exact decimal rounding still costs over
+  2000 cycles for the forced f64 midpoint. The floor reciprocal table
+  can produce an ambiguous product at a tie, so that fallback is needed.
+* The f32 long strict, tail strict and tail prefix cases took 4%, 8%
+  and 10% more cycles respectively. The forced f64 midpoint rose by
+  17% with three extra instructions out of roughly 4860. Writer cycles
+  rose by 3–6% with unchanged instruction counts. The machine was shared
+  and small timing differences varied between runs.
+
+Compiler checks
+---------------
+
+Clang 23.1.8 ThinLTO bitcode from Chef ``--clang --obj`` was decoded
+with ``llvm-dis``. The check also used Clang ``--asm --no-lto`` and
+``objdump -drC -Mintel`` on GCC ``--raw-obj`` output. The probes called
+the bounded parser, exact scaler, product and digit readers with unknown
+arguments. Stack sizes below exclude the return address and nested calls.
+
+* Both input loads have alignment one in IR. Native code uses word loads
+  and unaligned vector loads. The sixteen digit path lowers to
+  ``vpmaddubsw`` and ``vpmaddwd``. Prefix length uses the first set
+  bit in the bad byte mask. A short final word is loaded from the last
+  eight available bytes only when the complete span has that many bytes.
+* The normalized 128 bit product lowers to ``mulx`` or ``mul`` and a
+  leading zero count. The low product is conditional. The Clinger path
+  now has signed conversion after a range check and no runtime integer
+  division. Binary32 uses ``vdivss`` or ``vmulss`` with a float power
+  table. The original double division and narrowing pair is gone.
+  Clang IR keeps ordinary ``fdiv`` even with the fast math build profile.
+* Clang keeps the 80 byte scan record in a 120 byte parser frame.
+  Inlining the fraction helper reduced its caller from five spill sites
+  to three and from 88 to 72 bytes including saved registers. The old
+  general scanner used 40 bytes. The exact f64 decimal routine still
+  uses 856 bytes in a separate call. GCC inlines the common scan into
+  ``try_parse_double`` and reserves 160 local bytes plus six saved
+  registers. Register pressure remains around the fallback paths.
+
+Corpus comparison
+-----------------
+
+``benches/results/float_corpora.csv`` reports picoseconds per token.
+The comparison took 294913 real tokens from five cjson web fixtures and
+its generated floats record, preserving each spelling. A harness joined
+tokens with commas and checked every end pointer and binary64 value
+against Python conversion of the original text before timing. Strict
+Micron calls received the token length. Micron prefix, cjson and yyjson
+calls started at a known offset. This excludes document indexing and DOM
+construction. The table uses five alternating runs per build on CPU 0
+with the same seven sample timer. The yyjson column pools both runs.
+These measurements are sensitive to load, particularly short tokens.
+
+The cjson columns compare ``784bc61`` and ``55ac02c``. Its reader handles
+integers and reals and preserves JSON syntax and type tags. It shares the
+bounded digit primitive with Micron and retains its own rounded power
+table and exact boundary comparison. The yyjson comparison used
+`40bb8a76 <https://github.com/ibireme/yyjson/blob/40bb8a76e6bcd9f0635bb05b467e5eb783efc3cc/src/yyjson.c#L3978-L4596>`_
+in an ignored research checkout. That reader stages digit accumulation,
+uses exact scaling where possible, refines uncertain products and bounds
+the approximation error before a bigint comparison. Its API expects
+terminated text. Micron also accepts unpadded spans ending at a page edge.
+The upstream source and corpus files are excluded from the library.
