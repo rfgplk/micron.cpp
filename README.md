@@ -13,7 +13,7 @@
 
 [![NetBSD](https://img.shields.io/badge/NetBSD-11.1-AB2B28?logo=netbsd&logoColor=white)](docs/NETBSD.md)
 [![netbsd branch](https://img.shields.io/badge/branch-netbsd-blue)](docs/NETBSD.md)
-![Version](https://img.shields.io/badge/version-1.11.2.0-green)
+![Version](https://img.shields.io/badge/version-1.11.3.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 
