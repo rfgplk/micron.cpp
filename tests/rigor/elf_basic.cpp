@@ -65,13 +65,29 @@ main()
   test_case("a wrong-class library is refused, not silently mapped");
   {
 
-    const char *other = sizeof(void *) == 8 ? "/usr/lib32/libz.so.1" : "/lib/libz.so.1";
-    auto probe = micron::elf::__file_exists(other);
-    if ( probe ) {
-      require_throw([&] { (void)micron::dso::from_path(other); });
-    } else {
-      sb::print("no opposite-class libz on this box -- wrong-class check skipped");
+    namespace px = micron::posix;
+    const auto path = micron::elf::resolve_soname("libz.so.1");
+    const char *other = "./micron-wrong-class.so";
+    const int src = px::open(path.c_str(), px::o_rdonly);
+    require_true(src >= 0);
+    const int dst = px::open(other, px::o_create | px::o_excl | px::o_wronly, 0600);
+    require_true(dst >= 0);
+    byte buf[8192];
+    bool first = true;
+    for ( ;; ) {
+      const auto n = px::read(src, buf, sizeof(buf));
+      require_true(n >= 0);
+      if ( !n ) break;
+      if ( first ) {
+        require_true(n > 4 && buf[4] == (sizeof(void *) == 4 ? 1 : 2));
+        buf[4] = sizeof(void *) == 4 ? 2 : 1;
+        first = false;
+      }
+      require_true(px::write(dst, buf, n) == n);
     }
+    require_true(!first && px::close(src) == 0 && px::close(dst) == 0);
+    require_throw([&] { (void)micron::dso::from_path(other); });
+    require_true(px::unlink(other) == 0);
   }
   end_test_case();
 

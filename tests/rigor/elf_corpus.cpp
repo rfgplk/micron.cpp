@@ -1563,10 +1563,10 @@ main(void)
 {
   sb::print("=== ELF CORPUS SWEEP ===");
 
-  constexpr const char *roots[] = { "/bin", "/usr/lib" };
+  constexpr const char *roots[] = { "/bin", "/usr/bin", "/usr/lib" };
 
   // failing to open a corpus root must not turn the entire sweep into a silent pass
-  test_case("both corpus roots are readable");
+  test_case("all corpus roots are readable");
   {
     for ( const char *r : roots ) {
       mp::dir_t fd = mp::opendir(r);
@@ -1598,7 +1598,7 @@ main(void)
   test_case("the sweep actually saw a corpus");
   {
     require_true(wst.elf >= static_cast<u64>(MICRON_ELF_CORPUS_MIN_FILES));
-    require_true(wst.elf64 > 0);
+    require_true(sizeof(void *) == 4 ? wst.elf32 > 0 : wst.elf64 > 0);
   }
   end_test_case();
 
