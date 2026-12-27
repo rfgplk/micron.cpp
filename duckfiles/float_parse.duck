@@ -1,10 +1,10 @@
-test tests/rigor/float_parse.cpp --std c++23 -w --perf --no-lto -i . -i src -i tests -o bin/tests
-test tests/rigor/float_parse.cpp --std c++23 -w -O2 --isa base --no-lto -i . -i src -i tests -o bin/tests
-test tests/rigor/float_parse.cpp --std c++23 -w -O2 --def MICRON_NO_SIMD --def MICRON_USE_RYU --no-lto -i . -i src -i tests -o bin/tests
-test tests/rigor/float_parse.cpp --std c++23 -w --clang -O1 --asan --ubsan --no-lto --no-ssp -i . -i src -i tests -o bin/tests
-test tests/rigor/float_rounding.cpp --std c++23 -w --perf --no-lto -i . -i src -i tests -o bin/tests
-test tests/rigor/float_rounding.cpp --std c++23 -w -O2 --isa base --no-lto -i . -i src -i tests -o bin/tests
-test tests/rigor/float_rounding.cpp --std c++23 -w -O2 --def MICRON_NO_SIMD --def MICRON_USE_RYU --no-lto -i . -i src -i tests -o bin/tests
-test tests/rigor/float_rounding.cpp --std c++23 -w --clang -O1 --asan --ubsan --no-lto --no-ssp -i . -i src -i tests -o bin/tests
-test tests/rigor/float_rounding.cpp --std c++23 -w --gcc -Ofast --no-ssp --no-lto -i . -i src -i tests -o bin/tests
-test tests/rigor/float_rounding.cpp --std c++23 -w --clang -Ofast --no-ssp --no-lto -i . -i src -i tests -o bin/tests
+test tests/rigor/float_parse.cpp --std c++23 -w --perf --no-lto -i . -i src -i tests --timeout 120 -o bin/tests
+test tests/rigor/float_parse.cpp --std c++23 -w -O2 --isa base --no-lto -i . -i src -i tests --timeout 120 -o bin/tests
+test tests/rigor/float_parse.cpp --std c++23 -w -O2 --def MICRON_NO_SIMD --def MICRON_USE_RYU --no-lto -i . -i src -i tests --timeout 120 -o bin/tests
+test tests/rigor/float_parse.cpp --std c++23 -w --clang -O1 --asan --ubsan --no-lto --no-ssp -i . -i src -i tests --timeout 120 -o bin/tests
+test tests/rigor/float_rounding.cpp --std c++23 -w --perf --no-lto -i . -i src -i tests --timeout 120 -o bin/tests
+test tests/rigor/float_rounding.cpp --std c++23 -w -O2 --isa base --no-lto -i . -i src -i tests --timeout 120 -o bin/tests
+test tests/rigor/float_rounding.cpp --std c++23 -w -O2 --def MICRON_NO_SIMD --def MICRON_USE_RYU --no-lto -i . -i src -i tests --timeout 120 -o bin/tests
+test tests/rigor/float_rounding.cpp --std c++23 -w --clang -O1 --asan --ubsan --no-lto --no-ssp -i . -i src -i tests --timeout 120 -o bin/tests
+test tests/rigor/float_rounding.cpp --std c++23 -w --gcc -Ofast --no-ssp --no-lto -i . -i src -i tests --timeout 120 -o bin/tests
+test tests/rigor/float_rounding.cpp --std c++23 -w --clang -Ofast --no-ssp --no-lto -i . -i src -i tests --timeout 120 -o bin/tests
