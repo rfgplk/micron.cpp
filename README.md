@@ -106,10 +106,11 @@ bin/duck batch duckfiles/freestanding.duck
 For an installed CRT use `scripts/install_start.py [dir]`. Duck looks for the CRT in the explicit
 `--start` directory, then `$MICRON_START`, then `/usr/src/mc_start`.
 
-###### GCC and Clang
+###### Compiler Support
 
-`duck` has separate GCC and Clang flag profiles. Select Clang with `--clang`; its optimization,
-warning, LTO, freestanding, and cross-compilation flags are translated to Clang spellings.
+Micron supports only GCC and Clang (LLVM). Its C++23 headers use GNU-style inline assembly, atomic builtins and compiler type traits. The estimated minimum versions are **GCC 15** and **Clang 21**. The [RV64 compiler checks](docs/RISCV64.md#compiler-support) cover the required builtins and optional features.
+
+Duck defaults to GCC. Select Clang with `--clang`.
 
 ```bash
 CXX=clang++ sh scripts/bootstap_duck.sh
@@ -118,7 +119,7 @@ bin/duck compile examples/ --clang -O2 -i . -i src -o bin/examples-clang
 
 The Linux compile matrices are compiler-specific. The Clang matrix covers amd64, i386, ARMv7,
 AArch64, ISA tiers, optimization levels, hosted/freestanding builds, and real links; GCC-only C++26
-reflection rows remain in the GCC matrix.
+reflection rows remain in the GCC matrix. Run both RV64 compilers with `bin/duck batch duckfiles/riscv64.duck`.
 
 ```bash
 duck batch parallel duckfiles/verify_compile_gcc.duck
@@ -157,7 +158,7 @@ in short:
 
 ###### Is micron entirely self-sufficient?
 
-Yes, *micron* relies on no external code other than what is included in this repository — meaning as long as you have a working `g++/clang++` compiler, you can compile and run it anywhere. Threading used to be the one exception: it required linking `pthread`. **That is no longer strictly true.** On the `micron-thread-tls` branch, micron ships its own freestanding threading backend. The hosted default still uses `pthread` (and auto-links it).
+Freestanding Linux builds use Micron’s own startup code, threading runtime and system calls. Hosted builds use the system runtime and pthreads. RV64 supports only freestanding builds.
 
 ###### Architecture Support
 
@@ -169,7 +170,8 @@ Yes, *micron* relies on no external code other than what is included in this rep
 | 🟢 **Full** | `i386` / `x86`, `arm32` / `armv7-a` | Linux on `master`. |
 | 🟢 **Tested** | `i386` (SSE2), `amd64` / `x86_64`, `arm64` / `aarch64` | NetBSD 11.1 on [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd). |
 | 🟢 **Browser** | `wasm32` (WebAssembly) | Tested freestanding backend with optional SIMD128, worker threads, and C++ exceptions. |
-| 🔵 **Future** | `RISC-V`, `POWER` (`ppc64`) | Planned in the future. No backend present today. |
+| 🟡 **Experimental** | `riscv64` | [Freestanding Linux on RV64GC](docs/RISCV64.md) with GCC or Clang. Use `--riscv64 -k` and the matching CRT. Scalar only. RVV is deferred. |
+| 🔵 **Future** | `POWER` (`ppc64`) | Planned in the future. No backend present today. |
 
 > [!IMPORTANT]
 > The `master` branch uses the **Linux** syscall ABI. Use the headers and startup code from [`bsd`](https://github.com/rfgplk/micron.cpp/tree/bsd) for **FreeBSD** and [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd) for **NetBSD**. See the [NetBSD guide](https://github.com/rfgplk/micron.cpp/blob/netbsd/docs/NETBSD.md) for build instructions. The WebAssembly backend runs through micron's JavaScript host.

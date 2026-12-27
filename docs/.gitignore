@@ -3,5 +3,6 @@
 !/.gitignore
 !/DYNAMIC_HOST.md
 !/LINUX_API_GAPS.md
+!/RISCV64.md
 !/reference/
 !/reference/**
