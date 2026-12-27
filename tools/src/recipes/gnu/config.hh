@@ -29,7 +29,7 @@ __is_cxx26_standard(const string_type &__std)
   return __std == gcc::__standard_cxx26 or __std == gcc::__standard_gnuxx26;
 }
 
-enum __arch : u32 { x86 = 0, arm, arm64, wasm32 };
+enum __arch : u32 { x86 = 0, arm, arm64, wasm32, riscv64 };
 
 // x86 ISA level
 //   base -> -march=x86-64
@@ -73,6 +73,9 @@ constexpr const string_type __assembler_nasm = "/usr/bin/nasm";
 // Fedora cross compiler paths (linaro sourced, not standard!)
 constexpr const string_type __compiler_gcc_arm_cross = "/usr/gcc-linaro/bin/arm-none-linux-gnueabihf-gcc";
 constexpr const string_type __compiler_gpp_arm_cross = "/usr/gcc-linaro/bin/arm-none-linux-gnueabihf-c++";
+constexpr const string_type __compiler_gcc_riscv64_cross = "/usr/bin/riscv64-linux-gnu-gcc";
+constexpr const string_type __compiler_gpp_riscv64_cross = "/usr/bin/riscv64-linux-gnu-g++";
+
 // aarch64 (arm64) linaro cross compilers
 constexpr const string_type __compiler_gcc_aarch64_cross = "/usr/gcc-linaro-aarch64/bin/aarch64-none-linux-gnu-gcc";
 constexpr const string_type __compiler_gpp_aarch64_cross = "/usr/gcc-linaro-aarch64/bin/aarch64-none-linux-gnu-g++";
@@ -407,6 +410,9 @@ finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_ty
         if ( conf.language == __languages::c ) conf.standard = gcc::__standard_c11;
       } else if ( conf.language == __languages::cpp )
         conf.compiler_path = __compiler_gpp_arm_cross;
+    } else if ( conf.arch == __arch::riscv64 ) {
+      conf.compiler_path = conf.language == __languages::cpp ? __compiler_gpp_riscv64_cross : __compiler_gcc_riscv64_cross;
+      if ( conf.language == __languages::c ) conf.standard = gcc::__standard_c11;
     } else if ( conf.arch == __arch::arm64 ) {
       if ( conf.language == __languages::c or conf.language == __languages::gas ) {
         conf.compiler_path = __compiler_gcc_aarch64_cross;
@@ -525,6 +531,8 @@ parse_config(config_t &conf, int argc, char **argv, int source_index)
       conf.arch = __arch::arm;
     } else if ( mc::strcmp(argv[i], "--arm64") == 0 or mc::strcmp(argv[i], "--aarch64") == 0 ) {
       conf.arch = __arch::arm64;
+    } else if ( mc::strcmp(argv[i], "--riscv64") == 0 ) {
+      conf.arch = __arch::riscv64;
     } else if ( mc::strcmp(argv[i], "--wasm32") == 0 ) {
       conf.arch = __arch::wasm32;
     } else if ( mc::strcmp(argv[i], "--wasm-simd128") == 0 ) {
@@ -770,6 +778,17 @@ parse_config(config_t &conf, int argc, char **argv, int source_index)
       if ( __is_flag(argv[i]) ) mc::cerror("unknown flag '", argv[i], "' - see 'duck help'");
       if ( __determine_source(conf, string_type{ argv[i] }) ) user_provided_out = true;
     }
+  }
+  if ( __has_flag(argc, argv, "--riscv64") ) {
+    if ( conf.arch != __arch::riscv64 or __has_flag(argc, argv, "--x86") or __has_flag(argc, argv, "--i386")
+         or __has_flag(argc, argv, "--arm") or __has_flag(argc, argv, "--arm64") or __has_flag(argc, argv, "--aarch64")
+         or __has_flag(argc, argv, "--wasm32") or __has_flag(argc, argv, "--isa") or __has_flag(argc, argv, "-32")
+         or __has_flag(argc, argv, "--nasm") or conf.language == __languages::lasm )
+      mc::cerror("--riscv64 requires a single 64-bit target and the GNU or Clang driver");
+    if ( !conf.freestanding or conf.freestanding_eh ) mc::cerror("--riscv64 requires -k without exceptions");
+    if ( conf.mx or conf.cont or conf.cfi or conf.pie or conf.static_pie or conf.asan or conf.ubsan or conf.tsan or conf.lsan )
+      mc::cerror("--riscv64 supports static startup without attach, CFI, PIE or sanitizers");
+    conf.static_binary = true;
   }
   if ( __has_flag(argc, argv, "--wasm32") ) {
     if ( conf.arch != __arch::wasm32 or __has_flag(argc, argv, "--x86") or __has_flag(argc, argv, "--i386")

@@ -21,7 +21,7 @@ build_and_emulate(const recipes::gnu::config_t &conf)
   requires(recipes::__using_gnu)
 {
   if ( !recipes::gnu::needs_emulation(conf) )
-    mc::cerror("emulate needs a cross target: pass --arm or --arm64 (a native binary should use `duck run`)");
+    mc::cerror("emulate needs a cross target: pass --arm, --arm64 or --riscv64 (a native binary should use `duck run`)");
   if ( !recipes::gnu::target_runnable(conf) ) {
     mc::set_color(mc::color::red);
     mc::console("Cannot emulate: missing ", recipes::gnu::__missing_for(conf));

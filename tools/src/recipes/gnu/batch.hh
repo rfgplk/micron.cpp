@@ -128,6 +128,8 @@ inline string_type
 __clang_cross_flags(const config_t &conf, bool linking)
 {
   if ( !__is_clang(conf) or conf.arch == __arch::x86 ) return {};
+  if ( conf.arch == __arch::riscv64 )
+    return linking ? "--target=riscv64-linux-gnu -fuse-ld=lld -Xlinker --mllvm=-mattr=+m,+a,+f,+d,+c" : "--target=riscv64-linux-gnu";
   const string_type &target = conf.arch == __arch::arm ? __clang_target_arm : __clang_target_arm64;
   const string_type &toolchain = conf.arch == __arch::arm ? __clang_toolchain_arm : __clang_toolchain_arm64;
   const string_type &sysroot = conf.arch == __arch::arm ? __clang_sysroot_arm : __clang_sysroot_arm64;
@@ -261,6 +263,7 @@ __flags_bin_type(const config_t &conf, bool linking)
 inline string_type
 __flags_libs_static(const config_t &conf, bool linking)
 {
+  if ( conf.arch == __arch::riscv64 ) return {};
   return (conf.static_binary and linking) ? make_flags(gcc::linker_flags::flags::static_libgcc, gcc::linker_flags::flags::static_libstdc_pp)
                                           : "";
 }
@@ -291,7 +294,7 @@ __flags_freestanding(const config_t &conf, bool linking)
   if ( !conf.freestanding ) return r;
   // Clang gives main ordinary C++ linkage under -ffreestanding. Keep its hosted
   // main ABI while reproducing freestanding semantics explicitly.
-  if ( __is_clang(conf) ) {
+  if ( __is_clang(conf) and conf.arch != __arch::riscv64 ) {
     __compose_add(r, clang_flags::hosted_main);
     __compose_add(r, clang_flags::no_builtin);
     __compose_add(r, clang_flags::micron_freestanding);
@@ -335,6 +338,7 @@ __start_stub_name(const config_t &conf)
     return (conf.width == 32) ? "mx/cont_i386.s" : "mx/cont.s";
   }
   if ( conf.arch == __arch::arm ) return conf.direct ? "direct_arm32.s" : "start_arm32.s";
+  if ( conf.arch == __arch::riscv64 ) return conf.direct ? "direct_riscv64.s" : "start_riscv64.s";
   if ( conf.arch == __arch::arm64 ) return conf.direct ? "direct_arm64.s" : "start_arm64.s";
   // width-aware _start: a -32 freestanding link must use the i386 crt, not the amd64 one
   return (conf.width == 32) ? (conf.direct ? "direct_i386.s" : "start_i386.s") : (conf.direct ? "direct.s" : "start.s");
@@ -362,6 +366,7 @@ __startup_objs(const config_t &conf, bool linking)
   __start_append(r, conf, __start_stub_name(conf));
   if ( conf.cont ) return r;
   __start_append(r, conf, "start.cpp");
+  if ( __is_clang(conf) and conf.arch == __arch::riscv64 ) __start_append(r, conf, "main_riscv64.ld");
   if ( conf.freestanding_eh ) __start_append(r, conf, "eh_runtime.cpp");
   return r;
 }
@@ -609,10 +614,13 @@ batch_cmp_armv7(const config_t &conf)
 };
 
 string_type
-batch_cmp_aarch64(const config_t &conf)
+batch_cmp_cross64(const config_t &conf)
 {
   string_type main_flags = __main_opt_flags(conf);
-  __compose_flags(main_flags, gcc::arm_flags::flags::march_armv8_a);
+  if ( conf.arch == __arch::riscv64 )
+    __compose_add(main_flags, "-march=rv64gc -mabi=lp64d -fno-pie");
+  else
+    __compose_flags(main_flags, gcc::arm_flags::flags::march_armv8_a);
   const char *comp_type = __flags_comp_type(conf);
   // -c/-S/-E never reach the linker: link inputs and link flags must stay out of those commands
   const bool linking = (conf.compile_type == __comp_type::linked);
@@ -683,6 +691,8 @@ batch_gas(const config_t &conf)
     main_flags = (conf.width == 64) ? make_flags(gcc::x86_flags::flags::m64) : make_flags(gcc::x86_flags::flags::m32);
   else if ( conf.arch == __arch::arm )
     main_flags = make_flags(gcc::arm_flags::flags::march_armv7_a, gcc::arm_flags::flags::mfpu_neon, gcc::arm_flags::flags::mfloat_abi_hard);
+  else if ( conf.arch == __arch::riscv64 )
+    main_flags = "-march=rv64gc -mabi=lp64d -fno-pie";
   else if ( conf.arch == __arch::arm64 )
     main_flags = make_flags(gcc::arm_flags::flags::march_armv8_a);
   const char *comp_type = (conf.compile_type == __comp_type::object)         ? get_string_flag(gcc::driver_flags::flags::compile_only)
@@ -803,8 +813,8 @@ batch(const config_t &conf)
       return batch_cmp(conf);
     else if ( conf.arch == __arch::arm )
       return batch_cmp_armv7(conf);
-    else if ( conf.arch == __arch::arm64 )
-      return batch_cmp_aarch64(conf);
+    else if ( conf.arch == __arch::arm64 or conf.arch == __arch::riscv64 )
+      return batch_cmp_cross64(conf);
   }
   __builtin_trap();
 }

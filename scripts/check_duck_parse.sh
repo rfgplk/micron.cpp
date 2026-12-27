@@ -27,6 +27,7 @@ printf 'int g();\n'              > deep/nest/inner.cpp
 mkdir -p mystart
 touch mystart/start.s        mystart/start_i386.s  mystart/start_arm32.s  mystart/start_arm64.s \
       mystart/direct.s       mystart/direct_i386.s mystart/direct_arm32.s mystart/direct_arm64.s \
+      mystart/start_riscv64.s mystart/direct_riscv64.s mystart/main_riscv64.ld \
       mystart/start.cpp      mystart/eh_runtime.cpp
 printf '.text\n.global _start\n_start:\n'  > boot.s
 
@@ -196,6 +197,15 @@ same    "a trailing slash is idempotent" "$k" "$(compile_line build t.cpp -k --s
 # the stub is arch- and width-aware; --direct swaps it for the __micron_directc entry
 want "-32 takes the i386 stub"    "$(compile_line build t.cpp -k -32     --start mystart -o out)" "mystart/start_i386.s"
 want "--arm takes the arm32 stub" "$(compile_line build t.cpp -k --arm   --start mystart -o out)" "mystart/start_arm32.s"
+rv=$(compile_line build t.cpp -k --riscv64 --start mystart -o out)
+want "rv64gc gcc" "$rv" "riscv64-linux-gnu-g++" "-march=rv64gc" "-mabi=lp64d" "-ffreestanding" "-nostdlib" "mystart/start_riscv64.s"
+rv=$(compile_line build t.cpp --clang --riscv64 --direct -k --start mystart -o out)
+want "rv64gc clang" "$rv" "--target=riscv64-linux-gnu" "-ffreestanding" "-static" "mystart/direct_riscv64.s" "mystart/main_riscv64.ld"
+wantnot "rv64gc runtime" "$rv" "-fhosted" "-lgcc" "-lpthread" "-lm " "-march=native" "-m64"
+must_fail "rv64 hosted" build t.cpp --riscv64 --start mystart
+for opt in "-32" "--arm" "--aarch64" "--wasm32" "--mx" "-ke" "--pie" "--asan"; do
+  must_fail "rv64 $opt" build t.cpp --riscv64 -k "$opt" --start mystart
+done
 want "--arm64 takes the arm64 stub" "$(compile_line build t.cpp -k --arm64 --start mystart -o out)" "mystart/start_arm64.s"
 d=$(compile_line build t.cpp -k --direct --start mystart -o out)
 want    "--direct swaps the stub"  "$d" "mystart/direct.s" "mystart/start.cpp"

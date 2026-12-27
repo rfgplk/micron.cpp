@@ -43,8 +43,8 @@ help(void)
   mc::console("    run        build a single source then exec the resulting binary,");
   mc::console("               replacing the duck process (one source only)");
   mc::console("    emulate    build a single source then run it under user-mode qemu (one source only)");
-  mc::console("               requires a cross target: --arm (qemu-arm-static) or --arm64");
-  mc::console("               (qemu-aarch64-static). exits with the target's exit code");
+  mc::console("               requires --arm, --arm64 or --riscv64 and the matching static");
+  mc::console("               QEMU binary. exits with the target's exit code");
   mc::console("    test       build sources, run each (under qemu when cross-targeted)");
   mc::console("               `test parallel` builds then runs everything concurrently");
   mc::console("               targets whose cross toolchain or qemu is absent are skipped, not failed");
@@ -130,6 +130,7 @@ help(void)
   mc::console("    --arm             target ARM (Linaro GCC, or Clang with its runtime/sysroot)");
   mc::console("                      (armv7-a, NEON, hard-float); run via `emulate`/`test`");
   mc::console("    --arm64           target AArch64 (Linaro GCC, or Clang cross driver; armv8-a)");
+  mc::console("    --riscv64         Linux RV64GC LP64D (-k only, GCC or Clang, static)");
   mc::console("    --aarch64         alias for --arm64");
   mc::console("    -32               32-bit ABI                  (-m32 on x86)");
   mc::console("    -64               64-bit ABI                  (-m64 on x86, default)");

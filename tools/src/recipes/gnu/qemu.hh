@@ -34,6 +34,7 @@ constexpr const char *__sysroot_arm64 = "/usr/gcc-linaro-aarch64/aarch64-none-li
 inline emu_t
 emulator_for(const config_t &conf)
 {
+  if ( conf.arch == __arch::riscv64 ) return emu_t{ "/usr/bin/qemu-riscv64-static", nullptr };
   if ( conf.arch == __arch::arm ) return emu_t{ __qemu_arm, __sysroot_arm };
   if ( conf.arch == __arch::arm64 ) return emu_t{ __qemu_arm64, __sysroot_arm64 };
   return emu_t{};      // x86 / amd64 / i386: native
@@ -53,7 +54,7 @@ target_runnable(const config_t &conf)
     return mc::posix::exists("/usr/bin/node") and mc::posix::exists(conf.wasm_runner.c_str());
   const emu_t e = emulator_for(conf);
   if ( e.qemu == nullptr ) return true;
-  return mc::posix::exists(e.qemu) and mc::posix::exists(e.sysroot);
+  return mc::posix::exists(e.qemu) and (!e.sysroot or mc::posix::exists(e.sysroot));
 }
 
 inline string_type
@@ -66,7 +67,7 @@ __missing_for(const config_t &conf)
   }
   const emu_t e = emulator_for(conf);
   if ( e.qemu != nullptr and !mc::posix::exists(e.qemu) ) return string_type{ e.qemu };
-  if ( e.qemu != nullptr and !mc::posix::exists(e.sysroot) ) return string_type{ e.sysroot };
+  if ( e.sysroot and !mc::posix::exists(e.sysroot) ) return string_type{ e.sysroot };
   return string_type{};
 }
 
@@ -103,8 +104,10 @@ run_command(const config_t &conf)
   if ( e.qemu == nullptr ) return conf.target_out;
 
   string_type command{ e.qemu };
-  command.append(string_type{ " -L " });
-  command.append(string_type{ e.sysroot });
+  if ( e.sysroot ) {
+    command.append(string_type{ " -L " });
+    command.append(string_type{ e.sysroot });
+  }
   command.append(string_type{ " " });
   command.append(conf.target_out);
   return command;
