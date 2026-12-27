@@ -50,6 +50,8 @@
 #if defined(__micron_arch_arm_any)
 #elif defined(__micron_arch_x86_any)
 #elif defined(__micron_arch_wasm32)
+#elif defined(__micron_arch_riscv64)
+static_assert(__atomic_always_lock_free(4, nullptr) && __atomic_always_lock_free(8, nullptr));
 #elif defined(__micron_arch_generic)
 // the scalar generic tier (MICRON_ALLOW_GENERIC_ARCH). no ISA backend and no syscall table --
 // everything reachable is scalar C++. see __arch.hpp

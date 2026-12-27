@@ -130,6 +130,7 @@ help(void)
   mc::console("    --arm             target ARM (Linaro GCC, or Clang with its runtime/sysroot)");
   mc::console("                      (armv7-a, NEON, hard-float); run via `emulate`/`test`");
   mc::console("    --arm64           target AArch64 (Linaro GCC, or Clang cross driver; armv8-a)");
+  mc::console("    --riscv64         RV64GC machine mode (--metal only, integer registers, LP64)");
   mc::console("    --aarch64         alias for --arm64");
   mc::console("    -32               32-bit ABI                  (-m32 on x86)");
   mc::console("    -64               64-bit ABI                  (-m64 on x86, default)");

@@ -99,6 +99,19 @@ inline constexpr unsigned __micron_width = __wordsize;
 #define __micron_wasm_eh 1
 #endif
 #include "wasm/features.hpp"
+#elif defined(__riscv) && defined(MICRON_PORT_METAL)
+#if __riscv_xlen != 64 || __SIZEOF_POINTER__ != 8 || __SIZEOF_LONG__ != 8 || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "micron: RISC-V metal requires little-endian RV64 LP64"
+#endif
+#if !defined(__riscv_atomic) || !defined(__riscv_mul) || !defined(__riscv_float_abi_soft) || __STDC_HOSTED__
+#error "micron: use --riscv64 --metal for the freestanding integer ABI"
+#endif
+#define __micron_arch_riscv64 7
+#define __micron_arch_width_64 1
+#define __wordsize 64
+#define __syscall_wordsize 64
+inline constexpr unsigned __micron_arch = __micron_arch_riscv64;
+inline constexpr unsigned __micron_width = __wordsize;
 #elif defined(__x86_64__) || defined(_M_X64) || defined(__amd64__)
 #define __micron_arch_amd64 1
 #define __micron_arch_width_64 1
@@ -644,7 +657,7 @@ inline constexpr unsigned __micron_width = __wordsize;
 //
 // the generic backends are plain C++ over compiler generic vectors, so they emit no instruction
 // the build flags did not authorize (hard rule: no function emits an unauthorized instruction)
-#if defined(MICRON_NO_SIMD) || defined(__micron_arch_generic)
+#if defined(MICRON_NO_SIMD) || defined(__micron_arch_generic) || defined(__micron_arch_riscv64)
 #define __micron_simd_generic 1
 #elif defined(__micron_arch_x86_any) && !defined(__micron_x86_sse2)
 #define __micron_simd_generic 1

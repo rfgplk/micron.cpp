@@ -45,6 +45,26 @@ irq_restore(irq_state __state) noexcept
 #endif
 }
 
+#elif defined(__micron_arch_riscv64)
+
+[[gnu::always_inline]] inline irq_state
+irq_save(void) noexcept
+{
+  irq_state __s;
+  asm volatile("csrrci %0, mstatus, 8" : "=r"(__s) : : "memory");
+  return __s & 8;
+}
+
+[[gnu::always_inline]] inline void
+irq_restore(irq_state __state) noexcept
+{
+  // NOTE: restore only mie so nested critical sections preserve other status bits
+  if ( __state & 8 )
+    asm volatile("csrsi mstatus, 8" : : : "memory");
+  else
+    asm volatile("csrci mstatus, 8" : : : "memory");
+}
+
 #elif defined(__micron_arch_arm64)
 
 [[gnu::always_inline]] inline irq_state
