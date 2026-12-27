@@ -95,9 +95,11 @@ bin/duck build examples/array.cpp --std c++23 -k -s --start ./start -i . -i src
 bin/duck batch duckfiles/freestanding.duck
 ```
 
-###### GCC and Clang
+###### Compiler Support
 
-Duck has separate GCC and Clang flag profiles. Select GCC with `--gcc`. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers amd64 and AArch64. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
+Micron supports only GCC and Clang (LLVM). Its C++23 headers use GNU-style inline assembly, atomic builtins and compiler type traits. The estimated minimum versions are **GCC 15** and **Clang 21**.
+
+Select GCC with `--gcc`. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers amd64 and AArch64. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
 
 To cross-link static FreeBSD executables with Clang and LLD, run the following from the
 provisioned checkout. Run each binary on the corresponding FreeBSD machine or full-system guest.
@@ -151,6 +153,7 @@ Hosted builds use the system startup and pthread runtime. Duck is a separate bui
 | 🟢 **Tested** | `i386` (SSE2) | FreeBSD 14.5 under QEMU. |
 | 🟢 **Full** | `amd64` / `x86_64` | Tested on FreeBSD 14.5 and 15.2. |
 | 🟢 **Full** | `arm64` / `aarch64` | Fully supported and tested on FreeBSD 15.2. |
+| 🟡 **Experimental** | `riscv64` | Freestanding RV64GC FreeBSD on the separate `micron-riscv-bsd` branch. |
 
 > [!IMPORTANT]
 > Native OS support on `bsd` is specific to **FreeBSD** and uses its syscall ABI and kernel conventions. The separate WebAssembly backend runs through micron's JavaScript host.
