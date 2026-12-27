@@ -58,7 +58,7 @@ public:
     if consteval {
       for ( usize i = 0; i < sizeof(T); ++i ) __data[__position + i] = static_cast<byte>(value >> (i * 8));
     } else {
-#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#if defined(__micron_endian_big)
       if constexpr ( sizeof(T) == 2 ) value = __builtin_bswap16(value);
       if constexpr ( sizeof(T) == 4 ) value = __builtin_bswap32(value);
       if constexpr ( sizeof(T) == 8 ) value = __builtin_bswap64(value);
@@ -165,7 +165,7 @@ public:
       for ( usize i = 0; i < sizeof(T); ++i ) result |= static_cast<T>(__data[__position + i]) << (i * 8);
     } else {
       __builtin_memcpy(&result, __data + __position, sizeof(T));
-#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#if defined(__micron_endian_big)
       if constexpr ( sizeof(T) == 2 ) result = __builtin_bswap16(result);
       if constexpr ( sizeof(T) == 4 ) result = __builtin_bswap32(result);
       if constexpr ( sizeof(T) == 8 ) result = __builtin_bswap64(result);

@@ -7,7 +7,7 @@
 
 #include "__arch.hpp"
 
-#if !defined(__cplusplus)
+#if !defined(__micron_lang_cpp)
 #pragma GCC error "Micron was made for C++, please compile with an appropriate compiler"
 #endif
 
@@ -36,13 +36,6 @@
 #endif
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// platforms
-#if defined(__micron_os_windows)
-#error "The micron standard library wasn't made for Windows."
-#elif !defined(__micron_os_freebsd) && !defined(__micron_arch_wasm32)
-#error "micron bsd requires a FreeBSD target"
-#endif
-
 #if !defined(__micron_compiler_gcc_compat)
 #error "Only gcc or clang are currently supported compilers. Remove this if you're willing to take risks."
 #endif
@@ -133,12 +126,12 @@ struct __ct_type_checker {
     static_assert(sizeof(__micron_guard_t) == 4, "wasm32 local-static guards are four bytes");
 #endif
 
-#if defined(__GNUC__) && !defined(__clang__) && __cplusplus >= 202300L && defined(__micron_arch_amd64)
+#if defined(__micron_compiler_gcc) && defined(__micron_lang_cpp23) && defined(__micron_arch_amd64)
     static_assert(sizeof(f16) == 2, "_Float16 must be 2 bytes");
     static_assert(sizeof(f32) == 4, "_Float32 must be 4 bytes");
     static_assert(sizeof(f64) == 8, "_Float64 must be 8 bytes");
     static_assert(sizeof(f128) == 16, "_Float128 must be 16 bytes");
-#elif defined(__clang__)
+#elif defined(__micron_compiler_clang)
     static_assert(sizeof(f16) == 4, "f16 fallback must be 4 bytes (float)");
     static_assert(sizeof(f32) == 4, "f32 fallback must be 4 bytes (float)");
     static_assert(sizeof(f64) == 8, "f64 fallback must be 8 bytes (double)");

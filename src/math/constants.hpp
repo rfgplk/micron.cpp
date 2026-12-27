@@ -75,7 +75,7 @@ template<typename T>
 inline constexpr T constant_phi = micron::enable_if_t<micron::is_floating_point_v<T>, T>(1.618033988749894848204586834365638118L);
 template<typename T> constexpr T pi_t() noexcept;
 
-#if defined(__micron_compiler_gcc) && defined(__micron_arch_amd64) && __cplusplus >= 202300L
+#if defined(__micron_compiler_gcc) && defined(__micron_arch_amd64) && defined(__micron_lang_cpp23)
 template<>
 constexpr _Float32
 pi_t<_Float32>() noexcept
@@ -122,7 +122,7 @@ pi_t<long double>() noexcept
 template<typename T> constexpr T default_eps() noexcept;
 
 // gate for clang
-#if defined(__micron_compiler_gcc) && defined(__micron_arch_amd64) && __cplusplus >= 202300L
+#if defined(__micron_compiler_gcc) && defined(__micron_arch_amd64) && defined(__micron_lang_cpp23)
 template<>
 constexpr _Float32
 default_eps<_Float32>() noexcept

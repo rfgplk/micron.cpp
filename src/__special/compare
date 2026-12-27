@@ -8,11 +8,11 @@
 // NOTE: just like initializer_list, coroutine and meta this must be in the std namespace and clone the standard api exactly
 // operator<=> is a language feature whose result type the compiler looks up by name in std::
 
-#if !defined(__cpp_impl_three_way_comparison)
+#if !defined(__micron_three_way_comparison)
 #error "micron <compare> requires three-way comparison language support (compile with -std=c++20 or later)"
 #endif
 
-#if !defined(__micron_freestanding) && defined(__has_include) && __has_include(<compare>)
+#if !defined(__micron_freestanding) && __micron_has_include(<compare>)
 
 // hosted, and a real <compare> exists; use it
 // compare is effectively a hard requirement in most stl builds because a LOT of the library depends HARD on it

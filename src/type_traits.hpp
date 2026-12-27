@@ -216,7 +216,7 @@ template<> struct __is_floating_point_helper<double>: public true_type { };
 template<> struct __is_floating_point_helper<long double>: public true_type { };
 
 #if defined(__micron_arch_amd64)
-#if defined(__GNUC__) && !defined(__clang__) && defined(__cplusplus) && __cplusplus >= 202300L
+#if defined(__micron_compiler_gcc) && defined(__micron_lang_cpp23)
 
 template<> struct __is_floating_point_helper<_Float16>: public true_type { };
 

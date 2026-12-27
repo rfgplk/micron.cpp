@@ -21,7 +21,7 @@ namespace __bits
 
 __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") __micron_diagnostic_ignored("-Wpsabi")
     __micron_diagnostic_ignored("-Wpedantic")
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__ARM_FP16_FORMAT_ALTERNATIVE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
         using float16_t = __fp16;
 #endif
 using float32_t = float;
@@ -29,11 +29,11 @@ using float32_t = float;
 using poly8_t = ::i8;
 using poly16_t = ::i16;
 
-#if defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_crypto)
+#if defined(__micron_arm_crypto)
 using poly64_t = ::i64;
 #endif
 
-#if defined(__ARM_FEATURE_BF16) || defined(__micron_arm_bf16)
+#if defined(__micron_arm_bf16)
 using bfloat16_t = __bf16;
 #endif
 
@@ -50,17 +50,17 @@ typedef unsigned long long uint64x1_t __attribute__((__vector_size__(8), __may_a
 typedef poly8_t poly8x8_t __attribute__((__vector_size__(8), __may_alias__));
 typedef poly16_t poly16x4_t __attribute__((__vector_size__(8), __may_alias__));
 
-#if defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_crypto)
+#if defined(__micron_arm_crypto)
 typedef poly64_t poly64x1_t __attribute__((__vector_size__(8), __may_alias__));
 #endif
 
 typedef float32_t float32x2_t __attribute__((__vector_size__(8), __may_alias__));
 
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
 typedef float16_t float16x4_t __attribute__((__vector_size__(8), __may_alias__));
 #endif
 
-#if defined(__ARM_FEATURE_BF16) || defined(__micron_arm_bf16)
+#if defined(__micron_arm_bf16)
 typedef bfloat16_t bfloat16x4_t __attribute__((__vector_size__(8), __may_alias__));
 #endif
 
@@ -77,17 +77,17 @@ typedef unsigned long long uint64x2_t __attribute__((__vector_size__(16), __may_
 typedef poly8_t poly8x16_t __attribute__((__vector_size__(16), __may_alias__));
 typedef poly16_t poly16x8_t __attribute__((__vector_size__(16), __may_alias__));
 
-#if defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_crypto)
+#if defined(__micron_arm_crypto)
 typedef poly64_t poly64x2_t __attribute__((__vector_size__(16), __may_alias__));
 #endif
 
 typedef float32_t float32x4_t __attribute__((__vector_size__(16), __may_alias__));
 
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
 typedef float16_t float16x8_t __attribute__((__vector_size__(16), __may_alias__));
 #endif
 
-#if defined(__ARM_FEATURE_BF16) || defined(__micron_arm_bf16)
+#if defined(__micron_arm_bf16)
 typedef bfloat16_t bfloat16x8_t __attribute__((__vector_size__(16), __may_alias__));
 #endif
 
@@ -125,17 +125,17 @@ __micron_neon_tuples_for(float32x4);
 __micron_neon_tuples_for(poly8x16);
 __micron_neon_tuples_for(poly16x8);
 
-#if defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_crypto)
+#if defined(__micron_arm_crypto)
 __micron_neon_tuples_for(poly64x1);
 __micron_neon_tuples_for(poly64x2);
 #endif
 
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
 __micron_neon_tuples_for(float16x4);
 __micron_neon_tuples_for(float16x8);
 #endif
 
-#if defined(__ARM_FEATURE_BF16) || defined(__micron_arm_bf16)
+#if defined(__micron_arm_bf16)
 __micron_neon_tuples_for(bfloat16x4);
 __micron_neon_tuples_for(bfloat16x8);
 #endif
@@ -168,7 +168,7 @@ __micron_diagnostic_pop
 
 #if defined(MICRON_SIMD_INJECT_INTRIN_TYPES)
 
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__ARM_FP16_FORMAT_ALTERNATIVE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
 using ::micron::simd::__bits::float16_t;
 #endif
 using ::micron::simd::__bits::float32_t;
@@ -267,7 +267,7 @@ using ::micron::simd::__bits::uint8x16x2_t;
 using ::micron::simd::__bits::uint8x16x3_t;
 using ::micron::simd::__bits::uint8x16x4_t;
 
-#if defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_crypto)
+#if defined(__micron_arm_crypto)
 // poly128_t is omitted on arm32 (see above note in the type-decl block).
 using ::micron::simd::__bits::poly64_t;
 using ::micron::simd::__bits::poly64x1_t;
@@ -280,7 +280,7 @@ using ::micron::simd::__bits::poly64x2x3_t;
 using ::micron::simd::__bits::poly64x2x4_t;
 #endif
 
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
 using ::micron::simd::__bits::float16x4_t;
 using ::micron::simd::__bits::float16x4x2_t;
 using ::micron::simd::__bits::float16x4x3_t;
@@ -291,7 +291,7 @@ using ::micron::simd::__bits::float16x8x3_t;
 using ::micron::simd::__bits::float16x8x4_t;
 #endif
 
-#if defined(__ARM_FEATURE_BF16) || defined(__micron_arm_bf16)
+#if defined(__micron_arm_bf16)
 using ::micron::simd::__bits::bfloat16_t;
 using ::micron::simd::__bits::bfloat16x4_t;
 using ::micron::simd::__bits::bfloat16x4x2_t;

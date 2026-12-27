@@ -88,7 +88,7 @@ __micron_math_builtin_fn(erf);
 __micron_math_builtin_fn(erfc);
 __micron_math_builtin_fn(tgamma);
 __micron_math_builtin_fn(lgamma);
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
 template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 bi_j0(F x) noexcept

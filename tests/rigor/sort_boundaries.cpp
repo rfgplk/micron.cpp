@@ -64,7 +64,7 @@ main()
   mc::sort::nth_element(a, ~usize{ 0 });
   for ( usize i = 0; i < a.size(); ++i ) sb::require(a[i] == static_cast<int>(a.size() - i));
   sb::require(mc::sort::quickselect(a, ~usize{ 0 }) == 5);
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   mc::vector<int> empty;
   bool rejected = false;
   try {

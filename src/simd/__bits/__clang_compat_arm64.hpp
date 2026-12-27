@@ -7,7 +7,7 @@
 
 #include "__vector_types_arm64.hpp"
 
-#if !defined(__clang__) || !defined(__micron_arch_arm64)
+#if !defined(__micron_compiler_clang) || !defined(__micron_arch_arm64)
 #error "__clang_compat_arm64.hpp requires Clang targeting AArch64"
 #endif
 

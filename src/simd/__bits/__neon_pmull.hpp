@@ -11,8 +11,7 @@
 #error "__neon_pmull.hpp included on a non-ARM build"
 #endif
 
-#if ( defined(__micron_arch_arm64) || defined(__micron_arch_arm32) )                                                                       \
-    && (defined(__ARM_FEATURE_PMULL) || defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_pmull) || defined(__micron_arm_crypto))
+#if defined(__micron_arm_pmull)
 
 #if defined(__micron_arch_arm64)
 #include "__vector_types_arm64.hpp"

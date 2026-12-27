@@ -77,7 +77,7 @@ struct tracked {
 
   tracked(const tracked &other) : live(other.live), fail(other.fail)
   {
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
     if ( fail ) throw 7;
 #endif
     ++*live;
@@ -112,7 +112,7 @@ payloads()
     sb::require(live == 3 && box::thunk(p) == 42 && live == 1);
     using zero = mc::posix::__thr_payload<empty>;
     sb::require(zero::thunk(zero::make()) == 5);
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
     tracked bad(live, true);
     bool caught = false;
     try {

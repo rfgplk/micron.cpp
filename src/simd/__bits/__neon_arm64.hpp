@@ -8,7 +8,7 @@
 #include "../../bits/__arch.hpp"
 #include "__vector_types_arm64.hpp"
 
-#if !defined(__micron_arch_arm64) && !defined(__arm64ec__)
+#if !defined(__micron_arch_arm64) && !defined(__micron_arm64ec)
 #error "__neon_arm64.hpp included on a non-aarch64 build"
 #endif
 
@@ -2109,7 +2109,7 @@ vaddvq_u64(uint64x2_t v) noexcept
 __inline_g float
 vaddvq_f32(float32x4_t v) noexcept
 {
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   return __builtin_aarch64_reduc_plus_scal_v4sf(v);
 #else
   // GCC 15 folds the reduction left to right for constants, but emits two FADDPs at runtime.
@@ -3674,11 +3674,11 @@ __mc_vget_low_2(u64, uint64x2_t, uint64x1_t);
 __mc_vget_low_2(p64, poly64x2_t, poly64x1_t);
 __mc_vget_low_2(f64, float64x2_t, float64x1_t);
 
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
 __mc_vget_low_8(f16, float16x8_t, float16x4_t);
 #endif
 
-#if defined(__ARM_FEATURE_BF16) || defined(__micron_arm_bf16)
+#if defined(__micron_arm_bf16)
 __mc_vget_low_8(bf16, bfloat16x8_t, bfloat16x4_t);
 #endif
 
@@ -3716,11 +3716,11 @@ __mc_vcombine_2(u64, uint64x1_t, uint64x2_t);
 __mc_vcombine_2(p64, poly64x1_t, poly64x2_t);
 __mc_vcombine_2(f64, float64x1_t, float64x2_t);
 
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
 __mc_vcombine_8(f16, float16x4_t, float16x8_t);
 #endif
 
-#if defined(__ARM_FEATURE_BF16) || defined(__micron_arm_bf16)
+#if defined(__micron_arm_bf16)
 __mc_vcombine_8(bf16, bfloat16x4_t, bfloat16x8_t);
 #endif
 

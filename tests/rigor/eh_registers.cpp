@@ -12,7 +12,7 @@
 extern "C" [[noreturn]] void __cxa_throw_bad_array_new_length();
 #endif
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 namespace
 {
 [[gnu::noinline]] void

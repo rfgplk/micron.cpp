@@ -127,7 +127,7 @@ __map_recursive(const char *path, rtld flags, load_state &st, usize depth) noexc
   opts.reloc = reloc_mode_t::defer;
   opts.run_init = false;
   opts.apply_relro = false;
-#if defined(__EXCEPTIONS)
+#if defined(__micron_exceptions)
   try {
     m->mod = __load_module_from_path(path, opts);
   } catch ( const except::__base_exception &e ) {

@@ -43,8 +43,8 @@ constexpr usize __mfr_max_depth = 64;
 constexpr bool
 __little_endian(void) noexcept
 {
-#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
-  return __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__;
+#if defined(__micron_endian_big) || defined(__micron_endian_pdp)
+  return false;
 #else
   return true;
 #endif

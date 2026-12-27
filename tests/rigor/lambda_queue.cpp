@@ -90,7 +90,7 @@ struct tracked_callable {
   }
 };
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 struct throwing_callable {
   static inline bool throw_move = false;
 
@@ -228,7 +228,7 @@ main()
   }
   snowball::end_test_case();
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   snowball::test_case("lambda cancellation behind a live ticket is reusable after pop and clear");
   {
     micron::lambda_queue<3> queue;

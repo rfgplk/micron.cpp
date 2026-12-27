@@ -4,12 +4,9 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define MICRON_TEST_ASAN 1
-#endif
-#endif
-#if defined(__SANITIZE_ADDRESS__) && !defined(MICRON_TEST_ASAN)
+#include "../../src/bits/__arch.hpp"
+
+#if defined(__micron_sanitize_asan)
 #define MICRON_TEST_ASAN 1
 #endif
 

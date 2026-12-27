@@ -67,7 +67,7 @@
 
 #if defined(BB_HOT_GATE_NEGATIVE)
 #define __bb_hot [[gnu::noinline]] inline
-#elif defined(__OPTIMIZE_SIZE__)
+#elif defined(__micron_optimize_size)
 #define __bb_hot inline
 #else
 #define __bb_hot [[gnu::always_inline]] inline
@@ -158,7 +158,7 @@ static_assert(__default_redzone_action >= 0 && __default_redzone_action <= 2, "b
 static_assert(__default_redzone_size % 16 == 0, "bb: redzone must be a multiple of 16");
 static_assert(!__default_redzone || __default_redzone_size < __class_small, "bb: redzone must fit under the small class");
 static_assert(__max_orders >= 4 && __max_orders <= 63, "bb: derived order count out of range");
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 #else
 static_assert(__default_fail_result != 2, "bb: exception fail policy without exceptions");
 #endif

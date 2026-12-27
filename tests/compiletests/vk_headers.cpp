@@ -19,7 +19,7 @@
 #include "../../src/gfx/vk/allocator.hpp"
 #include "../../src/gfx/vk/pointers.hpp"
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 #include "../../src/gfx/vk.hpp"
 #endif
 

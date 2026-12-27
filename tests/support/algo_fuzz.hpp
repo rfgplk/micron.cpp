@@ -175,7 +175,7 @@ bits_equal(const T *a, const T *b, usize n) noexcept
 //
 // A `#pragma GCC optimize("no-finite-math-only")` does NOT work here; it is applied too late to
 // undo a TU-wide -ffast-math, which is why this is a gate rather than an override.
-#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
+#if defined(__micron_finite_math_only)
 inline constexpr bool kIeeeNanSemantics = false;
 #else
 inline constexpr bool kIeeeNanSemantics = true;
@@ -317,7 +317,7 @@ sweep(const char *name, Body &&body, u64 seed, usize trials = 3)
       if ( n > MaxN ) continue;
       for ( usize t = 0; t < trials; ++t ) {
         fill_shape(buf, n, sh, rng);
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
         try {
           body(buf, n, rng);
         } catch ( const char *what ) {
@@ -357,7 +357,7 @@ sweep2(const char *name, Body &&body, u64 seed, usize trials = 3)
         } else {
           fill_shape(b, n, kShapes[rng.next() % kShapeCount], rng);
         }
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
         try {
           body(a, b, n, rng);
         } catch ( const char *what ) {

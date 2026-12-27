@@ -2978,7 +2978,7 @@ template<> struct formatter<f64> {
   }
 };
 
-#if defined(__GNUC__) && !defined(__clang__) && defined(__cplusplus) && __cplusplus >= 202300L && defined(__micron_arch_amd64)
+#if defined(__micron_compiler_gcc) && defined(__micron_lang_cpp23) && defined(__micron_arch_amd64)
 template<> struct formatter<double> {
   static constexpr usize buf_size = __impl::__fmt_float_buf_size;
 

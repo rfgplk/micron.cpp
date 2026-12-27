@@ -56,7 +56,7 @@ struct __future_message {
     if ( !msg ) return;
     usize n = 0;
     while ( msg[n] ) ++n;
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
     try {
       text = new char[n + 1];
     } catch ( ... ) {
@@ -78,7 +78,7 @@ struct __owned_broken_promise: broken_promise {
 [[noreturn]] inline void
 __throw_broken_promise(__future_message &msg)
 {
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   if ( msg.text ) throw __owned_broken_promise(micron::move(msg));
   throw broken_promise{};
 #else
@@ -201,7 +201,7 @@ public:
   set_value(Args &&...args)
   {
     if ( !publication.reserve() ) exc<except::future_error>("promise already satisfied");
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
     try {
       ::new (static_cast<void *>(__builtin_addressof(storage.value))) T(micron::forward<Args>(args)...);
     } catch ( ... ) {

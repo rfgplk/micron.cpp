@@ -58,7 +58,7 @@ publication()
   require(current.wait_for(0) == future_status::ready);
   current.get();
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   sb::require_throw([&] { (void)source.get_future(); });
   sb::require_throw([&] { source.set_value(9); });
   sb::require_throw([&] { source.set_exception(); });
@@ -167,7 +167,7 @@ race_waiter()
   for ( auto &event : events ) require(event.hits.get() == 1);
 }
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 struct fragile {
   static inline int live = 0;
   bool fail;
@@ -290,7 +290,7 @@ main()
   race_waiter();
   sb::end_test_case();
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   sb::test_case("failed construction releases the reservation and duplicate publication preserves the first result");
   failed_construction<promise>();
   require(fragile::live == 0);

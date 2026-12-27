@@ -55,7 +55,7 @@ log10(long double x) noexcept
   return static_cast<long double>(mkbits::log_ns::log10<f64>(f64(x)));
 }
 
-#if defined(__STDCPP_FLOAT16_T__) && defined(_GLIBCXX_FLOAT_IS_IEEE_BINARY32)
+#if defined(__micron_stdfloat16) && defined(_GLIBCXX_FLOAT_IS_IEEE_BINARY32)
 constexpr _Float16
 log(_Float16 x) noexcept
 {
@@ -69,7 +69,7 @@ log10(_Float16 x) noexcept
 }
 #endif
 
-#if defined(__STDCPP_FLOAT128_T__) && defined(_GLIBCXX_HAVE_FLOAT128_MATH)
+#if defined(__micron_stdfloat128) && defined(_GLIBCXX_HAVE_FLOAT128_MATH)
 constexpr _Float128
 log(_Float128 x) noexcept
 {

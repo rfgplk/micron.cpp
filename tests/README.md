@@ -10,6 +10,10 @@ bin/duck batch duckfiles/test.duck
 bin/duck batch duckfiles/bsd.duck
 ```
 
+Run `python3 scripts/check_arch_guards.py` to check for direct compiler guards.
+The compile matrices include `tests/compiletests/kernel_version.cpp`, which
+checks the target macros and the public kernel name and type.
+
 For one test, pass both local include roots and the test support directory. For freestanding
 tests also pass `-k --start ./start` or `-ke --start ./start`.
 
