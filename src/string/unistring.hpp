@@ -394,7 +394,7 @@ template<usize Sz = 48, typename C = char>
 inline micron::sstring<Sz, C>
 to_string_stack(f32 val, u32 prec)
 {
-  return __fp_to_sstring<Sz, C>([&](char *b, usize c) { return __impl::__fpconv::d2f_buffered(static_cast<f64>(val), b, c, prec); });
+  return __fp_to_sstring<Sz, C>([&](char *b, usize c) { return __impl::__fpconv::d2f_buffered(__impl::__widen_f32(val), b, c, prec); });
 }
 
 template<usize Sz = 64, typename C = char>
@@ -442,7 +442,7 @@ template<usize Sz = 48, typename C = char>
 inline micron::sstring<Sz, C>
 float_to_string_stack(f32 val, u32 prec)
 {
-  return __fp_to_sstring<Sz, C>([&](char *b, usize c) { return __impl::__fpconv::d2f_buffered(static_cast<f64>(val), b, c, prec); });
+  return __fp_to_sstring<Sz, C>([&](char *b, usize c) { return __impl::__fpconv::d2f_buffered(__impl::__widen_f32(val), b, c, prec); });
 }
 
 template<usize Sz = 64, typename C = char>
