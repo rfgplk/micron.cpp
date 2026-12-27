@@ -47,7 +47,11 @@ inline constexpr char body[] = R"(
 #define TK 8
 #endif
 
-inline T4 mc_load(global const T *p, uint i, uint j, uint rows, uint cols, uint ld, int full) {
+#ifndef MC_INPUT
+#define MC_INPUT T
+#define MC_A 0
+#define MC_B 0
+inline T4 mc_load(global const T *p, uint i, uint j, uint rows, uint cols, uint ld, int full, uint format, int zero) {
   if (full) return vload4(0, p + i * ld + j);
   if (i >= rows || j >= cols) return (T4)0;
   p += i * ld + j;
@@ -57,22 +61,35 @@ inline T4 mc_load(global const T *p, uint i, uint j, uint rows, uint cols, uint 
   return v;
 }
 
-inline void mc_stage(global const T *p, uint ld, uint dim, uint k, uint base, uint offset,
-                     local T *tile, uint width, uint pitch, int outer, int full) {
+#endif
+#if MC_FLOAT
+#define MC_ACC(a,b,c) fma(a,b,c)
+#else
+#define MC_ACC(a,b,c) ((a)*(b)+(c))
+#endif
+
+#if !MC_FLOAT && MC_BITS == 64
+#define MC_UPDATE(a,b,c) (convert_long4(convert_int4(a)*convert_int4(b))+(c))
+#else
+#define MC_UPDATE(a,b,c) MC_ACC(a,b,c)
+#endif
+
+inline void mc_stage(global const MC_INPUT *p, uint ld, uint dim, uint k, uint base, uint offset,
+                     local T *tile, uint width, uint pitch, int outer, int full, uint format, int zero) {
   for (uint i = 4 * get_local_id(0); i < TK * width; i += 4 * W) {
     if (outer) {
       uint r = i / width, c = i % width;
-      T4 v = mc_load(p, offset + r, base + c, k, dim, ld, full);
+      T4 v = mc_load(p, offset + r, base + c, k, dim, ld, full, format, zero);
       vstore4(v, 0, tile + r * pitch + c);
     } else {
       uint r = i / TK, c = i % TK;
-      T4 v = mc_load(p, base + r, offset + c, dim, k, ld, full);
+      T4 v = mc_load(p, base + r, offset + c, dim, k, ld, full, format, zero);
       for (uint t = 0; t < 4; ++t) tile[(c + t) * pitch + r] = v[t];
     }
   }
 }
 
-kernel void mc_gemm(global const T *a, global const T *b, global T *c,
+kernel void mc_gemm(global const MC_INPUT *a, global const MC_INPUT *b, global T *c,
                     uint4 dim, uint4 ld, T alpha, T beta) {
   local T as[TK * (TM + 1)], bs[TK * (TN + 1)];
   uint group = get_group_id(0), lane = get_local_id(0);
@@ -86,8 +103,8 @@ kernel void mc_gemm(global const T *a, global const T *b, global T *c,
 
   for (uint base = 0; base < dim.z; base += TK) {
     int interior = full && base + TK <= dim.z;
-    mc_stage(a, ld.x, dim.x, dim.z, row, base, as, TM, TM + 1, TA, interior);
-    mc_stage(b, ld.y, dim.y, dim.z, col, base, bs, TN, TN + 1, !TB, interior);
+    mc_stage(a, ld.x, dim.x, dim.z, row, base, as, TM, TM + 1, TA, interior, MC_A, (int)(ld.w & 255)-128);
+    mc_stage(b, ld.y, dim.y, dim.z, col, base, bs, TN, TN + 1, !TB, interior, MC_B, (int)(ld.w >> 8)-128);
     barrier(CLK_LOCAL_MEM_FENCE);
     for (uint t = 0; t < TK; ++t) {
       T4 v[STRIPS];
@@ -95,7 +112,7 @@ kernel void mc_gemm(global const T *a, global const T *b, global T *c,
         v[q] = vload4(0, bs + t * (TN + 1) + x + q * LX * 4);
       for (uint r = 0; r < MR; ++r) {
         T u = as[t * (TM + 1) + y + r * LY];
-        for (uint q = 0; q < STRIPS; ++q) sum[q][r] = fma((T4)u, v[q], sum[q][r]);
+        for (uint q = 0; q < STRIPS; ++q) sum[q][r] = MC_UPDATE((T4)u, v[q], sum[q][r]);
       }
     }
     barrier(CLK_LOCAL_MEM_FENCE);
@@ -110,11 +127,11 @@ kernel void mc_gemm(global const T *a, global const T *b, global T *c,
       global T *dst = c + i * ld.z + j;
       T4 v = sum[q][r] * alpha;
       if (j + 4 <= dim.y) {
-        if (beta != 0) v = fma((T4)beta, vload4(0, dst), v);
+        if (beta != 0) v = MC_ACC((T4)beta, vload4(0, dst), v);
         vstore4(v, 0, dst);
       } else {
         for (uint t = 0; t < 4 && j + t < dim.y; ++t)
-          dst[t] = beta == 0 ? v[t] : fma(beta, dst[t], v[t]);
+          dst[t] = beta == 0 ? v[t] : MC_ACC(beta, dst[t], v[t]);
       }
     }
   }

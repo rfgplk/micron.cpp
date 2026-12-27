@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../../parallel/gpu/scan.hpp"
 #include "../../matrix/gpu/view.hpp"
 #include "../csr.hpp"
 
@@ -111,23 +112,32 @@ select(usize rows, usize n, usize nnz) noexcept
   return { wide ? "mc_csr_mm4" : "mc_csr_row", items };
 }
 
+template<class Matrix>
+[[nodiscard]] bool
+valid(const Matrix &a, usize rows, usize cols) noexcept
+{
+  if ( rows > max_count || cols > max_count || a.nnz() > max_count || a.inner.size() != a.nnz() ) return false;
+  if ( !rows && !a.outer.size() ) return !a.nnz();
+  if ( a.outer.size() != rows + 1 || a.outer[0] || a.outer[rows] != a.nnz() ) return false;
+  u32 invalid{};
+  for ( usize i = 0; i < rows; ++i ) invalid |= a.outer[i] > a.outer[i + 1];
+  for ( usize j = 0; j < a.nnz(); ++j ) invalid |= a.inner[j] >= cols;
+  return !invalid;
+}
+
 template<real T>
 [[nodiscard]] bool
 valid(const csr<T, u32> &a) noexcept
 {
-  if ( a.rows > max_count || a.cols > max_count || a.nnz() > max_count || a.inner.size() != a.nnz() ) return false;
-  if ( !a.rows && !a.outer.size() ) return !a.nnz();
-  if ( a.outer.size() != a.rows + 1 || a.outer[0] || a.outer[a.rows] != a.nnz() ) return false;
-  u32 invalid{};
-  const u32 columns = static_cast<u32>(a.cols);
-  for ( usize i = 0; i < a.rows; ++i ) invalid |= a.row_begin(i) > a.row_end(i);
-  for ( usize j = 0; j < a.nnz(); ++j ) invalid |= a.inner[j] >= columns;
-  return !invalid;
+  return valid(a, a.rows, a.cols);
 }
 }      // namespace __product
 
+template<real T> class device_csc;
+
 template<real T> class device_csr
 {
+  friend class device_csc<T>;
   buffer<u32> __outer, __inner;
   buffer<T> __values;
   cl::api::cl_context __ctx{};
@@ -166,15 +176,23 @@ public:
   [[nodiscard]] i32
   upload(plan<T, W> &p, const csr<T, u32> &a) noexcept
   {
+    return __upload(p, a, a.rows, a.cols, cl::buffer_access::read_only);
+  }
+
+private:
+  template<usize W, class Matrix>
+  [[nodiscard]] i32
+  __upload(plan<T, W> &p, const Matrix &a, usize rows, usize cols, cl::buffer_access access) noexcept
+  {
     if ( i32 e = p.check(0) ) return e;
-    if ( !__product::valid(a) ) return cl::invalid_value;
+    if ( !__product::valid(a, rows, cols) ) return cl::invalid_value;
     auto &dev = p.device();
     if ( __ctx && __ctx != dev.native_context() ) reset();
     if ( a.nnz() ) {
       auto copy = [&](auto &dst, const auto &src, cl::event *done) -> i32 {
         if ( dst.size() < src.size() ) {
           dst.reset();
-          if ( i32 e = dst.allocate(dev, src.size(), cl::buffer_access::read_only) ) return e;
+          if ( i32 e = dst.allocate(dev, src.size(), access) ) return e;
         }
         if ( done ) return dev.write_async(*done, dst.storage(), src.data(), src.size() * sizeof(*src.data()));
         return dst.write(dev, src.data(), src.size());
@@ -195,12 +213,13 @@ public:
       }
     }
     __ctx = dev.native_context();
-    __rows = a.rows;
-    __cols = a.cols;
+    __rows = rows;
+    __cols = cols;
     __nnz = a.nnz();
     return 0;
   }
 
+public:
   template<usize W>
   [[nodiscard]] i32
   __apply(plan<T, W> &p, const buffer<T> &x, buffer<T> &y, usize n, usize ldx, usize ldy, T alpha, T beta) const noexcept
@@ -232,6 +251,307 @@ spmv(plan<T, W> &p, const device_csr<T> &a, const buffer<T> &x, buffer<T> &y, __
 template<real T, usize W>
 [[nodiscard]] i32
 spmm(plan<T, W> &p, const device_csr<T> &a, view<T> x, view<T> y, __value_t<T> alpha = T(1), __value_t<T> beta = T(0)) noexcept
+{
+  if ( x.rows != a.cols() || y.rows != a.rows() || x.cols != y.cols ) return cl::invalid_value;
+  if ( i32 e = x.check(p) ) return e;
+  if ( i32 e = y.check(p) ) return e;
+  return a.__apply(p, x.data, y.data, x.cols, x.ld, y.ld, alpha, beta);
+}
+
+namespace __csc
+{
+inline constexpr char source[] = R"(
+kernel void mc_counts_rows(global const uint *rows, global uint *counts, uint nnz) {
+  uint i=get_global_id(0);
+  if(i<nnz) atomic_inc(counts+rows[i]);
+}
+
+kernel void mc_transpose(global const uint *ap,global const uint *ai,global const T *av,
+                         global uint *cursor,global uint *indices,global T *values,uint cols) {
+  uint j=get_global_id(0);
+  if(j>=cols) return;
+  for(uint i=ap[j];i<ap[j+1];++i) {
+    uint dst=atomic_inc(cursor+ai[i]);
+    indices[dst]=j;
+    values[dst]=av[i];
+  }
+}
+
+// NOTE: a bit per occupied row counts duplicates once without floating point atomics
+inline uint mc_mask(global const uint *ap,global const uint *ai,global const uint *bp,
+                    global const uint *bi,global const T *bv,uint j,uint tile) {
+  uint bits=0;
+  for(uint k=bp[j];k<bp[j+1];++k) {
+    if(bv[k]==0) continue;
+    uint c=bi[k];
+    for(uint i=ap[c];i<ap[c+1];++i)
+      if(ai[i]/32==tile) bits|=1u<<(ai[i]%32);
+  }
+  return bits;
+}
+
+kernel void mc_symbolic(global const uint *ap,global const uint *ai,global const uint *bp,global const uint *bi,
+                        global const T *bv,global uint *counts,uint tiles,uint n) {
+  uint t=get_global_id(0);
+  if(t<n) {
+    uint bits=mc_mask(ap,ai,bp,bi,bv,t/tiles,t%tiles);
+    counts[t]=popcount(bits);
+    counts[n+t]=bits;
+  }
+}
+
+kernel void mc_overflow(global const uint *counts,global uint *error,uint n) {
+  uint t=get_global_id(0);
+  if(t<n && counts[t]>0x7fffffffu) atomic_or(error,1u);
+}
+
+kernel void mc_numeric_product(global const uint *ap,global const uint *ai,global const T *av,
+                               global const uint *bp,global const uint *bi,global const T *bv,
+                               global const uint *prefix,global uint *ci,global T *cv,uint4 dim) {
+  uint t=get_global_id(0);
+  if(t>=dim.y) return;
+  uint offset=t ? prefix[t-1] : 0;
+  if(prefix[t]==offset) return;
+  uint j=t/dim.x,tile=t%dim.x;
+  uint bits=prefix[dim.y+t],seen=0;
+  for(uint k=bp[j];k<bp[j+1];++k) {
+    T b=bv[k];
+    if(b==0) continue;
+    uint c=bi[k];
+    for(uint i=ap[c];i<ap[c+1];++i) {
+      uint row=ai[i];
+      if(row/32!=tile) continue;
+      uint bit=1u<<(row%32),dst=offset+popcount(bits&(bit-1));
+      if(seen&bit) cv[dst]=fma(av[i],b,cv[dst]);
+      else { ci[dst]=row; cv[dst]=av[i]*b; seen|=bit; }
+    }
+  }
+}
+
+kernel void mc_column_offsets(global const uint *prefix, global uint *cp, uint tiles, uint cols) {
+  uint j=get_global_id(0);
+  if(j<cols) cp[j+1]=prefix[(j+1)*tiles-1];
+  if(!j) cp[0]=0;
+}
+)";
+
+template<real T, usize W>
+[[nodiscard]] i32
+reserve(plan<T, W> &p, usize count) noexcept
+{
+  using namespace parallel::gpu::__scan;
+  return p.reserve((count + __space<W>(u32(count))) * sizeof(u32), sizeof(u32));
+}
+}      // namespace __csc
+
+template<real T> class device_csc
+{
+  device_csr<T> __columns;
+  mutable device_csr<T> __rows;
+
+  template<usize W>
+  [[nodiscard]] static i32
+  __prepare(plan<T, W> &p, device_csr<T> &a, usize m, usize n, usize nnz) noexcept
+  {
+    auto &dev = p.device();
+    if ( a.__ctx != dev.native_context() ) a.reset();
+    a.__ctx = nullptr;
+    auto grow = [&](auto &v, usize size) -> i32 {
+      if ( v.size() >= size ) return 0;
+      v.reset();
+      return v.allocate(dev, size);
+    };
+    if ( i32 e = grow(a.__outer, m + 1) ) return e;
+    if ( i32 e = grow(a.__inner, nnz) ) return e;
+    if ( i32 e = grow(a.__values, nnz) ) return e;
+    a.__rows = m;
+    a.__cols = n;
+    a.__nnz = nnz;
+    return 0;
+  }
+
+public:
+  [[nodiscard]] constexpr usize
+  rows() const noexcept
+  {
+    return __columns.cols();
+  }
+
+  [[nodiscard]] constexpr usize
+  cols() const noexcept
+  {
+    return __columns.rows();
+  }
+
+  [[nodiscard]] constexpr usize
+  nnz() const noexcept
+  {
+    return __columns.nnz();
+  }
+
+  [[nodiscard]] const device_csr<T> &
+  transposed() const noexcept
+  {
+    return __columns;
+  }
+
+  void
+  reset() noexcept
+  {
+    __columns.reset();
+    __rows.reset();
+  }
+
+  template<usize W>
+  [[nodiscard]] i32
+  upload(plan<T, W> &p, const csc<T, u32> &a) noexcept
+  {
+    __rows.reset();
+    return __columns.__upload(p, a, a.cols, a.rows, cl::buffer_access::read_write);
+  }
+
+  template<usize W>
+  [[nodiscard]] i32
+  download(plan<T, W> &p, csc<T, u32> &a) const
+  {
+    if ( i32 e = p.check(0) ) return e;
+    auto &dev = p.device();
+    if ( __columns.__ctx != dev.native_context() ) return cl::invalid_context;
+    a = csc<T, u32>(rows(), cols());
+    if ( !nnz() ) return 0;
+    a.inner.resize(nnz());
+    a.values.resize(nnz());
+    if ( i32 e = __columns.__outer.read(dev, a.outer.data(), cols() + 1) ) return e;
+    if ( i32 e = __columns.__inner.read(dev, a.inner.data(), nnz()) ) return e;
+    return __columns.__values.read(dev, a.values.data(), nnz());
+  }
+
+  template<usize W>
+  [[nodiscard]] i32
+  __apply(plan<T, W> &p, const buffer<T> &x, buffer<T> &y, usize n, usize ldx, usize ldy, T alpha, T beta) const noexcept
+  {
+    if ( !n || !rows() || !nnz() || !alpha ) {
+      device_csr<T> empty;
+      empty.__ctx = __columns.__ctx;
+      empty.__rows = rows();
+      return empty.__apply(p, x, y, n, ldx, ldy, alpha, beta);
+    }
+    if ( &x == &y ) return cl::copy_overlap;
+    if ( i32 e = __forward(p) ) return e;
+    return __rows.__apply(p, x, y, n, ldx, ldy, alpha, beta);
+  }
+
+private:
+  // NOTE: materialize the forward orientation only when a dense product needs it
+  template<usize W>
+  [[nodiscard]] i32
+  __forward(plan<T, W> &p) const noexcept
+  {
+    if ( i32 e = p.check(0) ) return e;
+    auto &dev = p.device();
+    const auto &a = __columns;
+    if ( a.__ctx != dev.native_context() ) return cl::invalid_context;
+    auto &b = __rows;
+    if ( b.__ctx == a.__ctx ) return 0;
+    if ( i32 e = __prepare(p, b, rows(), cols(), nnz()) ) return e;
+    if ( nnz() ) {
+      if ( i32 e = __csc::reserve(p, rows() + 1) ) return e;
+      const auto &s = p.scratch();
+      if ( i32 e = dev.fill(s, u32(0), (rows() + 1) * sizeof(u32)) ) return e;
+      if ( i32 e = p.template launch<__csc::source>("mc_counts_rows", nnz(), a.__inner.storage(), s, u32(nnz())) ) return e;
+      using namespace parallel::gpu::__scan;
+      if ( i32 e = __level<true>(p, s, b.__outer.storage(), s, u32(rows() + 1), 0, u32(rows() + 1), 0u, __mode::exclusive) ) return e;
+      if ( i32 e = dev.copy(b.__outer.storage(), s, rows() * sizeof(u32)) ) return e;
+      if ( i32 e = p.template launch<__csc::source>("mc_transpose", cols(), a.__outer.storage(), a.__inner.storage(), a.__values.storage(),
+                                                    s, b.__inner.storage(), b.__values.storage(), u32(cols())) )
+        return e;
+    }
+    b.__ctx = a.__ctx;
+    return 0;
+  }
+
+public:
+  template<usize W>
+  [[nodiscard]] i32
+  multiply(plan<T, W> &p, const device_csc &left, const device_csc &right) noexcept
+  {
+    if ( i32 e = p.check(0) ) return e;
+    if ( this == &left || this == &right ) return cl::copy_overlap;
+    if ( left.cols() != right.rows() ) return cl::invalid_value;
+    const auto &a = left.__columns, &b = right.__columns;
+    auto &dev = p.device();
+    if ( a.__ctx != dev.native_context() || b.__ctx != a.__ctx ) return cl::invalid_context;
+    const usize m = left.rows(), n = right.cols(), tiles = (m + 31) / 32;
+    auto &c = __columns;
+    __rows.reset();
+    if ( !a.nnz() || !b.nnz() ) {
+      c.reset();
+      c.__ctx = a.__ctx;
+      c.__rows = n;
+      c.__cols = m;
+      return 0;
+    }
+    if ( n > max_count / 2 / tiles ) return cl::invalid_value;
+    const usize count = tiles * n;
+    const usize scratch = 2 * count + parallel::gpu::__scan::__space<W>(u32(count));
+    if ( scratch > max_count || scratch > usize(-1) / sizeof(u32) ) return cl::invalid_value;
+    if ( i32 e = p.reserve(scratch * sizeof(u32), sizeof(u32)) ) return e;
+    const auto &s = p.scratch();
+    if ( i32 e = p.template launch<__csc::source>("mc_symbolic", count, a.__outer.storage(), a.__inner.storage(), b.__outer.storage(),
+                                                  b.__inner.storage(), b.__values.storage(), s, u32(tiles), u32(count)) )
+      return e;
+    using namespace parallel::gpu::__scan;
+    if ( i32 e = __level<true>(p, s, s, s, u32(count), 0, u32(2 * count), 0u, __mode::inclusive) ) return e;
+    u32 total{};
+    if ( m > max_count / n ) {
+      const auto &error = p.scratch(true);
+      if ( i32 e = dev.fill(error, u32(0), sizeof(u32)) ) return e;
+      if ( i32 e = p.template launch<__csc::source>("mc_overflow", count, s, error, u32(count)) ) return e;
+      if ( i32 e = dev.read(error, &total, sizeof(total)) ) return e;
+      if ( total ) return cl::invalid_value;
+    }
+    if ( i32 e = dev.read(s, &total, sizeof(total), (count - 1) * sizeof(u32)) ) return e;
+    if ( i32 e = __prepare(p, c, n, m, total) ) return e;
+    if ( total ) {
+      const cl::api::cl_uint4 dims{ { u32(tiles), u32(count), 0, 0 } };
+      if ( i32 e = p.template launch<__csc::source>("mc_numeric_product", count, a.__outer.storage(), a.__inner.storage(),
+                                                    a.__values.storage(), b.__outer.storage(), b.__inner.storage(), b.__values.storage(), s,
+                                                    c.__inner.storage(), c.__values.storage(), dims) )
+        return e;
+      if ( i32 e = p.template launch<__csc::source>("mc_column_offsets", n, s, c.__outer.storage(), u32(tiles), u32(n)) ) return e;
+    }
+    c.__ctx = a.__ctx;
+    return 0;
+  }
+};
+
+template<real T, usize W>
+[[nodiscard]] i32
+spgemm(plan<T, W> &p, const device_csc<T> &a, const device_csc<T> &b, device_csc<T> &c) noexcept
+{
+  return c.multiply(p, a, b);
+}
+
+template<real T, usize W>
+[[nodiscard]] i32
+spmv_transposed(plan<T, W> &p, const device_csc<T> &a, const buffer<T> &x, buffer<T> &y, __value_t<T> alpha = T(1),
+                __value_t<T> beta = {}) noexcept
+{
+  return spmv(p, a.transposed(), x, y, alpha, beta);
+}
+
+template<real T, usize W>
+[[nodiscard]] i32
+spmv(plan<T, W> &p, const device_csc<T> &a, const buffer<T> &x, buffer<T> &y, __value_t<T> alpha = T(1), __value_t<T> beta = {}) noexcept
+{
+  if ( i32 e = p.check(a.cols(), x) ) return e;
+  if ( i32 e = p.check(a.rows(), y) ) return e;
+  return a.__apply(p, x, y, 1, 1, 1, alpha, beta);
+}
+
+template<real T, usize W>
+[[nodiscard]] i32
+spmm(plan<T, W> &p, const device_csc<T> &a, view<T> x, view<T> y, __value_t<T> alpha = T(1), __value_t<T> beta = {}) noexcept
 {
   if ( x.rows != a.cols() || y.rows != a.rows() || x.cols != y.cols ) return cl::invalid_value;
   if ( i32 e = x.check(p) ) return e;

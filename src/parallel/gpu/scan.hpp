@@ -173,6 +173,41 @@ kernel void mc_scatter(global const T *src, global T *dst, global uint *totals, 
   }
 }
 
+// NOTE: a single prefix gives both output positions since rejected counts are complementary
+kernel void mc_partition(global const T *src, global T *yes, global T *no, global uint *totals,
+                         uint n, T value, uint pred) {
+  uint g = get_group_id(0), lane = get_local_id(0);
+  uint base = g ? totals[g - 1] : 0;
+  if (get_num_groups(0) > 1 && (g + 1) * 4 * W <= n) {
+    uint count = totals[g] - base;
+    if (!count || count == 4 * W) {
+      global T *dst = count ? yes + base : no + (g * 4 * W - base);
+      vstore4(vload4(0, src + 4 * get_global_id(0)), lane, dst);
+      return;
+    }
+  }
+  local uint banks[2 * W], previous;
+  for (uint start = 4 * W * g; start < n; start += 4 * W) {
+    uint i = start + 4 * lane;
+    T4 x = mc_load4(src, i, n);
+    uint4 keep = mc_keep(src, i, x, value, pred, n);
+    uint sum = keep.x + keep.y + keep.z + keep.w;
+    uint accepted = base + mc_counts_offset(banks, sum);
+    uint rejected = i - accepted;
+    if (get_num_groups(0) == 1 && lane == W - 1) {
+      if (start + 4 * W >= n) totals[0] = accepted + sum;
+      else previous = accepted + sum;
+    }
+    for (uint j = 0; j < 4 && i + j < n; ++j) {
+      if (keep[j]) yes[accepted++] = x[j];
+      else no[rejected++] = x[j];
+    }
+    if (get_num_groups(0) > 1 || start + 4 * W >= n) break;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    base = previous;
+  }
+}
+
 kernel void mc_difference(global const Prefix *src, global Prefix *dst, uint n) {
   uint i = get_global_id(0);
   if (i < n) dst[i] = i ? src[i] - src[i - 1] : src[0];
@@ -255,6 +290,19 @@ __run(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n, T init) noexc
 
 template<element T, usize W>
 [[nodiscard]] i32
+__tally(plan<T, W> &p, const buffer<T> &in, u32 length, T value, u32 pred, u32 blocks) noexcept
+{
+  if ( i32 e = p.reserve((blocks + __space<W>(blocks)) * sizeof(u32)) ) return e;
+  const auto &totals = p.scratch();
+  if ( blocks > 1 ) {
+    if ( i32 e = p.template launch<__source>("mc_tally", blocks * W, in.storage(), totals, length, value, pred) ) return e;
+    if ( i32 e = __level<true>(p, totals, totals, totals, blocks, 0, blocks, 0u, __mode::inclusive) ) return e;
+  }
+  return 0;
+}
+
+template<element T, usize W>
+[[nodiscard]] i32
 __compact(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n, T value, u32 pred, usize &count) noexcept
 {
   if ( !n ) {
@@ -264,12 +312,8 @@ __compact(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n, T value, 
   if ( &in == &out ) return cl::copy_overlap;
   if ( i32 e = p.check(n, in, out) ) return e;
   const u32 length = static_cast<u32>(n), blocks = __groups<W>(length);
-  if ( i32 e = p.reserve((blocks + __space<W>(blocks)) * sizeof(u32)) ) return e;
+  if ( i32 e = __tally(p, in, length, value, pred, blocks) ) return e;
   const auto &totals = p.scratch();
-  if ( blocks > 1 ) {
-    if ( i32 e = p.template launch<__source>("mc_tally", blocks * W, in.storage(), totals, length, value, pred) ) return e;
-    if ( i32 e = __level<true>(p, totals, totals, totals, blocks, 0, blocks, 0u, __mode::inclusive) ) return e;
-  }
   if ( i32 e = p.template launch<__source>("mc_scatter", blocks * W, in.storage(), out.storage(), totals, length, value, pred) ) return e;
   u32 result{};
   if ( i32 e = p.device().read(totals, &result, sizeof(result), (blocks - 1) * sizeof(result)) ) return e;

@@ -6,6 +6,7 @@
 #include "gpu_blas.hpp"
 #include "gpu_gemm.hpp"
 #include "gpu_sparse.hpp"
+#include "gpu_suite.hpp"
 #include <micron/math/linalg/gpu/ops.hpp>
 #include <micron/math/matrix/gpu/host.hpp>
 
@@ -81,26 +82,14 @@ dense(micron::cl::device &dev, usize m, usize n, usize pad)
 int
 main()
 {
-  micron::cl::device dev;
-  for ( u32 j = 0;; ++j ) {
-    micron::cl::device_info info{};
-    gpu_math::check(micron::cl::query_device(j, info));
-    if ( !info.adapter.gpu || !info.compiler || !info.available || !info.supports_1_2() ) continue;
-    gpu_math::check(dev.open(j));
-    break;
-  }
-  gpu_math::println(R"({"device":")", dev.info().adapter.name.data(), R"(","driver":")", dev.info().driver.data(),
-                    R"(","width":128,"samples":)", gpu_math::samples, ",");
-  gpu_math::println(
-      R"("columns":["operation","type","m","n","k","ops","first_ns","min_ns","median_ns","p90_ns","kernels","upload_bytes","download_bytes","copy_bytes","fill_bytes","allocations","blocking_calls"],"rows":[)");
-  bench_blas(dev);
-  bench_gemm(dev);
-  bench_sparse(dev);
-  gpu_math::dense(dev, 64, 64, 0);
-  gpu_math::dense(dev, 257, 193, 3);
-  gpu_math::dense(dev, 262144, 4, 0);
-  gpu_math::dense(dev, 65536, 16, 0);
-  gpu_math::dense(dev, 1024, 1024, 0);
-  gpu_math::println("]}");
-  return 0;
+  return gpu_math::benchmark([](micron::cl::device &dev) {
+    bench_blas(dev);
+    bench_gemm(dev);
+    bench_sparse(dev);
+    gpu_math::dense(dev, 64, 64, 0);
+    gpu_math::dense(dev, 257, 193, 3);
+    gpu_math::dense(dev, 262144, 4, 0);
+    gpu_math::dense(dev, 65536, 16, 0);
+    gpu_math::dense(dev, 1024, 1024, 0);
+  });
 }

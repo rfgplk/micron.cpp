@@ -549,6 +549,125 @@ At 64 × 64 the CPU took 9.76 µs and the resident GPU call took
 123.91 µs. For the padded 31-column sparse product, the median went
 from 0.40 ms to 0.23 ms.
 
+### OpenCL compute extensions
+
+Include [math/compute/gpu.hpp](../src/math/compute/gpu.hpp) for the complete
+GPU API, or [math/compute/device.hpp](../src/math/compute/device.hpp) for
+shared buffer, plan and view types. The CPU graph remains available through
+`math/compute.hpp`. These GPU operations use explicit OpenCL queues.
+`compute::gpu::batch_view(data, count, rows, cols, ld, stride)` borrows a
+buffer. The last two arguments default to `cols` and `rows * ld` and count
+elements. Batches must be disjoint. A batched vector has one row.
+Use the same layout for an in-place operation.
+
+| Header under `src/math` | Operations and layout |
+|---|---|
+| [blas/gpu/level3.hpp](../src/math/blas/gpu/level3.hpp) | Real `syrk`, `syr2k`, `symm`, `trmm`, `trsm` with Micron BLAS transpose, side, triangle and diagonal tags. Triangular operations overwrite B. |
+| [blas/gpu/batched.hpp](../src/math/blas/gpu/batched.hpp) | `gemm_batched`, `ger_batched`, `axpby_batched` and one device result per `dot_batched` input pair. |
+| [blas/gpu/mixed.hpp](../src/math/blas/gpu/mixed.hpp) | `gemm_row` widens FP16, BF16 or real inputs to the plan type. `gemm_i8_row` accepts signed zero points and checks the worst-case accumulator bound for i32 or i64. Use single-batch views for both. `quantize_i8` rounds ties to even before adding the zero point. |
+| [linalg/gpu/spd.hpp](../src/math/linalg/gpu/spd.hpp) | `chol`, `chol_solve`, `inv_sympd`, `log_det_sympd`. Factorization reads the lower triangle. Check the returned `spd` flag before using the factor. A failed factorization leaves the inverse output untouched. |
+| [sparse/gpu/product.hpp](../src/math/sparse/gpu/product.hpp) | `device_csc<T>` accepts `csc<T, u32>`. `spmv_transposed` uses its uploaded columns. `spmv` and `spmm` cache a row representation on first use. `spgemm` produces another device CSC with sorted row indices. Call `download` for a host copy. |
+| [fft/gpu/fft.hpp](../src/math/fft/gpu/fft.hpp) | Reuse an `fft::gpu::workspace<T>` for 1-D `transform`, `ifft`, `rfft` and `irfft`. Real transforms use `n/2 + 1` complex bins per batch. Non-power-of-two lengths use Bluestein convolution. The padded length times the batch count must fit `max_count`. |
+| [fft/gpu/convolution.hpp](../src/math/fft/gpu/convolution.hpp) | Prepare a real kernel once with a CPU convolution descriptor. Reuse `execute` for full, same, valid or circular convolution and correlation. |
+| [activation/gpu/activation.hpp](../src/math/activation/gpu/activation.hpp) | Scalar activations over resident buffers, including exact and approximate GELU, SiLU, Mish, sigmoid and a fused column bias plus GELU. |
+| [quants/gpu/tensors.hpp](../src/math/quants/gpu/tensors.hpp) | Batched arithmetic, row sums, means, maxima, softmax, log-softmax and layer normalization. The buffer overload of `softmax` normalizes one flat range. |
+| [statistics/gpu/statistics.hpp](../src/math/statistics/gpu/statistics.hpp) | `central_moments` and `moments` return Micron's sample and paired statistics with variance, covariance and correlation methods. Empty or nonfinite samples have count zero. `histogram` and `bincount` write u64 device counts. |
+| [integrate/gpu/samples.hpp](../src/math/integrate/gpu/samples.hpp) | Trapezoid and Simpson totals and cumulative integrals on regular or irregular samples. Cumulative output may reuse an input. |
+| [splines/gpu/batch.hpp](../src/math/splines/gpu/batch.hpp) | Upload a nearest, linear, cubic or degree 1–16 B-spline snapshot. Evaluate device queries and cubic derivatives. Upload again when coefficients change. |
+
+The factorization status, scalar queries, uploads and downloads synchronize
+with the queue. Sparse multiplication reads the structural count before
+reserving its output and enqueuing the numeric pass. Its scratch space
+includes two u32 values per 32-row block of each output column plus scan
+storage. Shapes that exceed the index or scratch limit return an error.
+Finish the queue before measuring any work enqueued after a status read.
+
+```cpp
+#include <micron/math/compute/gpu.hpp>
+
+namespace cg = micron::math::compute::gpu;
+
+i32 scores(cg::plan<float> &p, cg::buffer<float> &x, cg::buffer<float> &weights,
+           cg::buffer<float> &bias, cg::buffer<float> &out)
+{
+  cg::view a(x, 32, 256), b(weights, 256, 64), c(out, 32, 64);
+  if (i32 e = micron::math::blas::gpu::gemm(p, a, b, c)) return e;
+  if (i32 e = micron::math::activation::gpu::bias_gelu(p, out, bias, out, 32, 64)) return e;
+  cg::batch_view rows(out, 1, 32, 64);
+  return micron::math::quants::gpu::softmax(p, rows, rows);
+}
+```
+
+[parallel/gpu/algo.hpp](../src/parallel/gpu/algo.hpp) includes four more
+families of resident algorithms.
+
+* [Reductions](../src/parallel/gpu/reduce.hpp) accept trusted compile-time
+  OpenCL expressions. For example, `transform_reduce<"x*x", "a+b">(p, x, n, 0, out)`
+  writes a sum of squares to a host scalar or a one-element device buffer.
+  The combine operation must be associative. The tree preserves input order.
+* [Scans](../src/parallel/gpu/scans.hpp) accept the same combine expressions.
+  Segmented scans restart with the initial value at index zero and at each
+  nonzero u32 head flag.
+* [Ordered operations](../src/parallel/gpu/ordered.hpp) handle batches of
+  lower and upper bounds, equal ranges and membership queries over sorted
+  data. Stable `partition_copy` takes two disjoint full-size outputs and
+  returns the selected count on the host or device.
+* [Sorts](../src/parallel/gpu/sorts.hpp) include integer radix, stable
+  `radix_by_key` with u32 payloads and adaptive counting sort. Counting
+  reads the range and falls back to radix for sparse keys.
+
+Run the hardware and CPU OpenCL tests with Chef. The benchmark runner
+uses the binaries from the Chef recipe, pins each run to the selected CPUs
+and checks that the device and counters stay consistent.
+
+```sh
+RUSTICL_ENABLE=radeonsi chef batch --wait duckfiles/gpu_extensions.duck
+POCL_MAX_PTHREAD_COUNT=4 chef batch --wait duckfiles/gpu_extensions_device.duck
+chef batch parallel --wait --nice 1 duckfiles/gpu_extensions_bench.duck
+RUSTICL_ENABLE=radeonsi python3 scripts/bench_gpu_extensions.py --cpus 0,7,8,15
+```
+
+The [extension baseline](../benches/results/gpu_extensions_baseline.json)
+takes the median of three runs of each benchmark. Each run records the
+first call, performs a second warm-up and times eleven more calls. Each
+row reports minimum, median and p90 wall times in nanoseconds, plus
+device dispatches, transfers, fills, allocations and blocking calls.
+`m`, `n` and `k` describe each suite's workload. For example, the FFT rows
+give batches, length and filter length. Sparse product rows give rows,
+columns and entries per input column. An `ops` value of zero means that
+no nominal operation count was assigned. Rows prefixed with `cpu.` time
+host references.
+
+The following Radeon RX 7600 XT measurements compare development builds
+immediately before and after individual changes. Each entry is the median
+of the warmed medians in alternating runs. All times are in microseconds.
+The baseline above is a separate sweep of the combined build.
+
+| Workload | Paired runs | Before | After |
+|---|---:|---:|---:|
+| Triangular solve, 1024 × 1024 | 5 | 22,755 | 3,104 |
+| Cholesky, 512 × 512 | 5 | 4,473 | 2,574 |
+| SPD solve, 64 × 64 | 5 | 149 | 177 |
+| 16,384 products of 8 × 8 matrices | 5 | 386 | 121 |
+| Signed int8 GEMM, 1024 × 1024, i64 accumulation | 3 | 8,603 | 3,851 |
+| Complex FFT, 16 batches of 16,384 | 6 | 216 | 174 |
+| Convolution, same batch, 127 taps | 6 | 637 | 383 |
+| B-spline, 1,048,576 queries | 6 | 374 | 187 |
+| Cumulative Simpson, 1,048,576 samples | 6 | 200 | 179 |
+| Softmax, 131,072 rows of 8 | 3 | 918 | 184 |
+| Softmax, one row of 1,048,576 | 3 | 10,849 | 166 |
+| Sum of squares, 8,388,608 values, device output | 5 | 156 | 208 |
+| Segmented sum, 1,048,576 values, heads every 17 | 5 | 332 | 191 |
+| Lower bound, 1,048,576 random queries and values | 5 | 2,804 | 2,198 |
+| Radix sort, 1,048,576 full-width u32 values | 5 | 1,554 | 1,266 |
+
+The longer final reduction saved a launch for small partial arrays but
+slowed the largest unary reduction. At that size a separate square and sum
+took 514 µs. For full-width random u32 keys the existing merge sort took
+786 µs. Counting sort was faster for dense 8-bit keys. Use the first-call
+column when kernels run only once, especially for the separate central
+and paired moment programs.
+
 ### Comparing GPU builds
 
 The [paired measurements](../benches/results/gpu_sweep.json) compare the

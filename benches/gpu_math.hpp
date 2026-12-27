@@ -20,13 +20,20 @@ struct suite {
   const char *type;
   usize m, n, k;
 
+  template<class Fn, class Prepare>
+  void
+  run(const char *name, u64 ops, Fn fn, Prepare prepare) const
+  {
+    gpu_bench::measurement trial;
+    trial.run(dev, fn, prepare);
+    trial.report(dev, name, type, m, ",", n, ",", k, ",", ops);
+  }
+
   template<class Fn>
   void
   run(const char *name, u64 ops, Fn fn) const
   {
-    gpu_bench::measurement trial;
-    trial.run(dev, fn, [] { });
-    trial.report(dev, name, type, m, ",", n, ",", k, ",", ops);
+    run(name, ops, fn, [] { });
   }
 };
 }      // namespace gpu_math
