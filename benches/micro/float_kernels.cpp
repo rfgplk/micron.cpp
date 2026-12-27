@@ -58,7 +58,7 @@ convert(suite &bench, const char *exact, const char *scaled, const char *product
   auto half = pf::__scan<true>(mid, mid + __builtin_strlen(mid));
   bench.measure(halfway, 1, 1024, [&](usize) { return bits(pf::__decimal_path<F>(half)); });
 }
-}      // namespace
+}
 
 int
 main(int argc, char **argv)

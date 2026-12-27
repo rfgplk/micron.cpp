@@ -65,4 +65,4 @@ struct suite {
     micron::io::println(name, ",", calls, ",", median * 1000 / calls, ",", reference);
   }
 };
-}      // namespace float_bench
+}
