@@ -426,9 +426,10 @@ to_scientific(f64 val, u32 precision = 6)
                             [&](char *b, usize c) { return __impl::__fpconv::d2e_buffered(val, b, c, precision); });
 }
 
-template<typename C = char>
-inline micron::hstring<C>
-to_general(f64 val, u32 precision = 6)
+namespace __impl
+{
+inline bool
+__general_scientific(f64 val, u32 precision)
 {
   // derive sciExp directly from the selected shortest-decimal decomposition
   const u64 __b = micron::math::ieee::to_bits<f64>(val);
@@ -436,7 +437,7 @@ to_general(f64 val, u32 precision = 6)
   u32 ieeeExponent = static_cast<u32>((__b >> 52) & 0x7FF);
 
   // specials & zero pass through to_fixed
-  if ( ieeeExponent == 0x7FF || (ieeeExponent == 0 && ieeeMantissa == 0) ) return to_fixed<C>(val, precision);
+  if ( ieeeExponent == 0x7FF || (ieeeExponent == 0 && ieeeMantissa == 0) ) return false;
 
 #if defined(MICRON_USE_RYU)
   const __impl::__ryu::decimal64 dec = __impl::__ryu::d2d(ieeeMantissa, ieeeExponent);
@@ -448,7 +449,15 @@ to_general(f64 val, u32 precision = 6)
   const i32 exp10 = dec.exp + static_cast<i32>(olength) - 1;
 #endif
 
-  if ( exp10 < -4 || exp10 >= static_cast<i32>(precision) ) return to_scientific<C>(val, precision > 0 ? precision - 1 : 0);
+  return exp10 < -4 || exp10 >= static_cast<i64>(precision);
+}
+}
+
+template<typename C = char>
+inline micron::hstring<C>
+to_general(f64 val, u32 precision = 6)
+{
+  if ( __impl::__general_scientific(val, precision) ) return to_scientific<C>(val, precision > 0 ? precision - 1 : 0);
   return to_fixed<C>(val, precision);
 }
 

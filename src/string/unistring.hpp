@@ -349,7 +349,7 @@ to_string_stack(f32 val)
 {
   // selected shortest representation, then copy to stack
   char tmp[32];
-  usize n = __impl::__fpconv::d2s_buffered(static_cast<f64>(val), tmp);
+  usize n = __impl::__fpconv::f2s_buffered(val, tmp);
   if ( n > Sz - 1 ) n = Sz - 1;
   micron::sstring<Sz, C> result;
   C *out = &result[0];
@@ -413,7 +413,7 @@ inline micron::sstring<Sz, C>
 float_to_string_stack(f32 val)
 {
   char tmp[32];
-  usize n = __impl::__fpconv::d2s_buffered(static_cast<f64>(val), tmp);
+  usize n = __impl::__fpconv::f2s_buffered(val, tmp);
   if ( n > Sz - 1 ) n = Sz - 1;
   micron::sstring<Sz, C> result;
   C *out = &result[0];
@@ -480,20 +480,7 @@ template<usize Sz = 80, typename C = char>
 inline micron::sstring<Sz, C>
 to_general_stack(f64 val, u32 precision = 6)
 {
-  f64 abs_val = val < 0.0 ? -val : val;
-  if ( abs_val != 0.0 ) {
-    i32 exp = 0;
-    f64 tmp = abs_val;
-    while ( tmp >= 10.0 ) {
-      tmp /= 10.0;
-      ++exp;
-    }
-    while ( tmp < 1.0 ) {
-      tmp *= 10.0;
-      --exp;
-    }
-    if ( exp < -4 || exp >= static_cast<i32>(precision) ) return to_scientific_stack<Sz, C>(val, precision > 0 ? precision - 1 : 0);
-  }
+  if ( __impl::__general_scientific(val, precision) ) return to_scientific_stack<Sz, C>(val, precision > 0 ? precision - 1 : 0);
   return to_fixed_stack<Sz, C>(val, precision);
 }
 

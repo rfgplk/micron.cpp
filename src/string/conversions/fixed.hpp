@@ -229,7 +229,7 @@ constexpr static const u32 __dig_cap = micron::__impl::__dec::__dec_cap + 2;
 enum class cut : u8 { significant, fraction };
 
 [[gnu::noinline, gnu::cold]] inline constexpr void
-__exact_round(u64 m2, i32 e2, cut mode, i32 arg, char *dig, u32 &n, i32 &pt) noexcept
+__exact_round(u64 m2, i32 e2, cut mode, i64 arg, char *dig, u32 &n, i32 &pt) noexcept
 {
   micron::__impl::__dec::__decimal v;
   micron::__impl::__dec::__dec_load_u64(v, m2);
@@ -239,16 +239,16 @@ __exact_round(u64 m2, i32 e2, cut mode, i32 arg, char *dig, u32 &n, i32 &pt) noe
   n = 0;
   if ( v.ndigits == 0 ) return;      // exact zero
 
-  const i32 keep = (mode == cut::significant) ? arg : v.point + arg;
+  const i64 keep = (mode == cut::significant) ? arg : v.point + arg;
   if ( keep < 0 ) return;      // every digit is past the cut: rounds to zero
 
-  u32 k = static_cast<u32>(keep);
-  if ( k >= v.ndigits ) {      // nothing is cut, so nothing rounds
+  if ( keep >= v.ndigits ) {
     for ( u32 i = 0; i < v.ndigits; ++i ) dig[i] = static_cast<char>('0' + v.d[i]);
     n = v.ndigits;
     return;
   }
 
+  const u32 k = static_cast<u32>(keep);
   const bool up = micron::__impl::__dec::__dec_round_up(v, k);
   for ( u32 i = 0; i < k; ++i ) dig[i] = static_cast<char>('0' + v.d[i]);
   n = k;
@@ -292,10 +292,10 @@ __emit_special(const parts &p, char *buf, usize buf_sz) noexcept
 }
 
 inline constexpr usize
-__emit_fixed(char *buf, usize buf_sz, bool neg, const char *dig, u32 n, i32 pt, u32 prec) noexcept
+__emit_fixed(char *buf, usize buf_sz, bool neg, const char *dig, u32 n, i32 pt, u64 prec) noexcept
 {
   const usize idig = (pt > 0) ? static_cast<usize>(pt) : 1u;
-  const usize need = (neg ? 1u : 0u) + idig + (prec > 0 ? 1u + static_cast<usize>(prec) : 0u);
+  const u64 need = (neg ? 1u : 0u) + idig + (prec > 0 ? 1u + prec : 0u);
   if ( buf_sz < need ) return 0;
 
   usize pos = 0;
@@ -307,9 +307,9 @@ __emit_fixed(char *buf, usize buf_sz, bool neg, const char *dig, u32 n, i32 pt, 
 
   if ( prec > 0 ) {
     buf[pos++] = '.';
-    for ( u32 j = 0; j < prec; ++j ) {
-      const i32 idx = pt + static_cast<i32>(j);
-      buf[pos++] = (idx >= 0 && static_cast<u32>(idx) < n) ? dig[idx] : '0';
+    for ( usize j = 0; j < prec; ++j ) {
+      const i64 idx = pt + static_cast<i64>(j);
+      buf[pos++] = (idx >= 0 && idx < n) ? dig[idx] : '0';
     }
   }
   return pos;
@@ -321,7 +321,7 @@ __emit_sci(char *buf, usize buf_sz, bool neg, const char *dig, u32 n, i32 sci_ex
   u32 edig = 2;
   u32 ae = static_cast<u32>(sci_exp < 0 ? -sci_exp : sci_exp);
   if ( ae >= 100 ) edig = 3;
-  const usize need = (neg ? 1u : 0u) + 1u + (prec > 0 ? 1u + static_cast<usize>(prec) : 0u) + 2u + edig;
+  const u64 need = (neg ? 1u : 0u) + 1u + (prec > 0 ? 1ull + prec : 0u) + 2u + edig;
   if ( buf_sz < need ) return 0;
 
   usize pos = 0;
@@ -329,7 +329,7 @@ __emit_sci(char *buf, usize buf_sz, bool neg, const char *dig, u32 n, i32 sci_ex
   buf[pos++] = (n > 0) ? dig[0] : '0';
   if ( prec > 0 ) {
     buf[pos++] = '.';
-    for ( u32 j = 1; j <= prec; ++j ) buf[pos++] = (j < n) ? dig[j] : '0';
+    for ( u32 j = 0; j < prec; ++j ) buf[pos++] = (j + 1 < n) ? dig[j + 1] : '0';
   }
   buf[pos++] = 'e';
   buf[pos++] = (sci_exp < 0) ? '-' : '+';
@@ -360,7 +360,8 @@ d2f_size(f64 val, u32 precision) noexcept
     const i32 bexp = p.e2 + static_cast<i32>(64u - micron::__impl::clz64(p.m2));
     if ( bexp > 0 ) idig = static_cast<usize>(log10_pow2(bexp)) + 1u;
   }
-  return (p.neg ? 1u : 0u) + idig + (precision > 0 ? 1u + static_cast<usize>(precision) : 0u);
+  const u64 need = (p.neg ? 1u : 0u) + idig + (precision > 0 ? 1ull + precision : 0u);
+  return need < ~usize{ 0 } ? static_cast<usize>(need) : 0;
 }
 
 inline constexpr usize
@@ -369,7 +370,8 @@ d2e_size(f64 val, u32 precision) noexcept
   const __fx::parts p = __fx::__decompose(val);
   if ( p.is_nan ) return 3;
   if ( p.is_inf ) return p.neg ? 4u : 3u;
-  return (p.neg ? 1u : 0u) + 1u + (precision > 0 ? 1u + static_cast<usize>(precision) : 0u) + 5u;
+  const u64 need = (p.neg ? 1u : 0u) + 1u + (precision > 0 ? 1ull + precision : 0u) + 5u;
+  return need < ~usize{ 0 } ? static_cast<usize>(need) : 0;
 }
 
 inline constexpr usize
@@ -385,7 +387,7 @@ d2f_buffered(f64 val, char *buf, usize buf_sz, u32 precision)
   char dig[__fx::__dig_cap];
   u32 n = 0;
   i32 pt = 0;
-  __fx::__exact_round(p.m2, p.e2, __fx::cut::fraction, static_cast<i32>(precision), dig, n, pt);
+  __fx::__exact_round(p.m2, p.e2, __fx::cut::fraction, precision, dig, n, pt);
   return __fx::__emit_fixed(buf, buf_sz, p.neg, dig, n, pt, precision);
 }
 
@@ -400,7 +402,7 @@ d2e_buffered(f64 val, char *buf, usize buf_sz, u32 precision)
   u32 n = 0;
   i32 pt = 0;
   // %e keeps precision+1 significant digits
-  __fx::__exact_round(p.m2, p.e2, __fx::cut::significant, static_cast<i32>(precision) + 1, dig, n, pt);
+  __fx::__exact_round(p.m2, p.e2, __fx::cut::significant, static_cast<i64>(precision) + 1, dig, n, pt);
   return __fx::__emit_sci(buf, buf_sz, p.neg, dig, n, pt - 1, precision);
 }
 
@@ -417,12 +419,12 @@ __d2g_core(f64 val, char *buf, usize buf_sz, u32 precision, bool alt, bool upper
   char dig[__fx::__dig_cap];
   u32 n = 0;
   i32 pt = 0;
-  if ( !p.is_zero ) __fx::__exact_round(p.m2, p.e2, __fx::cut::significant, static_cast<i32>(P), dig, n, pt);
+  if ( !p.is_zero ) __fx::__exact_round(p.m2, p.e2, __fx::cut::significant, P, dig, n, pt);
   const i32 X = p.is_zero ? 0 : (pt - 1);
 
   usize len = 0;
-  if ( X >= -4 && X < static_cast<i32>(P) )
-    len = __fx::__emit_fixed(buf, buf_sz, p.neg, dig, n, pt, static_cast<u32>(static_cast<i32>(P) - 1 - X));
+  if ( X >= -4 && X < static_cast<i64>(P) )
+    len = __fx::__emit_fixed(buf, buf_sz, p.neg, dig, n, pt, static_cast<i64>(P) - 1 - X);
   else
     len = __fx::__emit_sci(buf, buf_sz, p.neg, dig, n, X, P - 1u);
   if ( len == 0 ) return 0;
@@ -537,7 +539,7 @@ d2a_buffered(f64 val, char *buf, usize buf_sz, u32 precision, bool has_prec, boo
   u32 edig = 1;
   for ( u32 t = ae; t >= 10u; t /= 10u ) ++edig;
 
-  const usize need = (neg ? 1u : 0u) + 2u + 1u + (ndig > 0 ? 1u + static_cast<usize>(ndig) : 0u) + 1u + 1u + edig;
+  const u64 need = (neg ? 1u : 0u) + 2u + 1u + (ndig > 0 ? 1ull + ndig : 0u) + 1u + 1u + edig;
   if ( buf_sz < need ) return 0;
 
   usize pos = 0;
