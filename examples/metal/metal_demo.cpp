@@ -9,6 +9,9 @@
 
 #include "../../src/maps.hpp"
 #include "../../src/print.hpp"
+#if defined(__micron_arch_riscv64)
+#include "../../src/port/irq.hpp"
+#endif
 #include "../../src/sort/sort.hpp"
 #include "../../src/strings.hpp"
 #include "../../src/vector.hpp"
@@ -39,7 +42,7 @@ splitmix(u64 &__s) noexcept
 }
 
 struct ctor_probe {
-  u32 stamp;
+  volatile u32 stamp;
 
   ctor_probe() noexcept : stamp(0xC70C7EE5u) { }
 };
@@ -53,6 +56,18 @@ metal_main(void)
 {
   micron::println("micron-metal: image entered, no OS underneath");
   micron::println("micron-metal: port::page_size=", micron::port::page_size, " has_paging=", micron::port::has_paging ? "true" : "false");
+
+#if defined(__micron_arch_riscv64)
+  // NOTE: reset leaves all machine interrupt sources masked
+  asm volatile("csrsi mstatus, 8" : : : "memory");
+  const auto outer = micron::port::irq_save();
+  const auto inner = micron::port::irq_save();
+  micron::port::irq_restore(inner);
+  const auto nested = micron::port::irq_save();
+  micron::port::irq_restore(outer);
+  const auto restored = micron::port::irq_save();
+  if ( !outer || inner || nested || !restored ) return 2;
+#endif
 
   const auto __he = micron::port::heap_extent();
   micron::println("micron-metal: pool total=", __he.total, " free=", __he.free);

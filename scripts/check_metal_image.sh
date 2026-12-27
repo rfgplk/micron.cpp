@@ -1,16 +1,19 @@
 #!/bin/sh
-# usage: sh scripts/check_metal_image.sh <image.elf> [i386|amd64|amd64-lm|arm32|arm64|cortexm]
+# usage: sh scripts/check_metal_image.sh <image.elf> [i386|amd64|amd64-lm|arm32|arm64|riscv64|cortexm]
 set -eu
 
 img="${1:-}"
 arch="${2:-i386}"
-[ -n "$img" ] || { echo "usage: $0 <image.elf> [i386|amd64|arm32|arm64]" >&2; exit 2; }
+[ -n "$img" ] || { echo "usage: $0 <image.elf> [i386|amd64|arm32|arm64|riscv64]" >&2; exit 2; }
 [ -f "$img" ] || { echo "no such image: $img" >&2; exit 2; }
 
 case "$arch" in
 arm32|cortexm) OBJDUMP=${OBJDUMP:-/usr/gcc-linaro/bin/arm-none-linux-gnueabihf-objdump}
        READELF=${READELF:-/usr/gcc-linaro/bin/arm-none-linux-gnueabihf-readelf}
        NM=${NM:-/usr/gcc-linaro/bin/arm-none-linux-gnueabihf-nm} ;;
+riscv64) OBJDUMP=${OBJDUMP:-riscv64-linux-gnu-objdump}
+       READELF=${READELF:-riscv64-linux-gnu-readelf}
+       NM=${NM:-riscv64-linux-gnu-nm} ;;
 arm64) OBJDUMP=${OBJDUMP:-/usr/gcc-linaro-aarch64/bin/aarch64-none-linux-gnu-objdump}
        READELF=${READELF:-/usr/gcc-linaro-aarch64/bin/aarch64-none-linux-gnu-readelf}
        NM=${NM:-/usr/gcc-linaro-aarch64/bin/aarch64-none-linux-gnu-nm} ;;
@@ -35,10 +38,10 @@ else
 fi
 
 n=$(printf '%s\n' "$dis" \
-    | grep -cE '[[:space:]](syscall|sysenter)[[:space:]]|int[[:space:]]+\$0x80|[[:space:]]svc[[:space:]]+(#?0x?0+|#?0)([[:space:]]|$)' || true)
+    | grep -cE '[[:space:]]ecall([[:space:]]|$)|[[:space:]](syscall|sysenter)[[:space:]]|int[[:space:]]+\$0x80|[[:space:]]svc[[:space:]]+(#?0x?0+|#?0)([[:space:]]|$)' || true)
 [ "$n" -eq 0 ] && ok "no syscall instruction" || {
   no "$n syscall instructions -- a facet fell through to the linux backend"
-  printf '%s\n' "$dis" | grep -E '[[:space:]](syscall|sysenter)[[:space:]]|int[[:space:]]+\$0x80|[[:space:]]svc[[:space:]]+(#?0x?0+|#?0)([[:space:]]|$)' | sed 's/^/          /' | head -8
+  printf '%s\n' "$dis" | grep -E '[[:space:]]ecall([[:space:]]|$)|[[:space:]](syscall|sysenter)[[:space:]]|int[[:space:]]+\$0x80|[[:space:]]svc[[:space:]]+(#?0x?0+|#?0)([[:space:]]|$)' | sed 's/^/          /' | head -8
 }
 
 n=$(printf '%s\n' "$dis" | grep -cE '%xmm|%ymm|%zmm|%st\(|%mm[0-7]|[[:space:]][qd][0-9]+,' || true)
@@ -60,6 +63,20 @@ else
 fi
 
 case "$arch" in
+riscv64)
+  [ "$((entry))" -eq "$((0x80000000))" ] && ok "reset at virt RAM base" || no "wrong reset address"
+  if "$READELF" -lW "$img" | grep -Eq 'LOAD.*RWE'; then
+    no "executable writable segment"
+  else
+    ok "separate code and data"
+  fi
+  isa=$("$READELF" -A "$img" | grep 'Tag_RISCV_arch:' || true)
+  if ! echo "$isa" | grep -q 'rv64i' || echo "$isa" | grep -Eq '_(f|d|v)[0-9]'; then
+    no "unexpected floating point or vector extension"
+  else
+    ok "integer instruction set"
+  fi
+  ;;
 i386)
   if "$OBJDUMP" -s -j .text "$img" 2>/dev/null | grep -A1 -m1 '^ *[0-9a-f]* ' | grep -qi '02b0ad1b'; then
     ok "multiboot magic present near the image start"

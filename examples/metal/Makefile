@@ -10,9 +10,9 @@
 #   make                     build the i386 image and run the object gate
 #   make run                 boot it and grade the result
 #   make ARCH=amd64 run      ... and the same for every other target
-#   make all-images          build + gate all five, which is what a sweep wants
+#   make all-images          build + gate all six, which is what a sweep wants
 #
-# ARCH is one of i386 amd64 arm32 arm64 stm32
+# ARCH is one of i386 amd64 arm32 arm64 riscv64 stm32
 
 ARCH  ?= i386
 CPU   ?=
@@ -70,6 +70,15 @@ else ifeq ($(ARCH),arm64)
   QEMU_CPU    ?= cortex-a57
   QEMU_ARGS   := -M virt -cpu $(QEMU_CPU) -kernel $(IMAGE) -semihosting-config enable=on,target=native
   PASS_CODES  := 1
+else ifeq ($(ARCH),riscv64)
+  DUCK_ARCH   := --riscv64 --minsize
+  BOARD       := board_riscv_virt.cpp
+  DEMO        := metal_demo.cpp
+  POOL_DEF    ?= 1048576
+  QEMU        := qemu-system-riscv64
+  QEMU_CPU    ?= rv64,v=false
+  QEMU_ARGS   := -M virt -cpu $(QEMU_CPU) -smp 2 -bios none -kernel $(IMAGE)
+  PASS_CODES  := 0
 else ifeq ($(ARCH),stm32)
   MCU         ?= cortex-m4
   DUCK_ARCH   := --cortex-m $(MCU) --minsize
@@ -84,7 +93,7 @@ else ifeq ($(ARCH),stm32)
   QEMU_ARGS   := -M $(MACHINE) -icount shift=0 -kernel $(IMAGE) -semihosting-config enable=on,target=native
   PASS_CODES  := 1
 else
-  $(error ARCH must be one of i386 amd64 arm32 arm64 stm32)
+  $(error ARCH must be one of i386 amd64 arm32 arm64 riscv64 stm32)
 endif
 
 POOL := $(if $(POOL),$(POOL),$(POOL_DEF))
@@ -124,7 +133,7 @@ run: image
 	 echo "FAIL: exit $$rc is not one of: $(PASS_CODES)"; exit 1
 
 all-images:
-	@for a in i386 amd64 arm32 arm64 stm32; do \
+	@for a in i386 amd64 arm32 arm64 riscv64 stm32; do \
 	   echo "=== $$a ==="; \
 	   $(MAKE) --no-print-directory ARCH=$$a all || exit 1; \
 	 done
@@ -133,12 +142,12 @@ clean:
 	rm -rf $(OUT)
 
 help:
-	@echo "make [ARCH=i386|amd64|arm32|arm64|stm32] [POOL=<bytes>] [METAL_ENTRY=pvh|lm]"
+	@echo "make [ARCH=i386|amd64|arm32|arm64|riscv64|stm32] [POOL=<bytes>] [METAL_ENTRY=pvh|lm]"
 	@echo "  all         build + check the image (default)"
 	@echo "  image       build only"
 	@echo "  check       the 0-syscall / 0-vector / 0-TLS / 0-undefined / boot-header gate"
 	@echo "  run         boot it under qemu and grade the SERIAL OUTPUT, not just the exit code"
-	@echo "  all-images  build + gate all five targets"
+	@echo "  all-images  build + gate all six targets"
 	@echo ""
 	@echo "  ARCH=stm32 also takes MCU=cortex-m4|cortex-m3 and MACHINE=netduinoplus2|netduino2"
 	@echo "  ARCH=amd64 also takes METAL_ENTRY=lm, for a board already in long mode (does not boot"

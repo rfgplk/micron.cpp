@@ -6,9 +6,24 @@ with no operating system.
 ```sh
 make                # build the i386 image and run the object gate
 make run            # boot it under qemu and grade the result
-make ARCH=arm64 run # ... and any of i386 amd64 arm32 arm64 stm32
-make all-images     # build + gate all five
+make ARCH=arm64 run # ... and any of i386 amd64 arm32 arm64 riscv64 stm32
+make all-images     # build + gate all six
 ```
+
+## RV64GC on QEMU virt
+
+Bootstrap Duck from this checkout and run these commands from `examples/metal`.
+
+```sh
+make ARCH=riscv64 all run
+make ARCH=riscv64 DUCK_ARCH="--riscv64 --minsize --clang" all run
+```
+
+These builds require the RISC-V GNU binutils for image checks and `qemu-system-riscv64` for execution. GCC uses the `riscv64-linux-gnu` cross driver. Clang uses the bare-metal ELF target and LLD. Duck uses the integer subset `rv64imac_zicsr`, LP64 and the medany code model. The image has no OS runtime, floating-point, vector or TLS dependency.
+
+The board starts in machine mode at `0x80000000` with `-bios none`. Only hart zero runs the application. The other hart parks before touching the stack. The linker bounds the image, 64 KiB stack and heap to the first 4 MiB of RAM. The demo gives the fixed allocator a 1 MiB pool. The [QEMU virt memory map](https://github.com/qemu/qemu/blob/master/hw/riscv/virt.c) supplies the UART, machine timer and test finisher. Replace those hooks and the linker layout before booting a physical board.
+
+The image check rejects an unexpected reset address, executable writable segments, floating-point or vector ISA attributes, syscalls, TLS and unresolved symbols. The boot test checks nested interrupt masking, constructors, allocator-backed containers and serial output. It requires `ALL CHECKS PASSED` and a zero QEMU exit code.
 
 Expected output of `make run`:
 
