@@ -1,0 +1,245 @@
+//  Copyright (c) 2024- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
+#pragma once
+
+#include "../../opencl.hpp"
+#include "../../string/fixed_string.hpp"
+#include "../device.hpp"
+
+namespace micron::parallel::gpu
+{
+template<class T>
+concept element = is_same_v<T, i32> || is_same_v<T, u32> || is_same_v<T, i64> || is_same_v<T, u64> || is_same_v<T, float>
+                  || is_same_v<T, double> || ((is_same_v<T, f32> || is_same_v<T, f64>) && cl::scalar<T>);
+
+template<element T> using buffer = device_buffer<cl::device, T>;
+template<class T> using __value_t = micron::__type_identity_t<T>;
+
+enum class predicate : u32 { eq, ne, lt, le, gt, ge };
+
+inline constexpr usize max_count = 0x7fffffffu;
+
+// NOTE: assemble the source once without pointer null tests on constant arrays
+template<usize... N>
+consteval auto
+__kernel_text(const fixed_string<N> &...parts)
+{
+  fixed_string<1 + ((N - 1) + ...)> text{};
+  usize offset{};
+  auto append = [&](const auto &part) {
+    for ( usize i = 0; i < part.size() && part[i]; ++i ) text[offset++] = part[i];
+  };
+  (append(parts), ...);
+  return text;
+}
+
+template<element T, usize W>
+consteval auto
+__preamble()
+{
+  fixed_string<4> width;
+  for ( usize n = W, i = W >= 100 ? 3 : W >= 10 ? 2 : 1; i; n /= 10 ) width[--i] = static_cast<char>('0' + n % 10);
+  return __kernel_text(fixed_string("#define W "), width,
+                       fixed_string(is_floating_point_v<T> ? "\n#define MC_FLOAT 1" : "\n#define MC_FLOAT 0"),
+                       fixed_string(is_signed_v<T> ? "\n#define MC_SIGNED 1" : "\n#define MC_SIGNED 0"),
+                       fixed_string(sizeof(T) == 8 ? "\n#define MC_BITS 64" : "\n#define MC_BITS 32"), fixed_string(R"(
+#if MC_FLOAT
+#if MC_BITS == 64
+#pragma OPENCL EXTENSION cl_khr_fp64 : enable
+typedef double T;
+typedef double4 T4;
+#else
+typedef float T;
+typedef float4 T4;
+#endif
+#define MC_MIN (-(T)INFINITY)
+#define MC_MAX ((T)INFINITY)
+#elif MC_BITS == 64
+#if MC_SIGNED
+typedef long T;
+typedef long4 T4;
+#define MC_MIN LONG_MIN
+#define MC_MAX LONG_MAX
+#else
+typedef ulong T;
+typedef ulong4 T4;
+#define MC_MIN 0UL
+#define MC_MAX ULONG_MAX
+#endif
+#elif MC_SIGNED
+typedef int T;
+typedef int4 T4;
+#define MC_MIN INT_MIN
+#define MC_MAX INT_MAX
+#else
+typedef uint T;
+typedef uint4 T4;
+#define MC_MIN 0U
+#define MC_MAX UINT_MAX
+#endif
+inline int mc_test(T x, T value, uint pred) {
+  switch (pred) {
+    case 0: return x == value;
+    case 1: return x != value;
+    case 2: return x < value;
+    case 3: return x <= value;
+    case 4: return x > value;
+    default: return x >= value;
+  }
+}
+)"));
+}
+
+template<element T, usize W, const auto &Source> inline constexpr auto __source = __kernel_text(__preamble<T, W>(), fixed_string(Source));
+
+// NOTE: one plan per in order queue and submitting thread
+template<element T, usize W = 128>
+  requires(W >= 2 && W <= 256 && !(W & (W - 1)))
+class plan
+{
+  struct __module {
+    const char *source{};
+    cl::program code;
+  };
+
+  struct __entry {
+    const char *source{};
+    fixed_string<48> name;
+    cl::kernel<10> fn;
+  };
+
+  cl::device &__dev;
+  cl::api::cl_context __ctx;
+  aggregate_array<__module, 8> __modules{};
+  aggregate_array<__entry, 24> __entries{};
+  // NOTE: the in order queue lets all algorithms share temporary storage
+  cl::buffer __scratch, __result;
+  usize __next_program{}, __next_kernel{};
+  const cl::program *__last_build{};
+
+  [[nodiscard]] i32
+  __lookup(const char *source, const char *name, __entry *&result) noexcept
+  {
+    for ( auto &entry : __entries ) {
+      if ( entry.source != source ) continue;
+      usize j{};
+      while ( name[j] && name[j] == entry.name[j] ) ++j;
+      if ( !name[j] && !entry.name[j] ) {
+        result = &entry;
+        return 0;
+      }
+    }
+    __module *module{};
+    for ( auto &item : __modules )
+      if ( item.source == source ) {
+        module = &item;
+        break;
+      }
+    if ( !module ) {
+      module = &__modules[__next_program++ % __modules.size()];
+      module->source = nullptr;
+      module->code.reset();
+      __last_build = &module->code;
+      if ( i32 err = __dev.build(module->code, source, "-cl-std=CL1.2") ) return err;
+      module->source = source;
+    }
+    auto &entry = __entries[__next_kernel++ % __entries.size()];
+    entry.source = nullptr;
+    entry.fn.reset();
+    if ( i32 err = __dev.create(entry.fn, module->code, name) ) return err;
+    entry.name = fixed_string<48>(name, micron::strnlen(name, 47));
+    entry.source = source;
+    result = &entry;
+    return 0;
+  }
+
+public:
+  using value_type = T;
+  static constexpr usize width = W;
+
+  explicit plan(cl::device &dev) noexcept : __dev(dev), __ctx(dev.native_context()) { }
+
+  [[nodiscard]] cl::device &
+  device() const noexcept
+  {
+    return __dev;
+  }
+
+  [[nodiscard]] i32
+  build_log(char *out, usize bytes, usize *required = nullptr) const noexcept
+  {
+    return __last_build ? __last_build->build_log(out, bytes, required) : cl::invalid_program;
+  }
+
+  template<class... B>
+  [[nodiscard]] i32
+  check(usize n, const B &...buffers) const noexcept
+  {
+    if ( !__ctx || __dev.native_context() != __ctx ) return cl::invalid_context;
+    if ( n > max_count || ((n > buffers.size()) || ...) ) return cl::invalid_value;
+    return 0;
+  }
+
+  [[nodiscard]] const cl::buffer &
+  scratch(bool result = false) const noexcept
+  {
+    return result ? __result : __scratch;
+  }
+
+  [[nodiscard]] i32
+  reserve(usize bytes, usize result_bytes = 0) noexcept
+  {
+    if ( i32 err = check(0) ) return err;
+    auto grow = [&](cl::buffer &b, usize size) -> i32 {
+      if ( b.size() >= size ) return 0;
+      b.reset();
+      return __dev.allocate(b, size);
+    };
+    if ( i32 err = grow(__scratch, bytes) ) return err;
+    return grow(__result, result_bytes);
+  }
+
+  void
+  reset() noexcept
+  {
+    for ( auto &entry : __entries ) {
+      entry.fn.reset();
+      entry.source = nullptr;
+    }
+    for ( auto &module : __modules ) {
+      module.code.reset();
+      module.source = nullptr;
+    }
+    __scratch.reset();
+    __result.reset();
+    __next_program = __next_kernel = 0;
+    __last_build = nullptr;
+    __ctx = __dev.native_context();
+  }
+
+  template<const auto &Source, class... Args>
+    requires(sizeof...(Args) <= 10 && (kernel_argument<cl::kernel<10>, Args> && ...))
+  [[nodiscard]] i32
+  launch(const char *entry, usize items, const Args &...args) noexcept
+  {
+    if ( i32 err = check(items) ) return err;
+    if ( !items || !entry || !*entry || micron::strnlen(entry, 48) == 48 ) return cl::invalid_value;
+    if constexpr ( is_floating_point_v<T> && sizeof(T) == 8 )
+      if ( !__dev.info().limits.fp64 ) return cl::invalid_operation;
+    constexpr auto &source = __source<T, W, Source>;
+    const cl::compute_range grid{ 1, { (items + W - 1) & ~(W - 1) }, { W } };
+    if ( !grid.valid(__dev.info().limits) ) return cl::invalid_group_size;
+    __entry *cached{};
+    if ( i32 err = __lookup(source.data(), entry, cached) ) return err;
+    auto &fn = cached->fn;
+    if ( fn.argument_count() != sizeof...(Args) ) return cl::invalid_kernel_args;
+    i32 status{};
+    [[maybe_unused]] u32 index{};
+    if ( !((!(status = fn.set(index++, args))) && ...) ) return status;
+    return __dev.enqueue(fn, grid);
+  }
+};
+}      // namespace micron::parallel::gpu

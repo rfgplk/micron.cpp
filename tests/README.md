@@ -337,6 +337,105 @@ constant types and values with the installed SDK. Extension comparisons cover
 the declarations present in that SDK. Device conformance testing uses the
 [Khronos CTS](https://github.com/KhronosGroup/OpenCL-CTS).
 
+### GPU algorithms
+
+Include [parallel/gpu/algo.hpp](../src/parallel/gpu/algo.hpp) for resident
+buffers or [algorithm/gpu/algorithm.hpp](../src/algorithm/gpu/algorithm.hpp)
+for contiguous host containers. Both use the selected device and return the
+OpenCL status. The host interface accepts Micron vectors, aggregate arrays and
+raw slices over existing storage. Size the output before calling. The workspace
+queues uploads, reuses staging buffers and returns after the result is available.
+
+```cpp
+#include <micron/algorithm/gpu/algorithm.hpp>
+
+namespace host = micron::gpu;
+
+i32 squares(micron::cl::device &dev, u64 &total)
+{
+  host::workspace<u32> ws(dev);
+  micron::aggregate_array<u32, 3> input{2, 3, 4}, output{};
+  if (i32 e = host::transform<"x * x">(ws, input, output)) return e;
+  return host::sum(ws, output, total);
+}
+```
+
+For a pipeline, keep intermediates on the device. The following version
+uploads three values once and downloads only the 64-bit total of 29.
+
+```cpp
+#include <micron/parallel/gpu/algo.hpp>
+
+namespace gpu = micron::parallel::gpu;
+
+i32 resident_squares(micron::cl::device &dev, u64 &total)
+{
+  gpu::plan<u32> work(dev);
+  gpu::buffer<u32> values;
+  const u32 input[]{2, 3, 4};
+  if (i32 e = values.allocate(dev, 3)) return e;
+  if (i32 e = values.write(dev, input, 3)) return e;
+  if (i32 e = gpu::for_each<"x * x">(work, values, 3)) return e;
+  return gpu::sum(work, values, 3, total);
+}
+```
+
+Open the device before constructing the plan or workspace. Use one per
+submitting thread. Keep it across calls for lazy program compilation, cached
+kernels and shared scratch. Use `reset()` to release the cached resources before
+reusing it with a reopened device. After a compiler failure use
+`work.build_log(buf, sizeof(buf))` or `ws.work.build_log`. Resident range
+operations enqueue on the in-order queue. Read a buffer or call `dev.finish()`
+to wait. Scalar queries and compaction read back the result before returning.
+
+Both layers support `i32`, `u32`, `i64`, `u64`, `float` and `double`, including
+Micron's corresponding floating types. Double kernels require fp64. A plan's
+second template argument is the power-of-two group width from 2 through 256,
+default 128. It must fit the device and kernel limits. Lengths are in elements
+up to `gpu::max_count` (2³¹ − 1). The resident `set_n`, `zero_n` and `swap_n`
+use bytes, as in the CPU parallel memory header. Use read-write storage for
+intermediates.
+
+| Family | Contract |
+|---|---|
+| `generate`, `transform`, `for_each` | Pass a trusted OpenCL C expression as a fixed string template argument. It can use the index `i`, element type `T`, and optional scalar parameters `a` and `b` (default zero). Unary maps add `x` and binary maps add `x` and `y`. For example, `gpu::transform<"a*x+y">(work, x, y, out, n, 3)` fuses a multiply and add into one dispatch. Keep expressions element-local. |
+| Arithmetic, math and movement | Named functions update the input in place. Floating math uses OpenCL built-ins. Integer arithmetic wraps at element width. Integer division by zero and negative integer exponents return an error. Shifts zero vacated elements. Rotations wrap. |
+| `sum`, `reduce`, `inner_product`, means and extrema | Integer accumulators use signed or unsigned 64-bit results modulo 2⁶⁴. Floating reductions use the input precision and a parallel tree order. Use `reduction::sum` or `reduction::product` with an explicit seed. Geometric and harmonic means use floating inputs. Use nonnegative inputs for the logarithmic geometric mean. Empty unseeded results are zero. |
+| Search, counts and comparisons | Indices are zero based. A miss returns the input length. Extrema select the first tie. `find_if`, `count_if`, quantifiers and filters take a template `predicate` of `eq`, `ne`, `lt`, `le`, `gt` or `ge` and a runtime comparison value. Host binary maps, dot products and mismatch require equal lengths. |
+| Scans and differences | Inclusive and exclusive sums produce N values. `scanl` also emits the seed at index zero and needs N + 1 slots even on empty input. In-place prefixes and adjacent differences are supported. |
+| `filter`, `where` and `unique` | Reserve N output slots. Only the stable prefix of the returned length is written. Unique collapses adjacent equal values. Resident input and output buffers must be distinct. |
+| `sort`, `stable` and `merge` | Ascending stable merge sort preserves signed-zero ties and places NaNs last. Two-range merge requires sorted inputs and a distinct resident destination large enough for both. |
+
+Run these commands from the checkout root with Chef running. The device suite
+uses the first available compiler-capable adapter and includes Clang, GCC
+sanitizers and freestanding startup. The hardware suite and benchmark
+specifically select a GPU. The two compiler-error probes are deliberate.
+
+```sh
+POCL_MAX_PTHREAD_COUNT=4 chef batch --wait duckfiles/gpu_device.duck
+RUSTICL_ENABLE=radeonsi chef batch --wait duckfiles/gpu.duck
+chef batch --wait duckfiles/gpu_bench.duck
+RUSTICL_ENABLE=radeonsi taskset -c 0,8 bin/benches/gpu_bench > bin/gpu.json
+```
+
+The [benchmark baseline](../benches/results/gpu_baseline.json) compares
+resident calls, `host.` round trips and selected `cpu.` Micron algorithms.
+Each row reports wall time through completion. The first call may include
+compilation and allocation. Two calls precede the 11 timed samples used for
+the minimum, median and 90th percentile. Input restoration is outside the
+timed interval. The final sample supplies the per-call device counters.
+`batch16.` rows time 16 consecutive operations with one queue finish. Divide
+by 16 for amortized latency. Driver caches, transfer costs and host scheduling
+affect the results, especially on short inputs.
+
+For example, the Radeon RX 7600 XT baseline used 1,048,576 `u32` elements
+for its largest case. The binary transform took a median 0.16 ms on resident
+buffers. The host call uploaded 8 MiB and downloaded 4 MiB, taking 3.53 ms
+in total. Micron's CPU transform took 0.97 ms. Keep intermediate buffers on
+the device when chaining maps. For 16 successive in-place updates, fusing
+`x*a+b` into one expression per update cut the dispatch count from 32 to 16
+and reduced the batch median from 0.88 ms to 0.47 ms on this machine.
+
 ## Vulkan ray queries
 
 The default smoke suite checks the packed 64-byte instance on the host. The

@@ -259,6 +259,7 @@ All headers live under `src/` and may be included directly. Each top-level modul
 - **[`gfx/vk`](src/gfx/vk.hpp)** covers Vulkan graphics, compute and optional ray queries.
 - **[`opencl.hpp`](src/opencl.hpp)** exposes `micron::cl` and includes the [Khronos registry bindings](src/opencl/registry.hpp), typed extension lookup, source, binary and IL builds, resident buffers, events and profiling. The device wrapper uses an in-order OpenCL 1.2 queue. Link the Linux loader with `--lib OpenCL`. For `-k` with that loader, follow the [main-thread startup instructions](tests/README.md#compilation-and-freestanding-startup).
 - **[`parallel/device.hpp`](src/parallel/device.hpp)** provides typed device buffers and reusable kernel sequences. The [OpenCL guide and tests](tests/README.md#opencl-compute) cover setup, replay, transfer accounting and hardware checks.
+- **[`parallel/gpu/algo.hpp`](src/parallel/gpu/algo.hpp)** runs transforms, searches, reductions, scans, compaction and stable sorting on resident OpenCL buffers. **[`algorithm/gpu/algorithm.hpp`](src/algorithm/gpu/algorithm.hpp)** handles transfers for contiguous Micron containers. See the [examples, tests and benchmarks](tests/README.md#gpu-algorithms).
 
 ###### Memory
 - **`memory/`** -- allocation, addressing, lifetime, and pointer machinery; the home of micron's memory stack
