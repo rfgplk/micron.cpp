@@ -30,7 +30,13 @@
 
 #if !defined(__micron_freestanding)
 // micron's errno macro may refer to a different TLS slot from the C caller's
+#if defined(__micron_os_freebsd)
 extern "C" int *__error(void);
+#elif defined(__micron_os_netbsd)
+extern "C" int *__errno(void);
+#else
+extern "C" int *__errno_location(void) noexcept;
+#endif
 #endif
 
 namespace abc
@@ -39,8 +45,15 @@ namespace abc
 __c_result(void *p, int error = micron::error::out_of_memory) noexcept
 {
 #if !defined(__micron_freestanding)
-  if ( !p ) [[unlikely]]
+  if ( !p ) [[unlikely]] {
+#if defined(__micron_os_freebsd)
     *__error() = error;
+#elif defined(__micron_os_netbsd)
+    *__errno() = error;
+#else
+    *__errno_location() = error;
+#endif
+  }
 #else
   static_cast<void>(error);
 #endif
@@ -91,7 +104,7 @@ __c_posix_memalign(void **out, usize alignment, usize size) noexcept
 #define __MICRON_C_ALLOC_INTERPOSE __attribute__((weak, used, retain))
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE __attribute__((malloc, alloc_size(1))) void *
-malloc(usize size) __micron_c_alloc_spec
+malloc(usize size) __fib_c_alloc_spec
 {
   if ( !size ) [[unlikely]]
     return abc::__c_empty();
@@ -99,14 +112,14 @@ malloc(usize size) __micron_c_alloc_spec
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-calloc(usize num, usize size) __micron_c_alloc_spec
+calloc(usize num, usize size) __fib_c_alloc_spec
 {
   if ( !num || !size ) return abc::__c_empty();
   return abc::__c_result(abc::calloc(num, size));
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-realloc(void *ptr, usize size) __micron_c_alloc_spec
+realloc(void *ptr, usize size) __fib_c_alloc_spec
 {
   if ( !ptr ) return abc::__c_result(abc::alloc(abc::__c_size(size)));
   if ( size == 0 ) {
@@ -139,7 +152,7 @@ realloc(void *ptr, usize size) __micron_c_alloc_spec
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void
-free(void *ptr) __micron_c_alloc_spec
+free(void *ptr) __fib_c_alloc_spec
 {
   abc::free(ptr);
 }
@@ -149,13 +162,13 @@ free(void *ptr) __micron_c_alloc_spec
 // aligned_balloc also handles sizes that are not multiples of the alignment
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-aligned_alloc(usize alignment, usize size) __micron_c_alloc_spec
+aligned_alloc(usize alignment, usize size) __fib_c_alloc_spec
 {
   return abc::__c_aligned(alignment, size);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE int
-posix_memalign(void **out, usize alignment, usize size) __micron_c_alloc_spec
+posix_memalign(void **out, usize alignment, usize size) __fib_c_alloc_spec
 {
   return abc::__c_posix_memalign(out, alignment, size);
 }
@@ -166,19 +179,25 @@ memalign(usize alignment, usize size) noexcept
   return abc::__c_aligned(alignment, size);
 }
 
+#if defined(__micron_os_netbsd)
+#define __fib_valign_spec __fib_c_alloc_spec
+#else
+#define __fib_valign_spec noexcept
+#endif
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-valloc(usize size) noexcept
+valloc(usize size) __fib_valign_spec
 {
   return abc::__c_aligned(abc::__system_pagesize, size);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-pvalloc(usize size) noexcept
+pvalloc(usize size) __fib_valign_spec
 {
   constexpr usize mask = abc::__system_pagesize - 1;
   if ( size > ~usize{} - mask ) return abc::__c_result(nullptr);
   return abc::__c_aligned(abc::__system_pagesize, (abc::__c_size(size) + mask) & ~mask);
 }
 
+#undef __fib_valign_spec
 #undef __MICRON_C_ALLOC_INTERPOSE
 #endif

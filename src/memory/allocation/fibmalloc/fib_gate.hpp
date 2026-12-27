@@ -5,7 +5,11 @@
 #include "../../../atomic/flag.hpp"
 #include "../../../atomic/intrin.hpp"
 #include "../../../bits/__pause.hpp"
+#if defined(__micron_os_bsd)
 #include "../../../bsd/sys/system.hpp"
+#else
+#include "../../../linux/sys/system.hpp"
+#endif
 #include "../../../mutex/locks/guard_lock.hpp"
 #include "../../../type_traits.hpp"
 

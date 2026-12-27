@@ -31,6 +31,16 @@
 namespace abc
 {
 
+#if defined(__micron_os_bsd)
+constexpr static const i32 __map_noreserve_flag = 0;
+#else
+constexpr static const i32 __map_noreserve_flag = micron::map_noreserve;
+#endif
+#if defined(__micron_os_netbsd)
+constexpr static const i32 __fib_reservation_prot = micron::prot_reserve;
+#else
+constexpr static const i32 __fib_reservation_prot = micron::prot_none;
+#endif
 
 inline micron::atomic_token<addr_t *> __va_base{ nullptr };      // null until the reservation succeeds
 inline micron::atomic_token<u64> __va_offset{ 0 };               // next unused byte
@@ -58,8 +68,8 @@ __va_reserve_once() noexcept
   base = __va_base.get(micron::memory_order_relaxed);
   if ( base ) return base;
 
-  base = micron::mmap(nullptr, __va_reservation_size + __sheet_align, micron::prot_none,
-                      micron::map_private | micron::map_anonymous, -1, 0);
+  base = micron::mmap(nullptr, __va_reservation_size + __sheet_align, __fib_reservation_prot,
+                      micron::map_private | micron::map_anonymous | __map_noreserve_flag, -1, 0);
   if ( micron::mmap_failed(base) || !base ) {
     return nullptr;
   }
@@ -185,8 +195,8 @@ __va_release(addr_t *slot, usize bytes) noexcept
     return;      // outside the reservation
   const usize rounded = (bytes + __sheet_align_mask) & ~__sheet_align_mask;
   // drop the physical pages and keep the addresses reserved
-  if ( micron::mmap(slot, rounded, micron::prot_none,
-                    micron::map_private | micron::map_anonymous | micron::map_fixed, -1, 0)
+  if ( micron::mmap(slot, rounded, __fib_reservation_prot,
+                    micron::map_private | micron::map_anonymous | micron::map_fixed | __map_noreserve_flag, -1, 0)
        != slot )
     return;
   const u64 off = static_cast<u64>(si - bi);
