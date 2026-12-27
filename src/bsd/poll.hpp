@@ -214,7 +214,7 @@ public:
   int
   change(uintptr_t id, i16 filter, u16 flags, u32 fflags = 0, i64 data = 0, void *cookie = nullptr) const noexcept
   {
-    const kevent_t ev{ id, filter, flags, fflags, data, cookie, {} };
+    const kevent_t ev{ id, static_cast<u32>(filter), flags, fflags, data, cookie, {} };
     return fd_ < 0 ? fd_ : kevent(fd_, &ev, 1, nullptr, 0);
   }
 

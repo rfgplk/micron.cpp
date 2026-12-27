@@ -97,28 +97,28 @@ template<typename P>
 max_t
 pread(i32 fd, P *buf, usize cnt, off64_t offset)
 {
-  return micron::syscall(SYS_pread, fd, micron::voidify(buf), cnt, static_cast<i64>(offset));
+  return micron::syscall(SYS_pread, fd, micron::voidify(buf), cnt, 0, static_cast<i64>(offset));
 }
 
 template<typename P>
 max_t
 pwrite(i32 fd, P *buf, usize cnt, off64_t offset)
 {
-  return micron::syscall(SYS_pwrite, fd, micron::voidify(buf), cnt, static_cast<i64>(offset));
+  return micron::syscall(SYS_pwrite, fd, micron::voidify(buf), cnt, 0, static_cast<i64>(offset));
 }
 
 template<typename P>
 max_t
 pread(fd_t fd, P *buf, usize cnt, off64_t offset)
 {
-  return micron::syscall(SYS_pread, fd.fd, micron::voidify(buf), cnt, static_cast<i64>(offset));
+  return micron::syscall(SYS_pread, fd.fd, micron::voidify(buf), cnt, 0, static_cast<i64>(offset));
 }
 
 template<typename P>
 max_t
 pwrite(fd_t fd, P *buf, usize cnt, off64_t offset)
 {
-  return micron::syscall(SYS_pwrite, fd.fd, micron::voidify(buf), cnt, static_cast<i64>(offset));
+  return micron::syscall(SYS_pwrite, fd.fd, micron::voidify(buf), cnt, 0, static_cast<i64>(offset));
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -142,14 +142,14 @@ template<typename T>
 max_t
 preadv(i32 fd, const iovec_t<T> &iov, i32 iovcnt, off_t offset)
 {
-  return micron::syscall(SYS_preadv, fd, &iov, iovcnt, offset);
+  return micron::syscall(SYS_preadv, fd, &iov, iovcnt, 0, offset);
 }
 
 template<typename T>
 max_t
 pwritev(i32 fd, iovec_t<T> &iov, i32 iovcnt, off_t offset)
 {
-  return micron::syscall(SYS_pwritev, fd, &iov, iovcnt, offset);
+  return micron::syscall(SYS_pwritev, fd, &iov, iovcnt, 0, offset);
 }
 
 template<typename T>
@@ -170,14 +170,14 @@ template<typename T>
 max_t
 preadv(fd_t fd, const iovec_t<T> &iov, i32 iovcnt, off_t offset)
 {
-  return micron::syscall(SYS_preadv, fd.fd, &iov, iovcnt, offset);
+  return micron::syscall(SYS_preadv, fd.fd, &iov, iovcnt, 0, offset);
 }
 
 template<typename T>
 max_t
 pwritev(fd_t fd, iovec_t<T> &iov, i32 iovcnt, off_t offset)
 {
-  return micron::syscall(SYS_pwritev, fd.fd, &iov, iovcnt, offset);
+  return micron::syscall(SYS_pwritev, fd.fd, &iov, iovcnt, 0, offset);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -228,7 +228,7 @@ inline i32
 dup3(i32 old, i32 newfd, i32 flags)
 {
   if ( old == newfd || (flags & ~o_cloexec) ) return -error::invalid_arg;
-  return fcntl(old, flags ? f_dup2fd_cloexec : f_dup2fd, newfd);
+  return static_cast<i32>(micron::syscall(SYS___dup3100, old, newfd, flags));
 }
 
 inline fd_t
@@ -284,31 +284,33 @@ shutdown(fd_t fd, i32 how)
 inline auto
 open(const char *name, i32 flags, u32 mode)
 {
+  if ( flags & __unsupported_open ) return -error::op_not_supported;
   return static_cast<i32>(micron::syscall(SYS_open, name, flags, mode));
 }
 
 inline auto
 open(const char *name, i32 flags)
 {
-  return static_cast<i32>(micron::syscall(SYS_open, name, flags, 0));
+  return open(name, flags, 0);
 }
 
 inline fd_t
 open_fd(const char *name, i32 flags, u32 mode = 0)
 {
-  return fd_t{ static_cast<i32>(micron::syscall(SYS_open, name, flags, mode)) };
+  return fd_t{ open(name, flags, mode) };
 }
 
 inline auto
 openat(i32 dirfd, const char *pth, i32 flags, u32 mode)
 {
+  if ( flags & __unsupported_open ) return -error::op_not_supported;
   return static_cast<i32>(micron::syscall(SYS_openat, dirfd, pth, flags, mode));
 }
 
 inline fd_t
 openat(fd_t dirfd, const char *pth, i32 flags, u32 mode = 0)
 {
-  return fd_t{ static_cast<i32>(micron::syscall(SYS_openat, dirfd.fd, pth, flags, mode)) };
+  return fd_t{ openat(dirfd.fd, pth, flags, mode) };
 }
 
 inline auto
@@ -372,13 +374,13 @@ fdatasync(fd_t fd)
 inline auto
 truncate(const char *path, posix::off64_t length)
 {
-  return static_cast<i32>(micron::syscall(SYS_truncate, path, length));
+  return static_cast<i32>(micron::syscall(SYS_truncate, path, 0, length));
 }
 
 inline auto
 ftruncate(i32 fd, posix::off64_t length)
 {
-  return static_cast<i32>(micron::syscall(SYS_ftruncate, fd, length));
+  return static_cast<i32>(micron::syscall(SYS_ftruncate, fd, 0, length));
 }
 
 inline auto
@@ -472,6 +474,7 @@ fchmod(fd_t fd, u32 mode)
 inline i32
 fchmodat(i32 dirfd, const char *name, u32 mode, i32 flags)
 {
+  if ( flags & ~at_symlink_nofollow ) return -error::invalid_arg;
   return static_cast<i32>(micron::syscall(SYS_fchmodat, dirfd, name, mode, flags));
 }
 
@@ -534,7 +537,7 @@ flock(fd_t fd, i32 op) -> i32
 inline posix::off64_t
 lseek(i32 fd, posix::off64_t offset, i32 whence)
 {
-  return micron::syscall(SYS_lseek, fd, offset, whence);
+  return micron::syscall(SYS_lseek, fd, 0, offset, whence);
 }
 
 inline posix::off64_t
@@ -547,7 +550,7 @@ inline i32
 fallocate(i32 fd, i32 mode, posix::off64_t offset, posix::off64_t len)
 {
   if ( mode ) return -error::op_not_supported;
-  const long r = micron::syscall(SYS_posix_fallocate, fd, offset, len);
+  const long r = micron::syscall(SYS_posix_fallocate, fd, 0, offset, len);
   return static_cast<i32>(r > 0 ? -r : r);
 }
 
@@ -560,15 +563,14 @@ fallocate(fd_t fd, i32 mode, posix::off64_t offset, posix::off64_t len)
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // eventfd / close_range / openat2 / utimensat
 
-constexpr i32 efd_semaphore = 1;
-constexpr i32 efd_cloexec = 0x100000;
+constexpr i32 efd_semaphore = 2;
+constexpr i32 efd_cloexec = o_cloexec;
 constexpr i32 efd_nonblock = 4;
 
 inline i32
 eventfd(unsigned int initval, i32 flags)
 {
-  const struct { u32 initial; i32 flags; } request{ initval, flags };
-  return static_cast<i32>(micron::syscall(SYS___specialfd, 1, &request, sizeof(request)));
+  return static_cast<i32>(micron::syscall(SYS_eventfd, initval, flags));
 }
 
 constexpr unsigned int close_range_clofork = (1U << 3);
@@ -577,7 +579,20 @@ constexpr unsigned int close_range_cloexec = (1U << 2);
 inline i32
 close_range(unsigned int first, unsigned int last, unsigned int flags)
 {
-  return static_cast<i32>(micron::syscall(SYS_close_range, first, last, flags));
+  if ( first > last ) return -error::invalid_arg;
+  if ( flags & ~close_range_cloexec ) return -error::op_not_supported;
+  if ( first > __INT_MAX__ ) return 0;
+  if ( !flags && last >= __INT_MAX__ ) return static_cast<int>(micron::syscall(SYS_fcntl, first, 10, 0));
+  const long max = micron::syscall(SYS_fcntl, 0, 11, 0);
+  if ( max < 0 ) return static_cast<int>(max);
+  for ( unsigned fd = first; fd <= last && fd <= static_cast<unsigned>(max); ++fd ) {
+    if ( !flags ) micron::syscall(SYS_close, fd);
+    else {
+      const auto bits = micron::syscall(SYS_fcntl, fd, f_getfd, 0);
+      if ( bits >= 0 ) micron::syscall(SYS_fcntl, fd, f_setfd, bits | fd_cloexec);
+    }
+  }
+  return 0;
 }
 
 struct open_how {
@@ -596,9 +611,9 @@ constexpr u64 resolve_cached = 0x20;
 inline i32
 openat2(i32 dirfd, const char *path, open_how &how)
 {
-  if ( how.resolve & ~resolve_beneath ) return -error::op_not_supported;
+  if ( how.resolve ) return -error::op_not_supported;
   if ( how.flags >> 32 || how.mode > 07777 ) return -error::invalid_arg;
-  return openat(dirfd, path, static_cast<i32>(how.flags) | (how.resolve ? o_resolve_beneath : 0), how.mode);
+  return openat(dirfd, path, static_cast<i32>(how.flags), how.mode);
 }
 
 inline i32
@@ -681,13 +696,13 @@ renameat(fd_t oldfd, const char *__restrict oldpath, fd_t newfd, const char *__r
 inline i32
 renameat2(i32 oldfd, const char *__restrict oldpath, i32 newfd, const char *__restrict newpath, i32 flags)
 {
-  return static_cast<i32>(micron::syscall(SYS_renameat2, oldfd, oldpath, newfd, newpath, flags));
+  return flags ? -error::op_not_supported : renameat(oldfd, oldpath, newfd, newpath);
 }
 
 inline i32
 renameat2(fd_t oldfd, const char *__restrict oldpath, fd_t newfd, const char *__restrict newpath, i32 flags)
 {
-  return static_cast<i32>(micron::syscall(SYS_renameat2, oldfd.fd, oldpath, newfd.fd, newpath, flags));
+  return flags ? -error::op_not_supported : renameat(oldfd.fd, oldpath, newfd.fd, newpath);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -793,25 +808,25 @@ faccessat(fd_t dirfd, const char *name, i32 mode, i32 flags)
 inline max_t
 getdents(i32 dirfd, __bsd_dirent &dirp, u32 count)
 {
-  return (micron::syscall(SYS_getdirentries, dirfd, &dirp, count, nullptr));
+  return (micron::syscall(SYS___getdents30, dirfd, &dirp, count));
 }
 
 inline max_t
 getdents64(i32 dirfd, __bsd_dirent64 &dirp, u32 count)
 {
-  return (micron::syscall(SYS_getdirentries, dirfd, &dirp, count, nullptr));
+  return (micron::syscall(SYS___getdents30, dirfd, &dirp, count));
 }
 
 inline max_t
 getdents64(i32 dirfd, void *dirp, u32 count)
 {
-  return (micron::syscall(SYS_getdirentries, dirfd, dirp, count, nullptr));
+  return (micron::syscall(SYS___getdents30, dirfd, dirp, count));
 }
 
 inline max_t
 getdents64(fd_t dirfd, void *dirp, u32 count)
 {
-  return (micron::syscall(SYS_getdirentries, dirfd.fd, dirp, count, nullptr));
+  return (micron::syscall(SYS___getdents30, dirfd.fd, dirp, count));
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -826,13 +841,13 @@ mkfifo(const char *path, posix::mode_t mode)
 inline i32
 mknod(const char *path, posix::mode_t mode, posix::dev_t dev)
 {
-  return static_cast<i32>(micron::syscall(SYS_mknodat, at_fdcwd, path, mode, dev));
+  return static_cast<i32>(micron::syscall(SYS_mknodat, at_fdcwd, path, mode, 0, dev));
 }
 
 inline i32
 mknodat(i32 dirfd, const char *path, posix::mode_t mode, posix::dev_t dev)
 {
-  return static_cast<i32>(micron::syscall(SYS_mknodat, dirfd, path, mode, dev));
+  return static_cast<i32>(micron::syscall(SYS_mknodat, dirfd, path, mode, 0, dev));
 }
 
 inline i32
@@ -847,31 +862,18 @@ mknodat(fd_t dirfd, const char *path, posix::mode_t mode, posix::dev_t dev)
 inline max_t
 sendfile(i32 out_fd, i32 in_fd, posix::off64_t *offset, usize count)
 {
-  if ( count == 0 ) return 0;
-  const auto pos = offset ? *offset : micron::syscall(SYS_lseek, in_fd, 0, seek_cur);
+  if ( !count ) return 0;
+  const auto pos = offset ? *offset : micron::syscall(SYS_lseek, in_fd, 0, 0, seek_cur);
   if ( pos < 0 ) return offset ? -error::invalid_arg : pos;
-  stat_t dst{};
-  if ( const int rc = posix::fstat(out_fd, dst) ) return rc;
-  if ( (dst.st_mode & S_IFMT) == S_IFREG )
-    return micron::syscall(SYS_copy_file_range, in_fd, offset, out_fd, nullptr, count, 0);
-  if ( (dst.st_mode & S_IFMT) != S_IFSOCK ) {
-    // FreeBSD sendfile accepts only socket destinations. Consume only the
-    // written prefix on a short pipe write, including for nonblocking pipes.
-    byte buf[8192];
-    const long n = micron::syscall(SYS_pread, in_fd, buf, count < sizeof(buf) ? count : sizeof(buf), pos);
-    if ( n <= 0 ) return n;
-    const long wrote = micron::syscall(SYS_write, out_fd, buf, n);
-    if ( wrote <= 0 ) return wrote;
+  byte buf[16384];
+  const long n = micron::syscall(SYS_pread, in_fd, buf, count < sizeof(buf) ? count : sizeof(buf), 0, pos);
+  if ( n <= 0 ) return n;
+  const long wrote = micron::syscall(SYS_write, out_fd, buf, n);
+  if ( wrote > 0 ) {
     if ( offset ) *offset += wrote;
-    else micron::syscall(SYS_lseek, in_fd, wrote, seek_cur);
-    return wrote;
+    else micron::syscall(SYS_lseek, in_fd, 0, wrote, seek_cur);
   }
-  off64_t sent = 0;
-  const long r = micron::syscall(SYS_sendfile, in_fd, out_fd, pos, count, nullptr, &sent, 0);
-  if ( !sent && r < 0 ) return r;
-  if ( offset ) *offset += sent;
-  else if ( sent ) micron::syscall(SYS_lseek, in_fd, sent, seek_cur);
-  return sent;
+  return wrote;
 }
 
 inline max_t
@@ -883,19 +885,33 @@ sendfile(fd_t out_fd, fd_t in_fd, posix::off64_t *offset, usize count)
 inline max_t
 copy_file_range(i32 fd_in, posix::off64_t *off_in, i32 fd_out, posix::off64_t *off_out, usize len, u32 flags)
 {
-  return micron::syscall(SYS_copy_file_range, fd_in, off_in, fd_out, off_out, len, flags);
+  if ( flags ) return -error::invalid_arg;
+  if ( !len ) return 0;
+  if ( !off_out ) return sendfile(fd_out, fd_in, off_in, len);
+  const auto pos = off_in ? *off_in : micron::syscall(SYS_lseek, fd_in, 0, 0, seek_cur);
+  if ( pos < 0 || *off_out < 0 ) return -error::invalid_arg;
+  byte buf[16384];
+  const long n = micron::syscall(SYS_pread, fd_in, buf, len < sizeof(buf) ? len : sizeof(buf), 0, pos);
+  if ( n <= 0 ) return n;
+  const long wrote = micron::syscall(SYS_pwrite, fd_out, buf, n, 0, *off_out);
+  if ( wrote > 0 ) {
+    if ( off_in ) *off_in += wrote;
+    else micron::syscall(SYS_lseek, fd_in, 0, wrote, seek_cur);
+    *off_out += wrote;
+  }
+  return wrote;
 }
 
 inline max_t
 copy_file_range(fd_t fd_in, posix::off64_t *off_in, fd_t fd_out, posix::off64_t *off_out, usize len, u32 flags)
 {
-  return micron::syscall(SYS_copy_file_range, fd_in.fd, off_in, fd_out.fd, off_out, len, flags);
+  return copy_file_range(fd_in.fd, off_in, fd_out.fd, off_out, len, flags);
 }
 
 inline fd_t
-inotify_init1(i32 flags)
+inotify_init1(i32)
 {
-  return fd_t{ static_cast<i32>(micron::syscall(SYS___specialfd, 2, &flags, sizeof(flags))) };
+  return fd_t{ -error::op_not_supported };
 }
 
 inline fd_t
@@ -905,15 +921,15 @@ inotify_init()
 }
 
 inline i32
-inotify_add_watch(fd_t fd, const char *path, u32 __mask)
+inotify_add_watch(fd_t, const char *, u32)
 {
-  return static_cast<i32>(micron::syscall(SYS_inotify_add_watch_at, fd.fd, at_fdcwd, path, __mask));
+  return -error::op_not_supported;
 }
 
 inline i32
-inotify_rm_watch(fd_t fd, i32 wd)
+inotify_rm_watch(fd_t, i32)
 {
-  return static_cast<i32>(micron::syscall(SYS_inotify_rm_watch, fd.fd, wd));
+  return -error::op_not_supported;
 }
 
 // inotify event masks
@@ -969,7 +985,7 @@ template<class T>
 inline max_t
 __attr_list(long nr, T target, char *out, usize size)
 {
-  // Names in each FreeBSD record have a one-byte length prefix.
+  // each attribute name starts with its length in bytes
   max_t total = 0;
   for ( int ns = 1; ns <= 2; ++ns ) {
     const auto needed = micron::syscall(nr, target, ns, nullptr, 0);
@@ -977,7 +993,7 @@ __attr_list(long nr, T target, char *out, usize size)
     if ( needed < 0 ) return needed;
     if ( !needed ) continue;
     if ( needed > 65536 ) return -error::arguments_too_big;
-    char *tmp = reinterpret_cast<char *>(micron::syscall(SYS_mmap, nullptr, needed, 3, 0x1002, -1, 0));
+    char *tmp = reinterpret_cast<char *>(micron::syscall(SYS_mmap, nullptr, needed, 3, 0x1002, -1, 0, 0));
     if ( micron::syscall_failed(reinterpret_cast<long>(tmp)) ) return reinterpret_cast<long>(tmp);
     const long n = micron::syscall(nr, target, ns, tmp, needed);
     const char *prefix = ns == 1 ? "user." : "system.";

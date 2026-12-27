@@ -88,7 +88,7 @@ __va_reserve_once() noexcept
   base = __va_base.get(micron::memory_order_relaxed);
   if ( base ) return base;
 
-  base = micron::mmap(nullptr, __va_reservation_size, micron::prot_none, micron::map_private | micron::map_anonymous,
+  base = micron::mmap(nullptr, __va_reservation_size, micron::prot_reserve, micron::map_private | micron::map_anonymous,
                       -1, 0);
   if ( micron::mmap_failed(base) || !base ) {
     return nullptr;
@@ -205,7 +205,7 @@ __va_release(addr_t *slot, usize bytes) noexcept
     return;      // not a carved VA slot; nothing to reclaim
   const usize rounded = (bytes + __sheet_align_mask) & ~__sheet_align_mask;
   // replace the populated region with PROT_NONE again to release physical pages (keeps the VA reserved)
-  (void)micron::mmap(slot, rounded, micron::prot_none,
+  (void)micron::mmap(slot, rounded, micron::prot_reserve,
                      micron::map_private | micron::map_anonymous | micron::map_fixed, -1, 0);
   const u64 off = static_cast<u64>(si - bi);
   const u32 granules = static_cast<u32>(rounded >> __sheet_align_log2);

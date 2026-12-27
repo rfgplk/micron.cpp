@@ -16,27 +16,29 @@ constexpr static const i32 prot_read = 0x1;             /* page can be read.  */
 constexpr static const i32 prot_write = 0x2;            /* page can be written.  */
 constexpr static const i32 prot_exec = 0x4;             /* page can be executed.  */
 constexpr static const i32 prot_none = 0x0;             /* page can not be accessed.  */
+// declare the maximum permissions for reservations committed with mprotect
+inline constexpr i32 prot_reserve = (prot_read | prot_write) << 3;
 inline constexpr i32 map_shared = 1;
 inline constexpr i32 map_private = 2;
 inline constexpr i32 map_fixed = 0x10;
 inline constexpr i32 map_file = 0;
-inline constexpr i32 map_stack = 0x400;
-inline constexpr i32 map_nosync = 0x800;
+inline constexpr i32 map_stack = 0x2000;
+inline constexpr i32 map_nosync = 0x8000;
 inline constexpr i32 map_anonymous = 0x1000;
 inline constexpr i32 map_anon = map_anonymous;
-inline constexpr i32 map_guard = 0x2000;
+inline constexpr i32 map_guard = 0x10000;
 inline constexpr i32 map_excl = 0x4000;
 inline constexpr i32 map_fixed_noreplace = map_fixed | map_excl;
 inline constexpr i32 map_nocore = 0x20000;
 inline constexpr i32 map_populate = 0x40000;
 inline constexpr i32 map_huge_shift = 24;
 inline constexpr i32 map_huge_mask = 0xff;
-inline constexpr i32 map_aligned_super = 1 << map_huge_shift;
+inline constexpr i32 map_aligned_super = 21 << map_huge_shift;
 inline constexpr i32 map_huge_2mb = 21 << map_huge_shift;
 
 /* flags to `msync'.  */
 constexpr static const i32 ms_async = 1;      /* sync memory asynchronously.  */
-constexpr static const i32 ms_sync = 0;       /* synchronous memory sync.  */
+constexpr static const i32 ms_sync = 4;       /* synchronous memory sync.  */
 constexpr static const i32 ms_invalidate = 2; /* invalidate the caches.  */
 
 constexpr static const i32 madv_normal = 0;       /* no further special treatment.  */
@@ -44,8 +46,8 @@ constexpr static const i32 madv_random = 1;       /* expect random page referenc
 constexpr static const i32 madv_sequential = 2;   /* expect sequential page references.  */
 constexpr static const i32 madv_willneed = 3;     /* will need these pages.  */
 constexpr static const i32 madv_dontneed = 4;     /* don't need these pages.  */
-inline constexpr i32 madv_free = 5;
-inline constexpr i32 madv_nosync = 6;
+inline constexpr i32 madv_free = 6;
+inline constexpr i32 madv_nosync = 11;
 inline constexpr i32 madv_autosync = 7;
 inline constexpr i32 madv_dontdump = 8;
 inline constexpr i32 madv_dodump = 9;
@@ -75,7 +77,7 @@ constexpr static const i32 mfd_huge_1gb = (30 << mfd_huge_shift);
 constexpr static const i32 seal_shrink = 0x0002;
 constexpr static const i32 seal_grow = 0x0004;
 constexpr static const i32 seal_write = 0x0008;
-constexpr static const i32 add_seals = 19;
+constexpr static const i32 add_seals = 16;
 
 /* helper for unknown/unused bits */
 constexpr static const unsigned mfd_unused_mask = ~(mfd_cloexec | mfd_allow_sealing | mfd_hugetlb | mfd_huge_mask);

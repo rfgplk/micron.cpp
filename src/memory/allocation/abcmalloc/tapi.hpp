@@ -76,9 +76,8 @@ __this_tid(void) noexcept
 __owner_alive(i32 tid) noexcept
 {
   if ( tid == 0 ) return false;
-  const i32 pid = static_cast<i32>(micron::syscall(SYS_getpid));
   // A denied or unavailable probe says nothing about the owner's lifetime.
-  return micron::syscall(SYS_thr_kill2, pid, tid, 0) != -micron::error::no_process;
+  return micron::syscall(SYS__lwp_kill, tid, 0) != -micron::error::no_process;
 }
 
 [[gnu::cold]] static inline bool

@@ -139,7 +139,7 @@ __attach_pthread_base() noexcept
 #endif
 #endif
 
-// thr_new installs the thread pointer from thr_param::tls_base.
+// the kernel installs the thread pointer from the new context
 inline __tls_frame
 __tls_make_frame(const byte *image, u64 filesz, u64 memsz, u64 align, usize page_sz) noexcept
 {

@@ -82,7 +82,7 @@ inline process_capacity_t
 read_process_capacity()
 {
   posix::cpu_set_t cpus{};
-  return { posix::sysctl_value<u64>("hw.physmem"), posix::sysctl_value<u32>("vm.stats.vm.v_free_count") * getpagesizelive(),
+  return { posix::sysctl_value<u64>("hw.physmem64"), sysinfo{}.freeram,
            posix::sched_getaffinity(0, sizeof(cpus), cpus) == 0 ? static_cast<u32>(cpus.cpu_count()) : 1u };
 }
 
@@ -91,8 +91,8 @@ inline void
 for_each_child(pid_t pid, Fn &&visit)
 {
   if ( pid <= 0 ) pid = posix::getpid();
-  const int mib[] = { 1, 14, 8 };
-  posix::__sysctl_records(mib, 3, [&](const posix::kinfo_proc &p) {
+  const int mib[] = { 1, 47, 0, 0, sizeof(posix::kinfo_proc), 0x7fffffff };
+  posix::__sysctl_records(mib, 6, [&](const posix::kinfo_proc &p) {
     if ( p.ppid == pid ) visit(p.pid);
   });
 }
@@ -102,10 +102,10 @@ namespace __impl
 inline posix::kinfo_proc
 __process(pid_t pid)
 {
-  const int mib[] = { 1, 14, 1, pid > 0 ? pid : posix::getpid() };
+  const int mib[] = { 1, 47, 1, pid > 0 ? pid : posix::getpid(), sizeof(posix::kinfo_proc), 1 };
   posix::kinfo_proc p{};
   usize size = sizeof(p);
-  if ( posix::sysctl(mib, 4, &p, &size) < 0 || p.size != sizeof(p) ) return {};
+  if ( posix::sysctl(mib, 6, &p, &size) < 0 || size != sizeof(p) ) return {};
   return p;
 }
 
@@ -116,7 +116,7 @@ __process_state(unsigned state)
 }
 }      // namespace __impl
 
-constexpr long user_hz = 128;
+constexpr long user_hz = 100;
 
 inline proc_stat_t
 read_proc_stat(pid_t pid = 0)
@@ -129,22 +129,18 @@ read_proc_stat(pid_t pid = 0)
   s.session = p.sid;
   s.state = __impl::__process_state(p.state);
   __builtin_memcpy(s.comm, p.comm, sizeof(p.comm));
-  s.nice = p.nice;
+  s.nice = static_cast<int>(p.nice) - 20;
   s.num_threads = p.threads;
-  s.vsize = p.vm_size;
+  s.vsize = p.vm_pages * getpagesizelive();
   s.rss = p.rss;
-  s.rsslim = p.rss_limit;
-  s.minflt = p.usage.ru_minflt;
-  s.majflt = p.usage.ru_majflt;
-  s.cminflt = p.children.ru_minflt;
-  s.cmajflt = p.children.ru_majflt;
+  s.rsslim = 0;
+  s.minflt = p.counters[4];
+  s.majflt = p.counters[5];
   auto ticks = [](timeval_t t) { return t.tv_sec * user_hz + t.tv_usec * user_hz / 1000000; };
-  s.utime = ticks(p.usage.ru_utime);
-  s.stime = ticks(p.usage.ru_stime);
-  s.cutime = ticks(p.children.ru_utime);
-  s.cstime = ticks(p.children.ru_stime);
+  s.utime = ticks({ p.user_sec, static_cast<int>(p.user_usec) });
+  s.stime = ticks({ p.sys_sec, static_cast<int>(p.sys_usec) });
   const auto boot = posix::sysctl_value<timeval_t>("kern.boottime");
-  if ( p.pid && boot.tv_sec ) s.starttime = ticks(p.start) - ticks(boot);
+  if ( p.pid && boot.tv_sec ) s.starttime = ticks({ p.start_sec, static_cast<int>(p.start_usec) }) - ticks(boot);
   return s;
 }
 
@@ -161,18 +157,18 @@ read_proc_status(pid_t pid = 0)
   s.uid[1] = s.uid[3] = p.uid;
   s.uid[2] = p.svuid;
   s.gid[0] = p.rgid;
-  s.gid[1] = s.gid[3] = p.groups[0];
+  s.gid[1] = s.gid[3] = p.gid;
   s.gid[2] = p.svgid;
   const auto kb = getpagesizelive() / 1024;
   s.threads = p.threads;
-  s.vm_size = p.vm_size / 1024;
+  s.vm_size = p.vm_pages * getpagesizelive() / 1024;
   s.vm_rss = p.rss * kb;
   s.vm_data = p.data * kb;
   s.vm_stk = p.stack * kb;
   s.vm_exe = p.text * kb;
-  s.vm_hwm = p.usage.ru_maxrss;
-  s.voluntary_ctxt = p.usage.ru_nvcsw;
-  s.nonvoluntary_ctxt = p.usage.ru_nivcsw;
+  s.vm_hwm = p.counters[0];
+  s.voluntary_ctxt = p.counters[12];
+  s.nonvoluntary_ctxt = p.counters[13];
   return s;
 }
 
@@ -230,7 +226,12 @@ namespace __impl
 inline posix::rusage_t
 __proc_usage(const proc_stat_t &st, const proc_status_t &)
 {
-  return __process(st.pid).usage;
+  const auto p = __process(st.pid);
+  posix::rusage_t usage{};
+  usage.ru_utime = { p.user_sec, static_cast<int>(p.user_usec) };
+  usage.ru_stime = { p.sys_sec, static_cast<int>(p.sys_usec) };
+  __builtin_memcpy(&usage.ru_maxrss, p.counters, sizeof(p.counters));
+  return usage;
 }
 
 };      // namespace __impl

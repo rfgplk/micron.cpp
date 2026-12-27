@@ -88,13 +88,11 @@ template<typename T> struct iovec_t {
 
 struct __bsd_dirent64 {
   ino64_t d_ino;
-  off64_t d_off;
-  u16 d_reclen;
-  u8 d_type, __pad;
-  u16 d_namlen, __pad1;
-  char d_name[256];
+  u16 d_reclen, d_namlen;
+  u8 d_type;
+  char d_name[512];
 };
-static_assert(__builtin_offsetof(__bsd_dirent64, d_name) == 24);
+static_assert(__builtin_offsetof(__bsd_dirent64, d_name) == 13);
 using __bsd_dirent = __bsd_dirent64;
 
 inline u16

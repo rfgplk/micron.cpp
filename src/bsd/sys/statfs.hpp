@@ -15,30 +15,28 @@ namespace posix
 {
 
 struct statfs_t {
-  u32 f_version, f_type;
-  u64 f_flags, f_bsize, f_iosize, f_blocks, f_bfree;
-  i64 f_bavail;
-  u64 f_files;
-  i64 f_ffree;
-  u64 f_syncwrites, f_asyncwrites, f_syncreads, f_asyncreads;
-  u32 f_nvnodelistsize, f_spare0;
-  u64 f_spare[9];
-  u32 f_namemax, f_owner;
-  i32 f_fsid[2];
-  char f_charspare[80], f_fstypename[16], f_mntfromname[1024], f_mntonname[1024];
+  u64 f_flags, f_bsize, f_frsize, f_iosize;
+  u64 f_blocks, f_bfree, f_bavail, f_bresvd;
+  u64 f_files, f_ffree, f_favail, f_fresvd;
+  u64 f_syncreads, f_syncwrites, f_asyncreads, f_asyncwrites;
+  i32 f_fsidx[2];
+  u64 f_fsid, f_namemax;
+  u32 f_owner;
+  u64 f_spare[4];
+  char f_fstypename[32], f_mntonname[1024], f_mntfromname[1024], f_mntfromlabel[1024];
 };
-static_assert(sizeof(statfs_t) == 2344);
+static_assert(sizeof(statfs_t) == 3296 && __builtin_offsetof(statfs_t, f_fstypename) == 192);
 
 inline auto
 statfs(const char *path, statfs_t &buf) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_statfs, path, &buf));
+  return static_cast<i32>(micron::syscall(SYS___statvfs190, path, &buf, 1));
 }
 
 inline auto
 fstatfs(i32 fd, statfs_t &buf) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_fstatfs, fd, &buf));
+  return static_cast<i32>(micron::syscall(SYS___fstatvfs190, fd, &buf, 1));
 }
 
 inline constexpr int mnt_nowait = 2;
@@ -49,10 +47,10 @@ inline constexpr u64 st_noexec = 0x0000000000000004;
 inline constexpr u64 st_nosuid = 0x0000000000000008;
 inline constexpr u64 st_union = 0x0000000000000020;
 inline constexpr u64 st_async = 0x0000000000000040;
-inline constexpr u64 st_softdep = 0x0000000000200000;
+inline constexpr u64 st_softdep = 0x80000000;
 inline constexpr u64 st_nosymfollow = 0x0000000000400000;
-inline constexpr u64 st_acls = 0x0000000008000000;
-inline constexpr u64 st_noatime = 0x0000000010000000;
+inline constexpr u64 st_acls = 0x800;
+inline constexpr u64 st_noatime = 0x4000000;
 inline constexpr u64 st_suj = 0x0000000100000000;
 inline constexpr u64 st_local = 0x0000000000001000;
 inline constexpr u64 st_quota = 0x0000000000002000;

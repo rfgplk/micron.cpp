@@ -9,8 +9,8 @@
 #include "../../bits/__arch.hpp"
 #include "../../types.hpp"
 
-#if !defined(__micron_os_freebsd)
-#error "micron::elf is FreeBSD only"
+#if !defined(__micron_os_netbsd)
+#error "micron::elf is NetBSD only"
 #endif
 
 namespace micron

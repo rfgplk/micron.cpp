@@ -25,12 +25,9 @@ namespace micron
 {
 namespace io
 {
-inline constexpr u32 diocgsectorsize = posix::io_read_command<u32>('d', 128);
-inline constexpr u32 diocgmediasize = posix::io_read_command<i64>('d', 129);
-inline constexpr u32 diocgflush = posix::io_default_command('d', 135);
-inline constexpr u32 diocgdelete = posix::io_write_command<i64[2]>('d', 136);
-inline constexpr u32 diocgstripesize = posix::io_read_command<i64>('d', 139);
-inline constexpr u32 diocgstripeoffset = posix::io_read_command<i64>('d', 140);
+inline constexpr u32 diocgsectorsize = posix::io_read_command<u32>('d', 133);
+inline constexpr u32 diocgmediasize = posix::io_read_command<i64>('d', 132);
+inline constexpr u32 diocgflush = posix::io_write_command<int>('d', 118);
 
 struct block_info_t {
   u64 size_bytes;
@@ -383,7 +380,7 @@ struct block: public os_file {
   query_info(void) const
   {
     alive_c();
-    i64 size = 0, stripe = 0, offset = 0;
+    i64 size = 0;
     u32 sector = 0;
     _info_valid = false;
     if ( posix::ioctl(__handle.fd, diocgmediasize, &size) < 0 || size < 0
@@ -391,15 +388,13 @@ struct block: public os_file {
       _info = {};
       return;
     }
-    posix::ioctl(__handle.fd, diocgstripesize, &stripe);
-    posix::ioctl(__handle.fd, diocgstripeoffset, &offset);
     _info.size_bytes = size;
     _info.size_sectors = size / sector;
     _info.logical_block_size = sector;
     _info.physical_block_size = sector;
     _info.min_io_size = sector;
-    _info.optimal_io_size = stripe > 0 && stripe <= 0xffffffffLL ? static_cast<u32>(stripe) : sector;
-    _info.alignment_offset = static_cast<i32>(offset);
+    _info.optimal_io_size = sector;
+    _info.alignment_offset = 0;
     _info.read_only = (posix::fcntl(__handle.fd, posix::f_getfl, 0) & posix::o_accmode) == posix::o_rdonly;
     _info_valid = true;
   }
@@ -605,8 +600,7 @@ struct block: public os_file {
     if ( !in_range(offset, len) ) return -error::invalid_arg;
     if ( !len ) return 0;
     if ( max_t e = flush_buf(); e < 0 ) return static_cast<i32>(e);
-    i64 range[2] = { offset, static_cast<i64>(len) };
-    const i32 e = posix::ioctl(__handle.fd, diocgdelete, range);
+    const i32 e = micron::syscall(SYS_fdiscard, __handle.fd, 0, offset, len);
     if ( !e ) invalidate_buf();
     return e;
   }
@@ -667,7 +661,8 @@ struct block: public os_file {
   {
     __alive();
     if ( max_t e = flush_buf(); e < 0 ) return static_cast<i32>(e);
-    const i32 e = posix::ioctl(__handle.fd, diocgflush);
+    int force = 0;
+    const i32 e = posix::ioctl(__handle.fd, diocgflush, &force);
     if ( !e ) invalidate_buf();
     return e;
   }

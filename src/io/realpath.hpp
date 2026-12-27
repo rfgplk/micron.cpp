@@ -21,11 +21,13 @@ inline max_t
 __realpath_into(const char *path, char *dst, usize dstcap)
 {
   if ( !path || !dst || !dstcap ) return -error::invalid_arg;
-  // __realpathat returns success, not the length. Resolve into a full-size
-  // buffer for small callers so an exact fit includes the terminating NUL.
+  if ( !*path ) return -error::no_entry;
   char scratch[posix::path_max];
-  char *out = dstcap >= sizeof(scratch) ? dst : scratch;
-  const max_t r = micron::syscall(SYS___realpathat, posix::at_fdcwd, path, out, sizeof(scratch), 0);
+  char *out = scratch;
+  const long fd = micron::syscall(SYS_open, path, posix::o_rdonly | posix::o_nonblock | posix::o_cloexec, 0);
+  if ( fd < 0 ) return fd;
+  const long r = micron::syscall(SYS_fcntl, fd, posix::f_getpath, out);
+  micron::syscall(SYS_close, fd);
   if ( r < 0 ) return r;
   usize len = 0;
   while ( len < sizeof(scratch) && out[len] ) ++len;
@@ -48,7 +50,7 @@ realpath(const char *__restrict path, char *__restrict resolved_path)
 {
   if ( resolved_path ) return realpath_into(path, resolved_path, posix::path_max);
 
-  max_t __m = micron::syscall(SYS_mmap, nullptr, posix::path_max, prot_read | prot_write, map_private | map_anonymous, -1, 0);
+  max_t __m = micron::syscall(SYS_mmap, nullptr, posix::path_max, prot_read | prot_write, map_private | map_anonymous, -1, 0, 0);
   if ( micron::syscall_failed(static_cast<long>(__m)) ) return nullptr;
   char *buf = reinterpret_cast<char *>(__m);
   if ( !realpath_into(path, buf, posix::path_max) ) {

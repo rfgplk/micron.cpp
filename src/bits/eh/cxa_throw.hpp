@@ -30,7 +30,7 @@ constexpr usize __eh_prefix = 16;      // stores the mapping size; keeps the obj
 inline void *
 __eh_raw_map(usize sz) noexcept
 {
-  const long r = micron::syscall(SYS_mmap, 0, sz, __eh_prot_rw, __eh_map_priv_anon, -1, 0);
+  const long r = micron::syscall(SYS_mmap, 0, sz, __eh_prot_rw, __eh_map_priv_anon, -1, 0, 0);
   if ( micron::syscall_failed(r) ) return nullptr;
   return reinterpret_cast<void *>(r);
 }

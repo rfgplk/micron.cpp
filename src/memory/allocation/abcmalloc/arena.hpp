@@ -1809,7 +1809,7 @@ public:
     constexpr bool __wants_prealloc = __default_eager_hot_tiers or !__default_lazy_construct;
     u64 prealloc_size = 0;
     if constexpr ( __wants_prealloc ) {
-      const u64 totalram = micron::posix::sysctl_value<u64>("hw.physmem");
+      const u64 totalram = micron::posix::sysctl_value<u64>("hw.physmem64");
       prealloc_size = micron::math::floor<u64>(static_cast<f32>(totalram) * __default_prealloc_factor);
       __debug_print("__arena(): total system RAM: ", totalram);
       __debug_print("__arena(): prealloc_factor target bytes: ", prealloc_size);

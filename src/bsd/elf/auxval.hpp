@@ -34,11 +34,20 @@ __auxv_load(void) noexcept
     while ( __atomic_load_n(&__auxv_cache.state, __ATOMIC_ACQUIRE) != 1u ) { }
     return;
   }
-  const int mib[] = { 1, 14, 36, static_cast<int>(micron::syscall(SYS_getpid)) }; // kern.proc.auxv
-  usize size = sizeof(__auxv_cache.e);
-  if ( micron::syscall(SYS___sysctl, mib, 4, __auxv_cache.e, &size, nullptr, 0) < 0 ) size = 0;
-  __auxv_cache.n = size / sizeof(auxv_t);
-  // NOTE: avoid pulling in the whole atomic chain, spaghetti
+  if ( __ehdr_usable() ) {
+    const auto *eh = reinterpret_cast<const ehdr_t *>(__ehdr_start);
+    auto *e = __auxv_cache.e;
+    e[0] = { at_phdr, reinterpret_cast<uintptr_t>(eh) + eh->e_phoff };
+    e[1] = { at_phent, eh->e_phentsize };
+    e[2] = { at_phnum, eh->e_phnum };
+    e[3] = { at_pagesz, 4096 };
+    __auxv_cache.n = 4;
+  }
+  static char path[1024];
+  usize size = sizeof(path);
+  const int mib[]{ 1, 48, static_cast<int>(micron::syscall(SYS_getpid)), 5 };
+  if ( !micron::syscall(SYS___sysctl, mib, 4, path, &size, nullptr, 0) && size && path[0] )
+    __auxv_cache.e[__auxv_cache.n++] = { at_execpath, reinterpret_cast<uintptr_t>(path) };
   __atomic_store_n(&__auxv_cache.state, 1u, __ATOMIC_RELEASE);
 }
 

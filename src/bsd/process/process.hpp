@@ -79,13 +79,11 @@ inline runtime_t
 load_stack_heap_pid(pid_t pid)
 {
   runtime_t rt{};
-  const int mib[] = { 1, 14, 45, pid > 0 ? pid : posix::getpid() };
-  struct { uintptr_t min, max, text, text_size, data, data_size, stack, stack_size, rest[15]; } layout{};
-  usize n = sizeof(layout);
-  if ( posix::sysctl(mib, 4, &layout, &n) == 0 ) {
-    rt.stack = reinterpret_cast<byte *>(layout.stack);
-    rt.heap = reinterpret_cast<byte *>(layout.data);
-  }
+  posix::__vm_map([&](const posix::vm_entry &v, const char *, usize) {
+    if ( !(v.protection & 2) ) return;
+    if ( v.flags & 0x20 ) rt.stack = reinterpret_cast<byte *>(v.end);
+    else if ( !rt.heap && v.type == 5 ) rt.heap = reinterpret_cast<byte *>(v.start);
+  }, pid);
   return rt;
 }
 
@@ -122,7 +120,7 @@ struct uprocess_t {
         affinity(), status(0)
   {
     auto load = [](int key, micron::svector<micron::string> &entries) {
-      const int mib[] = { 1, 14, key, posix::getpid() };
+      const int mib[] = { 1, 48, posix::getpid(), key };
       usize n = 0;
       if ( posix::sysctl(mib, 4, nullptr, &n) < 0 || !n ) return;
       auto data = micron::unique_arr<char>(n);
@@ -133,9 +131,9 @@ struct uprocess_t {
         start = i + 1;
       }
     };
-    load(7, argv);
+    load(1, argv);
     if ( !argv.empty() ) path = argv[0];
-    load(35, envp);
+    load(3, envp);
     posix::get_affinity(pids.pid, affinity);
   }
 
@@ -328,7 +326,7 @@ read_exe(pid_t pid, char *buf, usize bufsz)
 {
   if ( bufsz == 0 ) return;
   buf[0] = '\0';
-  const int mib[] = { 1, 14, 12, pid > 0 ? pid : posix::getpid() };
+  const int mib[] = { 1, 48, pid > 0 ? pid : posix::getpid(), 5 };
   posix::sysctl(mib, 4, buf, &bufsz);
 }
 

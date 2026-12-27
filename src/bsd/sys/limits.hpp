@@ -17,19 +17,19 @@ namespace posix
 {
 constexpr usize nr_open = 1024;
 
-constexpr usize ngroups_max = 1023;    /* supplemental group ids are available */
-constexpr usize arg_max = 524288;       /* # bytes of args + environ for exec() */
-constexpr usize link_max = 127;         /* # links a file may have */
+constexpr usize ngroups_max = 16;    /* supplemental group ids are available */
+constexpr usize arg_max = 262144;       /* # bytes of args + environ for exec() */
+constexpr usize link_max = 32767;         /* # links a file may have */
 constexpr usize max_canon = 255;        /* size of the canonical input queue */
 constexpr usize max_input = 255;        /* size of the type-ahead buffer */
-constexpr usize name_max = 255;         /* # chars in a file name */
+constexpr usize name_max = 511;         /* # chars in a file name */
 constexpr usize path_max = 1024;        /* # chars in a path name including nul */
 constexpr usize pipe_buf = 512;        /* # bytes in atomic write to a pipe */
 constexpr usize xattr_name_max = 255;   /* # chars in an extended attribute name */
 constexpr usize xattr_size_max = 65536; /* size of an extended attribute value (64k) */
 constexpr usize xattr_list_max = 65536; /* size of extended attribute namelist (64k) */
 
-constexpr usize rtsig_max = 62;
+constexpr usize rtsig_max = 31;
 
 constexpr static const int prio_min = -20;
 constexpr static const int prio_max = 20;
@@ -51,12 +51,13 @@ enum class limits : rlim_t {
   memlocks = 6,
   virtual_memory = 10,
   socket_buffer = 9,
-  terminals = 11,
+  threads = 11,
+  terminals = 16,
   swap = 12,
   kqueues = 13,
   umtx = 14,
   pipe_buffer = 15,
-  none
+  none = 17
 };
 
 constexpr static const rlim_t rlimit_cpu = 0;
@@ -71,12 +72,13 @@ constexpr static const rlim_t rlimit_ofile = 8;
 constexpr static const rlim_t rlimit_memlock = 6;
 constexpr static const rlim_t rlimit_as = 10;
 inline constexpr rlim_t rlimit_sbsize = 9;
-inline constexpr rlim_t rlimit_npts = 11;
+inline constexpr rlim_t rlimit_nthr = 11;
+inline constexpr rlim_t rlimit_npts = 16;
 inline constexpr rlim_t rlimit_swap = 12;
 inline constexpr rlim_t rlimit_kqueues = 13;
 inline constexpr rlim_t rlimit_umtxp = 14;
 inline constexpr rlim_t rlimit_pipebuf = 15;
-constexpr static const rlim_t rlimit_nlimits = 16;
+constexpr static const rlim_t rlimit_nlimits = 12;
 
 constexpr static const rlim_t rlim_infinity = 0x7fffffffffffffffULL;
 constexpr static const rlim_t rlim64_infinity = rlim_infinity;
@@ -117,11 +119,7 @@ set_limits(limits lm, rlimit_t &rl)
 inline long
 __limits(pid_t pid, int resource, const rlimit64_t *in, rlimit64_t *out)
 {
-  if ( pid && pid != getpid() ) {
-    const int mib[] = { 1, 14, 37, pid, resource };
-    usize size = sizeof(rlimit64_t);
-    return sysctl(mib, 5, out, out ? &size : nullptr, in, in ? size : 0);
-  }
+  if ( pid && pid != getpid() ) return -error::op_not_supported;
   if ( out ) {
     const long r = micron::syscall(SYS_getrlimit, resource, out);
     if ( r < 0 ) return r;

@@ -237,7 +237,7 @@ public:
   is_online(unsigned cpu_id) const
   {
     posix::cpu_set_t cpus;
-    return cpu_id < posix::cpu_setsize && micron::syscall(SYS_cpuset_getaffinity, 1, 1, -1, sizeof(cpus), &cpus) == 0
+    return cpu_id < posix::cpu_setsize && posix::sched_getaffinity(0, sizeof(cpus), cpus) == 0
            && cpus.cpu_isset(cpu_id);
   }
 
@@ -802,7 +802,7 @@ public:
 #if defined(__micron_arch_arm64)
     auto &raw = data_->raw;
     raw.hwcap = getauxval(at_hwcap);
-    raw.hwcap2 = getauxval(at_hwcap2);
+    raw.hwcap2 = 0;
     u64 midr = posix::sysctl_value<u64>("machdep.midr");
     raw.vendor = raw.implementer = static_cast<u8>(midr >> 24);
     raw.variant = (midr >> 20) & 15;

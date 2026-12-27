@@ -43,7 +43,7 @@ struct rusage_t {
 inline auto
 getrusage(i32 who, rusage_t &rusage)
 {
-  return micron::syscall(SYS_getrusage, who, &rusage);
+  return micron::syscall(SYS___getrusage50, who, &rusage);
 }
 
 };      // namespace posix

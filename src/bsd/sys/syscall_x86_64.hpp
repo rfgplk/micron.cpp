@@ -5,12 +5,15 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../bits/__syscall_codes.hpp"
+
 namespace micron
 {
-// The kernel also returns a second word in rdx. Carry distinguishes errors.
+// carry marks errors; fork also reports the child in the second result register
 inline __attribute__((always_inline)) long
 __do_syscall(long n, long a = 0, long b = 0, long c = 0, long d = 0, long e = 0, long f = 0) noexcept
 {
+  const bool fork = n == SYS_fork;
   register long r10 asm("r10") = d;
   register long r8 asm("r8") = e;
   register long r9 asm("r9") = f;
@@ -18,7 +21,7 @@ __do_syscall(long n, long a = 0, long b = 0, long c = 0, long d = 0, long e = 0,
                : "+a"(n), "+d"(c), "+r"(r10), "+r"(r8), "+r"(r9), "+D"(a), "+S"(b)
                :
                : "rcx", "r11", "cc", "memory");
-  return n;
+  return fork && n >= 0 && c ? 0 : n;
 }
 
 // In the nine-word C call, args 7 and 8 already follow arg 6 on the stack.

@@ -48,7 +48,7 @@ poll(pollfd &pfd, nfds_t nfds, int timeout)
 inline int
 ppoll(pollfd &pfd, nfds_t nfds, int timeout, sigset_t &ss)
 {
-  constexpr auto __nr_ppoll = SYS_ppoll;
+  constexpr auto __nr_ppoll = SYS___pollts50;
   if ( timeout < 0 ) return static_cast<int>(micron::syscall(__nr_ppoll, &pfd, nfds, nullptr, &ss));
   timespec_t __ts{};
   __ts.tv_sec = timeout / 1000;
@@ -58,28 +58,27 @@ ppoll(pollfd &pfd, nfds_t nfds, int timeout, sigset_t &ss)
 
 struct kevent_t {
   uintptr_t ident;
-  i16 filter;
-  u16 flags;
+  u32 filter, flags;
   u32 fflags;
   i64 data;
   void *udata;
   u64 ext[4];
 };
-static_assert(sizeof(kevent_t) == 64);
+static_assert(sizeof(kevent_t) == 72);
 
-inline constexpr i16 evfilt_read = -1;
-inline constexpr i16 evfilt_write = -2;
-inline constexpr i16 evfilt_aio = -3;
-inline constexpr i16 evfilt_vnode = -4;
-inline constexpr i16 evfilt_proc = -5;
-inline constexpr i16 evfilt_signal = -6;
-inline constexpr i16 evfilt_timer = -7;
+inline constexpr i16 evfilt_read = 0;
+inline constexpr i16 evfilt_write = 1;
+inline constexpr i16 evfilt_aio = 2;
+inline constexpr i16 evfilt_vnode = 3;
+inline constexpr i16 evfilt_proc = 4;
+inline constexpr i16 evfilt_signal = 5;
+inline constexpr i16 evfilt_timer = 6;
 inline constexpr i16 evfilt_procdesc = -8;
-inline constexpr i16 evfilt_fs = -9;
+inline constexpr i16 evfilt_fs = 7;
 inline constexpr i16 evfilt_lio = -10;
-inline constexpr i16 evfilt_user = -11;
+inline constexpr i16 evfilt_user = 8;
 inline constexpr i16 evfilt_sendfile = -12;
-inline constexpr i16 evfilt_empty = -13;
+inline constexpr i16 evfilt_empty = 9;
 inline constexpr i16 evfilt_jail = -14;
 inline constexpr i16 evfilt_jaildesc = -15;
 inline constexpr u32 ev_add = 0x0001;
@@ -124,7 +123,7 @@ inline constexpr u32 note_exec = 0x20000000;
 inline constexpr u32 note_pdsigchld = 0x10000000;
 inline constexpr u32 note_signal = 0x08000000;
 inline constexpr u32 note_reap = 0x04000000;
-inline constexpr u32 note_pctrlmask = 0xfc000000;
+inline constexpr u32 note_pctrlmask = 0xf0000000;
 inline constexpr u32 note_pdatamask = 0x000fffff;
 inline constexpr u32 note_track = 0x00000001;
 inline constexpr u32 note_trackerr = 0x00000002;
@@ -136,9 +135,9 @@ inline constexpr u32 note_jail_remove = 0x10000000;
 inline constexpr u32 note_jail_multi = 0x08000000;
 inline constexpr u32 note_jail_ctrlmask = 0xf0000000;
 inline constexpr u32 note_seconds = 0x00000001;
-inline constexpr u32 note_mseconds = 0x00000002;
-inline constexpr u32 note_useconds = 0x00000004;
-inline constexpr u32 note_nseconds = 0x00000008;
+inline constexpr u32 note_mseconds = 0;
+inline constexpr u32 note_useconds = 2;
+inline constexpr u32 note_nseconds = 3;
 inline constexpr u32 note_abstime = 0x00000010;
 
 inline int
@@ -150,7 +149,7 @@ kqueue() noexcept
 inline int
 kevent(int fd, const kevent_t *changes, int count, kevent_t *events, int capacity, const timespec_t *timeout = nullptr) noexcept
 {
-  return static_cast<int>(micron::syscall(SYS_kevent, fd, changes, count, events, capacity, timeout));
+  return static_cast<int>(micron::syscall(SYS___kevent100, fd, changes, count, events, capacity, timeout));
 }
 }      // namespace posix
 }      // namespace micron

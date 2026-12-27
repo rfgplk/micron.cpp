@@ -5,6 +5,12 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#if defined(bswap16)
+#undef bswap16
+#undef bswap32
+#undef bswap64
+#endif
+
 #include "type_traits.hpp"
 #include "types.hpp"
 

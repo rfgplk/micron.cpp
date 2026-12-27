@@ -83,25 +83,25 @@ inline auto nop() { return operation{ [](int) { return 0; } }; }
 inline auto
 read(int fd, void *buf, u32 n, u64 off = ~0ULL)
 {
-  return operation{ [=](int) { return off == ~0ULL ? micron::syscall(SYS_read, fd, buf, n) : micron::syscall(SYS_pread, fd, buf, n, off); }, fd, static_cast<i16>(n && off == ~0ULL ? posix::poll_in : 0) };
+  return operation{ [=](int) { return off == ~0ULL ? micron::syscall(SYS_read, fd, buf, n) : micron::syscall(SYS_pread, fd, buf, n, 0, off); }, fd, static_cast<i16>(n && off == ~0ULL ? posix::poll_in : 0) };
 }
 
 inline auto
 readv(int fd, const iovec *buf, u32 n, u64 off = ~0ULL)
 {
-  return operation{ [=](int) { return off == ~0ULL ? micron::syscall(SYS_readv, fd, buf, n) : micron::syscall(SYS_preadv, fd, buf, n, off); }, fd, static_cast<i16>(n && off == ~0ULL ? posix::poll_in : 0) };
+  return operation{ [=](int) { return off == ~0ULL ? micron::syscall(SYS_readv, fd, buf, n) : micron::syscall(SYS_preadv, fd, buf, n, 0, off); }, fd, static_cast<i16>(n && off == ~0ULL ? posix::poll_in : 0) };
 }
 
 inline auto
 write(int fd, const void *buf, u32 n, u64 off = ~0ULL)
 {
-  return operation{ [=](int) { return off == ~0ULL ? micron::syscall(SYS_write, fd, buf, n) : micron::syscall(SYS_pwrite, fd, buf, n, off); }, fd, static_cast<i16>(n && off == ~0ULL ? posix::poll_out : 0) };
+  return operation{ [=](int) { return off == ~0ULL ? micron::syscall(SYS_write, fd, buf, n) : micron::syscall(SYS_pwrite, fd, buf, n, 0, off); }, fd, static_cast<i16>(n && off == ~0ULL ? posix::poll_out : 0) };
 }
 
 inline auto
 writev(int fd, const iovec *buf, u32 n, u64 off = ~0ULL)
 {
-  return operation{ [=](int) { return off == ~0ULL ? micron::syscall(SYS_writev, fd, buf, n) : micron::syscall(SYS_pwritev, fd, buf, n, off); }, fd, static_cast<i16>(n && off == ~0ULL ? posix::poll_out : 0) };
+  return operation{ [=](int) { return off == ~0ULL ? micron::syscall(SYS_writev, fd, buf, n) : micron::syscall(SYS_pwritev, fd, buf, n, 0, off); }, fd, static_cast<i16>(n && off == ~0ULL ? posix::poll_out : 0) };
 }
 
 inline auto
@@ -119,7 +119,7 @@ close(int fd)
 inline auto
 ftruncate(int fd, u64 len)
 {
-  return operation{ [=](int) { return micron::syscall(SYS_ftruncate, fd, len); } };
+  return operation{ [=](int) { return micron::syscall(SYS_ftruncate, fd, 0, len); } };
 }
 
 inline auto
@@ -155,7 +155,7 @@ linkat(int a, const char *src, int b, const char *dst, int flags = 0)
 inline auto
 accept(int fd, void *addr = nullptr, u32 *len = nullptr, int flags = 0)
 {
-  return operation{ [=](int) { return micron::syscall(SYS_accept4, fd, addr, len, flags); }, fd, static_cast<i16>(posix::poll_in) };
+  return operation{ [=](int) { return micron::syscall(SYS_paccept, fd, addr, len, nullptr, flags); }, fd, static_cast<i16>(posix::poll_in) };
 }
 
 inline auto
@@ -185,7 +185,7 @@ recv(int fd, void *buf, u32 n, u32 flags = 0)
 inline auto
 renameat(int a, const char *src, int b, const char *dst, int flags = 0)
 {
-  return operation{ [=](int) { return micron::syscall(flags ? SYS_renameat2 : SYS_renameat, a, src, b, dst, flags); } };
+  return operation{ [=](int) { return flags ? -error::op_not_supported : micron::syscall(SYS_renameat, a, src, b, dst); } };
 }
 
 inline auto

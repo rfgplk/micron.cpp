@@ -69,9 +69,8 @@ __this_tid(void) noexcept
 __owner_alive(i32 tid) noexcept
 {
   if ( tid == 0 ) return false;
-  const i32 pid = static_cast<i32>(micron::syscall(SYS_getpid));
   // only a missing thread proves that the owner is gone
-  return micron::syscall(SYS_thr_kill2, pid, tid, 0) != -micron::error::no_process;
+  return micron::syscall(SYS__lwp_kill, tid, 0) != -micron::error::no_process;
 }
 
 // the initial thread keeps its slot until process exit

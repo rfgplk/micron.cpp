@@ -31,8 +31,8 @@ inline constexpr u32 f_seal_seal = 0x0001;
 inline constexpr u32 f_seal_shrink = 0x0002;
 inline constexpr u32 f_seal_grow = 0x0004;
 inline constexpr u32 f_seal_write = 0x0008;
-inline constexpr u32 f_add_seals = 19;
-inline constexpr u32 f_get_seals = 20;
+inline constexpr u32 f_add_seals = posix::f_add_seals;
+inline constexpr u32 f_get_seals = posix::f_get_seals;
 
 namespace __impl
 {
@@ -43,8 +43,6 @@ __copy_needs_buffer(max_t result) noexcept
          || result == -error::op_not_supported;
 }
 
-// FreeBSD can reject SHM_ANON descriptors in copy_file_range. Preserve
-// explicit positions, and consume only the written prefix on a short write.
 inline max_t
 __copy_shm(i32 src, posix::off64_t *src_off, i32 dst, posix::off64_t *dst_off, usize count, bool send = false)
 {
@@ -101,14 +99,14 @@ class volatile_t
     stat_t src{}, dst{};
     if ( i32 e = posix::fstat(src_fd, src); e < 0 ) exc_e<except::io_error>(e, "micron::volatile_t, cannot stat source.");
     if ( i32 e = posix::fstat(__handle, dst); e < 0 ) exc_e<except::io_error>(e, "micron::volatile_t, cannot stat destination.");
-    if ( posix::is_same_file(src, dst) ) return;
+    if ( src_fd == __handle.fd || posix::is_same_file(src, dst) ) return;
     if ( posix::__impl::stat_is_dir(src) ) exc_e<except::io_error>(-error::is_a_dir, "micron::volatile_t, cannot clone directory.");
 
     // Keep the source position for seekable files, including zero-sized procfs files.
     // Avoid pre-sizing the destination, which would mask short copies with zeroes.
     posix::off64_t src_off = 0, dst_off = 0;
-    bool use_range = posix::__impl::stat_is_reg(src) && src.st_size > 0;
-    bool positional = posix::__impl::stat_is_reg(src);
+    const bool positional = posix::__impl::stat_is_reg(src) || posix::fcntl(src_fd, f_get_seals) >= 0;
+    bool use_range = positional && src.st_size > 0;
     byte buf[16384];
     for ( ;; ) {
       if ( use_range && src_off < src.st_size ) {
@@ -918,35 +916,35 @@ public:
   i32
   lock_shared(void)
   {
-    posix::flock_t fl{ 0, 0, 0, posix::f_rdlck, posix::seek_set, 0 };
+    posix::flock_t fl{ 0, 0, 0, posix::f_rdlck, posix::seek_set };
     return posix::fcntl(__handle.fd, posix::f_setlkw, &fl);
   }
 
   i32
   lock_exclusive(void)
   {
-    posix::flock_t fl{ 0, 0, 0, posix::f_wrlck, posix::seek_set, 0 };
+    posix::flock_t fl{ 0, 0, 0, posix::f_wrlck, posix::seek_set };
     return posix::fcntl(__handle.fd, posix::f_setlkw, &fl);
   }
 
   i32
   try_lock_shared(void)
   {
-    posix::flock_t fl{ 0, 0, 0, posix::f_rdlck, posix::seek_set, 0 };
+    posix::flock_t fl{ 0, 0, 0, posix::f_rdlck, posix::seek_set };
     return posix::fcntl(__handle.fd, posix::f_setlk, &fl);
   }
 
   i32
   try_lock_exclusive(void)
   {
-    posix::flock_t fl{ 0, 0, 0, posix::f_wrlck, posix::seek_set, 0 };
+    posix::flock_t fl{ 0, 0, 0, posix::f_wrlck, posix::seek_set };
     return posix::fcntl(__handle.fd, posix::f_setlk, &fl);
   }
 
   i32
   unlock(void)
   {
-    posix::flock_t fl{ 0, 0, 0, posix::f_unlck, posix::seek_set, 0 };
+    posix::flock_t fl{ 0, 0, 0, posix::f_unlck, posix::seek_set };
     return posix::fcntl(__handle.fd, posix::f_setlk, &fl);
   }
 

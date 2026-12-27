@@ -5,6 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../bits/__syscall_codes.hpp"
+
 namespace micron
 {
 inline __attribute__((always_inline)) long
@@ -18,12 +20,12 @@ __do_syscall(long n, long a = 0, long b = 0, long c = 0, long d = 0, long e = 0,
   register long x5 asm("x5") = f;
   register long x6 asm("x6") = g;
   register long x7 asm("x7") = h;
-  register long x8 asm("x8") = n;
-  // x1 can carry a second result. On error C is set and x0 holds errno.
+  register long x17 asm("x17") = n;
+  // carry marks errors; fork also reports the child in the second result register
   asm volatile("svc #0; cneg x0, x0, cs"
                : "+r"(x0), "+r"(x1)
-               : "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x6), "r"(x7), "r"(x8)
+               : "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x6), "r"(x7), "r"(x17)
                : "cc", "memory");
-  return x0;
+  return n == SYS_fork && x0 >= 0 && x1 ? 0 : x0;
 }
 }      // namespace micron

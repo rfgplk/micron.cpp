@@ -189,17 +189,16 @@ closedir(fd_t &ds)
 inline __impl_dir
 readdir(const fd_t &_f)
 {
-  // A descriptor has no owner here to retain a read-ahead buffer. Request
-  // exactly one record, leaving the kernel offset at the next entry.
-  // Records are multiples of eight and the shortest occupies 24 bytes.
+  // grow by one alignment unit so we never consume a second record
+  // a short buffer can return zero even before the end of the directory
   constexpr usize max_record = (__builtin_offsetof(__bsd_dirent64, d_name) + name_max + 1 + 7) & ~usize(7);
   alignas(__bsd_dirent64) char buf[max_record];
-  for ( usize size = 40; size <= max_record; size += 24 ) {
+  for ( usize size = 16; size <= max_record; size += 8 ) {
     max_t nr;
     do {
       nr = posix::getdents64(_f.fd, buf, static_cast<u32>(size));
     } while ( nr == -error::interrupted );
-    if ( nr == -error::invalid_arg ) continue;
+    if ( !nr || nr == -error::invalid_arg ) continue;
     if ( nr <= 0 || static_cast<usize>(nr) > size ) break;
     const __bsd_dirent64 *p = nullptr;
     if ( !__dirent64_validate(buf, 0, static_cast<usize>(nr), p) ) break;
@@ -443,6 +442,7 @@ copy_file(const char *src, const char *dst, u32 mode = mode_file)
 
 struct dir_handle {
   dir_t fd;
+  readdir_ctx ctx{};
 
   dir_handle() : fd(invalid_fd) { }
 
@@ -453,7 +453,7 @@ struct dir_handle {
   dir_handle(const dir_handle &) = delete;
   dir_handle &operator=(const dir_handle &) = delete;
 
-  dir_handle(dir_handle &&o) noexcept : fd(o.fd) { o.fd.reset(); }
+  dir_handle(dir_handle &&o) noexcept : fd(o.fd), ctx(o.ctx) { o.fd.reset(); }
 
   ~dir_handle()
   {
@@ -476,13 +476,13 @@ struct dir_handle {
   next()
   {
     if ( !valid() ) return { "", dt_end, 0 };
-    return readdir(fd);
+    return readdir_r(fd, ctx);
   }
 
   void
   rewind()
   {
-    posix::lseek(fd.fd, 0, seek_set);
+    if ( posix::lseek(fd.fd, 0, seek_set) == 0 ) ctx.bufpos = ctx.nread = 0;
   }
 };
 

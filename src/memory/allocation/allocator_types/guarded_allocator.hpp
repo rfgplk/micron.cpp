@@ -50,7 +50,7 @@ public:
     const usize data_len = allocation_round_up_or_throw(capacity, page_size);
     const usize guards = allocation_multiply_or_throw(page_size, 2);
     const usize mapping_len = allocation_add_or_throw(data_len, guards);
-    addr_t *base = micron::ptr_cast<addr_t *>(__map_region(mapping_len, alignment, prot_none, 0).ptr);
+    addr_t *base = micron::ptr_cast<addr_t *>(__map_region(mapping_len, alignment, prot_reserve, 0).ptr);
 
     addr_t *data = micron::ptr_cast<addr_t *>(reinterpret_cast<byte *>(base) + page_size);
     addr_t *trailing = micron::ptr_cast<addr_t *>(reinterpret_cast<byte *>(data) + data_len);

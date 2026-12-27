@@ -19,26 +19,28 @@ namespace posix
 inline int
 getcpu(u32 *cpu, u32 *node)
 {
-  const long r = micron::syscall(SYS_sched_getcpu);
+  struct __lwpctl {
+    volatile int current, counter;
+  };
+  __lwpctl *control = nullptr;
+  const long r = micron::syscall(SYS__lwp_ctl, 1, &control);
   if ( r < 0 ) return static_cast<int>(r);
-  if ( cpu ) *cpu = static_cast<u32>(r);
-  if ( node ) {
-    unsigned long domains = 0;
-    int policy;
-    const long status = micron::syscall(SYS_cpuset_getdomain, 3, 3, r, sizeof(domains), &domains, &policy);
-    if ( status < 0 || !domains ) return status < 0 ? static_cast<int>(status) : -2;
-    *node = __builtin_ctzl(domains);
-  }
+  const int current = control->current;
+  if ( current < 0 ) return -1;
+  if ( cpu ) *cpu = static_cast<u32>(current);
+  if ( node ) *node = 0;
   return 0;
 }
 
 inline int
 getcpu(void)
 {
-  return static_cast<int>(micron::syscall(SYS_sched_getcpu));
+  u32 cpu;
+  const int r = getcpu(&cpu, nullptr);
+  return r < 0 ? r : static_cast<int>(cpu);
 }
 
-constexpr static const int cpu_setsize = 1024;
+constexpr static const int cpu_setsize = 256;
 constexpr static const int __ncpubits = sizeof(__syscall_ulong_type) * 8;
 
 constexpr usize

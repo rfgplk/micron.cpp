@@ -11,22 +11,13 @@
 _start:
 	mov	x29, #0                    // outermost frame marker (fp)
 	mov	x30, #0                    // and lr
-	mov	x1, x0
-	ldr	x0, [x1]                   // argc
-	add	x1, x1, #8                 // argv = sp + 8
-
-	add	x2, x1, x0, lsl #3         // &argv[argc] = argv + argc*8
-	add	x2, x2, #8                 // envp = past argv NULL
-
-	mov	x3, x2                     // walk envp searching for the trailing NULL
-.Lscan:
-	ldr	x4, [x3]
-	cmp	x4, #0
-	b.eq	.Lfound
+	// the kernel passes ps strings in x2
+	ldr	w0, [x2, #8]
+	ldr	x1, [x2]
+	ldr	w3, [x2, #24]
+	ldr	x2, [x2, #16]
+	add	x3, x2, x3, lsl #3
 	add	x3, x3, #8
-	b	.Lscan
-.Lfound:
-	add	x3, x3, #8                 // x3 = auxv
 
 	mov	x4, sp                     // AArch64 ABI requires 16-byte aligned sp
 	and	x4, x4, #-16
@@ -34,16 +25,16 @@ _start:
 
 	bl	__micron_mxc               // (x0=argc, x1=argv, x2=envp, x3=auxv) -> w0
 
-	mov	x8, #1                    // SYS_exit (status already in x0)
-	svc	#0
+	svc	#1
 	brk	#0                         // unreachable
 
 	.size	_start, . - _start
 
 	.section .note.GNU-stack,"",%progbits
 
-	.section .note.tag,"a",%note
+	.section .note.netbsd.ident,"a",%note
 	.p2align 2
-	.long 8, 4, 1
-	.asciz "FreeBSD"
-	.long 1502000
+	.long 7, 4, 1
+	.asciz "NetBSD"
+	.p2align 2
+	.long 1101000000

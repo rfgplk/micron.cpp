@@ -19,7 +19,7 @@ namespace micron
 namespace elf
 {
 
-inline constexpr const char *default_search_paths[] = { "/lib", "/usr/lib", "/usr/local/lib" };
+inline constexpr const char *default_search_paths[] = { "/lib", "/usr/lib", "/usr/pkg/lib", "/usr/local/lib" };
 
 inline constexpr usize default_search_path_count = sizeof(default_search_paths) / sizeof(default_search_paths[0]);
 

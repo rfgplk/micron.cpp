@@ -26,7 +26,7 @@ namespace micron
 {
 
 struct auxv_t {
-  long a_type;
+  u32 a_type;
   unsigned long a_val;
 };
 static_assert(sizeof(auxv_t) == 16 && __builtin_offsetof(auxv_t, a_val) == 8);
@@ -42,38 +42,18 @@ constexpr static const unsigned long at_pagesz = 6;         // page size in byte
 constexpr static const unsigned long at_base = 7;           // base of dynamic linker (ld.so)
 constexpr static const unsigned long at_flags = 8;          // process flags
 constexpr static const unsigned long at_entry = 9;          // program entry point (e_entry)
-constexpr static const unsigned long at_notelf = 10;        // program is a.out (legacy non-zero)
-constexpr static const unsigned long at_uid = 11;           // real user id
-constexpr static const unsigned long at_euid = 12;          // effective user id
-constexpr static const unsigned long at_gid = 13;           // real group id
-constexpr static const unsigned long at_egid = 14;          // effective group id
-inline constexpr unsigned long at_execpath = 15;
-inline constexpr unsigned long at_canary = 16;
-inline constexpr unsigned long at_canarylen = 17;
-inline constexpr unsigned long at_osreldate = 18;
-inline constexpr unsigned long at_ncpus = 19;
-inline constexpr unsigned long at_pagesizes = 20;
-inline constexpr unsigned long at_pagesizeslen = 21;
-inline constexpr unsigned long at_timekeep = 22;
-inline constexpr unsigned long at_stackprot = 23;
-inline constexpr unsigned long at_ehdrflags = 24;
-inline constexpr unsigned long at_hwcap = 25;
-inline constexpr unsigned long at_hwcap2 = 26;
-inline constexpr unsigned long at_bsdflags = 27;
-inline constexpr unsigned long at_argc = 28;
-inline constexpr unsigned long at_argv = 29;
-inline constexpr unsigned long at_envc = 30;
-inline constexpr unsigned long at_envv = 31;
-inline constexpr unsigned long at_ps_strings = 32;
-inline constexpr unsigned long at_fxrng = 33;
-inline constexpr unsigned long at_kpreload = 34;
-inline constexpr unsigned long at_usrstackbase = 35;
-inline constexpr unsigned long at_usrstacklim = 36;
-inline constexpr unsigned long at_cheri_stats = 37;
-inline constexpr unsigned long at_hwcap3 = 38;
-inline constexpr unsigned long at_hwcap4 = 39;
+inline constexpr unsigned long at_dcachebsize = 10;
+inline constexpr unsigned long at_icachebsize = 11;
+inline constexpr unsigned long at_ucachebsize = 12;
+inline constexpr unsigned long at_stackbase = 13;
+inline constexpr unsigned long at_usrstackbase = at_stackbase;
+inline constexpr unsigned long at_euid = 2000;
+inline constexpr unsigned long at_uid = 2001;
+inline constexpr unsigned long at_egid = 2002;
+inline constexpr unsigned long at_gid = 2003;
+inline constexpr unsigned long at_hwcap = 2009;
+inline constexpr unsigned long at_execpath = 2014;
 inline constexpr auto at_execfn = at_execpath;
-inline constexpr auto at_random = at_canary;
 
 #if defined(__micron_arch_amd64) || (__SIZEOF_POINTER__ == 8)
 struct phdr_t {

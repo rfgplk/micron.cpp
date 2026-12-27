@@ -143,32 +143,32 @@ __apply_spawnattr(const spawnattr_t &attr)
     if ( micron::syscall_failed(r) ) return static_cast<int>(r);
   }
   if ( attr.__flags & posix_spawn_setsigmask ) {
-    long r = micron::syscall(SYS_sigprocmask, sig_setmask, &attr.ss, nullptr);
+    long r = micron::syscall(SYS___sigprocmask14, sig_setmask, &attr.ss, nullptr);
     if ( micron::syscall_failed(r) ) return static_cast<int>(r);
   }
   if ( attr.__flags & posix_spawn_setsigdef ) {
-    for ( int s = 1; s <= 128; ++s ) {
+    for ( int s = 1; s <= sig_rtmax; ++s ) {
       if ( s == sig_kill || s == sig_stop || !sigismember(attr.sd, s) ) continue;
       sigaction_t act{};
       act.sigaction_handler.sa_handler = reinterpret_cast<sighandler_t>(0);      // SIG_DFL
-      long r = micron::syscall(SYS_sigaction, s, &act, nullptr);
+      long r = __sigaction(s, &act, nullptr);
       if ( micron::syscall_failed(r) ) return static_cast<int>(r);
     }
   }
   if ( attr.__flags & posix_spawn_setscheduler ) {
-    long r = micron::syscall(SYS_sched_setscheduler, 0, attr.policy, &attr.__sp);
+    long r = micron::syscall(SYS__sched_setparam, 0, 0, attr.policy, &attr.__sp);
     if ( micron::syscall_failed(r) ) return static_cast<int>(r);
   } else if ( attr.__flags & posix_spawn_setschedparam ) {
-    long r = micron::syscall(SYS_sched_setparam, 0, &attr.__sp);
+    long r = micron::syscall(SYS__sched_setparam, 0, 0, -1, &attr.__sp);
     if ( micron::syscall_failed(r) ) return static_cast<int>(r);
   }
 
   if ( attr.__flags & posix_spawn_resetids ) {
-    constexpr auto setgid_nr = SYS_setresgid;
-    constexpr auto setuid_nr = SYS_setresuid;
-    long r = micron::syscall(setgid_nr, -1, getgid(), -1);
+    constexpr auto setgid_nr = SYS_setegid;
+    constexpr auto setuid_nr = SYS_seteuid;
+    long r = micron::syscall(setgid_nr, getgid());
     if ( r < 0 ) return static_cast<int>(r);
-    r = micron::syscall(setuid_nr, -1, getuid(), -1);
+    r = micron::syscall(setuid_nr, getuid());
     if ( r < 0 ) return static_cast<int>(r);
   }
   return 0;

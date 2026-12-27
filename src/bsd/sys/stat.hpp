@@ -36,13 +36,13 @@ fstatat(int dirfd, const char *__restrict name, stat_t &__restrict buf, int flag
 inline auto
 fstat(posix::fd_t fd, stat_t &buf) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_fstat, fd.fd, &buf));
+  return static_cast<i32>(micron::syscall(SYS___fstat50, fd.fd, &buf));
 }
 
 inline auto
 fstat(int fd, stat_t &buf) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_fstat, fd, &buf));
+  return static_cast<i32>(micron::syscall(SYS___fstat50, fd, &buf));
 }
 
 inline auto

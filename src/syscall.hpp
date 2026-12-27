@@ -7,19 +7,19 @@
 
 #include "bits/__arch.hpp"
 #include "type_traits.hpp"
+#include "bits/__syscall_codes.hpp"
 
 #if defined(__micron_arch_wasm32)
-#error "micron: FreeBSD syscalls are unavailable in the native WebAssembly backend"
-#elif !defined(__micron_os_freebsd)
-#error "Use a FreeBSD compiler target for the native syscall ABI"
+#error "micron: NetBSD syscalls are unavailable in the native WebAssembly backend"
+#elif !defined(__micron_os_netbsd)
+#error "Use a NetBSD compiler target for the native syscall ABI"
 #elif defined(__micron_arch_amd64)
 #include "bsd/sys/syscall_x86_64.hpp"
 #elif defined(__micron_arch_arm64)
 #include "bsd/sys/syscall_arm64.hpp"
 #else
-#error "FreeBSD syscall support requires amd64 or AArch64"
+#error "NetBSD syscall support requires amd64 or AArch64"
 #endif
-#include "bits/__syscall_codes.hpp"
 
 namespace micron
 {
@@ -53,8 +53,8 @@ syscall(long int __n, Args... __args) noexcept
   return __do_syscall(__n, __impl::__coerce(__args)...);
 }
 
-// The assembly converts kernel errors to negative FreeBSD errno values.
-inline constexpr long __syscall_errno_max = 97;
+// carry distinguishes kernel errors from successful results
+inline constexpr long __syscall_errno_max = 98;
 
 inline constexpr bool
 syscall_failed(long int __r) noexcept
@@ -73,8 +73,6 @@ inline constinit thread_local bool __initial_thread = false;
 inline long
 __thread_id() noexcept
 {
-  long tid;
-  const long r = micron::syscall(SYS_thr_self, &tid);
-  return r < 0 ? r : tid;
+  return micron::syscall(SYS__lwp_self);
 }
 };      // namespace micron

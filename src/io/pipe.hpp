@@ -377,8 +377,7 @@ public:
     return __pipe::read_all(fd[__r], dst, len, &__pending);
   }
 
-  // FreeBSD pipes have no kernel peek operation. The next upipe read
-  // consumes this byte, so raw descriptor reads must not bypass it.
+  // the next buffered read consumes this byte before reading the descriptor
   bool
   buffered() const noexcept
   {

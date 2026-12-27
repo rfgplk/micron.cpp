@@ -36,12 +36,10 @@ inline constinit thread_local long *__micron_join_word = nullptr;
 __thr_exit(int result) noexcept
 {
 #if !defined(__micron_freestanding)
-  // libthr must publish a pthread exit before pthread_join can reclaim it.
   if ( !__micron_join_word ) pthread_exit(reinterpret_cast<void *>(static_cast<long>(result)));
 #endif
-  // thr_exit stores one in this long and wakes shared umtx waiters after
-  // the last access to the worker stack. Only the last thread may return.
-  micron::syscall(SYS_thr_exit, __micron_join_word);
+  if ( __micron_join_word ) __atomic_store_n(__micron_join_word, -micron::__thread_id(), __ATOMIC_RELEASE);
+  micron::syscall(SYS__lwp_exit);
   micron::syscall(SYS_exit, result);
   __builtin_unreachable();
 }

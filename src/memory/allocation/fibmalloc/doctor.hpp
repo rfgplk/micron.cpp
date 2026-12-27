@@ -29,6 +29,7 @@
 #include "../../../bits/__pause.hpp"
 #include "../../../bsd/sys/signal.hpp"
 #include "../../../bsd/sysctl.hpp"
+#include "../../../bsd/sys/sched.hpp"
 #include "../../../memory/cmemory/memcpy.hpp"
 #include "../../../memory/cmemory/memset.hpp"
 #include "../../../syscall.hpp"
@@ -223,15 +224,14 @@ __capture_backtrace(void **out, usize maxn) noexcept
 inline void
 __thread_name(i32 tid, char *out, usize cap) noexcept
 {
-  if ( cap ) out[0] = 0;
-  if ( cap < 2 || tid <= 0 ) return;
-  const int mib[]{ 1, 14, 17, static_cast<int>(micron::syscall(SYS_getpid)) };
-  micron::posix::__sysctl_records(mib, 4, [&](const micron::posix::kinfo_proc &p) {
-    if ( p.tid != tid ) return;
-    usize n = 0;
-    while ( n + 1 < cap && n < sizeof(p.tdname) && p.tdname[n] ) { out[n] = p.tdname[n]; ++n; }
-    out[n] = 0;
-  });
+  if ( !cap ) return;
+  out[0] = 0;
+  if ( tid < 1 ) return;
+  char name[64]{};
+  if ( micron::syscall(SYS__lwp_getname, tid, name, sizeof(name)) < 0 ) return;
+  usize n = 0;
+  while ( n + 1 < cap && n < sizeof(name) && name[n] ) { out[n] = name[n]; ++n; }
+  out[n] = 0;
 }
 
 inline void
@@ -342,10 +342,8 @@ template<class F>
 [[gnu::noinline]] inline bool
 __guard_read(F &&f) noexcept
 {
-  if constexpr ( !__crash_safe_on ) {
-    f();
-    return true;
-  } else {
+#if defined(__micron_arch_amd64)
+  if constexpr ( __crash_safe_on ) {
     if ( __dr_setjmp(__fault_jmp) != 0 ) {
       __fault_armed = false;
       return false;
@@ -355,6 +353,9 @@ __guard_read(F &&f) noexcept
     __fault_armed = false;
     return true;
   }
+#endif
+  f();
+  return true;
 }
 
 struct __fault_installer {
@@ -1484,7 +1485,7 @@ __dump_sched_sig_context(const u64 *at_fault) noexcept
   __d_nl();
 
   __d("  cpu now      ");
-  const long cpu = micron::syscall(SYS_sched_getcpu);
+  const long cpu = micron::posix::getcpu();
   if ( cpu >= 0 ) {
     __d("#");
     __d_u(cpu);
@@ -1492,8 +1493,9 @@ __dump_sched_sig_context(const u64 *at_fault) noexcept
     __d("(unavailable)");
 
   __d("   affinity ");
-  u64 aff[16] = {};
-  if ( micron::syscall(SYS_cpuset_getaffinity, 3, 1, -1, sizeof(aff), aff) == 0 ) {
+  micron::posix::cpu_set_t cpus;
+  auto &aff = cpus.__bits;
+  if ( micron::posix::sched_getaffinity(0, sizeof(cpus), cpus) == 0 ) {
     constexpr usize words = sizeof(aff) / sizeof(*aff);
     usize top = words;
     while ( top > 1 && aff[top - 1] == 0 ) --top;
@@ -1517,8 +1519,8 @@ __dump_sched_sig_context(const u64 *at_fault) noexcept
   __d_nl();
 
   micron::posix::sigset_t blocked{}, pending{};
-  micron::syscall(SYS_sigprocmask, micron::posix::sig_block, nullptr, &blocked);
-  micron::syscall(SYS_sigpending, &pending);
+  micron::syscall(SYS___sigprocmask14, micron::posix::sig_block, nullptr, &blocked);
+  micron::syscall(SYS___sigpending14, &pending);
   if ( at_fault ) {
     __d("  sigmask      at-fault ");
     __d_sigset64(*at_fault);
@@ -1986,15 +1988,15 @@ __d_fault_regs(const __dr_ucontext &u) noexcept
   __d_nl();
   __d("    trapno ");
   __d_u(m.trapno);
-  if ( m.trapno == 9 )
+  if ( m.trapno == 4 )
     __d(" (#GP)");
-  else if ( m.trapno == 12 )
+  else if ( m.trapno == 6 )
     __d(" (#PF)");
-  else if ( m.trapno == 14 )
+  else if ( m.trapno == 7 )
     __d(" (#AC)");
   __d("  err ");
   __d_hex64(m.err);
-  if ( m.trapno == 12 ) {      // page fault error code
+  if ( m.trapno == 6 ) {      // page fault error code
     __d(" (");
     __d(m.err & 4 ? "user" : "kernel");
     __d((m.err & 16) ? " ifetch" : ((m.err & 2) ? " write" : " read"));
@@ -2003,8 +2005,6 @@ __d_fault_regs(const __dr_ucontext &u) noexcept
     if ( m.err & 32 ) __d(", pkey");
     __d(")");
   }
-  __d("  addr ");
-  __d_hex64(m.addr);
   __d_nl();
 
 }

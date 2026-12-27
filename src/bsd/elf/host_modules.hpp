@@ -113,8 +113,7 @@ __build_host_dyn(host_module_t &m)
   m.bias = static_cast<u64>(bias);      // store for host_resolve_sym (ET_EXEC / nonzero-vaddr modules need it)
 
   const uptr dyn_at = bias + static_cast<uptr>(dyn_ph->vaddr);
-  // FreeBSD can copy the final partial file page into an anonymous mapping,
-  // including the executable's .dynamic. Only admit bytes inside PT_LOAD.
+  // admit anonymous tail pages only inside a loadable segment
   if ( m.anon_end > base_u + m.span ) {
     for ( half i = 0; i < eh->phnum; ++i ) {
       if ( phdrs[i].type != pt_load ) continue;
@@ -264,8 +263,7 @@ host_symbol(const host_module_t &m, const char *name)
 {
   const auto *s = lookup_sym(m.dyn, name);
   if ( !s || s->shndx == shn_undef ) return nullptr;
-  // FreeBSD libc advertises syscall symbols through a DT_AUXILIARY filter.
-  // Its exported placeholder addresses are not the functions in libsys.
+  // an auxiliary provider can supply the actual implementation
   const host_module_t *provider = &m;
   if ( m.auxiliary ) {
     if ( const auto *aux = host_find(m.auxiliary) ) {

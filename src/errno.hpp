@@ -131,19 +131,20 @@ inline constexpr i32 need_auth = 81;
 inline constexpr i32 identifier_removed = 82;
 inline constexpr i32 no_message = 83;
 inline constexpr i32 overflow = 84;
-inline constexpr i32 operation_canceled = 85;
-inline constexpr i32 illegal_byte_sequence = 86;
-inline constexpr i32 no_data_available = 87;
-inline constexpr i32 edoofus = 88;
-inline constexpr i32 not_a_data_message = 89;
-inline constexpr i32 multihop_attempted = 90;
-inline constexpr i32 link_severed = 91;
-inline constexpr i32 proto_error = 92;
-inline constexpr i32 not_capable = 93;
-inline constexpr i32 capability_mode = 94;
-inline constexpr i32 state_not_recoverable = 95;
-inline constexpr i32 owner_died = 96;
-inline constexpr i32 integrity = 97;
+inline constexpr i32 illegal_byte_sequence = 85;
+inline constexpr i32 not_supported = 86;
+inline constexpr i32 operation_canceled = 87;
+inline constexpr i32 not_a_data_message = 88;
+inline constexpr i32 no_data_available = 89;
+inline constexpr i32 no_stream_resources = 90;
+inline constexpr i32 not_a_stream = 91;
+inline constexpr i32 stream_timeout = 92;
+inline constexpr i32 no_attribute = 93;
+inline constexpr i32 multihop_attempted = 94;
+inline constexpr i32 link_severed = 95;
+inline constexpr i32 proto_error = 96;
+inline constexpr i32 owner_died = 97;
+inline constexpr i32 state_not_recoverable = 98;
 inline constexpr i32 would_block = try_again;
 inline constexpr i32 busy = device_busy;
 inline constexpr i32 bad_fd = bad_file_number;
@@ -232,19 +233,20 @@ inline constexpr const char *need_auth_msg = "need auth";
 inline constexpr const char *identifier_removed_msg = "Identifier removed *";
 inline constexpr const char *no_message_msg = "No message of desired type *";
 inline constexpr const char *overflow_msg = "Value too large for defined data type *";
-inline constexpr const char *operation_canceled_msg = "Operation canceled *";
-inline constexpr const char *illegal_byte_sequence_msg = "Illegal byte sequence *";
-inline constexpr const char *no_data_available_msg = "No data available *";
-inline constexpr const char *edoofus_msg = "edoofus";
-inline constexpr const char *not_a_data_message_msg = "Not a data message *";
-inline constexpr const char *multihop_attempted_msg = "Multihop attempted *";
-inline constexpr const char *link_severed_msg = "Link has been severed *";
-inline constexpr const char *proto_error_msg = "Protocol error *";
-inline constexpr const char *not_capable_msg = "not capable";
-inline constexpr const char *capability_mode_msg = "capability mode";
-inline constexpr const char *state_not_recoverable_msg = "State not recoverable *";
-inline constexpr const char *owner_died_msg = "Owner died *";
-inline constexpr const char *integrity_msg = "integrity";
+inline constexpr const char *illegal_byte_sequence_msg = "Illegal byte sequence";
+inline constexpr const char *not_supported_msg = "Not supported";
+inline constexpr const char *operation_canceled_msg = "Operation canceled";
+inline constexpr const char *not_a_data_message_msg = "Not a data message";
+inline constexpr const char *no_data_available_msg = "No data available";
+inline constexpr const char *no_stream_resources_msg = "No stream resources";
+inline constexpr const char *not_a_stream_msg = "Not a stream";
+inline constexpr const char *stream_timeout_msg = "Stream timeout";
+inline constexpr const char *no_attribute_msg = "No attribute";
+inline constexpr const char *multihop_attempted_msg = "Multihop attempted";
+inline constexpr const char *link_severed_msg = "Link severed";
+inline constexpr const char *proto_error_msg = "Proto error";
+inline constexpr const char *owner_died_msg = "Owner died";
+inline constexpr const char *state_not_recoverable_msg = "State not recoverable";
 inline constexpr const char *no_msg = "Unknown errno";
 
 inline constexpr const char *
@@ -335,19 +337,20 @@ get_errno(int e)
   case identifier_removed: return identifier_removed_msg;
   case no_message: return no_message_msg;
   case overflow: return overflow_msg;
-  case operation_canceled: return operation_canceled_msg;
   case illegal_byte_sequence: return illegal_byte_sequence_msg;
-  case no_data_available: return no_data_available_msg;
-  case edoofus: return edoofus_msg;
+  case not_supported: return not_supported_msg;
+  case operation_canceled: return operation_canceled_msg;
   case not_a_data_message: return not_a_data_message_msg;
+  case no_data_available: return no_data_available_msg;
+  case no_stream_resources: return no_stream_resources_msg;
+  case not_a_stream: return not_a_stream_msg;
+  case stream_timeout: return stream_timeout_msg;
+  case no_attribute: return no_attribute_msg;
   case multihop_attempted: return multihop_attempted_msg;
   case link_severed: return link_severed_msg;
   case proto_error: return proto_error_msg;
-  case not_capable: return not_capable_msg;
-  case capability_mode: return capability_mode_msg;
-  case state_not_recoverable: return state_not_recoverable_msg;
   case owner_died: return owner_died_msg;
-  case integrity: return integrity_msg;
+  case state_not_recoverable: return state_not_recoverable_msg;
   default: return no_msg;
   }
 }
@@ -452,19 +455,19 @@ what_errno()
 #define EIDRM 82
 #define ENOMSG 83
 #define EOVERFLOW 84
-#define ECANCELED 85
-#define EILSEQ 86
-#define ENOATTR 87
-#define EDOOFUS 88
-#define EBADMSG 89
-#define EMULTIHOP 90
-#define ENOLINK 91
-#define EPROTO 92
-#define ENOTCAPABLE 93
-#define ECAPMODE 94
-#define ENOTRECOVERABLE 95
-#define EOWNERDEAD 96
-#define EINTEGRITY 97
+#define EILSEQ 85
+#define ENOTSUP 86
+#define ECANCELED 87
+#define EBADMSG 88
+#define ENODATA 89
+#define ENOSR 90
+#define ENOSTR 91
+#define ETIME 92
+#define ENOATTR 93
+#define EMULTIHOP 94
+#define ENOLINK 95
+#define EPROTO 96
+#define EOWNERDEAD 97
+#define ENOTRECOVERABLE 98
 #define EWOULDBLOCK EAGAIN
-#define ENOTSUP EOPNOTSUPP
 #endif

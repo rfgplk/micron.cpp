@@ -18,25 +18,22 @@ namespace micron
 namespace posix
 {
 
-// FreeBSD keeps the low major byte at bits 8..15 and moves the displaced
-// minor byte to bits 32..39. Parentheses keep sys/types.h macros intact.
 inline constexpr posix::dev_t
 (makedev)(u32 major, u32 minor)
 {
-  return (static_cast<dev_t>(major & 0xffffff00u) << 32) | ((major & 0xffu) << 8)
-         | (static_cast<dev_t>(minor & 0xff00u) << 24) | (minor & 0xffff00ffu);
+  return ((major & 0xfffu) << 8) | ((minor & 0xfff00u) << 12) | (minor & 0xffu);
 }
 
 inline constexpr u32
 (major)(posix::dev_t dev)
 {
-  return static_cast<u32>(((dev >> 32) & 0xffffff00u) | ((dev >> 8) & 0xffu));
+  return (dev >> 8) & 0xfffu;
 }
 
 inline constexpr u32
 (minor)(posix::dev_t dev)
 {
-  return static_cast<u32>(((dev >> 24) & 0xff00u) | (dev & 0xffff00ffu));
+  return ((dev >> 12) & 0xfff00u) | (dev & 0xffu);
 }
 
 enum class node_types : i32 {
@@ -577,13 +574,13 @@ inline bool
 is_virtual_file(const stat_t &buf)
 {
   if ( !__impl::stat_is_reg(buf) ) return false;
-  const long count = micron::syscall(SYS_getfsstat, nullptr, 0, mnt_nowait);
+  const long count = micron::syscall(SYS___getvfsstat90, nullptr, 0, mnt_nowait);
   if ( count <= 0 ) return false;
   const usize size = static_cast<usize>(count) * sizeof(statfs_t);
   auto *mem = micron::mmap(nullptr, size, prot_read | prot_write, map_private | map_anonymous, -1, 0);
   if ( mmap_failed(mem) ) return false;
   auto *mounts = reinterpret_cast<statfs_t *>(mem);
-  const long n = micron::syscall(SYS_getfsstat, mounts, size, mnt_nowait);
+  const long n = micron::syscall(SYS___getvfsstat90, mounts, size, mnt_nowait);
   bool found = false;
   for ( long i = 0; i < n && i < count; ++i ) {
     if ( !__impl::virtual_fs(mounts[i]) ) continue;
@@ -1284,11 +1281,11 @@ is_empty_dir(posix::fd_t fd)
 {
   posix::fd_t tmp{ static_cast<i32>(micron::syscall(SYS_dup, fd.fd)) };
   if ( !tmp ) return false;
-  micron::syscall(SYS_lseek, tmp.fd, 0, posix::seek_set);
+  micron::syscall(SYS_lseek, tmp.fd, 0, 0, posix::seek_set);
   alignas(posix::__bsd_dirent64) char buf[512];      // 8-aligned: d_ino is u64 (ARM unaligned fault)
   bool empty = true;
   for ( ;; ) {
-    max_t n = micron::syscall(SYS_getdirentries, tmp.fd, buf, sizeof(buf), nullptr);
+    max_t n = micron::syscall(SYS___getdents30, tmp.fd, buf, sizeof(buf), nullptr);
     if ( n == 0 ) break;
     if ( n < 0 ) {
       if ( n == -error::interrupted ) continue;
@@ -1476,7 +1473,8 @@ is_mountpoint(const T &s)
 inline bool
 is_same_file(const stat_t &a, const stat_t &b)
 {
-  return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+  // anonymous memory descriptors do not have a device or inode
+  return (a.st_dev || a.st_ino) && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
 
 inline bool

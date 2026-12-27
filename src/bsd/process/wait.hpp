@@ -14,16 +14,16 @@ namespace micron
 {
 constexpr static const int wnohang = 0x00000001;
 constexpr static const int wuntraced = 0x00000002;
-constexpr static const int wcontinued = 4;
+constexpr static const int wcontinued = 16;
 
-constexpr static const int wexited = 16;
+constexpr static const int wexited = 32;
 constexpr static const int wstopped = wuntraced;
-constexpr static const int wnowait = 8;
+constexpr static const int wnowait = 0x10000;
 
 constexpr int
 wexitstatus(int status) noexcept
 {
-  return status >> 8;
+  return (status >> 8) & 0xff;
 }
 
 constexpr int
@@ -47,19 +47,19 @@ wifexited(int status) noexcept
 constexpr bool
 wifsignaled(int status) noexcept
 {
-  return status != 0x13 && wtermsig(status) != 0 && wtermsig(status) != 0x7f;
+  return wtermsig(status) != 0 && wtermsig(status) != 0x7f;
 }
 
 constexpr bool
 wifstopped(int status) noexcept
 {
-  return wtermsig(status) == 0x7f;
+  return status != 0xffff && wtermsig(status) == 0x7f;
 }
 
 constexpr bool
 wifcontinued(int status) noexcept
 {
-  return status == 0x13;
+  return status == 0xffff;
 }
 
 constexpr bool
@@ -132,7 +132,7 @@ wifstopped(status_t status) noexcept
 constexpr bool
 wifcontinued(status_t status) noexcept
 {
-  return status.status == 0x13;
+  return status.status == 0xffff;
 }
 
 constexpr bool
@@ -142,7 +142,7 @@ wcoredump(status_t status) noexcept
 }
 
 typedef enum {
-  P_ALL = 7, P_PID = 0, P_PGID = 2
+  P_ALL = 0, P_PID = 1, P_PGID = 4
 } idtype_t;
 
 inline __attribute__((always_inline)) posix::pid_t
@@ -150,7 +150,7 @@ wait4(posix::pid_t pid, int *stat, int options, posix::rusage_t *usage)
 {
   long r;
   do {
-    r = micron::syscall(SYS_wait4, pid, stat, options, usage);
+    r = micron::syscall(SYS___wait450, pid, stat, options, usage);
   } while ( r == -static_cast<long>(error::interrupted) );      // retry spurious EINTR (was a silent failure)
   return (posix::pid_t)r;
 }

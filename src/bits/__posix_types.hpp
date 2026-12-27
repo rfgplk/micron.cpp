@@ -40,6 +40,12 @@ using ino_t = __ino_t_type;
 using ino64_t = __ino64_t_type;
 
 using daddr_t = __daddr_t_type;
+// netbsd system headers define macros for these names
+using __pid_t = __pid_t_type;
+using __uid_t = __uid_t_type;
+using __gid_t = __gid_t_type;
+using __mode_t = __mode_t_type;
+using __off_t = __off_t_type;
 };      // namespace posix
 
 // REEXPORT INTO micron:: -- NOT into the global namespace
@@ -65,6 +71,11 @@ using posix::time_t;
 using posix::timer_t;
 using posix::uid_t;
 
+using posix::__pid_t;
+using posix::__uid_t;
+using posix::__gid_t;
+using posix::__mode_t;
+using posix::__off_t;
 };      // namespace micron
 
 // NOTE: pid_t / uid_t / gid_t are libc's names and no longer live here

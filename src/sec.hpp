@@ -7,7 +7,7 @@
 
 #include "bits/__arch.hpp"
 #if defined(__micron_arch_wasm32)
-#error "micron: FreeBSD security controls are unavailable in WebAssembly"
+#error "micron: NetBSD security controls are unavailable in WebAssembly"
 #else
 #include "bsd/process/capabilities.hpp"
 

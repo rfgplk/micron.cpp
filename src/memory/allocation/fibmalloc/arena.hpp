@@ -204,7 +204,6 @@ private:
     auto &w = *standby;
     const usize units = w.bytes / __fib_unit;
     const usize end = micron::min(units, w.touched + pages);
-    const usize offset = w.touched * __fib_unit, length = (end - w.touched) * __fib_unit;
     for ( ; w.touched < end; ++w.touched ) static_cast<volatile byte *>(w.base)[w.touched * __fib_unit] = 0;
     if ( w.touched < units ) return true;
     w.tree.init(w.layout);

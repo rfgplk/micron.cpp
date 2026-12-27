@@ -23,7 +23,19 @@ namespace micron
 inline __attribute__((always_inline)) addr_t *
 mmap(addr_t *__restrict addr, usize len, int prot, int flags, int fd, posix::off_t offset)
 {
-  return reinterpret_cast<addr_t *>(micron::syscall(SYS_mmap, addr, len, prot, flags, fd, offset));
+  if ( flags & (map_nosync | map_guard | map_nocore | map_populate) ) return reinterpret_cast<addr_t *>(-error::op_not_supported);
+  const bool exclusive = (flags & map_excl) != 0;
+  if ( exclusive ) {
+    if ( !(flags & map_fixed) || !addr ) return reinterpret_cast<addr_t *>(-error::invalid_arg);
+    // use a hint so a collision cannot replace a live mapping
+    flags &= ~map_fixed_noreplace;
+  }
+  const long result = micron::syscall(SYS_mmap, addr, len, prot, flags, fd, 0, offset);
+  if ( exclusive && !micron::syscall_failed(result) && reinterpret_cast<addr_t *>(result) != addr ) {
+    micron::syscall(SYS_munmap, result, len);
+    return reinterpret_cast<addr_t *>(-EEXIST);
+  }
+  return reinterpret_cast<addr_t *>(result);
 }
 
 // addr_t *mmap64();
@@ -42,12 +54,13 @@ mprotect(addr_t *addr, usize len, int prot)
 inline int
 msync(addr_t *addr, usize len, int flags)
 {
-  return (int)micron::syscall(SYS_msync, addr, len, flags);
+  return (int)micron::syscall(SYS___msync13, addr, len, flags);
 }
 
 inline int
 madvise(addr_t *addr, usize len, int advice)
 {
+  if ( advice > madv_free ) return -error::op_not_supported;
 
   return (int)micron::syscall(SYS_madvise, addr, len, advice);
 };
@@ -67,38 +80,9 @@ munlock(const addr_t *addr, usize len)
 inline int
 memfd_create(const char *name, unsigned int flags)
 {
-  if ( !name || (flags & mfd_unused_mask) || ((flags & mfd_huge_mask) && !(flags & mfd_hugetlb)) ) return -error::invalid_arg;
-  char label[256] = "memfd:";
-  usize len = 6;
-  while ( *name ) {
-    if ( len == sizeof(label) - 1 ) return -error::invalid_arg;
-    label[len++] = *name++;
-  }
-  const int oflags = 2 | ((flags & mfd_cloexec) ? 0x100000 : 0);
-  const unsigned sealing = (flags & mfd_allow_sealing) ? shm_allow_sealing : 0;
-  if ( !(flags & mfd_hugetlb) )
-    return static_cast<int>(micron::syscall(SYS_shm_open2, 1 /* SHM_ANON */, oflags, 0, shm_grow_on_write | sealing, label));
-
-  // FreeBSD takes a page-size index. The same size can have a different index on each machine.
-  usize sizes[8]{}, bytes = sizeof(sizes);
-  constexpr char key[] = "hw.pagesizes";
-  const auto rc = micron::syscall(SYS___sysctlbyname, key, sizeof(key) - 1, sizes, &bytes, nullptr, 0);
-  if ( rc < 0 ) return static_cast<int>(rc);
-  const unsigned shift = (flags & mfd_huge_mask) >> mfd_huge_shift;
-  posix::shm_largepage_conf conf{};
-  for ( usize i = 1; i < bytes / sizeof(usize); ++i ) {
-    if ( sizes[i] && (!shift || sizes[i] == (usize{ 1 } << shift)) ) {
-      conf.psind = static_cast<int>(i);
-      break;
-    }
-  }
-  if ( !conf.psind ) return -error::op_not_supported;
-  const int fd = static_cast<int>(micron::syscall(SYS_shm_open2, 1, oflags, 0, shm_largepage | sealing, label));
-  if ( fd < 0 ) return fd;
-  const int result = posix::ioctl(fd, posix::fiosshmlpgcnf, &conf);
-  if ( result >= 0 ) return fd;
-  micron::syscall(SYS_close, fd);
-  return result;
+  if ( !name || flags & mfd_unused_mask ) return -error::invalid_arg;
+  if ( flags & (mfd_hugetlb | mfd_huge_mask) ) return -error::op_not_supported;
+  return static_cast<int>(micron::syscall(SYS_memfd_create, name, flags));
 }
 
 inline int

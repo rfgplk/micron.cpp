@@ -22,41 +22,21 @@ struct sysinfo {
   {
     timespec_t now{};
     if ( clock_gettime(clock_uptime, now) == 0 ) uptime = now.tv_sec;
-    totalram = posix::sysctl_value<u64>("hw.physmem");
+    totalram = posix::sysctl_value<u64>("hw.physmem64");
     const u64 page = posix::sysctl_value<int>("hw.pagesize", 4096);
-    struct vm_total {
-      u64 vm, avm, rm, arm, vmshr, avmshr, rmshr, armshr, free;
-      i16 queues[8];
+    struct __vm_stats {
+      i64 __head[4], free, __queues[12], swap, used, __events[53], files, __tail[16];
     };
-    const auto vm = posix::sysctl_value<vm_total>("vm.vmtotal");
-    sharedram = vm.rmshr * page;
-    freeram = posix::sysctl_value<u32>("vm.stats.vm.v_free_count") * page;
-    totalswap = posix::sysctl_value<u64>("vm.swap_total");
-    if ( totalswap ) {
-      // vm.swap_info has a dynamic MIB followed by a device index.
-      const int lookup[] = { 0, 3 };
-      int mib[24]{};
-      usize len = sizeof(mib) - sizeof(int);
-      if ( posix::sysctl(lookup, 2, mib, &len, "vm.swap_info", sizeof("vm.swap_info") - 1) == 0 ) {
-        const unsigned last = len / sizeof(int);
-        for ( int i = 0; ; ++i ) {
-          struct {
-            u32 version;
-            u64 dev;
-            int flags, pages, used;
-          } swap{};
-          mib[last] = i;
-          usize bytes = sizeof(swap);
-          if ( posix::sysctl(mib, last + 1, &swap, &bytes) < 0 || bytes != sizeof(swap) || swap.version != 2 ) break;
-          if ( swap.pages > swap.used ) freeswap += (swap.pages - swap.used) * page;
-        }
-      }
-    }
-    const int processes[]{ 1, 14, 8, 0 };      // KERN_PROC_PROC, one record per visible process
-    posix::__sysctl_records(processes, 4, [&](const posix::kinfo_proc &) {
+    static_assert(sizeof(__vm_stats) == 712);
+    const auto vm = posix::sysctl_value<__vm_stats>("vm.uvmexp2");
+    freeram = vm.free * page;
+    totalswap = vm.swap * page;
+    freeswap = (vm.swap - vm.used) * page;
+    bufferram = vm.files * page;
+    const int processes[]{ 1, 47, 0, 0, sizeof(posix::kinfo_proc), 0x7fffffff };
+    posix::__sysctl_records(processes, 6, [&](const posix::kinfo_proc &) {
       if ( procs < 65535 ) ++procs;
     });
-    bufferram = posix::sysctl_value<u64>("vfs.bufspace");
     mem_unit = 1;
     struct { u32 avg[3]; long scale; } load{};
     usize n = sizeof(load);
@@ -108,7 +88,7 @@ getpagesizelive(void) noexcept
 inline long int
 get_phys_pages(void)
 {
-  const u64 pages = posix::sysctl_value<u64>("hw.physmem") / getpagesizelive();
+  const u64 pages = posix::sysctl_value<u64>("hw.physmem64") / getpagesizelive();
   return pages <= static_cast<u64>(__LONG_MAX__) ? static_cast<long>(pages) : -1;
 }
 

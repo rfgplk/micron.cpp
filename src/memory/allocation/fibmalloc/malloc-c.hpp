@@ -30,7 +30,7 @@
 
 #if !defined(__micron_freestanding)
 // micron's errno macro may refer to a different TLS slot from the C caller's
-extern "C" int *__error(void);
+extern "C" int *__errno(void);
 #endif
 
 namespace abc
@@ -40,7 +40,7 @@ __c_result(void *p, int error = micron::error::out_of_memory) noexcept
 {
 #if !defined(__micron_freestanding)
   if ( !p ) [[unlikely]]
-    *__error() = error;
+    *__errno() = error;
 #else
   static_cast<void>(error);
 #endif
@@ -167,13 +167,13 @@ memalign(usize alignment, usize size) noexcept
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-valloc(usize size) noexcept
+valloc(usize size) __micron_c_alloc_spec
 {
   return abc::__c_aligned(abc::__system_pagesize, size);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-pvalloc(usize size) noexcept
+pvalloc(usize size) __micron_c_alloc_spec
 {
   constexpr usize mask = abc::__system_pagesize - 1;
   if ( size > ~usize{} - mask ) return abc::__c_result(nullptr);

@@ -268,7 +268,6 @@ tick_aux(u32 &cpu_node) noexcept
   return __impl::__tick_p(cpu_node);
 }
 
-// FreeBSD writes PCPU_GET(cpuid) to IA32_TSC_AUX.
 inline constexpr u32
 aux_cpu(u32 aux) noexcept
 {

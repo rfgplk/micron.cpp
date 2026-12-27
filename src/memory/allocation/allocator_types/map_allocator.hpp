@@ -8,7 +8,7 @@
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // map_allocator
 //
-// use for large or independently releasable regions that should bypass abcmalloc and map directly through FreeBSD; every allocation is
+// use for large or independently releasable regions; every allocation is
 // page-rounded; over-page alignment is supported by trimming a larger mapping; destroy returns the whole region with munmap
 
 namespace micron
@@ -94,7 +94,6 @@ public:
   {
     if ( old.ptr == nullptr ) return create(bytes, alignment);
     allocation_validate_alignment(alignment);
-    const usize capacity = __capacity(bytes);
     chunk<byte> next = create(bytes, alignment);
     const usize copied = micron::min(preserve_bytes, old.len, next.len);
     if ( copied != 0 ) micron::memcpy(next.ptr, old.ptr, copied);

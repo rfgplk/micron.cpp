@@ -8,7 +8,7 @@
 #include "../syscall.hpp"
 #include "../types.hpp"
 #include "../memory/mman.hpp"
-#include "sys/resource.hpp"
+#include "sys/types.hpp"
 
 namespace micron::posix
 {
@@ -21,9 +21,67 @@ sysctl(const int *name, unsigned count, void *out, usize *len, const void *value
 inline long
 sysctlbyname(const char *name, void *out, usize *len, const void *value = nullptr, usize size = 0) noexcept
 {
-  usize n = 0;
-  while ( name[n] ) ++n;
-  return micron::syscall(SYS___sysctlbyname, name, n, out, len, value, size);
+  if ( !name || !*name ) return -error::invalid_arg;
+  struct __key {
+    const char *name;
+    int group, item;
+  };
+  static constexpr __key keys[] = {
+    { "kern.ostype", 1, 1 }, { "kern.osrelease", 1, 2 }, { "kern.osrevision", 1, 3 }, { "kern.version", 1, 4 }, { "kern.hostname", 1, 10 },
+    { "kern.boottime", 1, 83 }, { "vm.loadavg", 2, 2 }, { "vm.uvmexp2", 2, 5 }, { "hw.machine", 6, 1 },
+    { "hw.ncpu", 6, 3 }, { "hw.pagesize", 6, 7 }, { "hw.physmem64", 6, 13 }
+  };
+  for ( auto &key : keys ) {
+    usize i = 0;
+    while ( name[i] && name[i] == key.name[i] ) ++i;
+    if ( !name[i] && !key.name[i] ) {
+      const int mib[]{ key.group, key.item };
+      return sysctl(mib, 2, out, len, value, size);
+    }
+  }
+
+  // walk dynamic names through the kernel node directory
+  struct __node {
+    u32 flags;
+    int number;
+    char name[32];
+    byte __rest[56];
+  };
+  __node query{};
+  query.flags = 0x01000000;
+  int mib[12]{};
+  unsigned depth = 0;
+  while ( *name ) {
+    if ( depth == 12 ) return -error::invalid_arg;
+    usize n = 0;
+    while ( name[n] && name[n] != '.' ) ++n;
+    if ( !n || n >= sizeof(query.name) ) return -error::invalid_arg;
+    mib[depth] = -2;
+    usize bytes = 0;
+    auto r = sysctl(mib, depth + 1, nullptr, &bytes, &query, sizeof(query));
+    if ( r < 0 || !bytes ) return r < 0 ? r : -error::no_entry;
+    auto *mem = micron::mmap(nullptr, bytes, prot_read | prot_write, map_private | map_anon, -1, 0);
+    if ( mmap_failed(mem) ) return reinterpret_cast<long>(mem);
+    usize used = bytes;
+    r = sysctl(mib, depth + 1, mem, &used, &query, sizeof(query));
+    if ( !r ) {
+      auto *nodes = reinterpret_cast<const __node *>(mem);
+      for ( usize i = 0; i < used / sizeof(query); ++i ) {
+        usize j = 0;
+        while ( j < n && nodes[i].name[j] == name[j] ) ++j;
+        if ( j == n && !nodes[i].name[j] ) {
+          mib[depth] = nodes[i].number;
+          break;
+        }
+      }
+    }
+    micron::munmap(mem, bytes);
+    if ( r < 0 || mib[depth] < 0 ) return r < 0 ? r : -error::no_entry;
+    ++depth;
+    name += n;
+    if ( *name && !*++name ) return -error::invalid_arg;
+  }
+  return sysctl(mib, depth, out, len, value, size);
 }
 
 template<class T>
@@ -34,36 +92,32 @@ sysctl_value(const char *name, T fallback = {}) noexcept
   usize size = sizeof(result);
   return sysctlbyname(name, &result, &size) == 0 ? result : fallback;
 }
-// LP64 kern.proc records. The leading size is part of the ABI.
 struct kinfo_proc {
-  int size;
-  byte __p0[68];
-  pid_t pid, ppid, pgid;
-  int tpgid, sid;
-  byte __p1[76];
-  uid_t uid, ruid, svuid;
-  gid_t rgid, svgid;
-  byte __p2[4];
-  gid_t groups[16];
-  u64 vm_size, rss, rss_limit, text, data, stack;
-  byte __p3[24];
-  u64 runtime;
-  timeval_t start;
-  byte __p4[36];
-  char state, nice;
-  byte __p5[4];
-  char tdname[17];
-  byte __p6[36];
-  char comm[20];
-  byte __p7[35];
-  char moretdname[4];
-  byte __p8[90];
-  int threads, tid;
-  byte __p9[4];
-  rusage_t usage, children;
-  byte __p10[192];
+  byte __p0[116];
+  pid_t pid, ppid, sid, pgid;
+  int tpgid;
+  uid_t uid, ruid;
+  gid_t gid, rgid, groups[16];
+  byte __p1[144];
+  i8 state;
+  byte __p2[2];
+  u8 nice;
+  byte __p3[4];
+  char comm[24];
+  byte __p4[40];
+  i32 rss, text, data, stack;
+  byte __p5[8];
+  u32 start_sec, start_usec, user_sec, user_usec, sys_sec, sys_usec;
+  u64 counters[14];
+  byte __p6[24];
+  u64 threads;
+  byte __p7[16];
+  uid_t svuid;
+  gid_t svgid;
+  byte __p8[16];
+  i64 vm_pages, mapped_pages;
 };
-static_assert(sizeof(kinfo_proc) == 1088 && __builtin_offsetof(kinfo_proc, usage) == 608);
+static_assert(sizeof(kinfo_proc) == 680 && __builtin_offsetof(kinfo_proc, counters) == 480);
 
 template<class Fn>
 inline long
@@ -96,41 +150,33 @@ __sysctl_records(const int *mib, unsigned count, Fn &&visitor)
     if ( n % sizeof(kinfo_proc) ) return -error::wrong_file_type;
     auto *p = static_cast<const kinfo_proc *>(mem);
     for ( usize i = 0; i < n / sizeof(*p); ++i ) {
-      if ( p[i].size != sizeof(*p) ) return -error::wrong_file_type;
       visitor(p[i]);
     }
     return 0;
   });
 }
 
-// kern.proc.vmmap uses packed, variable-length kinfo_vmentry records.
 struct vm_entry {
-  i32 size, type;
   u64 start, end, offset;
-  u64 fileid;
-  u32 fsid, flags;
-  i32 resident, private_resident, protection;
-  byte __p1[76];
+  u32 type, flags, count, wired, advice, attributes, protection, max_protection, refs, inheritance;
+  u64 fileid, size, fsid, rdev;
+  u32 vnode_type, mode;
+  char path[1024];
 };
-static_assert(sizeof(vm_entry) == 136);
+static_assert(sizeof(vm_entry) == 1128);
 
 template<class Fn>
 inline long
-__vm_map(Fn &&visitor)
+__vm_map(Fn &&visitor, int pid = 0)
 {
-  const int mib[]{ 1, 14, 32, static_cast<int>(micron::syscall(SYS_getpid)) };
-  return __sysctl_buffer(mib, 4, [&](const void *mem, usize n) -> long {
-    const auto *p = static_cast<const byte *>(mem);
-    while ( n ) {
-      if ( n < sizeof(vm_entry) ) return -error::wrong_file_type;
-      const auto &v = *reinterpret_cast<const vm_entry *>(p);
-      if ( v.size <= static_cast<int>(sizeof(v)) || usize(v.size) > n || v.size % 8 ) return -error::wrong_file_type;
-      const auto *path = reinterpret_cast<const char *>(p + sizeof(v));
-      usize length = 0;
-      while ( length < v.size - sizeof(v) && path[length] ) ++length;
-      if ( length < v.size - sizeof(v) ) visitor(v, path, length);
-      p += v.size;
-      n -= v.size;
+  const int mib[]{ 2, 16, 1, pid > 0 ? pid : static_cast<int>(micron::syscall(SYS_getpid)), sizeof(vm_entry) };
+  return __sysctl_buffer(mib, 5, [&](const void *mem, usize n) -> long {
+    if ( n % sizeof(vm_entry) ) return -error::wrong_file_type;
+    const auto *p = static_cast<const vm_entry *>(mem);
+    for ( usize i = 0; i < n / sizeof(*p); ++i ) {
+      usize len = 0;
+      while ( len < sizeof(p[i].path) && p[i].path[len] ) ++len;
+      if ( len < sizeof(p[i].path) ) visitor(p[i], p[i].path, len);
     }
     return 0;
   });

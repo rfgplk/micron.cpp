@@ -38,21 +38,19 @@ struct completion {
   i32 res;
 };
 
-// FreeBSD keeps a reference to each aiocb until aio_return. Keep requests at
-// fixed addresses, including when a batch is submitted in several pieces.
+// keep pending requests at stable addresses until reaped
 class engine
 {
   struct aiocb {
-    int fd;
     i64 offset;
     void *buf;
     usize count;
-    u64 spare[2];
-    int opcode, priority;
-    long kernel[3];
+    int fd, opcode, priority;
     sigevent_t event;
+    int state, error;
+    i64 result;
   };
-  static_assert(sizeof(aiocb) == 160 && __builtin_offsetof(aiocb, event) == 80);
+  static_assert(sizeof(aiocb) == 88 && __builtin_offsetof(aiocb, event) == 40);
 
   struct job {
     aiocb cb;
@@ -76,7 +74,7 @@ class engine
       if ( r == -error::interrupted ) continue;
       if ( r != error::in_progress && r != -error::in_progress ) break;
       if ( !block ) return false;
-      micron::syscall(SYS_aio_suspend, &cb, 1, nullptr);
+      micron::syscall(SYS___aio_suspend50, &cb, 1, nullptr);
     }
     // Reap each completed request exactly once, including failed requests.
     const long result = micron::syscall(SYS_aio_return, cb);
@@ -193,7 +191,7 @@ __rw(engine &eng, i32 fd, void *buf, usize cnt, u64 off) noexcept
   const bool positional = off != static_cast<u64>(-1);
   while ( done < cnt ) {
     u32 chunk = static_cast<u32>((cnt - done) < __max_chunk ? (cnt - done) : __max_chunk);
-    const long r = positional ? micron::syscall(Write ? SYS_pwrite : SYS_pread, fd, p + done, chunk, off + done)
+    const long r = positional ? micron::syscall(Write ? SYS_pwrite : SYS_pread, fd, p + done, chunk, 0, off + done)
                               : micron::syscall(Write ? SYS_write : SYS_read, fd, p + done, chunk);
     if ( r < 0 ) [[unlikely]] {
       if ( r == -error::interrupted ) continue;

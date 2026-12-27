@@ -461,7 +461,7 @@ __link_tid([[maybe_unused]] pid_t tid, [[maybe_unused]] unsigned long pth) noexc
 #if defined(__micron_freestanding)
   return tid;
 #else
-  return pth && tid > 0 && micron::syscall(SYS_thr_kill, tid, 0) != -error::no_process ? tid : 0;
+  return pth && tid > 0 && micron::syscall(SYS__lwp_kill, tid, 0) != -error::no_process ? tid : 0;
 #endif
 }
 
@@ -470,7 +470,7 @@ inline int
 __link_ready([[maybe_unused]] pid_t tid, [[maybe_unused]] long *ctid, [[maybe_unused]] unsigned long pth) noexcept
 {
 #if defined(__micron_freestanding)
-  return micthread::try_join(ctid);
+  return ctid && __atomic_load_n(ctid, __ATOMIC_ACQUIRE) > 0 ? static_cast<int>(error::busy) : 0;
 #else
   return __link_tid(tid, pth) > 0 ? static_cast<int>(error::busy) : 0;
 #endif
@@ -545,7 +545,8 @@ __link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] long &ctid, [[
   tid = t;
 #else
   auto *box = new box_t(payload, static_cast<KArgs &&>(kargs)...);
-  pthread_attr_t attr;
+  alignas(void *) byte storage[__sizeof_pthread_attr_t]{};
+  auto &attr = *reinterpret_cast<pthread_attr_t *>(storage);
   int err = pthread_attr_init(&attr);
   if ( err != 0 ) {
     box_t::destroy(box);
@@ -557,8 +558,7 @@ __link_launch_sized([[maybe_unused]] pid_t &tid, [[maybe_unused]] long &ctid, [[
     box_t::destroy(box);
     micron::exc<except::thread_error>("micron thread::__link_launch(): invalid pthread stack");
   }
-  // FreeBSD can query only the caller's kernel id. Publish it before
-  // entering user code, while the parent still owns the launch arguments.
+  // publish the kernel id before entering user code
   tid = 0;
   box->published_tid = &tid;
   pthread_t th{};
@@ -603,7 +603,8 @@ __link_try_join([[maybe_unused]] pid_t tid, [[maybe_unused]] long *ctid, [[maybe
 #if defined(__micron_freestanding)
   return micthread::try_join(ctid);
 #else
-  return pthread_tryjoin_np(reinterpret_cast<pthread_t>(pth), nullptr);
+  if ( __link_ready(tid, ctid, pth) ) return error::busy;
+  return pthread_join(reinterpret_cast<pthread_t>(pth), nullptr);
 #endif
 }
 
@@ -671,7 +672,7 @@ struct thread_attr_t {
 
   pid_t parent;
   pid_t pid;                    // kernel tid (freestanding; 0 = none/joined)
-  long ctid;                     // thr_exit completion word (freestanding; address must stay stable while running)
+  long ctid;                     // native join token; keep the address stable while running
   micron::__tls_frame tls;      // per-thread TLS block (freestanding; joiner frees)
   unsigned long pth;            // pthread_t handle (hosted backend)
   i32 sched_policy;

@@ -110,14 +110,11 @@ inline void
 __adjust_priority(pid_t tid, i64 delta)
 {
   if ( tid <= 0 || !delta ) return;
-  // Nice values apply to a whole process. rtprio_thread preserves the worker's class.
-  struct {
-    u16 type, priority;
-  } rt{};
-  if ( micron::syscall(SYS_rtprio_thread, 0 /* RTP_LOOKUP */, tid, &rt) < 0 ) return;
-  const i64 next = rt.priority + delta;
-  rt.priority = static_cast<u16>(next < 0 ? 0 : (next > 31 ? 31 : next));
-  micron::syscall(SYS_rtprio_thread, 1 /* RTP_SET */, tid, &rt);
+  int policy;
+  posix::sched_param p{};
+  if ( micron::syscall(SYS__sched_getparam, 0, tid, &policy, &p) < 0 || policy == posix::sched_other ) return;
+  p.sched_priority = delta > p.sched_priority ? 0 : delta < p.sched_priority - 63 ? 63 : p.sched_priority - delta;
+  micron::syscall(SYS__sched_setparam, 0, tid, policy, &p);
 }
 
 // Arenas are structures meant to hold and oversee a collection of threads

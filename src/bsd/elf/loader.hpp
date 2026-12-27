@@ -641,8 +641,10 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
     if ( phdrs[i].filesz ) {
       const usize file_end = __page_ceil(phdrs[i].filesz + segoff);
       const usize mem_end = __page_ceil(phdrs[i].memsz + segoff);
+      // map text with its final permissions; only a zero filled tail needs temporary write access
+      const int initial = phdrs[i].memsz == phdrs[i].filesz ? prot : prot_read | prot_write | (prot << 3);
       u8 *got = reinterpret_cast<u8 *>(
-          micron::mmap(micron::ptr_cast<addr_t *>(target), file_end, prot_read | prot_write, map_private | map_fixed, fd, fstart));
+          micron::mmap(micron::ptr_cast<addr_t *>(target), file_end, initial, map_private | map_fixed, fd, fstart));
       if ( mmap_failed(got) ) {
         micron::munmap(micron::ptr_cast<addr_t *>(base), span);
         posix::close(fd);
@@ -650,7 +652,7 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
       }
       if ( mem_end > file_end ) {
         u8 *bgot = reinterpret_cast<u8 *>(micron::mmap(micron::ptr_cast<addr_t *>(target + file_end), mem_end - file_end,
-                                                       prot_read | prot_write, map_private | map_anonymous | map_fixed, -1, 0));
+                                                       initial, map_private | map_anonymous | map_fixed, -1, 0));
         if ( mmap_failed(bgot) ) {
           micron::munmap(micron::ptr_cast<addr_t *>(base), span);
           posix::close(fd);
@@ -662,7 +664,11 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
       if ( bss_end > bss_start ) {
         micron::memset(target + bss_start, byte{ 0 }, bss_end - bss_start);
       }
-      micron::mprotect(micron::ptr_cast<addr_t *>(target), mem_end, prot);
+      if ( initial != prot && micron::mprotect(micron::ptr_cast<addr_t *>(target), mem_end, prot) != 0 ) {
+        micron::munmap(micron::ptr_cast<addr_t *>(base), span);
+        posix::close(fd);
+        exc<except::library_error>("elf: cannot set segment permissions");
+      }
     } else {
       u8 *got = reinterpret_cast<u8 *>(
           micron::mmap(micron::ptr_cast<addr_t *>(target), vend - vstart, prot, map_private | map_anonymous | map_fixed, -1, 0));

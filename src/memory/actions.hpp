@@ -39,7 +39,11 @@ __alloca_size(usize count, usize width) noexcept
   return bytes;
 }
 
-#define alloca(x, T) reinterpret_cast<T *>(__builtin_alloca(::micron::__alloca_size((x), sizeof(T))))
+// preserve the single argument alloca declaration in hosted headers
+#define __micron_alloca_select(_1, _2, which, ...) which
+#define __micron_alloca_raw(x) alloca(x)
+#define alloca(...) __micron_alloca_select(__VA_ARGS__, __micron_alloca_typed, __micron_alloca_raw)(__VA_ARGS__)
+#define __micron_alloca_typed(x, T) reinterpret_cast<T *>(__builtin_alloca(::micron::__alloca_size((x), sizeof(T))))
 #define balloca(x, T) reinterpret_cast<T *>(__builtin_alloca(x))
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

@@ -20,15 +20,22 @@ struct mount_iovec {
 };
 
 inline i32
-mount(const char *type, const char *path, i32 flags, const void *data)
+mount(const char *type, const char *path, i32 flags, const void *data, usize length)
 {
-  return static_cast<i32>(micron::syscall(SYS_mount, type, path, flags, data));
+  return static_cast<i32>(micron::syscall(SYS___mount50, type, path, flags, data, length));
 }
 
 inline i32
-nmount(const mount_iovec *options, unsigned count, i32 flags)
+mount(const char *type, const char *path, i32 flags, const void *data)
 {
-  return static_cast<i32>(micron::syscall(SYS_nmount, options, count, flags));
+  if ( data ) return -error::op_not_supported;
+  return static_cast<i32>(micron::syscall(SYS___mount50, type, path, flags, nullptr, 0));
+}
+
+inline i32
+nmount(const mount_iovec *, unsigned, i32)
+{
+  return -error::op_not_supported;
 }
 
 inline i32

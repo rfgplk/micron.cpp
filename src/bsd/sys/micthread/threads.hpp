@@ -194,23 +194,27 @@ available(void) noexcept
 inline int
 join(long *ctid) noexcept
 {
-  while ( !__atomic_load_n(ctid, __ATOMIC_ACQUIRE) ) {
-    const auto r = micron::syscall(SYS__umtx_op, ctid, 2 /* WAIT */, 0, nullptr, nullptr);
-    if ( r < 0 && r != -error::interrupted && r != -error::try_again ) return static_cast<int>(r);
-  }
-  return 0;
+  long id = __atomic_load_n(ctid, __ATOMIC_ACQUIRE);
+  if ( !id ) return 0;
+  if ( id < 0 ) id = -id;
+  long r;
+  do {
+    r = micron::syscall(SYS__lwp_wait, id, nullptr);
+  } while ( r == -error::interrupted );
+  if ( !r ) __atomic_store_n(ctid, 0L, __ATOMIC_RELEASE);
+  return static_cast<int>(r);
 }
 
 inline int
 try_join(long *ctid) noexcept
 {
-  return __atomic_load_n(ctid, __ATOMIC_ACQUIRE) ? 0 : error::busy;
+  return __atomic_load_n(ctid, __ATOMIC_ACQUIRE) > 0 ? error::busy : join(ctid);
 }
 
 inline void
 set_name(tid_t tid, const char *name) noexcept
 {
-  if ( tid > 0 && name ) micron::syscall(SYS_thr_set_name, tid, name);
+  if ( tid > 0 && name ) micron::syscall(SYS__lwp_setname, tid, name);
 }
 
 inline int
@@ -219,17 +223,13 @@ get_name(tid_t tid, char *buf, usize sz) noexcept
   if ( !buf || !sz ) return -error::invalid_arg;
   buf[0] = 0;
   if ( tid <= 0 ) return -error::invalid_arg;
-  int result = -error::no_process;
-  const int mib[] = { 1, 14, 1 | 0x10, posix::getpid() };
-  const auto status = posix::__sysctl_records(mib, 4, [&](const posix::kinfo_proc &p) {
-    if ( p.tid != tid ) return;
-    usize i = 0;
-    for ( ; i + 1 < sz && i < 16 && p.tdname[i]; ++i ) buf[i] = p.tdname[i];
-    for ( ; i + 1 < sz && i >= 16 && i < 19 && p.moretdname[i - 16]; ++i ) buf[i] = p.moretdname[i - 16];
-    buf[i] = 0;
-    result = 0;
-  });
-  return status < 0 ? static_cast<int>(status) : result;
+  char name[64]{};
+  const auto r = micron::syscall(SYS__lwp_getname, tid, name, sizeof(name));
+  if ( r < 0 ) return static_cast<int>(r);
+  usize i = 0;
+  for ( ; i + 1 < sz && i < sizeof(name) && name[i]; ++i ) buf[i] = name[i];
+  buf[i] = 0;
+  return 0;
 }
 
 inline void __attribute__((noreturn))

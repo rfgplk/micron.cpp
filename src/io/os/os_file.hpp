@@ -22,7 +22,6 @@
 
 //^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 // posix files
-// functions for handling FreeBSD files
 // part of the platform layer
 // code in here is allowed to directly hook into syscalls and the like
 namespace micron
@@ -1513,7 +1512,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 0, 0, 0, 1, posix::seek_set, 0 };
+    posix::flock_t fl{ 0, 0, 0, 1, posix::seek_set };
     return (posix::fcntl(__handle.fd, posix::f_setlkw, &fl));
   }
 
@@ -1522,7 +1521,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 0, 0, 0, 3, posix::seek_set, 0 };
+    posix::flock_t fl{ 0, 0, 0, 3, posix::seek_set };
     return (posix::fcntl(__handle.fd, posix::f_setlkw, &fl));
   }
 
@@ -1531,7 +1530,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 0, 0, 0, 1, posix::seek_set, 0 };
+    posix::flock_t fl{ 0, 0, 0, 1, posix::seek_set };
     return (posix::fcntl(__handle.fd, posix::f_setlk, &fl));
   }
 
@@ -1540,7 +1539,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 0, 0, 0, 3, posix::seek_set, 0 };
+    posix::flock_t fl{ 0, 0, 0, 3, posix::seek_set };
     return (posix::fcntl(__handle.fd, posix::f_setlk, &fl));
   }
 
@@ -1549,7 +1548,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ 0, 0, 0, 2, posix::seek_set, 0 };
+    posix::flock_t fl{ 0, 0, 0, 2, posix::seek_set };
     return (posix::fcntl(__handle.fd, posix::f_setlk, &fl));
   }
 
@@ -1558,7 +1557,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ start, end_pos, 0, static_cast<i16>(exclusive ? 3 : 1), posix::seek_set, 0 };
+    posix::flock_t fl{ start, end_pos, 0, static_cast<i16>(exclusive ? 3 : 1), posix::seek_set };
     i32 cmd = wait ? posix::f_setlkw : posix::f_setlk;
     return (posix::fcntl(__handle.fd, cmd, &fl));
   }
@@ -1568,7 +1567,7 @@ public:
   {
     if ( i32 __e = __check() ) [[unlikely]]
       return __e;
-    posix::flock_t fl{ start, end_pos, 0, 2, posix::seek_set, 0 };
+    posix::flock_t fl{ start, end_pos, 0, 2, posix::seek_set };
     return (posix::fcntl(__handle.fd, posix::f_setlk, &fl));
   }
 

@@ -57,22 +57,9 @@ __futex(u32 *addr, int op, u32 val, timespec_t *timeout, u32 *addr2, u32 val2) n
 }
 #else
 inline long
-__futex(u32 *addr, int op, u32 val, timespec_t *timeout, u32 *, u32 bits) noexcept
+__futex(u32 *addr, int op, u32 val, timespec_t *timeout, u32 *addr2, u32 bits) noexcept
 {
-  const bool local = op & futex_private_flag;
-  const int cmd = op & ~(futex_private_flag | futex_clock_realtime);
-  if ( cmd == futex_wake || (cmd == futex_wake_bitset && bits == ~0u) ) return micron::syscall(SYS__umtx_op, addr, local ? 16 : 3, val, nullptr, nullptr);
-  if ( cmd != futex_wait && (cmd != futex_wait_bitset || bits != ~0u) ) return -error::op_not_supported;
-  struct {
-    timespec_t time;
-    int flags, clock;
-  } tm{};
-  if ( timeout ) {
-    tm.time = *timeout;
-    tm.flags = cmd == futex_wait_bitset ? 1 : 0;
-    tm.clock = op & futex_clock_realtime ? clock_realtime : clock_monotonic;
-  }
-  return micron::syscall(SYS__umtx_op, addr, local ? 15 : 11, val, timeout ? sizeof(tm) : 0, timeout ? &tm : nullptr);
+  return micron::syscall(SYS___futex, addr, op, val, timeout, addr2, 0, bits);
 }
 #endif
 
@@ -158,7 +145,7 @@ struct futex {
             = __futex(reinterpret_cast<u32 *>(&__value), futex_wait | futex_private_flag, static_cast<u32>(expected), nullptr, nullptr, 0);
         if ( ret < 0 && ret != -error::try_again && ret != -error::interrupted ) micron::exc<except::thread_error>("futex wait failed");
       } else {
-        // FreeBSD compares exactly four bytes. Never include a neighbour or truncate a sentinel.
+        // the kernel compares exactly four bytes
         while ( atom::load(&__value, atomic_relaxed) != __D ) __cpu_pause();
       }
     }

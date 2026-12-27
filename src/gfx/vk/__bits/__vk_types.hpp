@@ -17,8 +17,8 @@
 #include "../../platform/__bits/__wayland_types.hpp"
 #include "../../platform/__bits/__x11_types.hpp"
 
-#if !defined(__micron_os_freebsd)
-#error "micron::gfx::vk is FreeBSD only"
+#if !defined(__micron_os_netbsd)
+#error "micron::gfx::vk is NetBSD only"
 #endif
 
 namespace micron

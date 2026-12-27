@@ -24,7 +24,7 @@ struct unix_address {
 inline fd_t
 unix_stream_socket()
 {
-  return fd_t{ static_cast<i32>(micron::syscall(SYS_socket, 1, 1 | 0x10000000, 0)) };
+  return fd_t{ static_cast<i32>(micron::syscall(SYS___socket30, 1, 1 | 0x10000000, 0)) };
 }
 
 inline i32

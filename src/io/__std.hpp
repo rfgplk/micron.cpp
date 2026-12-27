@@ -15,6 +15,12 @@
 #include "../attributes.hpp"
 #include "../mutex/locks/guard_lock.hpp"
 
+#if defined(stdin)
+#undef stdin
+#undef stdout
+#undef stderr
+#endif
+
 namespace micron
 {
 

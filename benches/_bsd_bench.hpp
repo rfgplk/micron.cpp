@@ -9,8 +9,6 @@
 #include <micron/bsd/sys/time.hpp>
 #include <micron/syscall.hpp>
 
-// FreeBSD 15.2 process counters. The kernel assigns hwpmc a syscall number
-// when the module loads. Never hard-code the slot seen on the build host.
 namespace bbench
 {
 struct quiet { };
@@ -23,93 +21,22 @@ __fail(const char (&message)[N])
   __builtin_unreachable();
 }
 
-inline long
-__pmc(int op, void *arg)
-{
-  static const int number = [] {
-    struct module_stat {
-      int version;
-      char name[1024];
-      int refs, id;
-      alignas(8) int data[2];
-    } info{};
-    static_assert(sizeof(info) == 1048 && __builtin_offsetof(module_stat, data) == 1040);
-    info.version = sizeof(info);
-    const long id = micron::syscall(SYS_modfind, "hwpmc");
-    if ( id < 0 || micron::syscall(SYS_modstat, id, &info) < 0 || info.data[0] <= 0 )
-      __fail("benchmark requires the FreeBSD hwpmc module\n");
-    return info.data[0];
-  }();
-  return micron::syscall(number, op, arg);
-}
-
-enum __pmc_op { __allocate = 7, __release = 11, __rw = 12, __start = 14, __stop = 15 };
-
+// netbsd does not expose the freebsd process counter interface
 template<u32 Intel, u32 Arm> class __event
 {
-  u32 id = ~0u;
-  u64 value = 0;
-
-  u64 read() const
-  {
-    struct {
-      u32 flags, counter;
-      u64 count;
-    } req{ 0x20, id, 0 };      // PMC_F_OLDVALUE
-    if ( __pmc(__rw, &req) < 0 ) __fail("hwpmc read failed\n");
-    return req.count;
-  }
-
 public:
-  __event() = default;
-  __event(const __event &) = delete;
-  ~__event()
-  {
-    if ( id == ~0u ) return;
-    __pmc(__stop, &id);
-    __pmc(__release, &id);
-  }
-
-  void open()
-  {
-    if ( id != ~0u ) return;
-    struct pmc_op_pmcallocate {
-      u32 caps, cpu, pm_class, event, flags, mode, counter;
-      u64 count, config[4];
-    } req{};
-    static_assert(sizeof(req) == 72 && __builtin_offsetof(pmc_op_pmcallocate, config) == 40);
-    req.caps = 0x62;       // user, read, write
-    req.cpu = ~0u;         // PMC_CPU_ANY
-    req.flags = 0x200;     // PMC_F_EV_PMU
-    req.mode = 3;          // PMC_MODE_TC
-#if defined(__micron_arch_arm64)
-    req.pm_class = 0x11;   // ARMV8
-    req.config[0] = Arm;
-#else
-    req.pm_class = 7;      // Intel architectural programmable counters
-    if constexpr ( Intel == 0 ) __fail("this cache event requires a CPU-specific PMC selector\n");
-    req.config[0] = Intel | (1u << 16);
-#endif
-    if ( __pmc(__allocate, &req) < 0 ) __fail("hwpmc allocation failed, check permissions, event support and counter availability\n");
-    id = req.counter;
-    if ( __pmc(__start, &id) < 0 ) __fail("hwpmc start failed\n");
-  }
-
-  void begin() { value = read(); }
-  void end() { value = read() - value; }
-
-  u64 retrieve() const { return value; }
+  void open() { __fail("hardware counters unavailable on NetBSD\n"); }
+  void begin() { open(); }
+  void end() { open(); }
+  u64 retrieve() const { __fail("hardware counters unavailable on NetBSD\n"); }
 };
 
-// Intel architectural and Arm PMUv3 event numbers. Some PMUs omit events.
 using hardware_cycles = __event<0x3c, 0x11>;
 using hardware_instructions = __event<0xc0, 0x08>;
 using branches = __event<0xc4, 0x21>;
 using branch_misses = __event<0xc5, 0x22>;
 using llcache = __event<0x4f2e, 0x32>;
 using llcache_miss = __event<0x412e, 0x33>;
-// These Intel selectors depend on the microarchitecture. Require an
-// explicit event + unit mask instead of silently reporting a different event.
 #ifndef MICRON_PMC_L1D
 #define MICRON_PMC_L1D 0
 #endif

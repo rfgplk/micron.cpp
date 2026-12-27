@@ -310,7 +310,6 @@ touch(const io::path_t &p)
   return posix::utimensat(posix::at_fdcwd, p.c_str(), nullptr, 0);
 }
 
-// FreeBSD sendfile handles sockets. For regular files its wrapper repeats copy_file_range.
 inline max_t
 copy(const io::path_t &from, const io::path_t &to)
 {

@@ -38,12 +38,55 @@ struct thr_param {
   void *rtp;
   void *spare[3];
 };
-static_assert(sizeof(thr_param) == 104);
+// preserve the signal mask and machine selectors returned by getcontext
+struct __lwp_context {
+  u32 flags;
+#if defined(__micron_arch_amd64)
+  byte __prefix[52];
+  uintptr_t regs[26], tls;
+  byte __rest[512];
+#else
+  byte __prefix[60];
+  uintptr_t regs[34], tls;
+  byte __rest[600];
+#endif
+};
+#if defined(__micron_arch_amd64)
+static_assert(sizeof(__lwp_context) == 784 && __builtin_offsetof(__lwp_context, regs) == 56);
+#else
+static_assert(sizeof(__lwp_context) == 944 && __builtin_offsetof(__lwp_context, regs) == 64);
+#endif
 
 inline int
 thr_new(thr_param &param) noexcept
 {
-  return static_cast<int>(micron::syscall(SYS_thr_new, &param, sizeof(param)));
+  const auto base = reinterpret_cast<uintptr_t>(param.stack_base);
+  if ( !param.start_func || !base || !param.tls_base || param.stack_size < 4096 || param.stack_size > ~uintptr_t(0) - base )
+    return -error::invalid_arg;
+  if ( param.flags || param.rtp ) return -error::op_not_supported;
+  alignas(16) __lwp_context ctx{};
+  const auto result = micron::syscall(SYS_getcontext, &ctx);
+  if ( result < 0 ) return static_cast<int>(result);
+  ctx.flags = 0x80005;
+  ctx.tls = reinterpret_cast<uintptr_t>(param.tls_base);
+  ctx.regs[0] = reinterpret_cast<uintptr_t>(param.arg);
+  const auto top = (base + param.stack_size) & ~uintptr_t(15);
+#if defined(__micron_arch_amd64)
+  ctx.regs[12] = 0;
+  ctx.regs[21] = reinterpret_cast<uintptr_t>(param.start_func);
+  ctx.regs[24] = top - 8;
+  *reinterpret_cast<uintptr_t *>(top - 8) = 0;
+#else
+  ctx.regs[29] = ctx.regs[30] = 0;
+  ctx.regs[31] = top;
+  ctx.regs[32] = reinterpret_cast<uintptr_t>(param.start_func);
+#endif
+  int id = 0;
+  const auto r = micron::syscall(SYS__lwp_create, &ctx, 0, &id);
+  if ( r < 0 ) return static_cast<int>(r);
+  if ( param.parent_tid ) *param.parent_tid = id;
+  if ( param.child_tid ) *param.child_tid = id;
+  return 0;
 }
 
 struct __thr_start {
@@ -82,7 +125,11 @@ __thr_spawn(int (*entry)(void *), void *arg, void *stack, usize size, unsigned l
   param.parent_tid = &tid;
   *done = 0;
   const auto r = thr_new(param);
-  return r < 0 ? r : static_cast<pid_t>(tid);
+  if ( r < 0 ) return r;
+  // an exiting worker may have already published the negative id
+  long expected = 0;
+  __atomic_compare_exchange_n(done, &expected, tid, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+  return static_cast<pid_t>(tid);
 }
 
   template<auto Fn, typename... Args> struct __thr_payload {

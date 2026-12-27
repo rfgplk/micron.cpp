@@ -101,13 +101,13 @@ geteuid(void)
 inline auto
 get_scheduler(pid_t pid) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_sched_getscheduler, pid));
+  return static_cast<i32>(sched_getscheduler(pid));
 }
 
 inline auto
 set_scheduler(pid_t pid, int sched, sched_param &prio) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_sched_setscheduler, pid, sched, &prio));
+  return static_cast<i32>(sched_setscheduler(pid, sched, prio));
 }
 
 inline auto
@@ -147,7 +147,7 @@ get_attrs(pid_t pid, sched_attr &mask, int options) -> i32
 inline auto
 set_affinity(pid_t pid, cpu_set_t &mask) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_cpuset_setaffinity, 3, pid ? 9 : 1, pid ? pid : -1, sizeof(mask), &mask));
+  return static_cast<i32>(sched_setaffinity(pid, sizeof(mask), mask));
 }
 
 inline auto
@@ -165,13 +165,14 @@ set_priority(int which, pid_t pid, int prio) -> i32
 inline auto
 raise(i32 sig) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_thr_kill2, getpid(), gettid(), sig));
+  return static_cast<i32>(micron::syscall(SYS__lwp_kill, gettid(), sig));
 }
 
 inline auto
 tgkill(posix::pid_t pid, long unsigned int tid, int sig) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_thr_kill2, pid, tid, sig));
+  if ( pid != getpid() ) return -error::no_process;
+  return static_cast<i32>(micron::syscall(SYS__lwp_kill, tid, sig));
 }
 
 inline auto
@@ -226,28 +227,27 @@ getrandom(void *buf, usize len, unsigned int flags) -> max_t
 }
 
 inline auto
-membarrier(int cmd, unsigned int flags, int cpu_id) -> i32
+membarrier(int, unsigned int, int) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_membarrier, cmd, flags, cpu_id));
+  return -error::op_not_supported;
 }
 
 inline auto
 reboot(unsigned int cmd) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_reboot, cmd));
+  return static_cast<i32>(micron::syscall(SYS_reboot, cmd, nullptr));
 }
 
 inline auto
-pidfd_open(posix::pid_t pid, unsigned int flags) -> i32
+pidfd_open(posix::pid_t, unsigned int) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_pdopenpid, pid, flags | 3 /* PD_DAEMON | PD_CLOEXEC */));
+  return -error::op_not_supported;
 }
 
 inline auto
-pidfd_send_signal(int pidfd, int sig, void *info, unsigned int flags) -> i32
+pidfd_send_signal(int, int, void *, unsigned int) -> i32
 {
-  if ( flags || info ) return -error::op_not_supported;
-  return static_cast<i32>(micron::syscall(SYS_pdkill, pidfd, sig));
+  return -error::op_not_supported;
 }
 };      // namespace posix
 

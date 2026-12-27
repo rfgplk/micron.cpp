@@ -102,7 +102,7 @@ template<usize Stack_Size = auto_thread_stack_size> class auto_thread
 
   pid_t parent_pid;
   pid_t pid;                        // kernel tid (freestanding; 0 = none/joined)
-  long __ctid = 0;                   // thr_exit completion word (freestanding; address stable for the object's life)
+  long __ctid = 0;                   // keep the native join token at a stable address
   micron::__tls_frame __tls{};      // per-thread TLS block (freestanding; freed on release)
   unsigned long __pth = 0;          // pthread_t handle (hosted backend)
   addr_t *fstack = nullptr;         // separately mapped; released only after the child is reaped

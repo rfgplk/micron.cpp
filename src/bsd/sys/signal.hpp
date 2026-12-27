@@ -21,7 +21,7 @@ namespace posix
 using sig_t = void (*)(int);
 
 // the only type an object may portably have if it is written by a handler and read outside one
-using sig_atomic_t = long;
+using sig_atomic_t = int;
 
 // children exit codes
 constexpr static const int cld_exited = 1;
@@ -64,8 +64,8 @@ inline constexpr int sig_usr1 = 30;
 inline constexpr int sig_usr2 = 31;
 inline constexpr int sig_thr = 32;
 inline constexpr int sig_librt = 33;
-inline constexpr int sig_rtmin = 65;
-inline constexpr int sig_rtmax = 126;
+inline constexpr int sig_rtmin = 33;
+inline constexpr int sig_rtmax = 63;
 inline constexpr int sig_block = 1;
 inline constexpr int sig_unblock = 2;
 inline constexpr int sig_setmask = 3;
@@ -101,33 +101,35 @@ union sigval_t {
 typedef void (*sighandler_t)(int);
 
 #if defined(__micron_arch_amd64)
-// Prefixes of mcontext_t and ucontext_t used by the allocator fault reporters.
 struct __fault_regs {
-  u64 onstack, rdi, rsi, rdx, rcx, r8, r9, rax, rbx, rbp, r10, r11, r12, r13, r14, r15;
-  u32 trapno;
-  u16 fs, gs;
-  u64 addr;
-  u32 flags;
-  u16 es, ds;
-  u64 err, rip, cs, eflags, rsp, ss;
+  u64 rdi, rsi, rdx, rcx, r8, r9, r10, r11, r12, r13, r14, r15, rbp, rbx, rax;
+  u64 gs, fs, es, ds, trapno, err, rip, cs, eflags, rsp, ss;
 };
 struct __fault_context {
+  byte __prefix[16];
   sigset_t sigmask;
+  byte __stack[24];
   __fault_regs mc;
 };
-static_assert(__builtin_offsetof(__fault_regs, rip) == 160 && __builtin_offsetof(__fault_context, mc) == 16);
+static_assert(__builtin_offsetof(__fault_regs, rip) == 168 && __builtin_offsetof(__fault_context, mc) == 56);
 #endif
 
-struct siginfo_t {
-  int si_signo, si_errno, si_code;
-  pid_t si_pid;
-  uid_t si_uid;
-  int si_status;
-  void *si_addr;
-  sigval_t si_value;
-  long __reason[5];
+__extension__ struct siginfo_t {
+  int si_signo, si_code, si_errno, __pad;
+  union {
+    __extension__ struct {
+      pid_t si_pid;
+      uid_t si_uid;
+    };
+    void *si_addr;
+  };
+  union {
+    int si_status;
+    sigval_t si_value;
+  };
+  byte __reason[96];
 };
-static_assert(sizeof(siginfo_t) == 80);
+static_assert(sizeof(siginfo_t) == 128);
 
 struct sigaction_t {
   union {
@@ -135,10 +137,10 @@ struct sigaction_t {
     void (*sa_sigaction)(int, siginfo_t *, void *);
   } sigaction_handler;
 
-  u32 sa_flags;
   posix::sigset_t sa_mask;
+  u32 sa_flags;
 };
-static_assert(sizeof(sigaction_t) == 32 && __builtin_offsetof(sigaction_t, sa_mask) == 12);
+static_assert(sizeof(sigaction_t) == 32 && __builtin_offsetof(sigaction_t, sa_mask) == 8);
 
 // start funcs
 
@@ -199,7 +201,7 @@ sigorset(const posix::sigset_t &a, const posix::sigset_t &b)
 inline int
 sigismember(const posix::sigset_t &a, int sig)
 {
-  if ( sig < 1 || sig > 128 ) return -1;
+  if ( sig < 1 || sig > sig_rtmax ) return -1;
   unsigned long int mask = sigmask(static_cast<u64>(sig));
   int word = sigword(sig);
   return a.__val[word] & mask ? 1 : 0;
@@ -208,7 +210,7 @@ sigismember(const posix::sigset_t &a, int sig)
 inline void
 sigaddset(posix::sigset_t &a, int sig)
 {
-  if ( sig < 1 || sig > 128 ) return;
+  if ( sig < 1 || sig > sig_rtmax ) return;
   unsigned long int mask = sigmask(static_cast<u64>(sig));
   int word = sigword(sig);
   a.__val[word] |= mask;
@@ -217,7 +219,7 @@ sigaddset(posix::sigset_t &a, int sig)
 inline void
 sigdelset(posix::sigset_t &a, int sig)
 {
-  if ( sig < 1 || sig > 128 ) return;
+  if ( sig < 1 || sig > sig_rtmax ) return;
   unsigned long int mask = sigmask(static_cast<u64>(sig));
   int word = sigword(sig);
   a.__val[word] &= ~mask;
@@ -227,14 +229,25 @@ sigdelset(posix::sigset_t &a, int sig)
 inline int
 sigprocmask(int how, const posix::sigset_t &set, posix::sigset_t *old)
 {
-  int rc = static_cast<int>(micron::syscall(SYS_sigprocmask, how, &set, old));
+  int rc = static_cast<int>(micron::syscall(SYS___sigprocmask14, how, &set, old));
   return rc;
+}
+
+// the kernel preserves the interrupted context in a callee saved register
+[[gnu::naked, noreturn]] inline void
+__sigtramp()
+{
+#if defined(__micron_arch_amd64)
+  asm volatile("mov %r15,%rdi; mov $308,%eax; syscall; ud2");
+#else
+  asm volatile("mov x0,x28; svc #308; brk #0");
+#endif
 }
 
 inline int
 __sigaction(int sig, const sigaction_t *action, sigaction_t *old)
 {
-  return static_cast<int>(micron::syscall(SYS_sigaction, sig, action, old));
+  return static_cast<int>(micron::syscall(SYS___sigaction_sigtramp, sig, action, old, &__sigtramp, 2));
 }
 
 inline int
@@ -243,9 +256,7 @@ sigaction(int sig, const sigaction_t &action, sigaction_t *old)
   return __sigaction(sig, &action, old);
 }
 
-// With the default disposition FreeBSD can discard SIGCONT while the
-// receiving thread sleeps in sigtimedwait. Share one temporary disposition
-// across waiters. Never hold the lock over a blocking call.
+// share the temporary continue disposition across concurrent waiters
 namespace __cont_wait
 {
 inline unsigned waiters;
@@ -298,7 +309,7 @@ sigwait(const posix::sigset_t &set, int &sig)
   siginfo_t info = {};
   long ret = 0;
   do {
-    ret = micron::syscall(SYS_sigtimedwait, &waitable, &info, nullptr);
+    ret = micron::syscall(SYS_____sigtimedwait50, &waitable, &info, nullptr);
   } while ( micron::syscall_failed(ret) && micron::syscall_errno(ret) == EINTR );
   if ( cont ) {
     const int rc = __cont_wait::update(false);
@@ -321,28 +332,31 @@ constexpr int ss_disable = 4;
 inline int
 sigaltstack(const stack_t *ss, stack_t *old_ss)
 {
-  return static_cast<int>(micron::syscall(SYS_sigaltstack, ss, old_ss));
+  return static_cast<int>(micron::syscall(SYS___sigaltstack14, ss, old_ss));
 }
 
 inline int
 sigpending(posix::sigset_t &set)
 {
-  int rc = static_cast<int>(micron::syscall(SYS_sigpending, &set));
+  int rc = static_cast<int>(micron::syscall(SYS___sigpending14, &set));
   return rc;
 }
 
 inline int
 sigsuspend(const posix::sigset_t &mask)
 {
-  return static_cast<int>(micron::syscall(SYS_sigsuspend, &mask));
+  return static_cast<int>(micron::syscall(SYS___sigsuspend14, &mask));
 }
 
 inline int
 sigqueue(posix::pid_t pid, int sig, const sigval_t &value)
 {
-  unsigned long bits;
-  __builtin_memcpy(&bits, &value, sizeof(bits));
-  return static_cast<int>(micron::syscall(SYS_sigqueue, pid, sig, bits));
+  siginfo_t info{};
+  info.si_signo = sig;
+  info.si_code = -1;
+  info.si_pid = static_cast<pid_t>(micron::syscall(SYS_getpid));
+  info.si_value = value;
+  return static_cast<int>(micron::syscall(SYS_sigqueueinfo, pid, &info));
 }
 };      // namespace posix
 };      // namespace micron

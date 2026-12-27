@@ -157,7 +157,7 @@ __fib_back(__fib_region &region, __arena *owner, usize bytes, bool direct) noexc
   const bool outside = !base;
   if ( outside ) {
     if ( len > ~usize{} - __sheet_align ) return false;
-    auto *raw = static_cast<byte *>(__fib_map(len + __sheet_align, micron::prot_none));
+    auto *raw = static_cast<byte *>(__fib_map(len + __sheet_align, micron::prot_reserve));
     if ( !raw ) return false;
     const usize skip = (-reinterpret_cast<uintptr_t>(raw)) & __sheet_align_mask;
     base = raw + skip;

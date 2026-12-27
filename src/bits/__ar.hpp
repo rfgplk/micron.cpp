@@ -21,7 +21,7 @@
 // in dev, NOTE:
 //   .. frame_pointer()/return_address<L>()/caller() and frame-chain walking assume the target was
 //     built with frame pointers; -Ofast OMITS them, so chain walking is best effort attempt
-//   .. thread_pointer() assumes the CRT or libthr has installed a TCB
+// the runtime installs the thread pointer
 //   .. set_stack_pointer()/call_on_stack() are dangerous
 
 namespace micron

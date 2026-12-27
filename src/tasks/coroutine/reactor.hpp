@@ -26,7 +26,7 @@ inline int __timer_queue = -1;
 inline void
 __open_timer_queue() noexcept
 {
-  const int fd = micron::syscall(SYS_kqueuex, 1 /* KQUEUE_CLOEXEC */);
+  const int fd = micron::syscall(SYS_kqueue1, posix::o_cloexec);
   if ( fd < 0 ) return;
   posix::kevent_t user{};
   user.filter = posix::evfilt_user;

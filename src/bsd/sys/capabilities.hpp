@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../errno.hpp"
 #include "../../syscall.hpp"
 #include "../../types.hpp"
 
@@ -15,8 +16,8 @@ struct cap_rights_t {
   u64 words[2]{ 1ULL << 57, 1ULL << 58 };
 };
 
-inline long cap_enter() noexcept { return micron::syscall(SYS_cap_enter); }
-inline long cap_getmode(unsigned &mode) noexcept { return micron::syscall(SYS_cap_getmode, &mode); }
-inline long cap_rights_get(int fd, cap_rights_t &rights) noexcept { return micron::syscall(SYS___cap_rights_get, 0, fd, &rights); }
-inline long cap_rights_limit(int fd, const cap_rights_t &rights) noexcept { return micron::syscall(SYS_cap_rights_limit, fd, &rights); }
+inline long cap_enter() noexcept { return -error::op_not_supported; }
+inline long cap_getmode(unsigned &) noexcept { return -error::op_not_supported; }
+inline long cap_rights_get(int, cap_rights_t &) noexcept { return -error::op_not_supported; }
+inline long cap_rights_limit(int, const cap_rights_t &) noexcept { return -error::op_not_supported; }
 }      // namespace micron::posix

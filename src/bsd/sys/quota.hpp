@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../errno.hpp"
 #include "../../syscall.hpp"
 #include "../../types.hpp"
 
@@ -37,9 +38,9 @@ struct dqblk_t {
 };
 
 inline auto
-quotactl(int cmd, const char *special, int id, void *addr) -> i32
+quotactl(int, const char *, int, void *) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_quotactl, special, cmd, id, addr));
+  return -error::op_not_supported;
 }
 
 };      // namespace posix

@@ -133,7 +133,7 @@ __micron_park_checkpoint() noexcept
 #if defined(__micron_arch_wasm32)
     (void)wasm::wait32(p, __park_parked);
 #else
-    micron::syscall(SYS__umtx_op, p, 15 /* WAIT_UINT_PRIVATE */, __park_parked, nullptr, nullptr);
+    micron::syscall(SYS___futex, p, 128, __park_parked, nullptr, nullptr, 0, 0);
 #endif
     v = __atomic_load_n(p, __ATOMIC_ACQUIRE);
   }

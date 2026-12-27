@@ -94,20 +94,19 @@ constexpr i32 S_IXOTH = (S_IXGRP >> 3); /* Execute by others.  */
 constexpr i32 S_IRWXO = (S_IRWXG >> 3);
 
 struct stat_t {
-  u64 st_dev, st_ino, st_nlink;
-  u16 st_mode;
-  i16 st_bsdflags;
+  u64 st_dev;
+  mode_t st_mode;
+  u64 st_ino;
+  u32 st_nlink;
   uid_t st_uid;
   gid_t st_gid;
-  i32 __pad;
   u64 st_rdev;
   timespec_t st_atim, st_mtim, st_ctim, st_birthtim;
   i64 st_size, st_blocks;
   i32 st_blksize;
-  u32 st_flags;
-  u64 st_gen, st_filerev, st_spare[9];
+  u32 st_flags, st_gen, st_spare[2];
 };
-static_assert(sizeof(stat_t) == 224 && __builtin_offsetof(stat_t, st_size) == 112);
+static_assert(sizeof(stat_t) == 152 && __builtin_offsetof(stat_t, st_size) == 112);
 using stat64_t = stat_t;
 #define st_atime st_atim.tv_sec
 #define st_mtime st_mtim.tv_sec

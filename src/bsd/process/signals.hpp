@@ -125,7 +125,7 @@ signal_name(signal sig) noexcept
 inline constexpr bool
 signal_maskable(signal sig) noexcept
 {
-  return static_cast<int>(sig) >= 1 && static_cast<int>(sig) <= 128 && sig != signal::kill9 && sig != signal::stop;
+  return static_cast<int>(sig) >= 1 && static_cast<int>(sig) <= posix::sig_rtmax && sig != signal::kill9 && sig != signal::stop;
 }
 
 // does the sig produce a coredump or not
@@ -170,7 +170,7 @@ send_all(signal sig)
 inline int
 send_thread(posix::pid_t tgid, posix::pid_t tid, signal sig)
 {
-  return static_cast<int>(micron::syscall(SYS_thr_kill2, tgid, tid, static_cast<int>(sig)));
+  return static_cast<int>(posix::tgkill(tgid, tid, static_cast<int>(sig)));
 }
 
 template<typename Fn>
