@@ -139,9 +139,9 @@ main()
   expect(-0.0f, fmt::general, 0, "-0");
   expect(0x1.fffffffffffffp1023, fmt::scientific, 16, "1.7976931348623157e+308");
   expect(0x1p-1074, fmt::scientific, 16, "4.9406564584124654e-324");
-  expect(__builtin_inf(), fmt::general, 6, "Inf");
-  expect(-__builtin_inf(), fmt::fixed, 2, "-Inf");
-  expect(__builtin_nan(""), fmt::scientific, 2, "NaN");
+  expect(micron::math::ieee::inf_v<f64>(), fmt::general, 6, "Inf");
+  expect(micron::math::ieee::inf_v<f64>(1), fmt::fixed, 2, "-Inf");
+  expect(micron::math::ieee::qnan_v<f64>(), fmt::scientific, 2, "NaN");
   sb::end_test_case();
 
   sb::test_case("hexadecimal ties use the last retained nibble");
@@ -153,7 +153,7 @@ main()
   expect(0x1.8p0, fmt::hex, 0, "0x2p+0");
   expect(0x1p-1074, fmt::hex, -1, "0x0.0000000000001p-1022");
   expect(0x0.fffffffffffffp-1022, fmt::hex, 0, "0x1p-1022");
-  expect(__builtin_inf(), fmt::hex, -1, "Inf");
+  expect(micron::math::ieee::inf_v<f64>(), fmt::hex, -1, "Inf");
   sb::end_test_case();
 
   sb::test_case("shortest strings recover both signs across every exponent");
