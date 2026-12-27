@@ -27,7 +27,7 @@ getcpu(u32 *cpu, u32 *node)
     int policy;
     const long status = micron::syscall(SYS_cpuset_getdomain, 3, 3, static_cast<id_t>(r), sizeof(domains), &domains, &policy);
     if ( status < 0 || !domains ) return status < 0 ? static_cast<int>(status) : -2;
-    *node = __builtin_ctzl(domains);
+    *node = static_cast<u32>(__builtin_ctzl(domains));
   }
   return 0;
 }

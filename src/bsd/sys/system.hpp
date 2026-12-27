@@ -125,7 +125,7 @@ set_attrs(pid_t pid, sched_attr &mask, int options) -> i32
   }
   if ( options || mask.sched_flag || mask.sched_runtime || mask.sched_deadline || mask.sched_period ) return -error::op_not_supported;
   sched_param p{ static_cast<int>(mask.sched_priority) };
-  return sched_setscheduler(pid, mask.sched_policy, p);
+  return sched_setscheduler(pid, static_cast<int>(mask.sched_policy), p);
 }
 
 inline auto
@@ -139,8 +139,8 @@ get_attrs(pid_t pid, sched_attr &mask, int options) -> i32
   if ( r < 0 ) return r;
   mask = {};
   mask.size = sizeof(mask);
-  mask.sched_policy = policy;
-  mask.sched_priority = p.sched_priority;
+  mask.sched_policy = static_cast<u32>(policy);
+  mask.sched_priority = static_cast<u32>(p.sched_priority);
   return 0;
 }
 

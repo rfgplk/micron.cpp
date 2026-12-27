@@ -125,12 +125,13 @@ __vm_map(Fn &&visitor)
       if ( n < sizeof(vm_entry) ) return -error::wrong_file_type;
       const auto &v = *reinterpret_cast<const vm_entry *>(p);
       if ( v.size <= static_cast<int>(sizeof(v)) || usize(v.size) > n || v.size % 8 ) return -error::wrong_file_type;
+      const usize record_size = static_cast<usize>(v.size);
       const auto *path = reinterpret_cast<const char *>(p + sizeof(v));
       usize length = 0;
-      while ( length < v.size - sizeof(v) && path[length] ) ++length;
-      if ( length < v.size - sizeof(v) ) visitor(v, path, length);
-      p += v.size;
-      n -= v.size;
+      while ( length < record_size - sizeof(v) && path[length] ) ++length;
+      if ( length < record_size - sizeof(v) ) visitor(v, path, length);
+      p += record_size;
+      n -= record_size;
     }
     return 0;
   });

@@ -23,7 +23,7 @@ struct sysinfo {
     timespec_t now{};
     if ( clock_gettime(clock_uptime, now) == 0 ) uptime = now.tv_sec;
     totalram = posix::sysctl_value<u64>("hw.physmem");
-    const u64 page = posix::sysctl_value<int>("hw.pagesize", 4096);
+    const u64 page = static_cast<u64>(posix::sysctl_value<int>("hw.pagesize", 4096));
     struct vm_total {
       u64 vm, avm, rm, arm, vmshr, avmshr, rmshr, armshr, free;
       i16 queues[8];
@@ -38,7 +38,7 @@ struct sysinfo {
       int mib[24]{};
       usize len = sizeof(mib) - sizeof(int);
       if ( posix::sysctl(lookup, 2, mib, &len, "vm.swap_info", sizeof("vm.swap_info") - 1) == 0 ) {
-        const unsigned last = len / sizeof(int);
+        const auto last = static_cast<unsigned>(len / sizeof(int));
         for ( int i = 0; ; ++i ) {
           struct {
             u32 version;
@@ -48,7 +48,7 @@ struct sysinfo {
           mib[last] = i;
           usize bytes = sizeof(swap);
           if ( posix::sysctl(mib, last + 1, &swap, &bytes) < 0 || bytes != sizeof(swap) || swap.version != 2 ) break;
-          if ( swap.pages > swap.used ) freeswap += (swap.pages - swap.used) * page;
+          if ( swap.pages > swap.used ) freeswap += u64(swap.pages - swap.used) * page;
         }
       }
     }
@@ -61,7 +61,7 @@ struct sysinfo {
     struct { u32 avg[3]; long scale; } load{};
     usize n = sizeof(load);
     if ( posix::sysctlbyname("vm.loadavg", &load, &n) == 0 && load.scale )
-      for ( int i = 0; i < 3; ++i ) loads[i] = (u64(load.avg[i]) << 16) / load.scale;
+      for ( int i = 0; i < 3; ++i ) loads[i] = (u64(load.avg[i]) << 16) / static_cast<u64>(load.scale);
   }
 
   sysinfo(const sysinfo &) = default;
@@ -100,7 +100,7 @@ getpagesizelive(void) noexcept
 {
   static usize cached = 0;
   if ( usize size = __atomic_load_n(&cached, __ATOMIC_RELAXED) ) return size;
-  const usize ps = posix::sysctl_value<int>("hw.pagesize", getpagesize());
+  const usize ps = static_cast<usize>(posix::sysctl_value<int>("hw.pagesize", getpagesize()));
   __atomic_store_n(&cached, ps, __ATOMIC_RELAXED);
   return ps;
 }

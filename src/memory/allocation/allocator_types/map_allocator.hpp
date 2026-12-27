@@ -94,7 +94,6 @@ public:
   {
     if ( old.ptr == nullptr ) return create(bytes, alignment);
     allocation_validate_alignment(alignment);
-    const usize capacity = __capacity(bytes);
     chunk<byte> next = create(bytes, alignment);
     const usize copied = micron::min(preserve_bytes, old.len, next.len);
     if ( copied != 0 ) micron::memcpy(next.ptr, old.ptr, copied);

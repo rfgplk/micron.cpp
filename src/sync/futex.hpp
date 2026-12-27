@@ -59,8 +59,9 @@ __futex(u32 *addr, int op, u32 val, timespec_t *timeout, u32 *addr2, u32 val2) n
 inline long
 __futex(u32 *addr, int op, u32 val, timespec_t *timeout, u32 *, u32 bits) noexcept
 {
-  const bool local = op & futex_private_flag;
-  const int cmd = op & ~(futex_private_flag | futex_clock_realtime);
+  const u32 flags = static_cast<u32>(op);
+  const bool local = flags & futex_private_flag;
+  const u32 cmd = flags & ~(futex_private_flag | futex_clock_realtime);
   if ( cmd == futex_wake || (cmd == futex_wake_bitset && bits == ~0u) ) return micron::syscall(SYS__umtx_op, addr, local ? 16 : 3, val, nullptr, nullptr);
   if ( cmd != futex_wait && (cmd != futex_wait_bitset || bits != ~0u) ) return -error::op_not_supported;
   struct {
@@ -70,7 +71,7 @@ __futex(u32 *addr, int op, u32 val, timespec_t *timeout, u32 *, u32 bits) noexce
   if ( timeout ) {
     tm.time = *timeout;
     tm.flags = cmd == futex_wait_bitset ? 1 : 0;
-    tm.clock = op & futex_clock_realtime ? clock_realtime : clock_monotonic;
+    tm.clock = flags & futex_clock_realtime ? clock_realtime : clock_monotonic;
   }
   return micron::syscall(SYS__umtx_op, addr, local ? 15 : 11, val, timeout ? sizeof(tm) : 0, timeout ? &tm : nullptr);
 }
