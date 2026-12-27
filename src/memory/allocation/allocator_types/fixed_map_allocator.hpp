@@ -5,6 +5,10 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#if defined(__micron_arch_arm64)
+#include "../../../bsd/sys/sysinfo.hpp"
+#endif
+
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // fixed_map_allocator
 //
@@ -15,15 +19,26 @@ namespace micron
 
 class fixed_map_allocator
 {
+  static usize
+  __mapping_alignment() noexcept
+  {
+#if defined(__micron_arch_arm64)
+    return getpagesizelive();
+#else
+    return page_size;
+#endif
+  }
+
 public:
   [[nodiscard]] static chunk<byte>
   create_at(void *address, usize bytes)
   {
     const uintptr_t requested = reinterpret_cast<uintptr_t>(address);
-    if ( address == nullptr || (requested & (page_size - 1)) != 0 )
+    const usize alignment = __mapping_alignment();
+    if ( address == nullptr || (requested & (alignment - 1)) != 0 )
       exc<except::invalid_argument>("fixed_map_allocator: address must be page aligned and non-null");
     if ( bytes == 0 ) return { nullptr, 0 };
-    const usize mapping_len = allocation_round_up_or_throw(bytes, page_size);
+    const usize mapping_len = allocation_round_up_or_throw(bytes, alignment);
     addr_t *memory = micron::mmap(reinterpret_cast<addr_t *>(address), mapping_len, prot_read | prot_write,
                                   map_private | map_anonymous | map_fixed_noreplace, -1, 0);
     if ( micron::mmap_failed(memory) ) exc<except::memory_error>("fixed_map_allocator: requested range is unavailable");
@@ -43,7 +58,7 @@ public:
   {
     if ( memory.ptr == nullptr || memory.len == 0 ) return;
     usize mapping_len;
-    if ( !allocation_checked_round_up(memory.len, page_size, mapping_len) ) return;
+    if ( !allocation_checked_round_up(memory.len, __mapping_alignment(), mapping_len) ) return;
     (void)abc::unregister_external(memory.ptr, mapping_len);
     micron::munmap(micron::ptr_cast<addr_t *>(memory.ptr), mapping_len);
   }
