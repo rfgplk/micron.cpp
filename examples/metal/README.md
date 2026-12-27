@@ -10,6 +10,14 @@ make ARCH=arm64 run # ... and any of i386 amd64 arm32 arm64 riscv64 stm32
 make all-images     # build + gate all six
 ```
 
+## Architecture Support
+
+The demo boots on i386, amd64, ARMv7-A, AArch64, STM32 Cortex-M and RV64GC under QEMU.
+
+## Compiler Support
+
+The demo supports only GCC and Clang (LLVM). It uses GNU-style inline assembly and compiler attributes for ELF sections and weak symbols. The estimated minimum versions are **GCC 15** and **Clang 21**.
+
 ## RV64GC on QEMU virt
 
 Bootstrap Duck from this checkout and run these commands from `examples/metal`.
@@ -25,7 +33,7 @@ The board starts in machine mode at `0x80000000` with `-bios none`. Only hart ze
 
 The image check rejects an unexpected reset address, executable writable segments, floating-point or vector ISA attributes, syscalls, TLS and unresolved symbols. The boot test checks nested interrupt masking, constructors, allocator-backed containers and serial output. It requires `ALL CHECKS PASSED` and a zero QEMU exit code.
 
-Expected output of `make run`:
+Example output for the default i386 build with an 8 MiB pool. The RV64 demo uses 1 MiB from the board page allocator.
 
 ```
 micron-metal: image entered, no OS underneath

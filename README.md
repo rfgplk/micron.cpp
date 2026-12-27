@@ -37,7 +37,7 @@ compile-time interface to the target environment.
 - A scalar SIMD tier for targets where vector registers are unavailable.
 - Hosted BLAS and FFT routines, including Hartley transforms and FFTW and FFTPACK half-complex layouts.
 - A small barebones allocator, `micron::bb`, for kernel and metal builds.
-- Direct support for amd64, i386, ARMv7-A, AArch64, and ARMv7-M Cortex-M subtargets.
+- Direct support for amd64, i386, ARMv7-A, AArch64, ARMv7-M Cortex-M subtargets and an experimental RV64GC target on QEMU virt.
 - The Duck build tool for GCC and Clang, with compile matrices and target-specific recipes.
 
 ## Target profiles
@@ -221,17 +221,24 @@ The most important target gates are:
 Do not infer target capability from `__AVX2__` or from the CPU architecture alone. Code that needs
 vector registers must follow micron's capability macros and remain valid through the generic tier.
 
-## Architectures and ISA selection
+## Architecture Support
 
-The direct architecture targets are:
+| Target | Duck options | ISA or board |
+| --- | --- | --- |
+| amd64 | `--x86` | x86-64 with SSE2 as the baseline |
+| i386 | `--i386` | 32-bit x86 |
+| ARMv7-A | `--arm` | Hard-float NEON in user space |
+| AArch64 | `--arm64` or `--aarch64` | ARMv8-A |
+| ARMv7-M | `--metal --cortex-m <cpu>` | Cortex-M3 and Cortex-M4 |
+| riscv64 | `--metal --riscv64` | Experimental RV64GC machine mode on QEMU virt, integer LP64, one active hart |
 
-- amd64 / x86-64;
-- i386 / 32-bit x86;
-- ARMv7-A (`--arm`, hard-float NEON);
-- AArch64 (`--arm64` / `--aarch64`);
-- ARMv7-M through `--cortex-m <cpu>` with `--metal`, for example `cortex-m3` or `cortex-m4`.
+## Compiler Support
 
-On x86, `--isa` selects the instruction-set floor:
+Micron supports only GCC and Clang (LLVM). Its C++23 headers use GNU-style inline assembly, atomic builtins and compiler type traits. The estimated minimum versions are **GCC 15** and **Clang 21**. The RV64 demo booted with GCC 15.3 and Clang 21.1 on QEMU.
+
+### x86 ISA selection
+
+Use `--isa` to select the instruction set.
 
 ```sh
 bin/duck compile examples/simd.cpp -i . -i src --x86 --isa base -O2
@@ -298,6 +305,7 @@ Other configured targets are:
 make -C examples/metal ARCH=amd64 run
 make -C examples/metal ARCH=arm32 run
 make -C examples/metal ARCH=arm64 run
+make -C examples/metal ARCH=riscv64 all run
 make -C examples/metal ARCH=stm32 MCU=cortex-m4 run
 ```
 
