@@ -10,16 +10,17 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 DEST = ROOT / "src/memory/allocation/fibmalloc"
 REVISION = "a21b134af1ea4c6d9bfa6a73d8bb09c2795185b6"
-BSD_MERGE = "b8756e92b136ba4d3b285d57bf6a5ccc41e573ba"
+LINUX_BASE = "5e1dfd3ceb18702c3c1589d3804582adb94eebdd"
+FREEBSD_PORT = "493a0134df59e90112bc11323521e4770ff59df1"
 INCLUDE = re.compile(rb'^(\s*#\s*include\s*)<micron/([^>]+)>', re.MULTILINE)
 
 
 def apply_freebsd_port(files):
-    # replay only the port changes relative to the linux parent of the merge
+    # replay only the port changes relative to the matching linux snapshot
     directory = DEST.relative_to(ROOT)
     patch = subprocess.check_output([
         "git", "-C", ROOT, "diff", "--no-ext-diff", "--no-color", "--default-prefix",
-        f"--relative={directory}", f"{BSD_MERGE}^2", BSD_MERGE, "--", directory,
+        f"--relative={directory}", LINUX_BASE, FREEBSD_PORT, "--", directory,
     ])
     with tempfile.TemporaryDirectory() as work:
         for name, content in files.items():
