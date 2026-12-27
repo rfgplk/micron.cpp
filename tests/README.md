@@ -132,6 +132,88 @@ Cross execution needs the matching Linux toolchain and QEMU user-mode emulator. 
 requires multilib. Check individual manifests for ISA and environment requirements. Use
 `bin/duck splat` to inspect the commands without compiling or executing a test.
 
+## OpenCL compute
+
+Use the [OpenCL 1.2 compute subset](https://registry.khronos.org/OpenCL/specs/unified/html/OpenCL_API.html)
+with a Linux ICD loader and a device that can compile OpenCL C. Call
+`micron::gfx::opencl::query_device(index, info)` to check the adapter name, GPU flag,
+compiler, memory, work-group limits, fp16, fp64 and packed or unpacked integer dot
+support. Enumeration follows loader order, up to 32 platforms with 32 devices each.
+Select the index explicitly. The existing synchronous `compute_plan` keeps its
+four-buffer interface and boolean results.
+
+The new functions return zero on success and a negative OpenCL status on error.
+This example runs two kernels on the same allocation. Both enqueues precede
+the blocking read.
+
+```cpp
+#include <micron/gfx/opencl.hpp>
+#include <micron/parallel/device.hpp>
+
+namespace cl = micron::gfx::opencl;
+
+i32 apply(u32 index, u32 (&values)[64])
+{
+  cl::device dev;
+  cl::program code;
+  micron::parallel::device_buffer<cl::device, u32> x;
+  micron::parallel::device_sequence<cl::device, 2> work;
+  constexpr char source[] = R"(
+    kernel void mc_add(global uint *x, uint n) { x[get_global_id(0)] += n; }
+    kernel void mc_mul(global uint *x, uint n) { x[get_global_id(0)] *= n; }
+  )";
+  constexpr micron::gfx::compute_range grid{ 1, { 64 }, { 4 } };
+  if ( i32 e = dev.open(index) ) return e;
+  if ( i32 e = dev.build(code, source) ) return e;
+  if ( i32 e = x.allocate(dev, 64) ) return e;
+  if ( i32 e = work.append(dev, code, "mc_add", grid, x.storage(), 3u) ) return e;
+  if ( i32 e = work.append(dev, code, "mc_mul", grid, x.storage(), 2u) ) return e;
+  if ( i32 e = x.write(dev, values, 64) ) return e;
+  if ( i32 e = work.enqueue(dev) ) return e;
+  return x.read(dev, values, 64);
+}
+```
+
+Keep the device, buffers and sequence alive across calls to reuse setup.
+A sequence owns its kernels and retains bound buffers. Its template parameters
+give the device type, exact step count and maximum arguments per kernel (default 16).
+Use `set(step, index, value)` to update a binding. Match the kernel's argument order,
+scalar widths and buffer layouts. Pass `gfx::local_memory{bytes}` for local storage.
+Use one to three global and local sizes, with a whole number of groups on each axis.
+A failed enqueue can leave earlier commands in flight. Serialize access to a device
+and its mutable bindings. Use `finish()` to drain the queue.
+
+Typed buffer counts and offsets are in elements. Raw buffer operations use bytes.
+`write` and `read` block. `copy`, `fill` and `enqueue` queue work in order.
+For `write_async` or `read_async`, keep the host memory alive and untouched until
+completion. Wait on the returned event or finish the queue before reusing that
+memory. Reset an event before passing it as an output again. Releasing an event
+does not wait. With `open(index, true)`, `duration_ns` reports a completed command's
+device time. A sequence event covers the final kernel.
+
+After a build failure, call `code.build_log(nullptr, 0, &bytes)` to size the log,
+then `code.build_log(text, bytes)` and `code.reset()` before rebuilding. Device
+statistics accumulate allocations, bytes and dispatches until reset. The blocking
+call count covers synchronous transfers and explicit queue finishes. Separate
+event waits and driver-internal allocations are outside these counters.
+
+From the Micron root run the loader checks and the live driver checks separately.
+
+```sh
+chef stats
+chef batch --wait duckfiles/opencl_loader.duck
+chef batch --wait duckfiles/opencl_device.duck
+RUSTICL_ENABLE=radeonsi chef batch --wait duckfiles/opencl_gpu.duck
+```
+
+The loader fixture needs no OpenCL installation. It exercises allocation failures,
+cleanup and replay on amd64, i386, ARMv7 and AArch64. Its freestanding allocation
+check isolates sequence replay from the driver's own allocations. The live recipe
+requires at least one usable adapter and intentionally builds an invalid program
+to test the compiler log. It checks device allocation and transfer counts on each
+adapter. The GPU recipe requires a GPU flag. The environment setting above enables Mesa's Radeon driver on this host.
+Check the printed adapter names on other systems.
+
 ## Vulkan ray queries
 
 The default smoke suite checks the packed 64-byte instance on the host. The

@@ -1,0 +1,538 @@
+//  Copyright (c) 2024- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
+#pragma once
+
+#include "opencl_api.hpp"
+
+namespace micron::gfx::opencl
+{
+template<class T>
+concept scalar = micron::is_arithmetic_v<T> && !micron::is_same_v<micron::remove_cv_t<T>, bool>
+                 && (sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8);
+
+class device;
+template<u32 Capacity = 16> class kernel;
+
+class buffer
+{
+  friend class device;
+  template<u32> friend class kernel;
+  __api::context *__ctx{};
+  __api::buffer *__mem{};
+  usize __bytes{};
+
+public:
+  buffer() = default;
+  buffer(const buffer &) = delete;
+  buffer &operator=(const buffer &) = delete;
+
+  ~buffer() { reset(); }
+
+  void
+  reset() noexcept
+  {
+    if ( __mem ) __api::clReleaseMemObject(__mem);
+    __mem = nullptr;
+    __ctx = nullptr;
+    __bytes = 0;
+  }
+
+  [[nodiscard]] usize
+  size() const noexcept
+  {
+    return __bytes;
+  }
+
+  [[nodiscard]] bool
+  contains(usize bytes, usize offset = 0) const noexcept
+  {
+    return bytes && offset <= __bytes && bytes <= __bytes - offset;
+  }
+};
+
+class program
+{
+  friend class device;
+  template<u32> friend class kernel;
+  __api::context *__ctx{};
+  __api::device *__dev{};
+  __api::program *__code{};
+  bool __built{};
+
+public:
+  program() = default;
+  program(const program &) = delete;
+  program &operator=(const program &) = delete;
+
+  ~program() { reset(); }
+
+  void
+  reset() noexcept
+  {
+    if ( __code ) __api::clReleaseProgram(__code);
+    __ctx = nullptr;
+    __dev = nullptr;
+    __code = nullptr;
+    __built = false;
+  }
+
+  [[nodiscard]] bool
+  ready() const noexcept
+  {
+    return __built;
+  }
+
+  [[nodiscard]] i32
+  build_log(char *out, usize bytes, usize *required = nullptr) const noexcept
+  {
+    if ( !__code ) return invalid_program;
+    if ( (!out && !required) || (out && !bytes) ) return invalid_value;
+    return __api::clGetProgramBuildInfo(__code, __dev, __api::build_log, bytes, out, required);
+  }
+};
+
+class event
+{
+  friend class device;
+  __api::event *__handle{};
+
+public:
+  event() = default;
+  event(const event &) = delete;
+  event &operator=(const event &) = delete;
+
+  ~event() { reset(); }
+
+  void
+  reset() noexcept
+  {
+    if ( __handle ) __api::clReleaseEvent(__handle);
+    __handle = nullptr;
+  }
+
+  [[nodiscard]] bool
+  valid() const noexcept
+  {
+    return __handle;
+  }
+
+  [[nodiscard]] i32
+  wait() const noexcept
+  {
+    return __handle ? __api::clWaitForEvents(1, &__handle) : invalid_event;
+  }
+
+  [[nodiscard]] i32
+  status(i32 &state) const noexcept
+  {
+    if ( !__handle ) return invalid_event;
+    return __api::clGetEventInfo(__handle, __api::execution_status, sizeof(state), &state, nullptr);
+  }
+
+  [[nodiscard]] i32
+  duration_ns(u64 &ns) const noexcept
+  {
+    if ( !__handle ) return invalid_event;
+    u64 start{}, end{};
+    i32 err{};
+    if ( (err = __api::clGetEventProfilingInfo(__handle, __api::start_time, sizeof(start), &start, nullptr))
+         || (err = __api::clGetEventProfilingInfo(__handle, __api::end_time, sizeof(end), &end, nullptr)) )
+      return err;
+    if ( end < start ) return profiling_unavailable;
+    ns = end - start;
+    return 0;
+  }
+};
+
+template<u32 Capacity> class kernel
+{
+  static_assert(Capacity > 0);
+  friend class device;
+
+  struct __argument {
+    __api::buffer *mem{};
+    usize local{};
+    u8 scalar_bytes{};
+    bool bound{};
+  };
+
+  __api::context *__ctx{};
+  __api::kernel *__fn{};
+  __argument __args[Capacity]{};
+  u32 __count{}, __bound{};
+  usize __group_size{}, __required[3]{}, __multiple{};
+  u64 __free_local{};
+
+  [[nodiscard]] i32
+  __set(u32 index, usize bytes, const void *value, __api::buffer *mem, usize local) noexcept
+  {
+    if ( !__fn ) return invalid_kernel;
+    if ( index >= Capacity || index >= __count ) return invalid_arg_index;
+    auto &arg = __args[index];
+    if ( !bytes || local > __free_local + arg.local ) return invalid_arg_size;
+    if ( (arg.mem && !mem) || (arg.local && !local) || (arg.scalar_bytes && (mem || local || bytes != arg.scalar_bytes)) )
+      return invalid_arg_size;
+    // NOTE: the driver does not retain memory objects on behalf of kernel arguments
+    if ( mem )
+      if ( i32 err = __api::clRetainMemObject(mem) ) return err;
+    if ( i32 err = __api::clSetKernelArg(__fn, index, bytes, value) ) {
+      if ( mem ) __api::clReleaseMemObject(mem);
+      // NOTE: an opencl resource error may unset the previous argument
+      if ( arg.bound && (err == out_of_resources || err == out_of_host_memory) ) {
+        arg.bound = false;
+        --__bound;
+      }
+      return err;
+    }
+    if ( arg.mem ) __api::clReleaseMemObject(arg.mem);
+    if ( !arg.bound ) ++__bound;
+    __free_local = __free_local + arg.local - local;
+    arg = { mem, local, u8(mem || local ? 0 : bytes), true };
+    return 0;
+  }
+
+public:
+  kernel() = default;
+  kernel(const kernel &) = delete;
+  kernel &operator=(const kernel &) = delete;
+
+  ~kernel() { reset(); }
+
+  void
+  reset() noexcept
+  {
+    if ( __fn ) __api::clReleaseKernel(__fn);
+    for ( u32 j = 0; j < __count; ++j ) {
+      if ( __args[j].mem ) __api::clReleaseMemObject(__args[j].mem);
+      __args[j] = {};
+    }
+    __ctx = nullptr;
+    __fn = nullptr;
+    __count = __bound = 0;
+    __group_size = __multiple = __free_local = 0;
+  }
+
+  [[nodiscard]] u32
+  argument_count() const noexcept
+  {
+    return __count;
+  }
+
+  [[nodiscard]] usize
+  group_limit() const noexcept
+  {
+    return __group_size;
+  }
+
+  [[nodiscard]] usize
+  preferred_multiple() const noexcept
+  {
+    return __multiple;
+  }
+
+  [[nodiscard]] bool
+  ready() const noexcept
+  {
+    return __fn && __bound == __count;
+  }
+
+  [[nodiscard]] i32
+  set(u32 index, const buffer &b) noexcept
+  {
+    if ( !b.__mem ) return invalid_buffer;
+    if ( b.__ctx != __ctx ) return invalid_context;
+    return __set(index, sizeof(b.__mem), &b.__mem, b.__mem, 0);
+  }
+
+  [[nodiscard]] i32
+  set(u32 index, local_memory scratch) noexcept
+  {
+    return __set(index, scratch.bytes, nullptr, nullptr, scratch.bytes);
+  }
+
+  template<scalar T>
+  [[nodiscard]] i32
+  set(u32 index, T value) noexcept
+  {
+    return __set(index, sizeof(T), &value, nullptr, 0);
+  }
+};
+
+class device
+{
+  __api::context *__ctx{};
+  __api::device *__dev{};
+  __api::queue *__queue{};
+  device_info __info{};
+  compute_stats __stats{};
+
+  [[nodiscard]] i32
+  __check(const buffer &b, usize bytes, usize offset) const noexcept
+  {
+    if ( !__queue ) return invalid_queue;
+    if ( !b.__mem ) return invalid_buffer;
+    if ( b.__ctx != __ctx ) return invalid_context;
+    return b.contains(bytes, offset) ? 0 : invalid_value;
+  }
+
+  template<class F>
+  [[nodiscard]] i32
+  __submit(event *done, F issue) noexcept
+  {
+    if ( done && done->valid() ) return invalid_event;
+    __api::event *result{};
+    i32 err = issue(done ? &result : nullptr);
+    if ( !err && done ) done->__handle = result;
+    return err;
+  }
+
+public:
+  static constexpr i32 invalid_argument = invalid_value, invalid_state = invalid_operation;
+  using buffer_type = buffer;
+  using program_type = program;
+  using event_type = event;
+  template<u32 Capacity> using kernel_type = kernel<Capacity>;
+
+  device() = default;
+  device(const device &) = delete;
+  device &operator=(const device &) = delete;
+
+  ~device() { reset(); }
+
+  void
+  reset() noexcept
+  {
+    if ( __queue ) {
+      __api::clFinish(__queue);
+      __api::clReleaseCommandQueue(__queue);
+    }
+    if ( __ctx ) __api::clReleaseContext(__ctx);
+    __queue = nullptr;
+    __ctx = nullptr;
+    __dev = nullptr;
+    __info = {};
+    __stats = {};
+  }
+
+  [[nodiscard]] const device_info &
+  info() const noexcept
+  {
+    return __info;
+  }
+
+  [[nodiscard]] const compute_stats &
+  stats() const noexcept
+  {
+    return __stats;
+  }
+
+  [[nodiscard]] bool
+  ready() const noexcept
+  {
+    return __queue;
+  }
+
+  [[nodiscard]] i32
+  open(u32 index, bool profile = false) noexcept
+  {
+    if ( ready() ) return invalid_operation;
+    __api::platform *parent{};
+    __api::device *dev{};
+    device_info info{};
+    if ( i32 err = __api::find(index, info.adapter, parent, dev) ) return err;
+    if ( i32 err = __api::limits_for(dev, info) ) return err;
+    if ( !info.available ) return device_not_available;
+    if ( !info.supports_1_2() ) return invalid_operation;
+    if ( profile && !info.limits.profiling ) return invalid_queue_properties;
+    if ( i32 err = __api::open_queue(parent, dev, profile, __ctx, __queue) ) return err;
+    __info = info;
+    __dev = dev;
+    return 0;
+  }
+
+  [[nodiscard]] i32
+  allocate(buffer &b, usize bytes, buffer_access access = buffer_access::read_write) noexcept
+  {
+    if ( !__ctx ) return invalid_context;
+    if ( b.__mem ) return invalid_operation;
+    if ( !bytes || bytes > __info.limits.allocation_bytes ) return invalid_buffer_size;
+    if ( access > buffer_access::write_only ) return invalid_value;
+    const u64 flags = access == buffer_access::read_only ? 4 : access == buffer_access::write_only ? 2 : 1;
+    i32 err{};
+    auto mem = __api::clCreateBuffer(__ctx, flags, bytes, nullptr, &err);
+    if ( err ) return err;
+    b.__mem = mem;
+    b.__ctx = __ctx;
+    b.__bytes = bytes;
+    ++__stats.allocations;
+    __stats.allocated_bytes += bytes;
+    return 0;
+  }
+
+  [[nodiscard]] i32
+  build(program &p, const char *source, const char *options = nullptr) const noexcept
+  {
+    if ( !__ctx ) return invalid_context;
+    if ( !__info.compiler ) return compiler_not_available;
+    if ( p.__code ) return invalid_operation;
+    if ( !source || !*source ) return invalid_value;
+    i32 err{};
+    auto code = __api::clCreateProgramWithSource(__ctx, 1, &source, nullptr, &err);
+    if ( err ) return err;
+    p.__code = code;
+    p.__ctx = __ctx;
+    p.__dev = __dev;
+    err = __api::clBuildProgram(code, 1, &__dev, options, nullptr, nullptr);
+    p.__built = !err;
+    return err;
+  }
+
+  template<u32 N>
+  [[nodiscard]] i32
+  create(kernel<N> &k, const program &p, const char *entry) const noexcept
+  {
+    if ( !__ctx || __ctx != p.__ctx ) return invalid_context;
+    if ( !p.ready() ) return invalid_program;
+    if ( k.__fn ) return invalid_operation;
+    if ( !entry || !*entry ) return invalid_value;
+    i32 err{};
+    auto fn = __api::clCreateKernel(p.__code, entry, &err);
+    if ( err ) return err;
+    k.__fn = fn;
+    auto query = [&](u32 key, auto &out) { return __api::clGetKernelWorkGroupInfo(fn, __dev, key, sizeof(out), &out, nullptr); };
+    u32 count{};
+    u64 local{};
+    if ( (err = __api::kernel_shape(fn, __dev, count, k.__group_size, k.__required))
+         || (err = query(__api::preferred_multiple, k.__multiple)) || (err = query(__api::kernel_local_memory, local)) || count > N
+         || local > __info.limits.local_bytes ) {
+      k.reset();
+      if ( err ) return err;
+      return count > N ? invalid_kernel_args : out_of_resources;
+    }
+    k.__ctx = __ctx;
+    k.__count = count;
+    k.__free_local = __info.limits.local_bytes - local;
+    return 0;
+  }
+
+  [[nodiscard]] i32
+  flush() noexcept
+  {
+    return __queue ? __api::clFlush(__queue) : invalid_queue;
+  }
+
+  [[nodiscard]] i32
+  finish() noexcept
+  {
+    if ( !__queue ) return invalid_queue;
+    ++__stats.blocking_calls;
+    return __api::clFinish(__queue);
+  }
+
+private:
+  template<bool Write, class Pointer>
+  [[nodiscard]] i32
+  __transfer(const buffer &b, Pointer data, usize bytes, usize offset, event *done) noexcept
+  {
+    if ( !data ) return invalid_value;
+    if ( i32 err = __check(b, bytes, offset) ) return err;
+    i32 err = __submit(done, [&](__api::event **out) {
+      if constexpr ( Write )
+        return __api::clEnqueueWriteBuffer(__queue, b.__mem, !done, offset, bytes, data, 0, nullptr, out);
+      else
+        return __api::clEnqueueReadBuffer(__queue, b.__mem, !done, offset, bytes, data, 0, nullptr, out);
+    });
+    if ( !err ) {
+      if ( !done ) ++__stats.blocking_calls;
+      (Write ? __stats.uploaded_bytes : __stats.downloaded_bytes) += bytes;
+    }
+    return err;
+  }
+
+public:
+  [[nodiscard]] i32
+  write(const buffer &b, const void *src, usize bytes, usize offset = 0) noexcept
+  {
+    return __transfer<true>(b, src, bytes, offset, nullptr);
+  }
+
+  [[nodiscard]] i32
+  read(const buffer &b, void *dst, usize bytes, usize offset = 0) noexcept
+  {
+    return __transfer<false>(b, dst, bytes, offset, nullptr);
+  }
+
+  // NOTE: keep host storage alive and untouched until the transfer completes
+  [[nodiscard]] i32
+  write_async(event &done, const buffer &b, const void *src, usize bytes, usize offset = 0) noexcept
+  {
+    return __transfer<true>(b, src, bytes, offset, &done);
+  }
+
+  [[nodiscard]] i32
+  read_async(event &done, const buffer &b, void *dst, usize bytes, usize offset = 0) noexcept
+  {
+    return __transfer<false>(b, dst, bytes, offset, &done);
+  }
+
+  [[nodiscard]] i32
+  copy(const buffer &src, const buffer &dst, usize bytes, usize src_offset = 0, usize dst_offset = 0, event *done = nullptr) noexcept
+  {
+    if ( i32 err = __check(src, bytes, src_offset) ) return err;
+    if ( i32 err = __check(dst, bytes, dst_offset) ) return err;
+    if ( src.__mem == dst.__mem && (src_offset > dst_offset ? src_offset - dst_offset : dst_offset - src_offset) < bytes )
+      return copy_overlap;
+    i32 err = __submit(done, [&](__api::event **out) {
+      return __api::clEnqueueCopyBuffer(__queue, src.__mem, dst.__mem, src_offset, dst_offset, bytes, 0, nullptr, out);
+    });
+    if ( !err ) __stats.copied_bytes += bytes;
+    return err;
+  }
+
+  template<scalar T>
+  [[nodiscard]] i32
+  fill(const buffer &b, T pattern, usize bytes, usize offset = 0, event *done = nullptr) noexcept
+  {
+    if ( i32 err = __check(b, bytes, offset) ) return err;
+    if ( offset % sizeof(T) || bytes % sizeof(T) ) return invalid_value;
+    i32 err = __submit(done, [&](__api::event **out) {
+      return __api::clEnqueueFillBuffer(__queue, b.__mem, &pattern, sizeof(T), offset, bytes, 0, nullptr, out);
+    });
+    if ( !err ) __stats.filled_bytes += bytes;
+    return err;
+  }
+
+  template<u32 N>
+  [[nodiscard]] i32
+  validate(const kernel<N> &k, const compute_range &range) const noexcept
+  {
+    if ( !__queue ) return invalid_queue;
+    if ( !k.__fn ) return invalid_kernel;
+    if ( k.__ctx != __ctx ) return invalid_context;
+    if ( !k.ready() ) return invalid_kernel_args;
+    if ( !range.valid(__info.limits) ) return invalid_group_size;
+    usize remaining = k.__group_size;
+    for ( u32 j = 0; j < 3; ++j ) {
+      const usize local = j < range.dimensions ? range.local[j] : 1;
+      if ( local > remaining || (k.__required[j] && k.__required[j] != local) ) return invalid_group_size;
+      remaining /= local;
+    }
+    return 0;
+  }
+
+  template<u32 N>
+  [[nodiscard]] i32
+  enqueue(const kernel<N> &k, const compute_range &range, event *done = nullptr) noexcept
+  {
+    if ( i32 err = validate(k, range) ) return err;
+    i32 err = __submit(done, [&](__api::event **out) {
+      return __api::clEnqueueNDRangeKernel(__queue, k.__fn, range.dimensions, nullptr, range.global, range.local, 0, nullptr, out);
+    });
+    if ( !err ) ++__stats.dispatches;
+    return err;
+  }
+};
+}      // namespace micron::gfx::opencl

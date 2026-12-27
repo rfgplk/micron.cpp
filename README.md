@@ -257,6 +257,8 @@ All headers live under `src/` and may be included directly. Each top-level modul
 - **`gfx/`** -- fundamental graphics layer
 - **`gfx/gl`** -- openGL graphics stack
 - **[`gfx/vk`](src/gfx/vk.hpp)** covers Vulkan graphics, compute and optional ray queries.
+- **[`gfx/opencl.hpp`](src/gfx/opencl.hpp)** provides device queries, an in-order queue, resident buffers, kernels, events and profiling. Link the Linux OpenCL loader with `--lib OpenCL`. The headers contain the required C declarations.
+- **[`parallel/device.hpp`](src/parallel/device.hpp)** provides typed device buffers and reusable kernel sequences. The [OpenCL guide and tests](tests/README.md#opencl-compute) cover setup, replay, transfer accounting and hardware checks.
 
 ###### Memory
 - **`memory/`** -- allocation, addressing, lifetime, and pointer machinery; the home of micron's memory stack
