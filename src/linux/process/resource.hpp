@@ -103,7 +103,7 @@ parse_i64(const char *&itr, const char *end)
   bool neg = (itr < end && *itr == '-');
   if ( neg ) ++itr;
   u64 v = 0;
-  while ( itr < end && *itr >= '0' && *itr <= '9' ) v = v * 10 + (*itr++ - '0');
+  while ( itr < end && *itr >= '0' && *itr <= '9' ) v = v * 10 + static_cast<u64>(*itr++ - '0');
   return static_cast<i64>(neg ? u64{ 0 } - v : v);
 }
 
@@ -112,7 +112,7 @@ parse_u64(const char *&itr, const char *end)
 {
   while ( itr < end && (*itr == ' ' || *itr == '\t' || *itr == '\n') ) ++itr;
   u64 v = 0;
-  while ( itr < end && *itr >= '0' && *itr <= '9' ) v = v * 10 + (*itr++ - '0');
+  while ( itr < end && *itr >= '0' && *itr <= '9' ) v = v * 10 + static_cast<u64>(*itr++ - '0');
   return v;
 }
 

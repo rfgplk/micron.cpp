@@ -30,7 +30,7 @@ __realpath_into(const char *path, char *dst, usize dstcap)
   usize count = 0;
   i32 n = fd.raw();
   do {
-    digits[count++] = '0' + n % 10;
+    digits[count++] = static_cast<char>('0' + n % 10);
     n /= 10;
   } while ( n );
   while ( count ) proc_path[end++] = digits[--count];
