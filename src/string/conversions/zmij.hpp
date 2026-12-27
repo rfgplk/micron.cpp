@@ -1099,7 +1099,7 @@ __d2g_core(f64 value, char *buf, usize cap, u32 precision, bool alt, bool upper)
     usize len = 0;
     if ( lead_exp >= -4 && lead_exp < static_cast<i64>(significant) )
       len = __ryu::__fx::__emit_fixed(buf, cap, p.neg, digits, count, point,
-                                      static_cast<i64>(significant) - 1 - lead_exp);
+                                      static_cast<u64>(static_cast<i64>(significant) - 1 - lead_exp));
     else
       len = __ryu::__fx::__emit_sci(buf, cap, p.neg, digits, count, lead_exp, significant - 1);
     if ( len == 0 ) return 0;

@@ -20,11 +20,11 @@ generate(u32 min_fraction, u32 max_fraction, bool exponent)
   for ( u32 i = 0; i < count; ++i ) {
     offsets[i] = pos;
     if ( random() & 1 ) data[pos++] = '-';
-    const u32 integer = 1 + random() % 3;
+    const u32 integer = 1 + static_cast<u32>(random() % 3);
     data[pos++] = static_cast<char>('0' + (integer == 1 ? random() % 10 : 1 + random() % 9));
     for ( u32 j = 1; j < integer; ++j ) data[pos++] = static_cast<char>('0' + random() % 10);
     data[pos++] = '.';
-    const u32 fraction = min_fraction + random() % (max_fraction - min_fraction + 1);
+    const u32 fraction = min_fraction + static_cast<u32>(random() % (max_fraction - min_fraction + 1));
     for ( u32 j = 0; j < fraction; ++j ) data[pos++] = static_cast<char>('0' + random() % 10);
     if ( exponent ) {
       data[pos++] = 'e';

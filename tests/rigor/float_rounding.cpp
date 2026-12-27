@@ -46,9 +46,9 @@ oracle(F value, u32 precision)
   const i32 exponent = (field ? field : 1) - (sizeof(F) == 8 ? 1023 : 127) - T::mant_bits;
   char want[1200];
   const auto nf = mtest::exact_decimal::fixed(mant, exponent, neg, precision, want);
-  expect(value, fmt::fixed, precision, want, nf);
+  expect(value, fmt::fixed, static_cast<i32>(precision), want, nf);
   const auto ne = mtest::exact_decimal::sci(mant, exponent, neg, precision, want);
-  expect(value, fmt::scientific, precision, want, ne);
+  expect(value, fmt::scientific, static_cast<i32>(precision), want, ne);
 }
 
 template<class F>

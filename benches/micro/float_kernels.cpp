@@ -84,7 +84,7 @@ main(int argc, char **argv)
   auto scan = [&](usize i) {
     const char *p = token(i);
     const auto s = pf::__scan<true>(p, p + 20);
-    return s.mant + static_cast<u64>(s.exp10) + (s.stop - p);
+    return s.mant + static_cast<u64>(s.exp10) + static_cast<u64>(s.stop - p);
   };
   auto parse = [&](usize i) { return float_bench::bits(micron::format::to_double(token(i), 20)); };
   for ( usize i = 0; i < count; ++i ) token(i)[18] = ',';

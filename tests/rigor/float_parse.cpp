@@ -145,10 +145,10 @@ main()
   for ( usize size = 0; size <= 9; ++size ) {
     char *p = base + 2 * page - size;
     for ( usize lane = 0; lane < 8; ++lane ) {
-      for ( u32 byte = 0; byte <= 255; ++byte ) {
-        for ( usize j = 0; j < size; ++j ) p[j] = static_cast<char>(j == lane ? byte : '0' + next() % 10);
+      for ( u32 octet = 0; octet <= 255; ++octet ) {
+        for ( usize j = 0; j < size; ++j ) p[j] = static_cast<char>(j == lane ? octet : '0' + next() % 10);
         u32 value = 0, count = 0;
-        while ( count < size && count < 8 && p[count] >= '0' && p[count] <= '9' ) value = value * 10 + p[count++] - '0';
+        while ( count < size && count < 8 && p[count] >= '0' && p[count] <= '9' ) value = value * 10 + static_cast<u32>(p[count++] - '0');
         const auto digits = micron::read_decimal_digits8(p, size);
         sb::require(digits.count, count);
         sb::require(digits.value, value);
@@ -179,7 +179,7 @@ main()
   f64 value{};
   sb::require_false(micron::try_parse_double(u"\u0169nf", 3, value));
 
-  struct wide {
+  struct wide_token {
     const char16_t *
     cdata() const
     {
