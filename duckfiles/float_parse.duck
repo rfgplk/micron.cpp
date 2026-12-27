@@ -1,0 +1,4 @@
+test tests/rigor/float_parse.cpp --std c++23 --perf --no-lto -i . -i src -i tests -o bin/tests
+test tests/rigor/float_parse.cpp --std c++23 -O2 --isa base --no-lto -i . -i src -i tests -o bin/tests
+test tests/rigor/float_parse.cpp --std c++23 -O2 --def MICRON_NO_SIMD --def MICRON_USE_RYU --no-lto -i . -i src -i tests -o bin/tests
+test tests/rigor/float_parse.cpp --std c++23 --clang -O1 --asan --ubsan --no-lto --no-ssp -i . -i src -i tests -o bin/tests

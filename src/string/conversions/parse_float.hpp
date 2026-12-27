@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../math/__precision.hpp"
 #include "../../math/ieee.hpp"
 #include "../../types.hpp"
 #include "bits.hpp"
@@ -15,7 +16,7 @@
 // text -> binary floating point, correctly rounded (round-to-nearest, ties-to-even)
 //
 // NOTE: we __must__ disable fast-math and associated opts
-__micron_push_options __micron_optimize_no_fast_math namespace micron
+__micron_math_precise_begin namespace micron
 {
   namespace __impl
   {
@@ -449,6 +450,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   __lower(T c) noexcept
   {
     u32 v = static_cast<u32>(c);
+    if ( v > 127 ) return 0;
     return static_cast<char>(v - static_cast<u32>('A') <= 25u ? v + 32u : v);
   }
 
@@ -482,7 +484,8 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
 
   // mant * 10 + 9 must not wrap
   constexpr static const u64 __mant_cap = (~0ull - 9ull) / 10ull;
-  constexpr static const i64 __exp_clamp = 1000000;
+  // NOTE: leave room for a compensating exponent on long inputs
+  constexpr static const i64 __exp_clamp = 100000000000000000ll;
 
   template<bool Bounded, typename T>
   inline constexpr bool
@@ -899,7 +902,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     w <<= lz;
 
     const __fmt_uint128_t prod = __product<TR::mantissa_bits + 3>(q, w);
-    // provably unreachable for f32/f64 over the supported range
+    // NOTE: a truncated reciprocal can put an exact midpoint just below the tie
     if ( prod.lo == 0xFFFFFFFFFFFFFFFFull ) {
       a.power2 = -1;
       return a;
@@ -964,7 +967,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   {
     u32 w = 0;
     bool seen = false;
-    i32 point = 0;
+    i64 point = s.exp_lit;
 
     for ( const T *p = s.int_first; p != s.int_last; ++p ) {
       u8 d = static_cast<u8>(__digit_val(*p));
@@ -989,7 +992,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
         v.truncated = true;
     }
     v.ndigits = w;
-    v.point = point;
+    v.point = point > 1000 ? 1000 : point < -1000 ? -1000 : static_cast<i32>(point);
     __dec_trim(v);
   }
 
@@ -1008,10 +1011,8 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     __dec_load(v, s);
     if ( v.ndigits == 0 ) return __zero<F>(s.neg);
 
-    const i64 pt = static_cast<i64>(v.point) + s.exp_lit;
-    if ( pt > TR::largest_power + 2 ) return __inf<F>(s.neg);
-    if ( pt < TR::smallest_power - 2 ) return __zero<F>(s.neg);
-    v.point = static_cast<i32>(pt);
+    if ( v.point > TR::largest_power + 2 ) return __inf<F>(s.neg);
+    if ( v.point < TR::smallest_power - 2 ) return __zero<F>(s.neg);
 
     i32 exp2 = 0;
     while ( v.ndigits != 0 && v.point > 0 ) {
@@ -1066,7 +1067,9 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     i32 drop = 63 - mb;
     if ( biased <= 0 ) {      // subnormal
       const i64 extra = 1 - biased;
-      if ( extra >= 64 - drop ) return __zero<F>(neg);
+      if ( extra > 64 - drop ) return __zero<F>(neg);
+      // NOTE: at half the least subnormal the leading bit is the rounding bit
+      if ( extra == 64 - drop ) return __assemble<F>(neg, 0, w != (1ull << 63) || sticky);
       drop += static_cast<i32>(extra);
       biased = 0;
     }
@@ -1200,4 +1203,4 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
 
 };      // namespace micron
 
-__micron_pop_options
+__micron_math_precise_end

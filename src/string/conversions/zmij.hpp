@@ -960,7 +960,7 @@ __write_big_digits(bigint &value, char *end) noexcept
 enum class cut : u8 { significant, fraction };
 
 [[gnu::noinline]] inline constexpr void
-__exact_round(u64 sig, i32 exp, cut mode, i32 argument, char *digits, u32 &count, i32 &point) noexcept
+__exact_round(u64 sig, i32 exp, cut mode, i64 argument, char *digits, u32 &count, i32 &point) noexcept
 {
   bigint value(sig);
   i32 base_exp = 0;
@@ -977,15 +977,15 @@ __exact_round(u64 sig, i32 exp, cut mode, i32 argument, char *digits, u32 &count
   point = static_cast<i32>(exact_count) + base_exp;
   count = 0;
 
-  const i32 keep = mode == cut::significant ? argument : point + argument;
+  const i64 keep = mode == cut::significant ? argument : point + argument;
   if ( keep < 0 ) return;
-  const u32 kept = static_cast<u32>(keep);
-  if ( kept >= exact_count ) {
+  if ( keep >= exact_count ) {
     for ( u32 i = 0; i < exact_count; ++i ) digits[i] = start[i];
     count = exact_count;
     return;
   }
 
+  const u32 kept = static_cast<u32>(keep);
   bool tail = false;
   for ( u32 i = kept + 1; i < exact_count; ++i ) tail |= start[i] != '0';
   const char dropped = start[kept];
@@ -1013,7 +1013,7 @@ __d2f_exact(const __ryu::__fx::parts &p, char *buf, usize cap, u32 precision) no
   char digits[__ryu::__fx::__dig_cap];
   u32 count = 0;
   i32 point = 0;
-  __exact_round(p.m2, p.e2, cut::fraction, static_cast<i32>(precision), digits, count, point);
+  __exact_round(p.m2, p.e2, cut::fraction, precision, digits, count, point);
   return __ryu::__fx::__emit_fixed(buf, cap, p.neg, digits, count, point, precision);
 }
 
@@ -1023,7 +1023,7 @@ __d2e_exact(const __ryu::__fx::parts &p, char *buf, usize cap, u32 precision) no
   char digits[__ryu::__fx::__dig_cap];
   u32 count = 0;
   i32 point = 0;
-  __exact_round(p.m2, p.e2, cut::significant, static_cast<i32>(precision) + 1, digits, count, point);
+  __exact_round(p.m2, p.e2, cut::significant, static_cast<i64>(precision) + 1, digits, count, point);
   return __ryu::__fx::__emit_sci(buf, cap, p.neg, digits, count, point - 1, precision);
 }
 
@@ -1073,8 +1073,8 @@ d2e_buffered(f64 value, char *buf, usize cap, u32 precision) noexcept
   const __ryu::__fx::parts p = __ryu::__fx::__decompose(value);
   if ( p.is_nan || p.is_inf ) return __ryu::__fx::__emit_special(p, buf, cap);
   if ( p.is_zero ) return __ryu::__fx::__emit_sci(buf, cap, p.neg, nullptr, 0, 0, precision);
+  if ( precision >= 18 ) return __d2e_exact(p, buf, cap, precision);
   const u32 significant = precision + 1;
-  if ( significant > 18 ) return __d2e_exact(p, buf, cap, precision);
   u64 sig = p.m2;
   i32 exp = p.e2;
   __normalize(sig, exp);
@@ -1094,12 +1094,12 @@ __d2g_core(f64 value, char *buf, usize cap, u32 precision, bool alt, bool upper)
     char digits[__ryu::__fx::__dig_cap];
     u32 count = 0;
     i32 point = 0;
-    __exact_round(p.m2, p.e2, cut::significant, static_cast<i32>(significant), digits, count, point);
+    __exact_round(p.m2, p.e2, cut::significant, significant, digits, count, point);
     const i32 lead_exp = point - 1;
     usize len = 0;
-    if ( lead_exp >= -4 && lead_exp < static_cast<i32>(significant) )
+    if ( lead_exp >= -4 && lead_exp < static_cast<i64>(significant) )
       len = __ryu::__fx::__emit_fixed(buf, cap, p.neg, digits, count, point,
-                                      static_cast<u32>(static_cast<i32>(significant) - 1 - lead_exp));
+                                      static_cast<i64>(significant) - 1 - lead_exp);
     else
       len = __ryu::__fx::__emit_sci(buf, cap, p.neg, digits, count, lead_exp, significant - 1);
     if ( len == 0 ) return 0;
