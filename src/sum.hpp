@@ -196,12 +196,12 @@ public:
   {
     using U = micron::decay_t<T>;
     reset_impl();
-    new (storage) U(micron::forward<Args>(args)...);
+    auto *object = new (storage) U(micron::forward<Args>(args)...);
     __idx = __impl::any_type_idx_v<U, Ts...>;
     __destroy = &destroy_fn<U>;
     __copy = &copy_fn<U>;
     __move = &move_fn<U>;
-    return *reinterpret_cast<U *>(storage);
+    return *object;
   }
 
   void
@@ -234,7 +234,7 @@ public:
   micron::decay_t<T> &
   cast(void)
   {
-    return *reinterpret_cast<micron::decay_t<T> *>(storage);
+    return *__builtin_launder(static_cast<micron::decay_t<T> *>(static_cast<void *>(storage)));
   }
 
   // allow casting to anything explictly
@@ -242,7 +242,7 @@ public:
   const micron::decay_t<T> &
   cast(void) const
   {
-    return *reinterpret_cast<const micron::decay_t<T> *>(storage);
+    return *__builtin_launder(static_cast<const micron::decay_t<T> *>(static_cast<const void *>(storage)));
   }
 
   template<typename Fn>
