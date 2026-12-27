@@ -35,9 +35,9 @@ executes `.fini_array` once in reverse order, settles registrations created ther
 and finally releases dynamic TLS storage. `_Exit`, `quick_exit`, and raw syscall
 exit paths bypass this sequence.
 
-Hosted cooperative cancellation remains abrupt: it releases Micron-owned dynamic
-TLS storage but bypasses native C++ TLS destructors and automatic-object unwinding.
-Normal worker return uses the native pthread teardown sequence. The configured
+During cooperative cancellation a hosted worker calls `pthread_exit`. Native
+C++ TLS destructors retain access to dynamic TLS until the pthread key destructor
+reclaims the storage. The worker does not return through its call stack. The configured
 `MICRON_ATEXIT_CAP` and `MICRON_TDTOR_CAP` limits remain; process exit does not join
 the global threadpool's workers.
 
