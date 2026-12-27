@@ -436,6 +436,101 @@ the device when chaining maps. For 16 successive in-place updates, fusing
 `x*a+b` into one expression per update cut the dispatch count from 32 to 16
 and reduced the batch median from 0.88 ms to 0.47 ms on this machine.
 
+### GPU math
+
+These headers use the [GPU algorithm plan](#gpu-algorithms) and Micron's
+OpenCL 1.2 queue. Include just the modules you use. Each function returns an
+OpenCL status. The resident operations enqueue work on the selected device.
+Read a result or call `dev.finish()` before timing completion. The scalar
+queries, CSR upload and host matrix calls wait for their results.
+
+| Header under `src/math` | Namespace under `micron::math` | Operations |
+|---|---|---|
+| [blas/gpu/blas.hpp](../src/math/blas/gpu/blas.hpp) | `blas::gpu` | `scal`, `axpy`, `axpby`, `dot`, `asum`, scaled `nrm2`, `gemv<Transpose>`, `ger` and `gemm` |
+| [gemm/gpu/gemm.hpp](../src/math/gemm/gpu/gemm.hpp) | `gemm::gpu` | Tiled `gemm<TransA, TransB>` with independent transpose flags and partial tiles |
+| [matrix/gpu/matrix.hpp](../src/math/matrix/gpu/matrix.hpp) | `matrix::gpu` | `add`, `subtract`, `hadamard` and tiled `transpose` |
+| [matrix/gpu/host.hpp](../src/math/matrix/gpu/host.hpp) | `matrix::gpu` | Host overloads of the matrix operations and `matmul<TransA, TransB>` for `mat`, `dynmat` and `row_view` |
+| [linalg/gpu/ops.hpp](../src/math/linalg/gpu/ops.hpp) | `linalg::gpu` | `outer`, `lerp`, `hadamard`, `transpose` and row-wise `normalize`, `project`, `reflect` |
+| [sparse/gpu/product.hpp](../src/math/sparse/gpu/product.hpp) | `sparse::gpu` | `device_csr<T>`, `spmv` and `spmm` with dense right-hand sides |
+
+Use real 32-bit or 64-bit floating-point values. The device needs fp64 for
+double kernels. Dense views borrow a device buffer and take the physical row
+count, column count and optional leading dimension in elements. The default
+stride is the column count. The span through the final element must fit the
+buffer and `parallel::gpu::max_count`. Vector inputs use unit stride. Allocate
+the output before calling. The host workspace reuses its staging buffers and
+preserves the gaps in padded rows.
+
+The first example multiplies host matrices. The second takes two resident
+inputs and an output buffer of at least eight floats. The two kernels share
+the queue and the product stays on the device.
+
+```cpp
+#include <micron/math/blas/gpu/blas.hpp>
+#include <micron/math/linalg/gpu/ops.hpp>
+#include <micron/math/matrix/dynmat.hpp>
+#include <micron/math/matrix/gpu/host.hpp>
+
+namespace mx = micron::math::matrix::gpu;
+namespace la = micron::math::linalg::gpu;
+
+i32 product(mx::workspace<float> &ws)
+{
+  micron::math::dynmat<float> a(2, 3, 1), b(3, 4, 2), c(2, 4, 0);
+  return mx::matmul(ws, a, b, c);
+}
+
+i32 unit_rows(mx::plan<float> &p, mx::buffer<float> &a,
+              mx::buffer<float> &b, mx::buffer<float> &c)
+{
+  mx::view left(a, 2, 3), right(b, 3, 4), out(c, 2, 4);
+  if (i32 e = micron::math::blas::gpu::gemm(p, left, right, out)) return e;
+  return la::normalize(p, out, out);
+}
+```
+
+- GEMM computes `C = alpha * op(A) * op(B) + beta * C`. The transpose
+  flags default to false, alpha to one and beta to zero. GEMV, SpMV and
+  SpMM use the same coefficient convention. For products with zero beta the
+  previous output values are unnecessary. Floating-point reduction order
+  and fused arithmetic can change the last bits relative to CPU results.
+- Use distinct resident outputs for transpose, outer products and dense or
+  sparse matrix products. Elementwise and row-wise operations support
+  in-place output with matching dimensions and stride. Normalization scales
+  finite inputs before squaring and preserves zero rows. Project onto a
+  nonzero direction and supply unit normals for reflection.
+- Create a `sparse::gpu::device_csr<T>` and call `upload(plan, host)` with
+  a `sparse::csr<T, u32>`. Upload validates offsets and column bounds.
+  Rows may be empty, unsorted or contain repeated columns. Reuse the
+  uploaded matrix with `spmv(plan, matrix, x, y)` or
+  `spmm(plan, matrix, x_view, y_view)`. Upload again after editing the host
+  matrix. Use `reset()` to release the device buffers.
+
+Run the hardware tests, device tests and pinned benchmark with Chef running.
+
+```sh
+RUSTICL_ENABLE=radeonsi chef batch --wait duckfiles/gpu_math.duck
+POCL_MAX_PTHREAD_COUNT=4 chef batch --wait duckfiles/gpu_math_device.duck
+chef batch --wait duckfiles/gpu_math_bench.duck
+RUSTICL_ENABLE=radeonsi taskset -c 0,8 bin/benches/gpu_math_bench > bin/gpu_math.json
+```
+
+The [math baseline](../benches/results/gpu_math_baseline.json) reports
+first-call time and 11 warmed samples after two initial calls. Each row
+includes dispatches, transfers, allocations and blocking device calls for
+the last sample. The `ops` column gives a nominal arithmetic count, with a
+multiply-add counted as two operations. GEMM multiplies M × K by K × N.
+For SpMM, K is the sparse column count and N the number of dense columns.
+`sparse.upload` measures validation and transfer of the CSR arrays.
+`sparse.spmv.roundtrip` reuses that matrix and includes both vector transfers.
+`batch16.linalg.normalize` times 16 dispatches and one finish.
+
+On the Radeon RX 7600 XT, the median for 1024 × 1024 single-precision
+GEMM was 0.71 ms with resident operands and 3.44 ms with host transfers.
+Micron's CPU GEMM took 93.99 ms on this system. At 64 × 64 the CPU took
+5.3 µs and the resident GPU call took 96 µs. Choose the execution path
+based on the dimensions and where the operands live.
+
 ## Vulkan ray queries
 
 The default smoke suite checks the packed 64-byte instance on the host. The

@@ -1,0 +1,1 @@
+build benches/gpu_math_bench.cpp -i . --std c++23 --lib OpenCL --perf --fp --no-ssp --no-lto -o bin/benches -f

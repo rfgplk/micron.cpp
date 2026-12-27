@@ -1,0 +1,5 @@
+test tests/rigor/gpu_blas.cpp -i . --std c++23 --lib OpenCL --def MICRON_TEST_GPU=1 -O2 --no-lto -o bin/gpu_math/hardware --timeout 180 -f
+test tests/rigor/gpu_gemm.cpp -i . --std c++23 --lib OpenCL --def MICRON_TEST_GPU=1 -O2 --no-lto -o bin/gpu_math/hardware --timeout 180 -f
+test tests/rigor/gpu_linalg.cpp -i . --std c++23 --lib OpenCL --def MICRON_TEST_GPU=1 -O2 --no-lto -o bin/gpu_math/hardware --timeout 180 -f
+test tests/rigor/gpu_sparse.cpp -i . --std c++23 --lib OpenCL --def MICRON_TEST_GPU=1 -O2 --no-lto -o bin/gpu_math/hardware --timeout 180 -f
+test tests/rigor/gpu_matrix.cpp -i . --std c++23 --lib OpenCL --def MICRON_TEST_GPU=1 -O2 --no-lto -o bin/gpu_math/hardware --timeout 180 -f
