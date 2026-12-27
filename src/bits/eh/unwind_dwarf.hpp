@@ -26,6 +26,16 @@ struct _Unwind_Context {
 namespace micron::eh
 {
 
+[[noreturn]] inline void
+install_landing_pad(reg_context &work, [[maybe_unused]] const cfi_row &row) noexcept
+{
+#if defined(__micron_arch_x86)
+  // the landing pad expects the outgoing stack arguments to have been popped
+  work.reg[DWARF_SP_COLUMN] += row.args_size;
+#endif
+  __micron_eh_install_context(&work);
+}
+
 inline _Unwind_Reason_Code
 unwind_phase1(_Unwind_Exception *exc, reg_context work) noexcept
 {
@@ -66,7 +76,7 @@ unwind_phase2(_Unwind_Exception *exc, reg_context work) noexcept
       if ( cfa == exc->private_2 ) actions |= _UA_HANDLER_FRAME;
       _Unwind_Context ctx{ &work, cfa, pc, &fde, fde.cie.signal_frame ? 1 : 0 };
       const _Unwind_Reason_Code r = fde.cie.personality(1, actions, exc->exception_class, exc, &ctx);
-      if ( r == _URC_INSTALL_CONTEXT ) __micron_eh_install_context(&work);      // jumps to landing pad
+      if ( r == _URC_INSTALL_CONTEXT ) install_landing_pad(work, row);      // jumps to landing pad
       if ( r != _URC_CONTINUE_UNWIND ) break;
     }
     if ( !cfi_advance(work, row, cfa, pc) ) break;
@@ -137,7 +147,7 @@ _Unwind_ForcedUnwind(_Unwind_Exception *exc, _Unwind_Stop_Fn stop, void *stop_pa
     if ( sr != _URC_NO_REASON ) return sr;
     if ( found && fde.cie.personality ) {
       const _Unwind_Reason_Code r = fde.cie.personality(1, act, exc->exception_class, exc, &ctx);
-      if ( r == _URC_INSTALL_CONTEXT ) __micron_eh_install_context(&work);
+      if ( r == _URC_INSTALL_CONTEXT ) install_landing_pad(work, row);
     }
     if ( !found || !cfi_advance(work, row, cfa, pc) ) return _URC_END_OF_STACK;
   }
