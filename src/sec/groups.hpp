@@ -78,7 +78,7 @@ struct baseline {
     SYS_access,
     SYS_futex_time64,
     SYS_clock_gettime64,
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
     SYS_mmap,
 #else
 #error "micron::sec::groups::baseline: unhandled architecture"
@@ -100,7 +100,7 @@ struct memory {
     SYS_memfd_create, SYS_brk,      SYS_munmap,        SYS_mprotect,      SYS_madvise,       SYS_mremap,     SYS_msync, SYS_mlock,
     SYS_munlock,      SYS_mlockall, SYS_munlockall,    SYS_mlock2,        SYS_shmget,        SYS_shmat,      SYS_shmdt, SYS_shmctl,
     SYS_mincore,      SYS_mbind,    SYS_set_mempolicy, SYS_get_mempolicy, SYS_migrate_pages, SYS_move_pages,
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_amd64) || defined(__micron_syscall_generic)
     SYS_mmap,
 #elif defined(__micron_arch_x86) || defined(__micron_arch_arm32)
     SYS_mmap2,
@@ -174,7 +174,7 @@ struct io {
     SYS_renameat,   SYS_chmod,       SYS_chown,
     SYS_lchown,     SYS_fcntl64,     SYS_ftruncate64,
     SYS_truncate64, SYS_sendfile64,  SYS_sync_file_range2,
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
     SYS_newfstatat, SYS_sync_file_range,
 #else
 #error "micron::sec::groups::io: unhandled architecture"
@@ -195,7 +195,7 @@ struct filesystem {
 #elif defined(__micron_arch_x86) || defined(__micron_arch_arm32)
     SYS_mknod,      SYS_link,      SYS_symlink,  SYS_unlink,     SYS_rename,     SYS_renameat,   SYS_readlink,   SYS_getdents,
     SYS_mkdir,      SYS_rmdir,     SYS_access,   SYS_statfs64,   SYS_fstatfs64,
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
   // asm-generic: only the *at forms exist
 #else
 #error "micron::sec::groups::filesystem: unhandled architecture"
@@ -212,7 +212,7 @@ struct filesystem_readonly {
     SYS_readlink, SYS_getdents, SYS_access,
 #elif defined(__micron_arch_x86) || defined(__micron_arch_arm32)
     SYS_readlink, SYS_getdents, SYS_access,  SYS_statfs64,   SYS_fstatfs64,
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
   // asm-generic: only the *at forms exist
 #else
 #error "micron::sec::groups::filesystem_readonly: unhandled architecture"
@@ -232,7 +232,7 @@ struct filesystem_no_mount {
 #elif defined(__micron_arch_x86) || defined(__micron_arch_arm32)
     SYS_link,      SYS_symlink,    SYS_unlink,     SYS_rename,  SYS_renameat,  SYS_readlink,
     SYS_getdents,  SYS_mkdir,      SYS_rmdir,      SYS_access,  SYS_statfs64,  SYS_fstatfs64,
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
   // asm-generic: only the *at forms exist
 #else
 #error "micron::sec::groups::filesystem_no_mount: unhandled architecture"
@@ -256,7 +256,7 @@ struct process {
     SYS_fork,      SYS_vfork,           SYS_pipe,        SYS_setuid32,    SYS_setgid32,
     SYS_setgroups32, SYS_getgroups32,   SYS_getuid32,    SYS_geteuid32,   SYS_getgid32,
     SYS_getegid32, SYS_setresuid32,     SYS_setresgid32, SYS_setreuid32,  SYS_setregid32,
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
   // asm-generic: clone/clone3 only, and pipe2 only
 #else
 #error "micron::sec::groups::process: unhandled architecture"
@@ -281,7 +281,7 @@ struct process_no_ns {
 #elif defined(__micron_arch_x86) || defined(__micron_arch_arm32)
     SYS_fork,      SYS_vfork,           SYS_pipe,      SYS_setuid32,    SYS_setgid32,    SYS_setgroups32, SYS_getgroups32, SYS_getuid32,
     SYS_geteuid32, SYS_getgid32,        SYS_getegid32, SYS_setresuid32, SYS_setresgid32, SYS_setreuid32,  SYS_setregid32,
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
   // asm-generic
 #else
 #error "micron::sec::groups::process_no_ns: unhandled architecture"
@@ -296,7 +296,7 @@ struct signal {
     SYS_rt_sigaction,    SYS_rt_sigprocmask,    SYS_rt_sigreturn,      SYS_kill,          SYS_tgkill,
     SYS_tkill,           SYS_sigaltstack,       SYS_rt_sigsuspend,     SYS_rt_sigpending, SYS_rt_sigtimedwait,
     SYS_rt_sigqueueinfo, SYS_rt_tgsigqueueinfo, SYS_pidfd_send_signal,
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_amd64) || defined(__micron_syscall_generic)
 #elif defined(__micron_arch_x86) || defined(__micron_arch_arm32)
     SYS_rt_sigtimedwait_time64,
 #else
@@ -314,7 +314,7 @@ struct network {
   static constexpr i32 calls[] = {
     SYS_socket,   SYS_connect,    SYS_accept4,    SYS_bind,        SYS_listen,      SYS_sendto,     SYS_recvfrom, SYS_sendmsg,  SYS_recvmsg,
     SYS_shutdown, SYS_setsockopt, SYS_getsockopt, SYS_getpeername, SYS_getsockname, SYS_socketpair, SYS_recvmmsg, SYS_sendmmsg,
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_amd64) || defined(__micron_syscall_generic)
     SYS_accept,
 #elif defined(__micron_arch_arm32)
     SYS_accept,      SYS_recvmmsg_time64,
@@ -333,7 +333,7 @@ struct time {
     SYS_clock_gettime,    SYS_clock_getres,  SYS_clock_nanosleep, SYS_nanosleep,    SYS_gettimeofday,  SYS_settimeofday,
     SYS_adjtimex,         SYS_clock_adjtime, SYS_times,           SYS_timer_create, SYS_timer_settime, SYS_timer_gettime,
     SYS_timer_getoverrun, SYS_timer_delete,  SYS_getitimer,       SYS_setitimer,
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_amd64) || defined(__micron_syscall_generic)
 #elif defined(__micron_arch_x86) || defined(__micron_arch_arm32)
     SYS_clock_gettime64,  SYS_clock_getres_time64, SYS_clock_nanosleep_time64,
     SYS_clock_adjtime64,  SYS_timer_settime64,     SYS_timer_gettime64,
@@ -355,7 +355,7 @@ struct ipc {
     SYS_semget,      SYS_semctl,     SYS_msgget,         SYS_msgsnd,          SYS_msgrcv,          SYS_msgctl,        SYS_futex,
     SYS_eventfd2,    SYS_signalfd4,  SYS_timerfd_create, SYS_timerfd_settime, SYS_timerfd_gettime, SYS_epoll_create1, SYS_epoll_ctl,
     SYS_epoll_pwait, SYS_shmget,     SYS_shmat,          SYS_shmdt,           SYS_shmctl,
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_amd64) || defined(__micron_syscall_generic)
     SYS_semop,       SYS_semtimedop,
 #elif defined(__micron_arch_arm32)
     SYS_semop, SYS_semtimedop, SYS_futex_time64, SYS_timerfd_settime64, SYS_timerfd_gettime64,
@@ -373,7 +373,7 @@ struct capabilities {
   static constexpr i32 calls[] = {
     SYS_capget,    SYS_capset,    SYS_setuid,    SYS_setgid, SYS_setreuid, SYS_setregid,
     SYS_setresuid, SYS_setresgid, SYS_setgroups, SYS_prctl,  SYS_seccomp,  SYS_personality,
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_amd64) || defined(__micron_syscall_generic)
 #elif defined(__micron_arch_x86) || defined(__micron_arch_arm32)
     // as in groups::process: micron issues the *32 forms, not the 16-bit ones named above
     SYS_setuid32,  SYS_setgid32,  SYS_setgroups32, SYS_setreuid32, SYS_setregid32,
@@ -492,7 +492,7 @@ struct io_multiplexing {
 #elif defined(__micron_arch_arm32)
     SYS__newselect,      SYS_poll,         SYS_epoll_create,      SYS_epoll_wait,        SYS_signalfd,        SYS_eventfd,
     SYS_pselect6_time64, SYS_ppoll_time64, SYS_timerfd_settime64, SYS_timerfd_gettime64,
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
   // asm-generic: only the p*/create1/*2 forms exist
 #else
 #error "micron::sec::groups::io_multiplexing: unhandled architecture"

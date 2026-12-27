@@ -225,7 +225,9 @@ struct siginfo_t {
 struct __syscall_sigaction_t {
   sighandler_t k_sa_handler;
   unsigned long sa_flags;
+#if !defined(__micron_arch_riscv64)
   void (*sa_restorer)(void);
+#endif
   posix::sigset_t sa_mask;
 };
 
@@ -356,7 +358,7 @@ __sigaction(int sig, const sigaction_t *action, sigaction_t *old)
 #else
     act.sa_restorer = &restore_rt;
 #endif
-#else
+#elif !defined(__micron_arch_riscv64)
     if ( act.sa_flags & 0x04000000 ) act.sa_restorer = action->sa_restorer;
 #endif
   }
@@ -365,7 +367,11 @@ __sigaction(int sig, const sigaction_t *action, sigaction_t *old)
     micron::voidcpy(&old->sigaction_handler, &prev.k_sa_handler, sizeof(sighandler_t));
     old->sa_mask = prev.sa_mask;
     old->sa_flags = static_cast<u32>(prev.sa_flags);
+#if defined(__micron_arch_riscv64)
+    old->sa_restorer = nullptr;
+#else
     old->sa_restorer = prev.sa_restorer;
+#endif
   }
   return result;
 }

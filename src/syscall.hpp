@@ -24,6 +24,9 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wall") __micron_diagnosti
 #include "linux/sys/syscall_i386.hpp"
 
 #include "bits/__syscall_codes_i386.hpp"
+#elif defined(__micron_arch_riscv64)
+#include "linux/sys/syscall_riscv64.hpp"
+#include "bits/__syscall_codes_riscv64.hpp"
 #elif defined(__micron_arch_arm64)
 #include "linux/sys/syscall_arm64.hpp"
 

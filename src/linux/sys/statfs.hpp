@@ -14,7 +14,7 @@ namespace micron
 namespace posix
 {
 
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_64)
 struct statfs_t {
   i64 f_type;
   i64 f_bsize;

@@ -67,7 +67,7 @@ __stat64_via_statx(int dirfd, const char *path, int flags, stat64_t &buf)
 }
 #endif
 
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_64)
 inline auto
 fstatat(posix::fd_t dirfd, const char *__restrict name, stat_t &__restrict buf, int flags) -> i32
 {
@@ -81,7 +81,7 @@ fstatat(posix::fd_t dirfd, const char *__restrict name, stat64_t &__restrict buf
 }
 #endif
 
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_64)
 inline auto
 fstatat(int dirfd, const char *__restrict name, stat_t &__restrict buf, int flags) -> i32
 {
@@ -95,7 +95,7 @@ fstatat(int dirfd, const char *__restrict name, stat64_t &__restrict buf, int fl
 }
 #endif
 
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_64)
 inline auto
 fstat(posix::fd_t fd, stat_t &buf) -> i32
 {
@@ -109,7 +109,7 @@ fstat(posix::fd_t fd, stat64_t &buf) -> i32
 }
 #endif
 
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_64)
 inline auto
 fstat(int fd, stat_t &buf) -> i32
 {
@@ -129,7 +129,7 @@ lstat(const char *path, stat_t &buf) -> i32
 {
   return static_cast<i32>(micron::syscall(SYS_lstat, path, &buf));
 }
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
 inline auto
 lstat(const char *path, stat_t &buf) -> i32
 {
@@ -149,7 +149,7 @@ stat(const char *path, stat_t &buf) -> i32
 {
   return static_cast<i32>(micron::syscall(SYS_stat, path, &buf));
 }
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
 inline auto
 stat(const char *path, stat_t &buf) -> i32
 {

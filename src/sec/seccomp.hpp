@@ -59,6 +59,8 @@ enum class arch : u32 {
 constexpr static const arch native_arch = arch::x86_64;
 #elif defined(__micron_arch_x86)
 constexpr static const arch native_arch = arch::x86;
+#elif defined(__micron_arch_riscv64)
+constexpr static const arch native_arch = arch::riscv64;
 #elif defined(__micron_arch_arm64)
 constexpr static const arch native_arch = arch::aarch64;
 #elif defined(__micron_arch_arm32)
@@ -847,7 +849,7 @@ deny_raw_socket_families(filter_builder<N> &fb, u16 err = static_cast<u16>(error
   constexpr u32 af_packet = 17;
   fb.deny_if_errno(SYS_socket, arg_eq32(0, af_netlink), err);
   fb.deny_if_errno(SYS_socket, arg_eq32(0, af_packet), err);
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64) || defined(__micron_arch_arm32)
+#if defined(__micron_arch_amd64) || defined(__micron_syscall_generic) || defined(__micron_arch_arm32)
   fb.deny_if_errno(SYS_socketpair, arg_eq32(0, af_netlink), err);
   fb.deny_if_errno(SYS_socketpair, arg_eq32(0, af_packet), err);
 #endif

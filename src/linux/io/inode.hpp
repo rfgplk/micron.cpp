@@ -68,7 +68,7 @@ __fstat(posix::fd_t fd, stat_t &out)
   return posix::fstat(fd, out) == 0;
 }
 
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_64)
 inline bool
 __fstatat(posix::fd_t dirfd, const char *path, stat_t &out, i32 flags = 0)
 {

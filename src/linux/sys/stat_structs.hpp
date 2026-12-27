@@ -136,7 +136,7 @@ struct stat_t {
 };
 
 // 64-bit explicit, aarch64 / asm-generic layout
-#elif defined(__micron_arch_arm64)
+#elif defined(__micron_syscall_generic)
 struct stat_t {
   posix::dev_t st_dev;   /* Device.  */
   posix::ino64_t st_ino; /* File serial number.  */

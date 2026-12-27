@@ -176,7 +176,10 @@ __readonly_is_readonly(void)
     const i32 nr = g::filesystem_readonly::calls[i];
     if ( nr == SYS_linkat || nr == SYS_symlinkat || nr == SYS_unlinkat || nr == SYS_renameat2 || nr == SYS_mkdirat || nr == SYS_mknodat )
       return false;
-#if !defined(__micron_arch_arm64)
+#if defined(__micron_arch_riscv64)
+static_assert(micron::sec::seccomp::native_arch == micron::sec::seccomp::arch::riscv64);
+#endif
+#if !defined(__micron_syscall_generic)
     if ( nr == SYS_link || nr == SYS_symlink || nr == SYS_unlink || nr == SYS_rename || nr == SYS_renameat || nr == SYS_mkdir
          || nr == SYS_rmdir || nr == SYS_mknod )
       return false;

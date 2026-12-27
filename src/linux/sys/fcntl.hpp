@@ -33,7 +33,7 @@ fcntl(i32 fd, i32 cmd, Args &&...args) -> i32
 inline auto
 fadvise(i32 fd, posix::off_t offset, posix::off_t len, i32 advice) -> i32
 {
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_64)
   return static_cast<i32>(micron::syscall(SYS_fadvise64, fd, offset, len, advice));
 #elif defined(__micron_arch_arm32)
   return static_cast<i32>(micron::syscall(SYS_arm_fadvise64_64, fd, advice, static_cast<i64>(offset), static_cast<i64>(len)));
@@ -47,7 +47,7 @@ fadvise(i32 fd, posix::off_t offset, posix::off_t len, i32 advice) -> i32
 inline auto
 fadvise(fd_t fd, posix::off_t offset, posix::off_t len, i32 advice) -> i32
 {
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_64)
   return static_cast<i32>(micron::syscall(SYS_fadvise64, fd.fd, offset, len, advice));
 #elif defined(__micron_arch_arm32)
   return static_cast<i32>(micron::syscall(SYS_arm_fadvise64_64, fd.fd, advice, static_cast<i64>(offset), static_cast<i64>(len)));

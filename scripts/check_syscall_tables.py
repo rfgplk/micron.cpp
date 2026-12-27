@@ -59,7 +59,7 @@ OMITTED = {
         "memfd_secret": "not wired on ARM",
         "map_shadow_stack": "x86 only",
     },
-    "arm64": {
+    "generic64": {
         "renameat": "__ARCH_WANT_RENAMEAT; arm64 has renameat2 only",
         "sync_file_range2": "__ARCH_WANT_SYNC_FILE_RANGE2; arm64 uses sync_file_range",
         "arch_specific_syscall": "reserved-range placeholder, not a syscall",
@@ -147,12 +147,15 @@ def authority(arch):
         if not ASM_32.exists():
             return None, None, str(ASM_32)
         return (*parse_uapi(ASM_32), str(ASM_32))
-    if arch == "arm64":
+    if arch in ("arm64", "riscv64"):
         if not GENERIC.exists():
             return None, None, str(GENERIC)
         req, known = parse_uapi(GENERIC)
         # the *time64 block is gated on __BITS_PER_LONG == 32; a 64-bit arch must not carry it
         req = {k: v for k, v in req.items() if not TIME64.search(k)}
+        if arch == "riscv64":
+            req.update(riscv_hwprobe=258, riscv_flush_icache=259)
+            known.update(req)
         return req, known, f"{GENERIC} (64-bit subset)"
     if arch == "arm32":
         if not ARM_EABI.exists() or not GENERIC.exists():
@@ -173,6 +176,12 @@ def authority(arch):
 def check(arch, verbose):
     path = BITS / f"__syscall_codes_{arch}.hpp"
     entries, aliases, bases = parse_table(path)
+    if arch in ("arm64", "riscv64"):
+        shared, common_names, bases = parse_table(BITS / "__syscall_codes_generic64.hpp")
+        # NOTE: insert the architecture specific range before wait4
+        split = next(i for i, (_, nr) in enumerate(shared) if nr >= 260)
+        entries = shared[:split] + entries + shared[split:]
+        aliases = common_names[:split] + aliases + common_names[split:]
     table = dict(entries)
     fails = []
 
@@ -200,7 +209,7 @@ def check(arch, verbose):
     if required is None:
         note = f"SKIP numbers - no header at {note}"
     else:
-        omitted = OMITTED.get(arch, {})
+        omitted = OMITTED.get("generic64" if arch in ("arm64", "riscv64") else arch, {})
         allowed = known | EXTRA.get(arch, set())
         private = {n for n, v in table.items() if v >= 0x0F0000}
         for name, num in sorted(required.items(), key=lambda kv: kv[1]):
@@ -228,12 +237,12 @@ def check(arch, verbose):
 
 def main():
     verbose = "-v" in sys.argv
-    bad = sum(check(a, verbose) for a in ("amd64", "i386", "arm32", "arm64"))
+    bad = sum(check(a, verbose) for a in ("amd64", "i386", "arm32", "arm64", "riscv64"))
     print()
     if bad:
         print(f"{bad} problem(s) found")
         return 1
-    print("4 tables, no drift")
+    print("5 tables, no drift")
     return 0
 
 
