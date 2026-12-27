@@ -231,6 +231,7 @@ template<fmt_class C> struct dyn_info {
   const typename tr::sym *symtab = nullptr;
   const char *strtab = nullptr;
   xword strsz = 0;
+  xword symtabsz = 0;
   xword syment = 0;        // DT_SYMENT; 0 means absent, assume sizeof(sym)
   xword symcount = 0;      // entries in .dynsym
 
@@ -248,6 +249,7 @@ template<fmt_class C> struct dyn_info {
   xword rel_count = 0;      // DT_RELCOUNT
 
   const typename tr::uword *relr = nullptr;      // DT_RELR (packed relative relocations)
+  xword relrent = 0;
   xword relrsz = 0;                              // DT_RELRSZ
 
   const void *jmprel = nullptr;      // PLT relocations; REL or RELA per DT_PLTREL

@@ -48,13 +48,7 @@ __lookup_one(dl_module *m, const char *name, const char *want) noexcept
   if ( !m || !m->mod.load_base ) return {};
   const nsym_t *s = lookup_versioned(m->mod.dyn, name, want);
   if ( !s || s->shndx == shn_undef ) return {};
-  if ( elf_st_type(s->info) == stt_tls ) return found_t{ __module_tls_symbol(m->mod, *s), m };
-  void *a = reinterpret_cast<void *>(m->mod.load_base + s->value);
-  if ( elf_st_type(s->info) == stt_gnu_ifunc ) {
-    using ifn = void *(*)();
-    a = reinterpret_cast<ifn>(a)();
-  }
-  return found_t{ a, m };
+  return found_t{ __resolved_address(m->mod, *s), m };
 }
 
 inline found_t

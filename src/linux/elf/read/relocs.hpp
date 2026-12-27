@@ -37,11 +37,11 @@ walk_relocs(const image &img, const section_row &sec)
 
   const u64 esz = img.is64() ? (rela ? sizeof(rela_t) : sizeof(rel_t)) : (rela ? sizeof(rela32_t) : sizeof(rel32_t));
   if ( esz == 0 || sec.size < esz ) return out;
-  const u64 count = clamp_records(img, sec.offset, esz, sec.size / esz);
+  const u64 count = __impl::record_count(img, sec, esz);
 
   out.reserve(static_cast<usize>(count));
   for ( u64 i = 0; i < count; i++ ) {
-    const span_t raw = img.at(sec.offset + i * esz, esz);
+    const span_t raw = img.at(sec.offset + i * sec.entsize, esz);
     if ( raw.len < esz ) break;      // a partial record is not a row
 
     reloc_row r{};
@@ -89,11 +89,13 @@ walk_relr(const image &img, const section_row &sec)
   const u64 step = esz;              // one pointer slot per bit, and a slot is a pointer wide
   const u64 bits = esz * 8 - 1;      // 63 on a 64-bit file, 31 on a 32-bit one
   if ( sec.size < esz ) return out;
-  const u64 count = sec.size / esz;
+  const u64 count = __impl::record_count(img, sec, esz);
+  const u64 maximum = img.is64() ? ~u64{ 0 } : 0xffffffffu;
+  bool have_base = false;
 
   u64 where = 0;
   for ( u64 i = 0; i < count; i++ ) {
-    const span_t raw = img.at(sec.offset + i * esz, esz);
+    const span_t raw = img.at(sec.offset + i * sec.entsize, esz);
     if ( raw.len < esz ) break;
     const u64 e = img.is64() ? rd<u64>(raw.ptr, 0, img.hdr.data) : rd<u32>(raw.ptr, 0, img.hdr.data);
 
@@ -104,10 +106,12 @@ walk_relr(const image &img, const section_row &sec)
         break;
       }
       out.at.push_back(where);
+      have_base = where <= maximum - step;
       where += step;
       continue;
     }
 
+    if ( !have_base ) break;
     u64 b = e >> 1;
     for ( u64 k = 0; b != 0; k++, b >>= 1 ) {
       if ( (b & 1) == 0 ) continue;
@@ -115,9 +119,11 @@ walk_relr(const image &img, const section_row &sec)
         out.capped = true;
         break;
       }
+      if ( k * step > maximum - where ) return out;
       out.at.push_back(where + k * step);
     }
     if ( out.capped ) break;
+    have_base = where <= maximum - bits * step;
     where += bits * step;
   }
   return out;
