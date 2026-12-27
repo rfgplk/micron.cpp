@@ -21,6 +21,19 @@
 
 namespace mc = micron;
 
+template<typename T>
+concept has_lifetime_query = requires(const T *p) { mc::is_within_lifetime(p); };
+
+#if __micron_has_builtin(__builtin_is_within_lifetime)
+static_assert(has_lifetime_query<int>);
+static_assert([]() consteval {
+  int value = 0;
+  return mc::is_within_lifetime(&value);
+}());
+#else
+static_assert(!has_lifetime_query<int>);
+#endif
+
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // layout invariants the heap path depends on
 
