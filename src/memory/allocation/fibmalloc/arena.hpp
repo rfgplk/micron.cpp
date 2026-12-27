@@ -421,7 +421,7 @@ private:
     const usize next = __fib_layouts[standby ? standby->layout : next_layout].pages;
     usize supply = 0;
     for ( unsigned bits = rank_mask & (~0u << rank); bits; bits &= bits - 1 ) {
-      const unsigned source = micron::countr_zero(bits);
+      const unsigned source = unsigned(micron::countr_zero(bits));
       supply += inventory[source] * __fib_yields.entries[source][rank];
       if ( !standby && supply > next / units ) return;
     }
@@ -515,7 +515,7 @@ private:
     r->slots = static_cast<u16>(micron::min(usize{ 128 }, bytes / stride));
     r->vacant_bits[0] = r->allowed(0);
     r->vacant_bits[1] = r->allowed(1);
-    r->capacity = usize(cls) * 32;
+    r->capacity = u32(cls) * 32;
     r->address += __fib_head;
     r->tier = __fib_tier(r->capacity - 1);
     publish_run(*r);
@@ -680,7 +680,7 @@ private:
   static unsigned
   bin(usize size) noexcept
   {
-    return micron::log2_floor(size);
+    return unsigned(micron::log2_floor(size));
   }
 
   [[gnu::noinline]] void
@@ -774,7 +774,7 @@ private:
     auto *r = run_at(range, p);
     if ( !r ) return 0;
     const int slot = r->index(p);
-    return slot >= 0 && r->has(slot) ? (r->cls ? r->lengths.get(slot, r->capacity) : usize(r->capacity)) : 0;
+    return slot >= 0 && r->has(unsigned(slot)) ? (r->cls ? r->lengths.get(unsigned(slot), r->capacity) : usize(r->capacity)) : 0;
   }
 
   unsigned
@@ -833,8 +833,8 @@ private:
       r = run_at(range, p);
       if ( !r ) return false;
       const int i = r->index(p);
-      if ( i < 0 || !r->has(i) ) return false;
-      slot = i;
+      if ( i < 0 || !r->has(unsigned(i)) ) return false;
+      slot = unsigned(i);
       size = r->cls ? r->lengths.get(slot, r->capacity) : usize(r->capacity);
       if constexpr ( __default_redzone && !__fib_doctor ) {
         if ( r->cls && !verify_redzone(p, size) ) return fail_state();
@@ -1142,7 +1142,7 @@ public:
         if ( r.temporal ) return false;
         if ( !r.cls ) return r.address == p && r.has(0) && cache_whole(r);
         const int slot = r.index(p);
-        if ( slot >= 0 && r.has(slot) ) return cache_slot(p, r, unsigned(slot));
+        if ( slot >= 0 && r.has(unsigned(slot)) ) return cache_slot(p, r, unsigned(slot));
       }
     }
     return false;
@@ -1160,7 +1160,7 @@ public:
         }
         if ( r && r->cls && !r->temporal ) {
           const int slot = r->index(p);
-          if ( slot < 0 || !r->has(slot) ) return false;
+          if ( slot < 0 || !r->has(unsigned(slot)) ) return false;
           remember_hint(p, r);
           return cache_slot(p, *r, unsigned(slot));
         }
@@ -1479,7 +1479,7 @@ public:
       auto *r = run_at(range, p);
       if ( !r ) return false;
       int i = r->index(p);
-      if ( i < 0 || !r->has(i) ) return false;
+      if ( i < 0 || !r->has(unsigned(i)) ) return false;
       slot = unsigned(i);
       d = &r->deferred;
       base = r->address;
@@ -1536,7 +1536,7 @@ private:
   {
     auto *d = overflow_head;
     const unsigned word = d->ready[0] ? 0 : 1;
-    const unsigned bit = micron::countr_zero(d->ready[word]);
+    const unsigned bit = unsigned(micron::countr_zero(d->ready[word]));
     const u64 mask = u64{ 1 } << bit;
     const unsigned slot = word * 64 + bit;
     __mpsc_free_payload m

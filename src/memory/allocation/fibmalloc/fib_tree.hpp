@@ -243,7 +243,7 @@ public:
       return __fib_nil;
     const unsigned eligible = mask & (~0u << rank);
     if ( !eligible ) return __fib_nil;
-    unsigned source = micron::countr_zero(eligible);
+    unsigned source = unsigned(micron::countr_zero(eligible));
     u16 id = heads[source];
     remove_head(source, links[id].next);
 
