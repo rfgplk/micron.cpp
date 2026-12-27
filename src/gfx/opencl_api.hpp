@@ -5,25 +5,32 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 #include "compute.hpp"
-
-struct _cl_platform_id;
-struct _cl_device_id;
-struct _cl_context;
-struct _cl_command_queue;
-struct _cl_program;
-struct _cl_kernel;
-struct _cl_mem;
-struct _cl_event;
+#include "opencl_registry.hpp"
 
 namespace micron::gfx::opencl
 {
-inline constexpr i32 device_not_found = -1, device_not_available = -2, compiler_not_available = -3, out_of_resources = -5,
-                     out_of_host_memory = -6;
-inline constexpr i32 profiling_unavailable = -7, copy_overlap = -8, build_failure = -11;
-inline constexpr i32 invalid_value = -30, invalid_context = -34, invalid_queue_properties = -35, invalid_queue = -36;
-inline constexpr i32 invalid_buffer = -38, invalid_program = -44, invalid_kernel = -48, invalid_arg_index = -49;
-inline constexpr i32 invalid_arg_size = -51, invalid_kernel_args = -52, invalid_group_size = -54;
-inline constexpr i32 invalid_event = -58, invalid_operation = -59, invalid_buffer_size = -61;
+inline constexpr i32 device_not_found = api::value::cl_device_not_found;
+inline constexpr i32 device_not_available = api::value::cl_device_not_available;
+inline constexpr i32 compiler_not_available = api::value::cl_compiler_not_available;
+inline constexpr i32 out_of_resources = api::value::cl_out_of_resources;
+inline constexpr i32 out_of_host_memory = api::value::cl_out_of_host_memory;
+inline constexpr i32 profiling_unavailable = api::value::cl_profiling_info_not_available;
+inline constexpr i32 copy_overlap = api::value::cl_mem_copy_overlap;
+inline constexpr i32 build_failure = api::value::cl_build_program_failure;
+inline constexpr i32 invalid_value = api::value::cl_invalid_value;
+inline constexpr i32 invalid_context = api::value::cl_invalid_context;
+inline constexpr i32 invalid_queue_properties = api::value::cl_invalid_queue_properties;
+inline constexpr i32 invalid_queue = api::value::cl_invalid_command_queue;
+inline constexpr i32 invalid_buffer = api::value::cl_invalid_mem_object;
+inline constexpr i32 invalid_program = api::value::cl_invalid_program;
+inline constexpr i32 invalid_kernel = api::value::cl_invalid_kernel;
+inline constexpr i32 invalid_arg_index = api::value::cl_invalid_arg_index;
+inline constexpr i32 invalid_arg_size = api::value::cl_invalid_arg_size;
+inline constexpr i32 invalid_kernel_args = api::value::cl_invalid_kernel_args;
+inline constexpr i32 invalid_group_size = api::value::cl_invalid_work_group_size;
+inline constexpr i32 invalid_event = api::value::cl_invalid_event;
+inline constexpr i32 invalid_operation = api::value::cl_invalid_operation;
+inline constexpr i32 invalid_buffer_size = api::value::cl_invalid_buffer_size;
 
 struct device_info {
   compute_adapter adapter{};
@@ -54,47 +61,38 @@ using program = ::_cl_program;
 using kernel = ::_cl_kernel;
 using buffer = ::_cl_mem;
 using event = ::_cl_event;
-extern "C" {
-i32 clGetPlatformIDs(u32, platform **, u32 *);
-i32 clGetDeviceIDs(platform *, u64, u32, device **, u32 *);
-i32 clGetDeviceInfo(device *, u32, usize, void *, usize *);
-context *clCreateContext(const intptr_t *, u32, device *const *, void (*)(const char *, const void *, usize, void *), void *, i32 *);
-queue *clCreateCommandQueue(context *, device *, u64, i32 *);
-program *clCreateProgramWithSource(context *, u32, const char **, const usize *, i32 *);
-i32 clBuildProgram(program *, u32, device *const *, const char *, void (*)(program *, void *), void *);
-kernel *clCreateKernel(program *, const char *, i32 *);
-buffer *clCreateBuffer(context *, u64, usize, void *, i32 *);
-i32 clGetProgramBuildInfo(program *, device *, u32, usize, void *, usize *);
-i32 clGetKernelInfo(kernel *, u32, usize, void *, usize *);
-i32 clGetKernelWorkGroupInfo(kernel *, device *, u32, usize, void *, usize *);
-i32 clSetKernelArg(kernel *, u32, usize, const void *);
-i32 clEnqueueWriteBuffer(queue *, buffer *, u32, usize, usize, const void *, u32, event *const *, event **);
-i32 clEnqueueReadBuffer(queue *, buffer *, u32, usize, usize, void *, u32, event *const *, event **);
-i32 clEnqueueCopyBuffer(queue *, buffer *, buffer *, usize, usize, usize, u32, event *const *, event **);
-i32 clEnqueueFillBuffer(queue *, buffer *, const void *, usize, usize, usize, u32, event *const *, event **);
-i32 clEnqueueNDRangeKernel(queue *, kernel *, u32, const usize *, const usize *, const usize *, u32, event *const *, event **);
-i32 clGetEventInfo(event *, u32, usize, void *, usize *);
-i32 clGetEventProfilingInfo(event *, u32, usize, void *, usize *);
-i32 clWaitForEvents(u32, event *const *);
-i32 clReleaseEvent(event *);
-i32 clRetainMemObject(buffer *);
-i32 clFlush(queue *);
-i32 clFinish(queue *);
-i32 clReleaseKernel(kernel *);
-i32 clReleaseProgram(program *);
-i32 clReleaseMemObject(buffer *);
-i32 clReleaseCommandQueue(queue *);
-i32 clReleaseContext(context *);
-}
+using namespace api;
 
-inline constexpr u32 device_type = 0x1000, compute_units = 0x1002, dimensions = 0x1003, group_size = 0x1004, item_sizes = 0x1005;
-inline constexpr u32 address_bits = 0x100d, allocation_size = 0x1010, global_memory = 0x101f, local_memory_size = 0x1023;
-inline constexpr u32 available = 0x1027, compiler = 0x1028, queue_properties = 0x102a, device_name = 0x102b, vendor = 0x102c;
-inline constexpr u32 driver_version = 0x102d, device_version = 0x102f, double_fp = 0x1032, half_fp = 0x1033, integer_dot = 0x1073;
-inline constexpr u32 context_platform = 0x1084, build_log = 0x1183, kernel_args = 0x1191, kernel_group_size = 0x11b0;
-inline constexpr u32 required_group = 0x11b1, kernel_local_memory = 0x11b2, preferred_multiple = 0x11b3, execution_status = 0x11d3;
-inline constexpr u32 start_time = 0x1282, end_time = 0x1283;
-inline constexpr u64 profiling = 2;
+inline constexpr u32 device_type = api::value::cl_device_type;
+inline constexpr u32 compute_units = api::value::cl_device_max_compute_units;
+inline constexpr u32 dimensions = api::value::cl_device_max_work_item_dimensions;
+inline constexpr u32 group_size = api::value::cl_device_max_work_group_size;
+inline constexpr u32 item_sizes = api::value::cl_device_max_work_item_sizes;
+inline constexpr u32 address_bits = api::value::cl_device_address_bits;
+inline constexpr u32 allocation_size = api::value::cl_device_max_mem_alloc_size;
+inline constexpr u32 global_memory = api::value::cl_device_global_mem_size;
+inline constexpr u32 local_memory_size = api::value::cl_device_local_mem_size;
+inline constexpr u32 available = api::value::cl_device_available;
+inline constexpr u32 compiler = api::value::cl_device_compiler_available;
+inline constexpr u32 queue_properties = api::value::cl_device_queue_properties;
+inline constexpr u32 device_name = api::value::cl_device_name;
+inline constexpr u32 vendor = api::value::cl_device_vendor;
+inline constexpr u32 driver_version = api::value::cl_driver_version;
+inline constexpr u32 device_version = api::value::cl_device_version;
+inline constexpr u32 double_fp = api::value::cl_device_double_fp_config;
+inline constexpr u32 half_fp = api::value::cl_device_half_fp_config;
+inline constexpr u32 integer_dot = api::value::cl_device_integer_dot_product_capabilities;
+inline constexpr u32 context_platform = api::value::cl_context_platform;
+inline constexpr u32 build_log = api::value::cl_program_build_log;
+inline constexpr u32 kernel_args = api::value::cl_kernel_num_args;
+inline constexpr u32 kernel_group_size = api::value::cl_kernel_work_group_size;
+inline constexpr u32 required_group = api::value::cl_kernel_compile_work_group_size;
+inline constexpr u32 kernel_local_memory = api::value::cl_kernel_local_mem_size;
+inline constexpr u32 preferred_multiple = api::value::cl_kernel_preferred_work_group_size_multiple;
+inline constexpr u32 execution_status = api::value::cl_event_command_execution_status;
+inline constexpr u32 start_time = api::value::cl_profiling_command_start;
+inline constexpr u32 end_time = api::value::cl_profiling_command_end;
+inline constexpr u64 profiling = api::value::cl_queue_profiling_enable;
 
 template<class T>
 inline i32
@@ -117,7 +115,7 @@ find(u32 index, compute_adapter &info, platform *&parent, device *&dev) noexcept
   for ( u32 j = 0; j < count && j < 32; ++j ) {
     device *devices[32]{};
     u32 n{};
-    i32 err = clGetDeviceIDs(platforms[j], 0xffffffffu, 32, devices, &n);
+    i32 err = clGetDeviceIDs(platforms[j], api::value::cl_device_type_all, 32, devices, &n);
     if ( err ) {
       if ( !first_error && err != device_not_found ) first_error = err;
       continue;
@@ -131,7 +129,7 @@ find(u32 index, compute_adapter &info, platform *&parent, device *&dev) noexcept
     }
     u64 type{};
     if ( (err = property(devices[index], device_type, type)) || (err = property(devices[index], device_name, info.name)) ) return err;
-    info.gpu = (type & 4) != 0;
+    info.gpu = (type & api::value::cl_device_type_gpu) != 0;
     parent = platforms[j];
     dev = devices[index];
     return 0;
@@ -164,8 +162,8 @@ limits_for(device *dev, device_info &info) noexcept
   limits.fp16 = !property(dev, half_fp, fp) && fp;
   limits.fp64 = !property(dev, double_fp, fp) && fp;
   if ( !property(dev, integer_dot, dot) ) {
-    limits.dot_i8x4 = (dot & 2) != 0;
-    limits.dot_i8x4_packed = (dot & 1) != 0;
+    limits.dot_i8x4 = (dot & api::value::cl_device_integer_dot_product_input_4x8bit) != 0;
+    limits.dot_i8x4_packed = (dot & api::value::cl_device_integer_dot_product_input_4x8bit_packed) != 0;
   }
   return 0;
 }

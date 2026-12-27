@@ -83,7 +83,7 @@ private:
          || !axes || axes > 16 || property(dev, item_sizes, axis_limits) || shape.local > axis_limits[0] )
       return false;
     for ( u32 i = 0; i < n; ++i ) {
-      buffers[i] = clCreateBuffer(ctx, 1, shape.bytes[i], nullptr, &e);
+      buffers[i] = clCreateBuffer(ctx, api::value::cl_mem_read_write, shape.bytes[i], nullptr, &e);
       if ( !buffers[i] || e || clSetKernelArg(fn, i, sizeof(buffers[i]), &buffers[i]) ) return false;
     }
     grid = shape;

@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "opencl_api.hpp"
+#include "opencl_extensions.hpp"
 
 namespace micron::gfx::opencl
 {
@@ -30,6 +30,12 @@ public:
   buffer &operator=(const buffer &) = delete;
 
   ~buffer() { reset(); }
+
+  [[nodiscard]] api::cl_mem
+  native_handle() const noexcept
+  {
+    return __mem;
+  }
 
   void
   reset() noexcept
@@ -69,6 +75,12 @@ public:
 
   ~program() { reset(); }
 
+  [[nodiscard]] api::cl_program
+  native_handle() const noexcept
+  {
+    return __code;
+  }
+
   void
   reset() noexcept
   {
@@ -83,6 +95,20 @@ public:
   ready() const noexcept
   {
     return __built;
+  }
+
+  [[nodiscard]] i32
+  binary(u8 *out, usize capacity, usize *required = nullptr) const noexcept
+  {
+    if ( !ready() ) return api::value::cl_invalid_program_executable;
+    if ( !out && !required ) return invalid_value;
+    usize size{};
+    if ( i32 err = api::clGetProgramInfo(__code, api::value::cl_program_binary_sizes, sizeof(size), &size, nullptr) ) return err;
+    if ( required ) *required = size;
+    if ( !size ) return api::value::cl_invalid_binary;
+    if ( !out ) return 0;
+    if ( capacity < size ) return invalid_value;
+    return api::clGetProgramInfo(__code, api::value::cl_program_binaries, sizeof(out), &out, nullptr);
   }
 
   [[nodiscard]] i32
@@ -105,6 +131,12 @@ public:
   event &operator=(const event &) = delete;
 
   ~event() { reset(); }
+
+  [[nodiscard]] api::cl_event
+  native_handle() const noexcept
+  {
+    return __handle;
+  }
 
   void
   reset() noexcept
@@ -201,6 +233,12 @@ public:
 
   ~kernel() { reset(); }
 
+  [[nodiscard]] api::cl_kernel
+  native_handle() const noexcept
+  {
+    return __fn;
+  }
+
   void
   reset() noexcept
   {
@@ -253,6 +291,14 @@ public:
     return __set(index, scratch.bytes, nullptr, nullptr, scratch.bytes);
   }
 
+  template<class T, usize N, class Tag>
+    requires(N == 2 || N == 4 || N == 8 || N == 16) && scalar<T>
+  [[nodiscard]] i32
+  set(u32 index, const api::__vector_type<T, N, Tag> &value) noexcept
+  {
+    return __set(index, sizeof(value), &value, nullptr, 0);
+  }
+
   template<scalar T>
   [[nodiscard]] i32
   set(u32 index, T value) noexcept
@@ -289,6 +335,17 @@ class device
     return err;
   }
 
+  [[nodiscard]] i32
+  __build(program &p, api::cl_program code, const char *options) const noexcept
+  {
+    p.__code = code;
+    p.__ctx = __ctx;
+    p.__dev = __dev;
+    i32 err = api::clBuildProgram(code, 1, &__dev, options, nullptr, nullptr);
+    p.__built = !err;
+    return err;
+  }
+
 public:
   static constexpr i32 invalid_argument = invalid_value, invalid_state = invalid_operation;
   using buffer_type = buffer;
@@ -301,6 +358,24 @@ public:
   device &operator=(const device &) = delete;
 
   ~device() { reset(); }
+
+  [[nodiscard]] api::cl_context
+  native_context() const noexcept
+  {
+    return __ctx;
+  }
+
+  [[nodiscard]] api::cl_device_id
+  native_device() const noexcept
+  {
+    return __dev;
+  }
+
+  [[nodiscard]] api::cl_command_queue
+  native_queue() const noexcept
+  {
+    return __queue;
+  }
 
   void
   reset() noexcept
@@ -360,7 +435,9 @@ public:
     if ( b.__mem ) return invalid_operation;
     if ( !bytes || bytes > __info.limits.allocation_bytes ) return invalid_buffer_size;
     if ( access > buffer_access::write_only ) return invalid_value;
-    const u64 flags = access == buffer_access::read_only ? 4 : access == buffer_access::write_only ? 2 : 1;
+    const u64 flags = access == buffer_access::read_only    ? api::value::cl_mem_read_only
+                      : access == buffer_access::write_only ? api::value::cl_mem_write_only
+                                                            : api::value::cl_mem_read_write;
     i32 err{};
     auto mem = __api::clCreateBuffer(__ctx, flags, bytes, nullptr, &err);
     if ( err ) return err;
@@ -382,12 +459,36 @@ public:
     i32 err{};
     auto code = __api::clCreateProgramWithSource(__ctx, 1, &source, nullptr, &err);
     if ( err ) return err;
-    p.__code = code;
-    p.__ctx = __ctx;
-    p.__dev = __dev;
-    err = __api::clBuildProgram(code, 1, &__dev, options, nullptr, nullptr);
-    p.__built = !err;
-    return err;
+    return __build(p, code, options);
+  }
+
+  [[nodiscard]] i32
+  build_binary(program &p, const u8 *binary, usize bytes, const char *options = nullptr) const noexcept
+  {
+    if ( !__ctx ) return invalid_context;
+    if ( p.__code ) return invalid_operation;
+    if ( !binary || !bytes ) return invalid_value;
+    i32 status{}, err{};
+    auto code = api::clCreateProgramWithBinary(__ctx, 1, &__dev, &bytes, &binary, &status, &err);
+    if ( err ) return err;
+    if ( status ) {
+      api::clReleaseProgram(code);
+      return status;
+    }
+    return __build(p, code, options);
+  }
+
+  [[nodiscard]] i32
+  build_il(program &p, const void *il, usize bytes, api::clCreateProgramWithILKHR_fn create_il,
+           const char *options = nullptr) const noexcept
+  {
+    if ( !__ctx ) return invalid_context;
+    if ( !create_il || p.__code ) return invalid_operation;
+    if ( !il || !bytes ) return invalid_value;
+    i32 err{};
+    auto code = create_il(__ctx, il, bytes, &err);
+    if ( err ) return err;
+    return __build(p, code, options);
   }
 
   template<u32 N>

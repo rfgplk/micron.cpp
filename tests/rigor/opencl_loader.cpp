@@ -32,6 +32,11 @@ static_assert(!kernel_argument<cl::kernel<>, u32 *> && kernel_argument<cl::kerne
 static_assert(!cl::device_info{ .version = "OpenCL 1.1 example" }.supports_1_2());
 static_assert(cl::device_info{ .version = "OpenCL 1.2 example" }.supports_1_2());
 
+static_assert(cl::api::extension_function<cl::api::clCreateProgramWithILKHR_fn> && !cl::api::extension_function<void *>);
+static_assert(kernel_argument<cl::kernel<>, cl::api::cl_uint3> && kernel_argument<cl::kernel<>, cl::api::cl_double16>);
+static_assert(sizeof(cl::api::cl_uint3) == 16 && alignof(cl::api::cl_double16) == 128);
+static_assert(!micron::is_same_v<cl::api::cl_half4, cl::api::cl_ushort4>);
+
 namespace micron::gfx::opencl::__api
 {
 static platform platforms[2];
@@ -44,6 +49,23 @@ static buffer memory;
 static i32 set_error{}, queue_error{};
 static bool all_failed{};
 static u32 contexts{}, queues{}, programs{}, kernels{}, references{}, enqueues{}, waits{};
+
+static bool versioned{}, missing{}, malformed{}, empty{};
+static u32 lookups{};
+static cl_name_version versions[]{ { value::cl_make_version(0, 9, 4), "cl_khr_command_buffer" },
+                                   { value::cl_make_version(0, 9, 1), "cl_khr_command_buffer_mutable_dispatch" },
+                                   { value::cl_make_version(1, 0, 1), "cl_ext_buffer_device_address" } };
+
+template<class T>
+i32
+reply(const T &data, usize capacity, void *out, usize *written)
+{
+  if ( written ) *written = sizeof(data);
+  if ( !out ) return 0;
+  if ( capacity < sizeof(data) ) return invalid_value;
+  micron::memcpy(static_cast<char *>(out), reinterpret_cast<const char *>(&data), sizeof(data));
+  return 0;
+}
 
 extern "C" {
 i32
@@ -65,9 +87,39 @@ clGetDeviceIDs(platform *p, u64, u32, device **out, u32 *n)
 }
 
 i32
-clGetDeviceInfo(device *, u32 key, usize, void *out, usize *)
+clGetPlatformInfo(platform *p, u32 key, usize capacity, void *out, usize *written)
+{
+  if ( p != &platforms[1] ) return value::cl_invalid_platform;
+  if ( key == value::cl_platform_extensions_with_version ) return invalid_value;
+  if ( key != value::cl_platform_extensions ) return invalid_value;
+  if ( malformed ) {
+    constexpr char bad[]{ 'x' };
+    return reply(bad, capacity, out, written);
+  }
+  return reply("cl_khr_icd", capacity, out, written);
+}
+
+void *
+clGetExtensionFunctionAddressForPlatform(platform *p, const char *name)
+{
+  ++lookups;
+  if ( p != &platforms[1] || !name || !*name || missing ) return nullptr;
+  return reinterpret_cast<void *>(&clGetPlatformIDs);
+}
+
+i32
+clGetDeviceInfo(device *, u32 key, usize capacity, void *out, usize *written)
 {
   switch ( key ) {
+  case value::cl_device_platform:
+    return reply(&platforms[1], capacity, out, written);
+  case value::cl_device_extensions:
+    if ( empty ) return reply("", capacity, out, written);
+    return reply(" cl_khr_fp16_extra  cl_khr_il_program cl_intel_sharing_format_query cl_khr_gl_sharing "
+                 "cl_khr_command_buffer_mutable_dispatch cl_khr_command_buffer cl_ext_buffer_device_address ",
+                 capacity, out, written);
+  case value::cl_device_extensions_with_version:
+    return versioned ? reply(versions, capacity, out, written) : invalid_value;
   case device_version: {
     constexpr char version[] = "OpenCL 1.2";
     for ( usize j = 0; j < sizeof(version); ++j ) static_cast<char *>(out)[j] = version[j];
@@ -224,9 +276,56 @@ clReleaseContext(context *)
 }
 }      // namespace micron::gfx::opencl::__api
 
+void
+extension_checks()
+{
+  sb::test_case("extension scope and command revisions");
+  namespace reg = cl::api;
+  cl::extensions names;
+  usize needed{};
+  alignas(8) char raw[768]{};
+  char *storage = raw + 1;
+  constexpr usize capacity = sizeof(raw) - 1;
+  require_true(names.load(nullptr, nullptr, 0, &needed) == reg::value::cl_invalid_device);
+  require_true(!names.load(&api::adapter, nullptr, 0, &needed) && needed < capacity);
+  require_true(names.load(&api::adapter, storage, needed - 1) == cl::invalid_value);
+  require_true(!names.load(&api::adapter, storage, needed));
+  require_true(!names.device_supports("cl_khr_fp16") && names.device_supports("cl_khr_fp16_extra"));
+  require_true(!names.device_supports("cl_khr_il_program ") && !names.device_supports("cl_khr_icd"));
+  require_true(names.platform_supports("cl_khr_icd") && !names.platform_supports("cl_khr_il_program"));
+  require_true(!names.resolve(reg::clIcdGetPlatformIDsKHR) && !names.resolve_platform(reg::clCreateProgramWithILKHR));
+  require_true(!names.resolve(reg::clCreateCommandBufferKHR) && !names.resolve(reg::clUpdateMutableCommandsKHR));
+  require_true(!names.resolve(reg::clGetSupportedD3D10TextureFormatsINTEL) && !api::lookups);
+  require_true(names.resolve(reg::clGetSupportedGLTextureFormatsINTEL) && names.resolve_platform(reg::clIcdGetPlatformIDsKHR));
+  api::missing = true;
+  require_true(!names.resolve(reg::clCreateProgramWithILKHR) && api::lookups == 3);
+  api::missing = false;
+  require_true(names.resolve(reg::clCreateProgramWithILKHR) && api::lookups == 4);
+  api::versioned = true;
+  require_true(!names.load(&api::adapter, storage, capacity, &needed) && needed < capacity);
+  require_true(names.device_revision("cl_khr_command_buffer") == reg::value::cl_make_version(0, 9, 4));
+  require_true(!names.device_revision("cl_khr_command") && !names.platform_revision("cl_khr_icd"));
+  require_true(!names.resolve(reg::clCreateCommandBufferKHR) && !names.resolve(reg::clUpdateMutableCommandsKHR) && api::lookups == 4);
+  require_true(!names.resolve(reg::clSetKernelArgDevicePointerEXT) && api::lookups == 4);
+  api::versions[2].version = reg::value::cl_make_version(1, 0, 2);
+  api::versions[0].version = reg::value::cl_make_version(1, 0, 1);
+  api::versions[1].version = reg::value::cl_make_version(0, 9, 5);
+  require_true(!names.load(&api::adapter, storage, needed));
+  require_true(names.resolve(reg::clCreateCommandBufferKHR) && names.resolve(reg::clUpdateMutableCommandsKHR));
+  require_true(names.resolve(reg::clSetKernelArgDevicePointerEXT));
+  api::malformed = true;
+  require_true(names.load(&api::adapter, storage, capacity) == cl::invalid_value && !names.device_supports("cl_khr_il_program"));
+  api::malformed = false;
+  api::versioned = false;
+  api::empty = true;
+  require_true(!names.load(&api::adapter, storage, capacity) && !names.device_supports("cl_khr_il_program"));
+  sb::end_test_case();
+}
+
 int
 main()
 {
+  extension_checks();
   sb::test_case("queue rollback and retained arguments");
   cl::device_info info{};
   api::all_failed = true;

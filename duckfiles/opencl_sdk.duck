@@ -1,0 +1,4 @@
+# run python3 tools/gen_opencl.py --check --sdk-test first
+test tests/build/opencl_sdk.cpp -i . --std c++23 -O2 --no-lto -o bin/opencl/abi-gcc --timeout 120
+test tests/build/opencl_sdk.cpp -i . --std c++23 --clang -O2 --no-lto -o bin/opencl/abi-clang --timeout 120
+test tests/build/opencl_sdk.cpp -i . --std c++23 --i386 -O2 --no-lto -o bin/opencl/abi-i386 --timeout 120

@@ -134,15 +134,22 @@ requires multilib. Check individual manifests for ISA and environment requiremen
 
 ## OpenCL compute
 
-Use the [OpenCL 1.2 compute subset](https://registry.khronos.org/OpenCL/specs/unified/html/OpenCL_API.html)
-with a Linux ICD loader and a device that can compile OpenCL C. Call
+The [Linux host binding](../src/gfx/opencl_registry.hpp) follows the
+[Khronos OpenCL 3.1.3 registry](https://github.com/KhronosGroup/OpenCL-Docs/blob/v3.1.3/xml/cl.xml).
+It includes 115 core commands from 1.0 through 3.1, 138 extension commands and
+159 extension records. A command declaration describes the ABI. Check the loader,
+device version, optional features and extension list before using it. The library
+headers build without the OpenCL SDK.
+
+The following example uses the OpenCL 1.2 device wrapper with a Linux ICD loader
+and a device that can compile OpenCL C. Call
 `micron::gfx::opencl::query_device(index, info)` to check the adapter name, GPU flag,
 compiler, memory, work-group limits, fp16, fp64 and packed or unpacked integer dot
 support. Enumeration follows loader order, up to 32 platforms with 32 devices each.
 Select the index explicitly. The existing synchronous `compute_plan` keeps its
 four-buffer interface and boolean results.
 
-The new functions return zero on success and a negative OpenCL status on error.
+The device operations return zero on success and a negative OpenCL status on error.
 This example runs two kernels on the same allocation. Both enqueues precede
 the blocking read.
 
@@ -197,6 +204,84 @@ statistics accumulate allocations, bytes and dispatches until reset. The blockin
 call count covers synchronous transfers and explicit queue finishes. Separate
 event waits and driver-internal allocations are outside these counters.
 
+### Compilation and freestanding startup
+
+Chef compiles the host C++ and links the OpenCL loader. The kernel string stays
+in the executable as data. Both `device::build` and `compute_plan::prepare`
+pass source to `clCreateProgramWithSource`. The selected driver's
+[`clBuildProgram`](https://registry.khronos.org/OpenCL/specs/unified/html/OpenCL_API.html#clBuildProgram)
+runs synchronously. Pass `"-cl-std=CL1.2"` as the third argument to
+`device::build` to choose that language version. A null option string uses the
+driver defaults. Create kernels once, set arguments and enqueue each NDRange
+on the device queue. Replay reuses the built program.
+
+For a real ICD with Micron startup, run the following from the Micron root.
+Use the same definition for the startup and application translation units.
+
+```sh
+chef stats
+chef build --wait app.cpp -k --start ./start -i . --std c++23 --lib OpenCL --def MICRON_USE_LOADER_TLS=1 -O2 --no-lto -o bin/app
+RUSTICL_ENABLE=radeonsi chef batch --wait duckfiles/opencl_freestanding.duck
+```
+
+This configuration uses a freestanding C++ host with a dynamic ELF interpreter.
+The system ICD brings in libc and vendor drivers. By default Micron installs its
+own thread pointer. Replacing the interpreter's TLS can crash a shared library
+as early as device enumeration. `MICRON_USE_LOADER_TLS` preserves the
+interpreter's main-thread TLS when Linux supplies a nonzero `AT_BASE`.
+Keep ICD calls, including object destruction, on the main thread. Micron-created
+workers still receive only the executable TLS template. Micron controls process
+exit, so release driver resources before returning from `main`. This mode is
+incompatible with `MICRON_ENABLE_ATTACH`. Static executables keep Micron's TLS
+setup. A fully static application must supply the OpenCL entry points it uses.
+The loader fixture below supplies its own.
+
+For a device-specific binary, first call `code.binary(nullptr, 0, &bytes)`,
+then `code.binary(data, bytes)` with a caller-owned `u8` buffer.
+Use `dev.build_binary(other, data, bytes)` to load it for a compatible device
+and driver. Keep the original build options or pass null to reuse them.
+The application owns any cache and should rebuild from source when the driver
+rejects an old binary. For a supported intermediate language, pass the bytes
+and either `cl::api::clCreateProgramWithIL` or the resolved KHR entry point to
+`dev.build_il`. Both paths still call `clBuildProgram`.
+
+### Raw commands and extensions
+
+Use `cl::api` for raw calls and types, `cl::api::value` for lowercase constants
+and `cl::api::extensions` for registry names and revisions. Host vectors such
+as `cl::api::cl_float3` expose `.s[]` and use four lanes of storage for a
+three-component vector. The native device, context, queue and object handles
+are borrowed. Keep the owning wrappers alive, leave reference counts alone
+and change tracked kernel arguments through `set`.
+
+The following lookup works with a device opened as `dev`. Include
+`<micron/vector/vector.hpp>` for this storage choice.
+
+```cpp
+cl::extensions names;
+usize bytes{};
+if ( i32 e = names.load(dev.native_device(), nullptr, 0, &bytes) ) return e;
+micron::vector<char, micron::allocator_serial<>, false> storage(bytes, char{});
+if ( i32 e = names.load(dev.native_device(), storage.data(), bytes) ) return e;
+auto create_il = names.resolve(cl::api::clCreateProgramWithILKHR);
+```
+
+Keep the storage unchanged until the last lookup. `device_supports` and
+`platform_supports` check whole tokens, including vendor names outside the
+registry. This also covers the embedded profile feature strings
+`cles_khr_int64` and `cles_khr_2d_image_array_writes`. `device_revision` and
+`platform_revision` return zero for unknown revisions.
+
+`resolve` and `resolve_platform` check their respective advertisements and use
+the selected platform's function lookup. A null result means the call is
+unavailable. Provisional commands require the pinned revision and the
+stable command-buffer interface requires a reported 1.x revision.
+`clSetKernelArgDevicePointerEXT` requires a 1.x revision of at least 1.0.2.
+This avoids calling earlier incompatible signatures. Interop declarations use opaque
+foreign handles. Loader and layer exports may require their own provider.
+
+### Verification
+
 From the Micron root run the loader checks and the live driver checks separately.
 
 ```sh
@@ -207,12 +292,33 @@ RUSTICL_ENABLE=radeonsi chef batch --wait duckfiles/opencl_gpu.duck
 ```
 
 The loader fixture needs no OpenCL installation. It exercises allocation failures,
-cleanup and replay on amd64, i386, ARMv7 and AArch64. Its freestanding allocation
-check isolates sequence replay from the driver's own allocations. The live recipe
-requires at least one usable adapter and intentionally builds an invalid program
-to test the compiler log. It checks device allocation and transfer counts on each
-adapter. The GPU recipe requires a GPU flag. The environment setting above enables Mesa's Radeon driver on this host.
-Check the printed adapter names on other systems.
+cleanup, extension lookup, incompatible revisions and replay on amd64, i386,
+ARMv7 and AArch64. Its freestanding allocation check isolates sequence replay
+from the driver's own allocations.
+
+The live recipe requires at least one usable adapter and intentionally builds
+an invalid program to test the compiler log. It checks device allocation and
+transfer counts, reloads a program binary and passes a vector argument. It
+also checks the raw image API on devices with image support and executes a
+small SPIR-V kernel on 64-bit devices advertising `cl_khr_il_program`. The GPU
+recipe requires a GPU flag. The environment setting above enables Mesa's
+Radeon driver on this host. Check the printed adapter names on other systems.
+
+For the optional host ABI comparison, install the OpenCL 3.1 C headers and
+i386 multilib, then run the following commands. The first command verifies the
+registry digest and the generated header, then writes the SDK assertions into
+`bin/`. Omit `--download` for an existing `references/opencl/cl.xml`. To regenerate
+the binding after a deliberate update, omit `--check`.
+
+```sh
+python3 tools/gen_opencl.py --download --check --sdk-test
+chef batch --wait duckfiles/opencl_sdk.duck
+```
+
+GCC and Clang compare signatures, scalar and vector layout, record members and
+constant types and values with the installed SDK. Extension comparisons cover
+the declarations present in that SDK. Device conformance testing uses the
+[Khronos CTS](https://github.com/KhronosGroup/OpenCL-CTS).
 
 ## Vulkan ray queries
 

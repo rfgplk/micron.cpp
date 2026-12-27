@@ -6,6 +6,7 @@
 #include "../snowball/snowball.hpp"
 #include <micron/gfx/opencl.hpp>
 #include <micron/parallel/device.hpp>
+#include <micron/vector/vector.hpp>
 
 using namespace micron::gfx;
 namespace cl = micron::gfx::opencl;
@@ -25,6 +26,25 @@ __ubsan_default_options()
   return "exitcode=77:halt_on_error=1";
 }
 
+#if defined(MICRON_USE_LOADER_TLS)
+thread_local volatile u32 stamp = 0xc13;
+thread_local volatile u32 scratch{};
+
+struct startup_probe {
+  startup_probe()
+  {
+    if ( stamp != 0xc13 || scratch ) micron::sys_group_exit(6);
+    scratch = 7;
+  }
+
+  ~startup_probe()
+  {
+    if ( stamp != 0xc14 || scratch != 8 ) micron::sys_group_exit(6);
+    sb::print("opencl main thread tls survived program teardown");
+  }
+} probe;
+#endif
+
 constexpr compute_limits limits{ .group_size = 64, .item_sizes = { 64, 32, 4 }, .address_bits = 32 };
 static_assert(compute_range{ 3, { 8, 8, 8 }, { 4, 4, 4 } }.valid(limits));
 static_assert(!compute_range{ 4 }.valid(limits));
@@ -42,6 +62,10 @@ kernel void mc_transform(global const float *x, global const float *w, global fl
   float sum = w[inner * cols + c];
   for (uint j = 0; j < inner; ++j) sum += x[r * inner + j] * w[c * inner + j];
   y[r * cols + c] = sum;
+}
+
+kernel void mc_vector(global uint *x, uint3 v) {
+  x[0] = v.x + 2 * v.y + 3 * v.z;
 }
 
 kernel void mc_clamp_zero(global float *x, uint n) {
@@ -231,6 +255,121 @@ replay(cl::device &dev, const cl::program &program)
 }
 
 void
+image_format(const cl::device &dev)
+{
+  namespace api = cl::api;
+  api::cl_bool supported{};
+  check(api::clGetDeviceInfo(dev.native_device(), api::value::cl_device_image_support, sizeof(supported), &supported, nullptr));
+  if ( !supported ) return;
+  sb::test_case("native image formats and descriptors");
+  constexpr auto flags = api::value::cl_mem_read_write;
+  constexpr auto type = api::value::cl_mem_object_image2d;
+  api::cl_image_format format{};
+  u32 count{};
+  check(api::clGetSupportedImageFormats(dev.native_context(), flags, type, 1, &format, &count));
+  require_true(count != 0);
+  api::cl_image_desc desc{};
+  desc.image_type = type;
+  desc.image_width = desc.image_height = 2;
+  i32 error{};
+  auto image = api::clCreateImage(dev.native_context(), flags, &format, &desc, nullptr, &error);
+  check(error);
+  require_true(image != nullptr);
+  api::cl_image_format result{};
+  check(api::clGetImageInfo(image, api::value::cl_image_format, sizeof(result), &result, nullptr));
+  check(api::clReleaseMemObject(image));
+  require_true(result.image_channel_order == format.image_channel_order
+               && result.image_channel_data_type == format.image_channel_data_type);
+  sb::print("native opencl image formats ", count);
+  sb::end_test_case();
+}
+
+void
+compilation(cl::device &dev, const cl::program &source_program)
+{
+  sb::test_case("device binaries and platform extension lookup");
+  namespace api = cl::api;
+  cl::extensions names;
+  usize bytes{};
+  check(names.load(dev.native_device(), nullptr, 0, &bytes));
+  require_true(bytes >= 2);
+  micron::vector<char, micron::allocator_serial<>, false> storage(bytes, char{});
+  require_true(names.load(dev.native_device(), storage.data(), bytes - 1) == cl::invalid_value);
+  check(names.load(dev.native_device(), storage.data(), bytes));
+  require_true(!names.device_supports(nullptr) && !names.device_supports("") && !names.device_supports("cl_khr"));
+  require_true(!names.platform_supports("cl_khr_ic") && !names.device_supports("cl_khr_fp16 "));
+  const auto create_queue = names.resolve(api::clCreateCommandQueueWithPropertiesKHR);
+  require_true(bool(create_queue) == names.device_supports("cl_khr_create_command_queue"));
+  if ( create_queue ) {
+    i32 status{};
+    auto queue = create_queue(dev.native_context(), dev.native_device(), nullptr, &status);
+    check(status);
+    require_true(queue != nullptr);
+    check(api::clReleaseCommandQueue(queue));
+  }
+  cl::program loaded;
+  require_true(dev.build_binary(loaded, nullptr, 0) == cl::invalid_value);
+  check(source_program.binary(nullptr, 0, &bytes));
+  require_true(bytes > 1);
+  micron::vector<u8, micron::allocator_serial<>, false> binary(bytes, u8{});
+  require_true(source_program.binary(binary.data(), bytes - 1) == cl::invalid_value);
+  check(source_program.binary(binary.data(), bytes));
+  check(dev.build_binary(loaded, binary.data(), bytes));
+  cl::buffer data;
+  check(dev.allocate(data, 4));
+  cl::kernel<2> k;
+  check(dev.create(k, loaded, "mc_clamp_zero"));
+  check(k.set(0, data));
+  check(k.set(1, 1u));
+  loaded.reset();
+  f32 f = -7;
+  check(dev.write(data, &f, sizeof(f)));
+  check(dev.enqueue(k, { 1, { 1 }, { 1 } }));
+  check(dev.read(data, &f, sizeof(f)));
+  require_true(f == 0);
+
+  const auto suggest = names.resolve(api::clGetKernelSuggestedLocalWorkSizeKHR);
+  require_true(bool(suggest) == names.device_supports("cl_khr_suggested_local_work_size"));
+  if ( suggest ) {
+    const usize global = 64;
+    usize local{};
+    check(suggest(dev.native_queue(), k.native_handle(), 1, nullptr, &global, &local));
+    require_true(local && local <= k.group_limit());
+  }
+  k.reset();
+  check(dev.create(k, source_program, "mc_vector"));
+  check(k.set(0, data));
+  check(k.set(1, api::cl_uint3{ { 5, 6, 7, 0 } }));
+  check(dev.enqueue(k, { 1, { 1 }, { 1 } }));
+  u32 sum{};
+  check(dev.read(data, &sum, sizeof(sum)));
+  require_true(sum == 38);
+
+  const auto create_il = names.resolve(api::clCreateProgramWithILKHR);
+  require_true(bool(create_il) == names.device_supports("cl_khr_il_program"));
+  require_true(dev.build_il(loaded, nullptr, 0, nullptr) == cl::invalid_operation);
+  sb::print("program binary bytes ", bytes, " khr queue ", u32(bool(create_queue)), " khr suggested size ", u32(bool(suggest)), " khr il ",
+            u32(bool(create_il)));
+  if ( create_il && dev.info().limits.address_bits == 64 ) {
+    // NOTE: spirv one work item writes the unsigned value 42 through its only global pointer
+    constexpr u32 store[]{ 0x7230203, 0x10000, 0x70000, 0x9,     0x0,        0x20011,    0x4,     0x20011, 0x6,     0x3000e, 0x2,
+                           0x2,       0x6000f, 0x6,     0x1,     0x735f636d, 0x65726f74, 0x0,     0x20013, 0x2,     0x40015, 0x3,
+                           0x20,      0x0,     0x40020, 0x4,     0x5,        0x3,        0x40021, 0x5,     0x2,     0x4,     0x4002b,
+                           0x3,       0x6,     0x2a,    0x50036, 0x2,        0x1,        0x0,     0x5,     0x30037, 0x4,     0x7,
+                           0x200f8,   0x8,     0x5003e, 0x7,     0x6,        0x2,        0x4,     0x100fd, 0x10038 };
+    check(dev.build_il(loaded, store, sizeof(store), create_il));
+    k.reset();
+    check(dev.create(k, loaded, "mc_store"));
+    check(k.set(0, data));
+    check(dev.enqueue(k, { 1, { 1 }, { 1 } }));
+    u32 value{};
+    check(dev.read(data, &value, sizeof(value)));
+    require_true(value == 42);
+  }
+  sb::end_test_case();
+}
+
+void
 run(u32 index, const cl::device_info &info)
 {
   const auto &l = info.limits;
@@ -254,6 +393,8 @@ run(u32 index, const cl::device_info &info)
   program.reset();
   check(dev.build(program, source, "-cl-std=CL1.2"));
   memory(dev);
+  image_format(dev);
+  compilation(dev, program);
   arguments(dev, program, index);
   replay<13, 5, 11, 7>(dev, program);
   replay<16, 8, 16, 8>(dev, program);
@@ -290,5 +431,10 @@ main()
   require_true(gpus > 0);
 #endif
   require_true(tested > 0);
+#if defined(MICRON_USE_LOADER_TLS)
+  require_true(stamp == 0xc13 && scratch == 7);
+  stamp = 0xc14;
+  scratch = 8;
+#endif
   return 1;
 }
