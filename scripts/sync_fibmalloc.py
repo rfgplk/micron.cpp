@@ -5,28 +5,11 @@ import argparse
 from pathlib import Path
 import re
 import subprocess
-import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 DEST = ROOT / "src/memory/allocation/fibmalloc"
-REVISION = "ebe5bca076be3e47c568fcb831b36adeab1295db"
-LINUX_BASE = "0acb0a77841cb53c12d247f7eb75a0e4442c6bc7"
-NETBSD_PORT = "99579c31d66ceb11300b11b11d75275bbac512d4"
+REVISION = "c08d7b91914d658c8fdd8d84938452eae15d7355"
 INCLUDE = re.compile(rb'^(\s*#\s*include\s*)<micron/([^>]+)>', re.MULTILINE)
-
-
-def apply_netbsd_port(files):
-    # replay only the port changes relative to the matching linux snapshot
-    directory = DEST.relative_to(ROOT)
-    patch = subprocess.check_output([
-        "git", "-C", ROOT, "diff", "--no-ext-diff", "--no-color", "--default-prefix",
-        f"--relative={directory}", LINUX_BASE, NETBSD_PORT, "--", directory,
-    ])
-    with tempfile.TemporaryDirectory() as work:
-        for name, content in files.items():
-            (Path(work) / name).write_bytes(content)
-        subprocess.run(["git", "--git-dir", ROOT / ".git", "--work-tree", work, "apply"], cwd=work, input=patch, check=True)
-        return {p.name: p.read_bytes() for p in Path(work).iterdir()}
 
 
 def main():
@@ -47,7 +30,6 @@ def main():
             original = git("show", f"{REVISION}:src/{name}")
             files[name] = INCLUDE.sub(rb'\1"../../../\2"', original)
 
-    files = apply_netbsd_port(files)
     if args.write:
         DEST.mkdir(exist_ok=True)
         for name, content in files.items():

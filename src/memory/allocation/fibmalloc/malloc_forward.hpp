@@ -74,12 +74,19 @@ void free(void *ptr);
 void *aligned_alloc(usize alignment, usize size);
 
 };      // namespace abc
+
+#if defined(__micron_os_bsd)
+#define __fib_c_alloc_spec __micron_c_alloc_spec
+#else
+#define __fib_c_alloc_spec noexcept
+#endif
+
 #if defined(ABCMALLOC_DISABLE) || defined(__micron_sanitizer_owns_heap)
 
-extern "C" __attribute__((malloc, alloc_size(1))) void *malloc(usize size) __micron_c_alloc_spec;
-extern "C" void *calloc(usize num, usize size) __micron_c_alloc_spec;
-extern "C" void *realloc(void *ptr, usize size) __micron_c_alloc_spec;
+extern "C" __attribute__((malloc, alloc_size(1))) void *malloc(usize size) __fib_c_alloc_spec;
+extern "C" void *calloc(usize num, usize size) __fib_c_alloc_spec;
+extern "C" void *realloc(void *ptr, usize size) __fib_c_alloc_spec;
 
-extern "C" void free(void *ptr) __micron_c_alloc_spec;
-extern "C" void *aligned_alloc(usize alignment, usize size) __micron_c_alloc_spec;
+extern "C" void free(void *ptr) __fib_c_alloc_spec;
+extern "C" void *aligned_alloc(usize alignment, usize size) __fib_c_alloc_spec;
 #endif

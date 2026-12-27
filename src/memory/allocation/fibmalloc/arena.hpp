@@ -204,6 +204,18 @@ private:
     auto &w = *standby;
     const usize units = w.bytes / __fib_unit;
     const usize end = micron::min(units, w.touched + pages);
+#if !defined(__micron_os_bsd)
+    const usize offset = w.touched * __fib_unit, length = (end - w.touched) * __fib_unit;
+    if ( populate_write && length >= 4 * __system_pagesize && !(offset % __system_pagesize) ) {
+      const auto status = micron::madvise(micron::ptr_cast<addr_t *>(w.base + offset), length, micron::madv_populate_write);
+      if ( !status )
+        w.touched = end;
+      else if ( status == -micron::error::out_of_memory )
+        return false;
+      else
+        populate_write = false;
+    }
+#endif
     for ( ; w.touched < end; ++w.touched ) static_cast<volatile byte *>(w.base)[w.touched * __fib_unit] = 0;
     if ( w.touched < units ) return true;
     w.tree.init(w.layout);
