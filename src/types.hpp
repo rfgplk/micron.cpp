@@ -141,6 +141,12 @@ constexpr u32 byte_width = 8;
 
 using pnt_t = byte;
 
+#if defined(__micron_no_long_double)
+using flong = double;
+#else
+using flong = long double;
+#endif
+
 #if defined(__micron_compiler_gcc) && defined(__micron_lang_cpp23) && defined(__micron_arch_amd64)
 using f16 = _Float16;
 using f32 = _Float32;
@@ -160,9 +166,8 @@ using f128 = double;
 using f16 = float;
 using f32 = float;
 using f64 = double;
-typedef long double f128;
+using f128 = flong;
 #endif
-typedef long double flong;
 using ff = float;
 using df = double;
 
