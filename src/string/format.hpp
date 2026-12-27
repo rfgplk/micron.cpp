@@ -2605,7 +2605,7 @@ precision(f64 value, u32 digits)
 inline hstring<schar>
 precision(f32 value, u32 digits)
 {
-  return precision(static_cast<f64>(value), digits);
+  return precision(micron::__impl::__widen_f32(value), digits);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -2963,7 +2963,7 @@ template<> struct formatter<f32> {
   write(char *buf, usize buf_sz, f32 val, const __impl::fmt_spec &spec)
   {
     u32 prec = spec.has_prec ? spec.prec : 6;
-    return __impl::fmt_float_to_buf_typed(buf, buf_sz, static_cast<f64>(val), prec, spec.type, spec.has_prec, spec.alt);
+    return __impl::fmt_float_to_buf_typed(buf, buf_sz, micron::__impl::__widen_f32(val), prec, spec.type, spec.has_prec, spec.alt);
   }
 };
 

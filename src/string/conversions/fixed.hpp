@@ -15,6 +15,17 @@ namespace micron
 {
 namespace __impl
 {
+inline constexpr f64
+__widen_f32(f32 value) noexcept
+{
+  using T = math::ieee::traits<f32>;
+  const u32 bits = math::ieee::to_bits(value);
+  if ( bits & T::exp_mask ) return static_cast<f64>(value);
+  // NOTE: hardware promotion can flush a subnormal input to zero
+  const f64 magnitude = static_cast<f64>(bits & T::mant_mask) * 0x1p-149;
+  return math::ieee::from_bits<f64>(math::ieee::to_bits(magnitude) | (u64(bits & T::sign_mask) << 32));
+}
+
 namespace __ryu
 {
 

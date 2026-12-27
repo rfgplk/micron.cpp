@@ -385,7 +385,7 @@ template<typename C = char>
 inline micron::hstring<C>
 float_to_string(f32 val, u32 prec)
 {
-  const f64 v = static_cast<f64>(val);
+  const f64 v = __impl::__widen_f32(val);
   return __fp_to_hstring<C>(__impl::__fpconv::d2f_size(v, prec),
                             [&](char *b, usize c) { return __impl::__fpconv::d2f_buffered(v, b, c, prec); });
 }

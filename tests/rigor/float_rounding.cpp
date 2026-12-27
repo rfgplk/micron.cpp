@@ -5,7 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #include "../support/exact_decimal.hpp"
-#include <micron/string/conversions/chars.hpp>
+#include <micron/string/format.hpp>
+#include <micron/string/unistring.hpp>
 #include <snowball/snowball.hpp>
 
 namespace
@@ -106,6 +107,22 @@ main()
   ties<f64>();
   oracle(__builtin_bit_cast(f64, u64{ 1 }), 1074);
   oracle(__builtin_bit_cast(f32, u32{ 1 }), 149);
+  sb::end_test_case();
+
+  sb::test_case("single precision subnormals survive promotion with input flushing enabled");
+  volatile u32 least = 1;
+  const f32 tiny = __builtin_bit_cast(f32, u32(least));
+  expect(tiny, fmt::scientific, 8, "1.40129846e-45");
+  expect(tiny, fmt::hex, -1, "0x1p-149");
+  expect(tiny, fmt::general, 3, "1.4e-45");
+  const auto heap = micron::float_to_string(tiny, 45);
+  const auto stack = micron::float_to_string_stack<64>(tiny, 45);
+  const auto generic = micron::to_string_stack<64>(tiny, 45);
+  const auto fixed = micron::format::precision(tiny, 45);
+  sb::require_true(heap.size() == 47 && heap[46] == '1');
+  sb::require_true(stack.size() == 47 && stack[46] == '1');
+  sb::require_true(generic.size() == 47 && generic[46] == '1');
+  sb::require_true(fixed.size() == 47 && fixed[46] == '1');
   sb::end_test_case();
 
   sb::test_case("rounding changes the exponent before general format selection");
