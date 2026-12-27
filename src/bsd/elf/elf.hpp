@@ -57,6 +57,8 @@ class handle_t
   __unlink_self() noexcept
   {
     if ( !__ilist ) return;
+    // release registrations made by the initializer while the mapping is still live
+    __run_finalizers(__mod);
     if ( __loaded_modules == &__mod ) {
       __loaded_modules = __mod.next;
     } else {
