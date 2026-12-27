@@ -11,7 +11,7 @@
 
 </div>
 
-[![FreeBSD](https://img.shields.io/badge/FreeBSD-15.2-AB2B28?logo=freebsd&logoColor=white)](docs/FREEBSD.md)
+[![FreeBSD](https://img.shields.io/badge/FreeBSD-14.5%20%7C%2015.2-AB2B28?logo=freebsd&logoColor=white)](docs/FREEBSD.md)
 [![bsd branch](https://img.shields.io/badge/branch-bsd-blue)](https://github.com/rfgplk/micron.cpp/tree/bsd)
 ![Version](https://img.shields.io/badge/version-1.11.2.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
@@ -25,14 +25,14 @@
 <br/>
 
 > [!NOTE]
-> the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd) targets FreeBSD 15.2 on **amd64** and **AArch64**.
+> the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd) targets FreeBSD 14.5 on **i386** and **amd64**, and 15.2 on **amd64** and **AArch64**.
 >
 > the baremetal *micron* implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
 
 #### Features
   - a templated C++ standard library implementation, designed from the **ground up** in C++23
   - a self-contained, freestanding runtime with its own startup code, allocator and threads
-  - direct access to the FreeBSD syscall API on **amd64** and **AArch64**
+  - direct access to the FreeBSD syscall API on **i386**, **amd64** and **AArch64**
   - algorithmic functions designed around pure functional semantics where applicable
   - cache-aware algorithms and compile-time SIMD selection
   - asynchronous file I/O with FreeBSD AIO and coroutine scheduling with `kqueue`
@@ -70,9 +70,9 @@ bin/duck batch duckfiles/bsd.duck
 
 The default tests run the short smoke suite. The [FreeBSD suite](duckfiles/bsd.duck) exercises native syscalls, threads, process control and I/O. Use `bin/duck splat duckfiles/build.duck` to see the compiler commands.
 
-###### amd64 / x86_64 and AArch64 / arm64
+###### i386, amd64 / x86_64 and AArch64 / arm64
 
-For either architecture, add the checkout root to the include path and use `#include <micron/...>` through the `micron` symlink. To install the headers system-wide under `/usr/local/include/`, run `python3 scripts/install_local.py` as root. See [INSTALL](INSTALL) for the full procedure.
+Add the checkout root to the include path and use `#include <micron/...>` through the `micron` symlink. To install the headers system-wide under `/usr/local/include/`, run `python3 scripts/install_local.py` as root. See [INSTALL](INSTALL) for the full procedure.
 
 ###### WebAssembly (`wasm32`)
 
@@ -97,13 +97,15 @@ bin/duck batch duckfiles/freestanding.duck
 
 ###### GCC and Clang
 
-Duck has separate GCC and Clang flag profiles. Select GCC with `--gcc`. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers both architectures. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
+Duck has separate GCC and Clang flag profiles. Select GCC with `--gcc`. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers amd64 and AArch64. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
 
 To cross-link static FreeBSD executables with Clang and LLD, run the following from the
 provisioned checkout. Run each binary on the corresponding FreeBSD machine or full-system guest.
 
 ```sh
+python3 scripts/cross_freebsd.py i386 tests/rigor/freebsd.cpp
 python3 scripts/cross_freebsd.py amd64 tests/rigor/freebsd.cpp
+python3 scripts/cross_freebsd.py amd64 --release 14.5 tests/rigor/freebsd.cpp -o bin/amd64.14.freebsd
 python3 scripts/cross_freebsd.py aarch64 tests/rigor/freebsd.cpp
 ```
 
@@ -146,7 +148,8 @@ Hosted builds use the system startup and pthread runtime. Duck is a separate bui
 
 | Support | Architectures | Status |
 |------|---------------|--------|
-| 🟢 **Full** | `amd64` / `x86_64` | Fully supported and tested on FreeBSD 15.2. |
+| 🟢 **Tested** | `i386` (SSE2) | FreeBSD 14.5 under QEMU. |
+| 🟢 **Full** | `amd64` / `x86_64` | Tested on FreeBSD 14.5 and 15.2. |
 | 🟢 **Full** | `arm64` / `aarch64` | Fully supported and tested on FreeBSD 15.2. |
 
 > [!IMPORTANT]

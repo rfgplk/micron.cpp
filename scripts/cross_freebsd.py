@@ -10,7 +10,8 @@ import subprocess
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("arch", choices=("amd64", "aarch64"))
+    parser.add_argument("arch", choices=("i386", "amd64", "aarch64"))
+    parser.add_argument("--release", choices=("14.5", "15.2"), help="defaults to 14.5 on i386 and 15.2 elsewhere")
     parser.add_argument("sources", nargs="+", type=Path)
     parser.add_argument("-o", type=Path)
     parser.add_argument("--eh", action="store_true")
@@ -21,18 +22,23 @@ def main():
     root = Path(__file__).resolve().parents[1]
     out = args.o or root / "bin" / f"{args.arch}.{args.sources[0].stem}"
     out.parent.mkdir(parents=True, exist_ok=True)
-    target = "x86_64" if args.arch == "amd64" else "aarch64"
+    target = "x86_64" if args.arch == "amd64" else args.arch
+    release = args.release or ("14.5" if args.arch == "i386" else "15.2")
+    if args.arch == "i386" and release != "14.5":
+        parser.error("FreeBSD i386 requires --release 14.5")
     stub = "mx/start" if args.mx else "direct" if args.direct else "start"
     crt = root / "start"
-    suffix = "_arm64.s" if args.arch == "aarch64" else ".s"
+    suffix = {"i386": "_i386.s", "amd64": ".s", "aarch64": "_arm64.s"}[args.arch]
     # As in Duck, Clang needs hosted main linkage even with our own CRT.
     cmd = [os.getenv("CXX", "clang++"), "--no-default-config",
-           f"--target={target}-unknown-freebsd15.2", "-fuse-ld=lld",
+           f"--target={target}-unknown-freebsd{release}", "-fuse-ld=lld",
            "-std=c++23", "-O2", "-fhosted", "-fno-builtin",
            "-D__micron_freestanding=1", "-fno-stack-protector", "-fno-pie",
            "-static", "-nostdlib", "-nostdinc", "-Wno-unused-command-line-argument",
            f"-I{root}", f"-I{root}/src", f"-I{root}/tests",
            crt / (stub + suffix), crt / "start.cpp"]
+    if args.arch == "i386":
+        cmd.append("-march=pentium4")
     if args.arch == "aarch64":
         cmd.append("-mno-outline-atomics")
     if args.mx:

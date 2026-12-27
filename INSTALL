@@ -1,7 +1,7 @@
-Micron for FreeBSD 15.2
-=======================
+Micron for FreeBSD 14.5 and 15.2
+================================
 
-Use a full Git checkout on amd64 or AArch64. Install Git and Python 3.10
+Use a full Git checkout on i386 with SSE2, amd64 or AArch64. Install Git and Python 3.10
 or newer. The native build uses the base Clang toolchain and LLD. Run
 from the repository root.
 
@@ -36,10 +36,13 @@ Cross builds
 
 On a build host with Clang and LLD, provision the checkout and run
 
+    python3 scripts/cross_freebsd.py i386 tests/rigor/freebsd.cpp
     python3 scripts/cross_freebsd.py amd64 tests/rigor/freebsd.cpp
     python3 scripts/cross_freebsd.py aarch64 tests/rigor/freebsd.cpp
 
-Copy bin/amd64.freebsd and bin/aarch64.freebsd to matching FreeBSD systems
+The i386 build targets 14.5. Other builds default to 15.2. To select the
+14.5 ABI for amd64, pass --release 14.5. Copy bin/i386.freebsd,
+bin/amd64.freebsd and bin/aarch64.freebsd to matching FreeBSD systems
 or full-system guests. Each test returns 1 for success. This freestanding
 path needs no FreeBSD sysroot. Hosted cross links need a target runtime.
 See docs/FREEBSD.md and tests/README.md for the ABI and test procedures.

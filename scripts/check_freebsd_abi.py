@@ -78,7 +78,7 @@ def declarations(macros):
             checks[f"__builtin_offsetof({t}, {left})"] = f"__builtin_offsetof({native}, {right})"
             checks[f"sizeof((({t}*)0)->{left})"] = f"sizeof((({native}*)0)->{right})"
 
-    layout("auxv_t", "Elf64_Auxinfo", "a_type a_val:a_un", "micron::")
+    layout("auxv_t", "Elf32_Auxinfo" if "__i386__" in macros else "Elf64_Auxinfo", "a_type a_val:a_un", "micron::")
     layout("mount_iovec", "struct iovec", "base:iov_base len:iov_len")
     layout("dqblk_t", "struct dqblk64", "dqb_bhardlimit dqb_bsoftlimit dqb_curblocks dqb_curinodes dqb_btime")
     for name in "quotaon quotaoff sync getquota setquota setuse getfmt".split():
@@ -147,13 +147,21 @@ def declarations(macros):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sysroot", default="/")
-    parser.add_argument("--target", choices=("amd64", "aarch64"))
+    parser.add_argument("--target", choices=("amd64", "aarch64", "i386"))
     parser.add_argument("--clang", default="clang")
     args = parser.parse_args()
     base = [args.clang, "--no-default-config", "--sysroot=" + args.sysroot, "-Wno-everything", "-ferror-limit=20"]
     if args.target:
-        arch = "x86_64" if args.target == "amd64" else "aarch64"
-        base.append("--target=" + arch + "-unknown-freebsd15.2")
+        arch = "x86_64" if args.target == "amd64" else args.target
+        param = Path(args.sysroot) / "usr/include/sys/param.h"
+        match = re.search(r"^#define\s+__FreeBSD_version\s+(\d+)", param.read_text(), re.M)
+        if not match:
+            parser.error(f"missing FreeBSD version in {param}")
+        major, minor = divmod(int(match[1]), 100000)
+        base.append(f"--target={arch}-unknown-freebsd{major}.{minor // 1000}")
+
+    if args.target == "i386":
+        base.append("-march=pentium4")
 
     def compile_text(flags, source):
         try:
@@ -178,7 +186,7 @@ def main():
         return data
 
     expected = values(system, checks.values(), ["-x", "c"])
-    actual = values(library, checks, ["-x", "c++", "-std=c++23", "-fno-access-control", "-nostdinc", "-I.", "-D__micron_freestanding=1"])
+    actual = values(library, checks, ["-x", "c++", "-std=c++23", "-fno-access-control", "-nostdinc", "-I.", "-D__micron_freestanding=1", "-DMICRON_ABC_MT"])
     errors = 0
     for (name, native), x, y in zip(checks.items(), actual, expected):
         if x != y:

@@ -1,10 +1,20 @@
 # FreeBSD port
 
-The `bsd` worktree contains the native FreeBSD 15.2 fork. Keep it separate from
+The `bsd` worktree contains the native FreeBSD port. Keep it separate from
 the Linux checkout, including the ignored `bin/` and `external/` directories.
-Use [INSTALL](../INSTALL) to provision, build and test. Both amd64 and AArch64
-use the same LP64 source interfaces. Native builds for other ABIs fail at
-the syscall dispatcher. WebAssembly has its own runtime.
+Use [INSTALL](../INSTALL) to provision, build and test. FreeBSD 14.5 was tested
+on i386 with SSE2 and amd64. FreeBSD 15.2 was tested on amd64 and AArch64.
+The i386 ABI uses 32-bit pointers and time values with 64-bit file offsets.
+Use a compiler target matching the guest release. The cross helper defaults
+to 14.5 on i386 and 15.2 elsewhere.
+
+```sh
+python3 scripts/cross_freebsd.py i386 tests/rigor/freebsd.cpp
+python3 scripts/cross_freebsd.py amd64 --release 14.5 tests/rigor/freebsd.cpp
+```
+
+On 14.5, `pidfd_open` and `renameat2` with nonzero flags return
+`-error::op_not_supported`. A zero-flags rename uses `renameat`.
 
 ## Kernel boundary
 
@@ -28,16 +38,19 @@ long send_message(int fd)
 }
 ```
 
-The raw function accepts up to eight machine words. On amd64 the seventh
+The raw function accepts up to eight arguments. On i386 the syscall
+number goes in eax and the arguments follow the return address on the stack.
+Pass file offsets as 64-bit values, including zero. The `lseek` wrapper
+combines edx and eax to preserve the full offset. On amd64 the seventh
 and eighth arguments follow the reserved return slot on the user stack.
 On AArch64 the arguments occupy x0 through x7 and the number goes in x8.
 The assembly consumes the carry flag and returns the first result or a
-negative FreeBSD errno. It also declares the second return register clobbered.
+negative FreeBSD errno.
 A raw call leaves micron's thread-local errno alone. Use the wrapper for
 calls with special return conventions, such as `clock_nanosleep`.
 
 The number table in `src/bits/__syscall_codes.hpp` follows the release
-headers. Compare against both target copies when updating the ABI.
+headers. Compare against each release when updating the ABI.
 
 ```sh
 python3 scripts/check_syscall_tables.py /usr/include/sys/syscall.h
@@ -52,6 +65,7 @@ needs the full FreeBSD include tree. On a FreeBSD host omit the target and
 sysroot options to check the native headers.
 
 ```sh
+python3 scripts/check_freebsd_abi.py --target i386 --sysroot "$I386_SYSROOT"
 python3 scripts/check_freebsd_abi.py --target amd64 --sysroot "$AMD64_SYSROOT"
 python3 scripts/check_freebsd_abi.py --target aarch64 --sysroot "$AARCH64_SYSROOT"
 ```

@@ -1,9 +1,10 @@
 # FreeBSD startup
 
-Link exactly one entry stub for amd64 or AArch64. The kernel supplies the
-initial argument block in rdi or x0. Each stub extracts argc and argv, aligns
-the stack and transfers control to its C++ entry. Keep the FreeBSD ABI tag
-when linking a freestanding image.
+Link exactly one matching entry stub. On i386 the stack starts with argc and
+argv. On amd64 and AArch64 the kernel supplies the initial argument block in
+rdi and x0 respectively. Each stub extracts argc and argv, aligns
+the stack and transfers control to its C++ entry. The CRT in `start.cpp`
+emits the FreeBSD ABI tag for the compiler target.
 
 The normal entry initializes stack bounds, auxv and TLS before constructors.
 The direct entry skips global constructors and the normal shutdown sequence.

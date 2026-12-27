@@ -44,26 +44,26 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `core`, `io`, `pointers` | FreeBSD, threading, file I/O, allocation and ownership checks. |
 | `bsd` | Native syscall ABI, files, kqueue, processes, clocks, thread startup, synchronization, TLS, EH, MX, coroutine I/O and hosted ELF lookup. |
 | `process`, `process_cross` | Process management, signals and timers. Fixtures use the host shell and core utilities. Run the separate process-limit test as an unprivileged user. |
-| `threads`, `thread_stacks`, `thread_stacks_cross` | Worker lifecycle, launch failures, TLS isolation and destruction, stack pressure and reuse on both FreeBSD targets. |
+| `threads`, `thread_stacks`, `thread_stacks_cross` | Worker lifecycle, launch failures, TLS isolation and destruction, stack pressure and reuse on FreeBSD. |
 | `sync` | All 18 original synchronization suites in hosted and freestanding builds. Tests that assert exceptions use `-ke`. |
 | `thread_sync`, `thread_sync_cross` | Worker cancellation, arena shutdown, publication, waits and lifetime regressions. Native runs include ASan/UBSan and TSan. Cross builds target AArch64. |
 | `algorithms`, `algorithm_cross`, `lz`, `fuzz_algo` | Eager and lazy ranges, sorting, selection and seeded comparisons against oracles. |
 | `fuzz` | Fixed-seed cases from `tests/fuzz/`. The aggregate generator needs GCC with C++26 reflection. |
 | `maps`, `vectors`, `strings`, `queues`, `hash` | Container and hashing suites. |
-| `maps_checks` | Map aliases, duplicate keys, Swiss probe limits and retained snapshots on both FreeBSD targets. Includes lifetime checks under ASan/UBSan, scalar GCC and the freestanding exception runtime. |
+| `maps_checks` | Map aliases, duplicate keys, Swiss probe limits and retained snapshots on FreeBSD. Includes lifetime checks under ASan/UBSan, scalar GCC and the freestanding exception runtime. |
 | `maps_bench` | Build the 58 map workloads for individual or aggregate profiling. |
 | `math`, `math_portable`, `graph` | Numerical, portable math and graph tests. |
 | `malloc_impl` | Verify default, explicit Fibonacci and legacy selection, Fibonacci page splitting and coalescing, legacy sheets, 32-worker reallocations and remote frees, frozen grants and resize accounting. |
 | `abcmalloc`, `allocator_types` | Exercise the shared ABC allocation API, hardening, adapter policies, cross-thread resize and allocator fuzzing. |
 | `memory_checks` | Checked operations, ownership, alignment, allocator boundaries and mapping offsets on four targets. |
 | `memory`, `simd` | Native and target-specific memory and vector checks. Some rows use QEMU. |
-| `simd_intrinsics` | Compile the SIMD umbrella and packet operations with GCC and Clang on both FreeBSD targets. Use `scripts/check_simd_intrinsics.sh --arch i386` for one target. |
+| `simd_intrinsics` | Compile the SIMD umbrella and packet operations with GCC and Clang on FreeBSD. Use `scripts/check_simd_intrinsics.sh --arch i386` for one target. |
 | `simd_matrix`, `simd_regressions` | GCC and Clang packet, scan and boundary checks. AVX-512 rows build without running. |
 | `simd_bench` | Build amd64 and AArch64 benchmarks. |
 | `simd_focus` | Run protected-page, ASCII and quake tests on amd64 and AArch64. Build focused comparisons for long, short, unaligned and early-exit inputs. |
 | `sanitize` | Hosted Clang and GCC AddressSanitizer and UndefinedBehaviorSanitizer runs. |
 | `tls` | CRT and worker TLS, static PIE, descriptor reuse, attachment lifetime and worker stack checks. |
-| `freestanding`, `cross` | FreeBSD entry shapes and TLS for amd64 and AArch64. |
+| `freestanding`, `cross` | FreeBSD entry shapes and TLS for i386, amd64 and AArch64. |
 | `compile` | Native GCC and Clang object generation for `tests/compiletests/`. |
 | `verify_compile_gcc` (amd64), `verify_compile_gcc_arm64`, `verify_compile_clang` | Large compiler matrices. Allow time and disk space for thousands of invocations. |
 | `wasm`, `verify_compile_wasm` | Node.js runtime and Clang WebAssembly build checks. |
@@ -72,8 +72,8 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 
 For a longer TLS run, append `--def MICRON_STACK_ROUNDS=32` to an individual
 `thread_stack_tls.cpp` command. Each round creates four simultaneous workers per
-supported stack size from 64 KiB to 4 MiB. On hosted AArch64 the suite checks that the
-FreeBSD pthread backend rejects stacks below its minimum and releases the mapping.
+supported stack size from 64 KiB to 4 MiB. Hosted AArch64 workers exercise the
+same stack sizes, TLS initialization and destructor checks as x86.
 
 The concurrency matrix uses the local CRT for both freestanding modes. A failed
 `status_thread::start` with `-error::op_not_supported` is the hosted contract. Hosted
@@ -94,10 +94,12 @@ python3 scripts/check_freebsd_abi.py
 
 Compare the syscall constants to the guest headers and build the freestanding ABI smoke test.
 The cross compiler needs Clang with the selected backend and LLD. Transfer the resulting
-`bin/aarch64.freebsd` to FreeBSD on AArch64 for execution. A passing test exits with 1.
+binaries to matching FreeBSD guests. A passing test exits with 1.
 
 ```sh
 python3 scripts/check_syscall_tables.py /usr/include/sys/syscall.h
+python3 scripts/cross_freebsd.py i386 tests/rigor/freebsd.cpp
+python3 scripts/cross_freebsd.py amd64 --release 14.5 tests/rigor/freebsd.cpp
 python3 scripts/cross_freebsd.py aarch64 tests/rigor/freebsd.cpp
 ```
 
