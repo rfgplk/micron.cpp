@@ -12,7 +12,6 @@
 #include "../snowball/snowball.hpp"
 
 #include "../support/mt.hpp"      // mtest::parallel (micron auto_thread; NOT <thread>)
-#include <vector>
 
 using sb::check;
 using sb::end_test_case;
