@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEST = ROOT / "src/memory/allocation/fibmalloc"
 REVISION = "a21b134af1ea4c6d9bfa6a73d8bb09c2795185b6"
 LINUX_BASE = "5e1dfd3ceb18702c3c1589d3804582adb94eebdd"
-NETBSD_PORT = "6540a8d2643e60d501aeff3b314b8a81b247e7c2"
+NETBSD_PORT = "9e56b34334afffa60ab05ce447df212f18f8e0e6"
 INCLUDE = re.compile(rb'^(\s*#\s*include\s*)<micron/([^>]+)>', re.MULTILINE)
 
 
