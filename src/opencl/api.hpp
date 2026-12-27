@@ -4,11 +4,20 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
-#include "compute.hpp"
-#include "opencl_registry.hpp"
+#include "../gfx/compute.hpp"
+#include "registry.hpp"
 
-namespace micron::gfx::opencl
+namespace micron::cl
 {
+using gfx::buffer_access;
+using gfx::compute_adapter;
+using gfx::compute_grid;
+using gfx::compute_limits;
+using gfx::compute_name;
+using gfx::compute_range;
+using gfx::compute_stats;
+using gfx::local_memory;
+
 inline constexpr i32 device_not_found = api::value::cl_device_not_found;
 inline constexpr i32 device_not_available = api::value::cl_device_not_available;
 inline constexpr i32 compiler_not_available = api::value::cl_compiler_not_available;
@@ -35,7 +44,7 @@ inline constexpr i32 invalid_buffer_size = api::value::cl_invalid_buffer_size;
 struct device_info {
   compute_adapter adapter{};
   compute_limits limits{};
-  char vendor[256]{}, driver[256]{}, version[256]{};
+  compute_name vendor{}, driver{}, version{};
   bool available{}, compiler{};
 
   [[nodiscard]] constexpr bool
@@ -94,7 +103,15 @@ inline constexpr u32 start_time = api::value::cl_profiling_command_start;
 inline constexpr u32 end_time = api::value::cl_profiling_command_end;
 inline constexpr u64 profiling = api::value::cl_queue_profiling_enable;
 
+template<class T, usize N>
+inline i32
+property(device *dev, u32 key, micron::aggregate_array<T, N> &value) noexcept
+{
+  return clGetDeviceInfo(dev, key, N * sizeof(T), value.data(), nullptr);
+}
+
 template<class T>
+  requires micron::is_scalar_v<T>
 inline i32
 property(device *dev, u32 key, T &value) noexcept
 {
@@ -107,22 +124,22 @@ find(u32 index, compute_adapter &info, platform *&parent, device *&dev) noexcept
   info = {};
   parent = nullptr;
   dev = nullptr;
-  platform *platforms[32]{};
+  micron::aggregate_array<platform *, 32> platforms{};
   u32 count{};
-  if ( i32 err = clGetPlatformIDs(32, platforms, &count) ) return err;
+  if ( i32 err = clGetPlatformIDs(platforms.size(), platforms.data(), &count) ) return err;
   i32 first_error{};
   bool enumerated{};
-  for ( u32 j = 0; j < count && j < 32; ++j ) {
-    device *devices[32]{};
+  for ( u32 j = 0; j < count && j < platforms.size(); ++j ) {
+    micron::aggregate_array<device *, 32> devices{};
     u32 n{};
-    i32 err = clGetDeviceIDs(platforms[j], api::value::cl_device_type_all, 32, devices, &n);
+    i32 err = clGetDeviceIDs(platforms[j], api::value::cl_device_type_all, devices.size(), devices.data(), &n);
     if ( err ) {
       if ( !first_error && err != device_not_found ) first_error = err;
       continue;
     }
     if ( !n ) continue;
     enumerated = true;
-    if ( n > 32 ) n = 32;
+    if ( n > devices.size() ) n = devices.size();
     if ( index >= n ) {
       index -= n;
       continue;
@@ -151,8 +168,8 @@ limits_for(device *dev, device_info &info) noexcept
        || (err = property(dev, available, online)) || (err = property(dev, compiler, source)) || (err = property(dev, vendor, info.vendor))
        || (err = property(dev, driver_version, info.driver)) || (err = property(dev, device_version, info.version)) )
     return err;
-  usize sizes[16]{};
-  if ( !axes || axes > 16 ) return invalid_value;
+  micron::aggregate_array<usize, 16> sizes{};
+  if ( !axes || axes > sizes.size() ) return invalid_value;
   if ( (err = property(dev, item_sizes, sizes)) ) return err;
   for ( u32 i = 0; i < 3; ++i ) limits.item_sizes[i] = sizes[i];
   info.available = online != 0;
@@ -169,19 +186,19 @@ limits_for(device *dev, device_info &info) noexcept
 }
 
 inline i32
-kernel_shape(kernel *fn, device *dev, u32 &count, usize &limit, usize (&required)[3]) noexcept
+kernel_shape(kernel *fn, device *dev, u32 &count, usize &limit, micron::aggregate_array<usize, 3> &required) noexcept
 {
   if ( i32 err = clGetKernelInfo(fn, kernel_args, sizeof(count), &count, nullptr) ) return err;
   if ( i32 err = clGetKernelWorkGroupInfo(fn, dev, kernel_group_size, sizeof(limit), &limit, nullptr) ) return err;
-  return clGetKernelWorkGroupInfo(fn, dev, required_group, sizeof(required), required, nullptr);
+  return clGetKernelWorkGroupInfo(fn, dev, required_group, required.size() * sizeof(usize), required.data(), nullptr);
 }
 
 inline i32
 open_queue(platform *parent, device *dev, bool profile, context *&ctx, queue *&q) noexcept
 {
-  const intptr_t properties[]{ context_platform, reinterpret_cast<intptr_t>(parent), 0 };
+  const micron::aggregate_array<intptr_t, 3> properties{ context_platform, reinterpret_cast<intptr_t>(parent), 0 };
   i32 err{};
-  ctx = clCreateContext(properties, 1, &dev, nullptr, nullptr, &err);
+  ctx = clCreateContext(properties.data(), 1, &dev, nullptr, nullptr, &err);
   if ( err ) return err;
   q = clCreateCommandQueue(ctx, dev, profile ? profiling : 0, &err);
   if ( err ) {
@@ -209,4 +226,4 @@ compute_device(u32 index, compute_adapter &info) noexcept
   __api::device *dev{};
   return !__api::find(index, info, parent, dev);
 }
-}      // namespace micron::gfx::opencl
+}      // namespace micron::cl

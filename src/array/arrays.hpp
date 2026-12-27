@@ -7,6 +7,7 @@
 
 #include "../except.hpp"
 
+#include "aggregate.hpp"
 #include "array.hpp"
 #include "bisect_array.hpp"
 #include "carray.hpp"

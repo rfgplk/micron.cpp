@@ -48,7 +48,7 @@ public:
   [[nodiscard]] i32
   allocate(Device &dev, usize count, gfx::buffer_access access = gfx::buffer_access::read_write) noexcept
   {
-    if ( count > usize(-1) / sizeof(T) ) return Device::invalid_argument;
+    if ( count > micron::numeric_limits<usize>::max() / sizeof(T) ) return Device::invalid_argument;
     return dev.allocate(__storage, count * sizeof(T), access);
   }
 
@@ -78,8 +78,8 @@ template<class Device, usize Steps, u32 Arguments = 16> class device_sequence
 {
   static_assert(Steps && Arguments);
   using kernel = typename Device::template kernel_type<Arguments>;
-  kernel __kernels[Steps]{};
-  gfx::compute_range __ranges[Steps]{};
+  micron::aggregate_array<kernel, Steps> __kernels{};
+  micron::aggregate_array<gfx::compute_range, Steps> __ranges{};
   usize __count{};
 
 public:

@@ -5,9 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "opencl_extensions.hpp"
+#include "extensions.hpp"
 
-namespace micron::gfx::opencl
+namespace micron::cl
 {
 template<class T>
 concept scalar = micron::is_arithmetic_v<T> && !micron::is_same_v<micron::remove_cv_t<T>, bool>
@@ -193,9 +193,11 @@ template<u32 Capacity> class kernel
 
   __api::context *__ctx{};
   __api::kernel *__fn{};
-  __argument __args[Capacity]{};
+  micron::aggregate_array<__argument, Capacity> __args{};
   u32 __count{}, __bound{};
-  usize __group_size{}, __required[3]{}, __multiple{};
+  usize __group_size{};
+  micron::aggregate_array<usize, 3> __required{};
+  usize __multiple{};
   u64 __free_local{};
 
   [[nodiscard]] i32
@@ -222,7 +224,7 @@ template<u32 Capacity> class kernel
     if ( arg.mem ) __api::clReleaseMemObject(arg.mem);
     if ( !arg.bound ) ++__bound;
     __free_local = __free_local + arg.local - local;
-    arg = { mem, local, u8(mem || local ? 0 : bytes), true };
+    arg = { mem, local, static_cast<u8>(mem || local ? 0 : bytes), true };
     return 0;
   }
 
@@ -630,10 +632,11 @@ public:
   {
     if ( i32 err = validate(k, range) ) return err;
     i32 err = __submit(done, [&](__api::event **out) {
-      return __api::clEnqueueNDRangeKernel(__queue, k.__fn, range.dimensions, nullptr, range.global, range.local, 0, nullptr, out);
+      return __api::clEnqueueNDRangeKernel(__queue, k.__fn, range.dimensions, nullptr, range.global.data(), range.local.data(), 0, nullptr,
+                                           out);
     });
     if ( !err ) ++__stats.dispatches;
     return err;
   }
 };
-}      // namespace micron::gfx::opencl
+}      // namespace micron::cl

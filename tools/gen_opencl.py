@@ -13,7 +13,7 @@ VERSION = "v3.1.3"
 URL = f"https://raw.githubusercontent.com/KhronosGroup/OpenCL-Docs/{VERSION}/xml/cl.xml"
 SHA256 = "281fda22ecdf96516113ae838f87159b75f1b1de48938682217f2c4b46126a66"
 XML = ROOT / "references/opencl/cl.xml"
-OUTPUT = ROOT / "src/gfx/opencl_registry.hpp"
+OUTPUT = ROOT / "src/opencl/registry.hpp"
 LICENSE = """//  Copyright (c) 2024- David Lucius Severus
 //
 //  Distributed under the Boost Software License, Version 1.0.
@@ -44,6 +44,9 @@ def declaration(node):
 
 
 def constant(expr):
+    expr = re.sub(r"\((cl_\w+)\)\s*(-?(?:0x[0-9A-Fa-f]+|[0-9]+)[uUlL]*)", r"static_cast<\1>(\2)", expr)
+    if re.search(r"\(cl_\w+\)", expr):
+        raise ValueError(f"unhandled registry cast: {expr}")
     return re.sub(r"\bCL_\w+", lambda m: m[0].lower(), expr)
 
 
@@ -59,7 +62,7 @@ def emit_types(root, lines):
             lines.append(f"struct {tags[0]};")
             decl = decl.replace("struct " + tags[0], "::" + tags[0])
         aliases[name] = (item.findtext("type"), decl)
-    lines += ["namespace micron::gfx::opencl::api", "{", """
+    lines += ["namespace micron::cl::api", "{", """
 struct ID3D10Buffer;
 struct ID3D10Texture2D;
 struct ID3D10Texture3D;
@@ -103,14 +106,14 @@ def emit_values(root, lines):
         "CL_HUGE_VAL": "micron::numeric_limits<df>::infinity()",
         "CL_HUGE_VALF": "micron::numeric_limits<ff>::infinity()",
         "CL_NAN": "micron::numeric_limits<ff>::quiet_NaN()",
-        "CL_IMPORT_MEMORY_WHOLE_ALLOCATION_ARM": "usize(-1)",
+        "CL_IMPORT_MEMORY_WHOLE_ALLOCATION_ARM": "static_cast<usize>(-1)",
     }
     lines += ["namespace value", "{"]
     for e in root.findall("enums/enum"):
         name = e.attrib["name"]
         if "bitpos" in e.attrib:
             bit = int(e.attrib["bitpos"])
-            expr = f"cl_bitfield(1) << {bit}" if bit >= 31 else f"1 << {bit}"
+            expr = f"static_cast<cl_bitfield>(1) << {bit}" if bit >= 31 else f"1 << {bit}"
         else:
             expr = specials.get(name, constant(e.attrib["value"]))
         lines.append(f"inline constexpr auto {name.lower()} = {expr};")

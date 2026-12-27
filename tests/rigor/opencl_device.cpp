@@ -4,12 +4,12 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 #include "../snowball/snowball.hpp"
-#include <micron/gfx/opencl.hpp>
+#include <micron/opencl.hpp>
 #include <micron/parallel/device.hpp>
 #include <micron/vector/vector.hpp>
 
 using namespace micron::gfx;
-namespace cl = micron::gfx::opencl;
+namespace cl = micron::cl;
 using micron::parallel::device_buffer;
 using micron::parallel::device_sequence;
 using sb::require_true;
@@ -96,13 +96,14 @@ memory(cl::device &dev)
   sb::test_case("buffer ranges and asynchronous transfers");
   device_buffer<cl::device, u32> a, b;
   u32 data[64]{}, result[64]{};
-  require_true(a.allocate(dev, usize(-1)) == cl::invalid_value);
+  require_true(a.allocate(dev, micron::numeric_limits<usize>::max()) == cl::invalid_value);
   require_true(a.allocate(dev, 0) == cl::invalid_buffer_size);
   check(a.allocate(dev, 64));
   require_true(a.allocate(dev, 1) == cl::invalid_operation && a.size() == 64);
   check(b.allocate(dev, 64));
   require_true(a.write(dev, nullptr, 1) && a.write(dev, data, 2, 63) && b.read(dev, result, 0));
-  require_true(dev.read(a.storage(), result, 1, usize(-1)) && b.read(dev, result, usize(-1), 2));
+  require_true(dev.read(a.storage(), result, 1, micron::numeric_limits<usize>::max())
+               && b.read(dev, result, micron::numeric_limits<usize>::max(), 2));
   require_true(a.copy_to(dev, a, 3, 5, 6) == cl::copy_overlap && a.copy_to(dev, b, 2, 0, 63));
   require_true(dev.fill(b.storage(), 42u, 13) && dev.fill(b.storage(), 42u, 4, 1));
   for ( u32 j = 0; j < 64; ++j ) data[j] = 17 + 3 * j;
@@ -154,12 +155,12 @@ arguments(cl::device &dev, const cl::program &program, u32 index)
   require_true(dev.enqueue(k, range) == cl::invalid_kernel_args);
   require_true(k.set(0, b) == cl::invalid_context && k.set(3, 2u) == cl::invalid_arg_index);
   require_true(k.set(1, local_memory{ 0 }) == cl::invalid_arg_size);
-  require_true(k.set(1, local_memory{ usize(-1) }) == cl::invalid_arg_size);
+  require_true(k.set(1, local_memory{ micron::numeric_limits<usize>::max() }) == cl::invalid_arg_size);
   check(k.set(0, a));
   check(k.set(1, local_memory{ 4 * sizeof(u32) }));
   check(k.set(2, 1u));
-  require_true(k.set(0, usize(1)) == cl::invalid_arg_size && k.set(1, 1u) == cl::invalid_arg_size);
-  require_true(k.set(2, a) == cl::invalid_arg_size && k.set(2, u64(1)) == cl::invalid_arg_size && k.ready());
+  require_true(k.set(0, static_cast<usize>(1)) == cl::invalid_arg_size && k.set(1, 1u) == cl::invalid_arg_size);
+  require_true(k.set(2, a) == cl::invalid_arg_size && k.set(2, static_cast<u64>(1)) == cl::invalid_arg_size && k.ready());
   require_true(other.enqueue(k, range) == cl::invalid_context);
   require_true(dev.enqueue(k, { 1, { 64 }, { 2 } }) == cl::invalid_group_size);
   require_true(dev.enqueue(k, { 1, { 63 }, { 4 } }) == cl::invalid_group_size);
@@ -188,11 +189,11 @@ replay(cl::device &dev, const cl::program &program)
   check(w1.allocate(dev, (In + 1) * Hidden, buffer_access::read_only));
   check(w2.allocate(dev, (Hidden + 1) * Out, buffer_access::read_only));
   f32 first[(In + 1) * Hidden]{}, second[(Hidden + 1) * Out]{}, input[Rows * In]{}, result[Rows * Out]{};
-  for ( u32 j = 0; j < w1.size(); ++j ) first[j] = f32(i32(j % 13) - 6) / 8;
-  for ( u32 j = 0; j < w2.size(); ++j ) second[j] = f32(i32(j % 7) - 3) / 4;
+  for ( u32 j = 0; j < w1.size(); ++j ) first[j] = static_cast<f32>(static_cast<i32>(j % 13) - 6) / 8;
+  for ( u32 j = 0; j < w2.size(); ++j ) second[j] = static_cast<f32>(static_cast<i32>(j % 7) - 3) / 4;
   check(w1.write(dev, first, w1.size()));
   check(w2.write(dev, second, w2.size()));
-  constexpr auto pad = [](usize n) { return (n + 3) & ~usize(3); };
+  constexpr auto pad = [](usize n) { return (n + 3) & ~static_cast<usize>(3); };
   constexpr compute_range first_grid{ 2, { pad(Hidden), pad(Rows) }, { 4, 4 } };
   constexpr compute_range relu_grid{ 1, { pad(Hidden * Rows) }, { 4 } };
   constexpr compute_range last_grid{ 2, { pad(Out), pad(Rows) }, { 4, 4 } };
@@ -214,7 +215,7 @@ replay(cl::device &dev, const cl::program &program)
   const auto base = dev.stats();
   u64 ns{};
   for ( u32 t = 0; t < passes; ++t ) {
-    for ( u32 i = 0; i < Rows * In; ++i ) input[i] = f32(i32((i * 3 + t * 11) % 17) - 8) / 4;
+    for ( u32 i = 0; i < Rows * In; ++i ) input[i] = static_cast<f32>(static_cast<i32>((i * 3 + t * 11) % 17) - 8) / 4;
     cl::event done;
     check(x.write(dev, input, Rows * In));
     check(pipeline.enqueue(dev, &done));
@@ -299,7 +300,7 @@ compilation(cl::device &dev, const cl::program &source_program)
   require_true(!names.device_supports(nullptr) && !names.device_supports("") && !names.device_supports("cl_khr"));
   require_true(!names.platform_supports("cl_khr_ic") && !names.device_supports("cl_khr_fp16 "));
   const auto create_queue = names.resolve(api::clCreateCommandQueueWithPropertiesKHR);
-  require_true(bool(create_queue) == names.device_supports("cl_khr_create_command_queue"));
+  require_true(static_cast<bool>(create_queue) == names.device_supports("cl_khr_create_command_queue"));
   if ( create_queue ) {
     i32 status{};
     auto queue = create_queue(dev.native_context(), dev.native_device(), nullptr, &status);
@@ -329,7 +330,7 @@ compilation(cl::device &dev, const cl::program &source_program)
   require_true(f == 0);
 
   const auto suggest = names.resolve(api::clGetKernelSuggestedLocalWorkSizeKHR);
-  require_true(bool(suggest) == names.device_supports("cl_khr_suggested_local_work_size"));
+  require_true(static_cast<bool>(suggest) == names.device_supports("cl_khr_suggested_local_work_size"));
   if ( suggest ) {
     const usize global = 64;
     usize local{};
@@ -346,10 +347,10 @@ compilation(cl::device &dev, const cl::program &source_program)
   require_true(sum == 38);
 
   const auto create_il = names.resolve(api::clCreateProgramWithILKHR);
-  require_true(bool(create_il) == names.device_supports("cl_khr_il_program"));
+  require_true(static_cast<bool>(create_il) == names.device_supports("cl_khr_il_program"));
   require_true(dev.build_il(loaded, nullptr, 0, nullptr) == cl::invalid_operation);
-  sb::print("program binary bytes ", bytes, " khr queue ", u32(bool(create_queue)), " khr suggested size ", u32(bool(suggest)), " khr il ",
-            u32(bool(create_il)));
+  sb::print("program binary bytes ", bytes, " khr queue ", static_cast<u32>(static_cast<bool>(create_queue)), " khr suggested size ",
+            static_cast<u32>(static_cast<bool>(suggest)), " khr il ", static_cast<u32>(static_cast<bool>(create_il)));
   if ( create_il && dev.info().limits.address_bits == 64 ) {
     // NOTE: spirv one work item writes the unsigned value 42 through its only global pointer
     constexpr u32 store[]{ 0x7230203, 0x10000, 0x70000, 0x9,     0x0,        0x20011,    0x4,     0x20011, 0x6,     0x3000e, 0x2,
@@ -373,8 +374,8 @@ void
 run(u32 index, const cl::device_info &info)
 {
   const auto &l = info.limits;
-  sb::print(info.adapter.name, " gpu ", u32(info.adapter.gpu), " fp16 ", u32(l.fp16), " fp64 ", u32(l.fp64), " dot4 ", u32(l.dot_i8x4),
-            " packed ", u32(l.dot_i8x4_packed));
+  sb::print(info.adapter.name.data(), " gpu ", static_cast<u32>(info.adapter.gpu), " fp16 ", static_cast<u32>(l.fp16), " fp64 ",
+            static_cast<u32>(l.fp64), " dot4 ", static_cast<u32>(l.dot_i8x4), " packed ", static_cast<u32>(l.dot_i8x4_packed));
   require_true(info.adapter.name[0] && info.vendor[0] && info.driver[0] && info.version[0]);
   require_true(l.group_size && l.units && l.allocation_bytes && l.global_bytes && l.local_bytes);
   cl::device dev;

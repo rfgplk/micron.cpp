@@ -15,9 +15,9 @@
 #include <CL/cl_function_types.h>
 #include <CL/cl_layer.h>
 #include <CL/opencl.h>
-#include <micron/gfx/opencl.hpp>
+#include <micron/opencl.hpp>
 #include <stddef.h>
-namespace reg = micron::gfx::opencl::api;
+namespace reg = micron::cl::api;
 
 template<class T> struct sdk {
   using type = T;

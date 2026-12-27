@@ -26,6 +26,13 @@ It builds the Doctor fixtures with `ABCMALLOC_DOCTOR_HELP` and frame pointers, c
 diagnostic text and exit status, and verifies that intentional hardware faults still deliver
 `SIGSEGV`. Core dumps are disabled for the probes.
 
+Run `chef batch --wait duckfiles/array_storage.duck` for array storage and
+sanitizer checks, then `bin/benches/arrays_bench` for the benchmarks. The
+[aggregate array baseline](../benches/results/aggregate_array_baseline.csv)
+records indexed sums and copies of 64 and 1024 `i32` elements on an Intel Core
+i7-5960X with GCC 16.2.1. The benchmark pins CPU 0 and reports the median of
+five measurements after four warmup repetitions.
+
 The [allocator baseline](../benches/results/malloc_impl_baseline.csv) records the one-million-pair
 rows from `benches/abcmalloc_hot_bench.cpp` on an Intel Core i7-5960X with GCC 16.2.1. Each row
 reports the median of five passes after warmup. Build with `bin/duck build benches/abcmalloc_hot_bench.cpp
@@ -134,16 +141,26 @@ requires multilib. Check individual manifests for ISA and environment requiremen
 
 ## OpenCL compute
 
-The [Linux host binding](../src/gfx/opencl_registry.hpp) follows the
+The [Linux host binding](../src/opencl/registry.hpp) follows the
 [Khronos OpenCL 3.1.3 registry](https://github.com/KhronosGroup/OpenCL-Docs/blob/v3.1.3/xml/cl.xml).
 It includes 115 core commands from 1.0 through 3.1, 138 extension commands and
 159 extension records. A command declaration describes the ABI. Check the loader,
 device version, optional features and extension list before using it. The library
 headers build without the OpenCL SDK.
 
+Include `<micron/opencl.hpp>` for `micron::cl` or `<micron/opencl/registry.hpp>`
+for the raw ABI alone. The older `<micron/gfx/opencl.hpp>` header forwards to
+the new interface for existing RAM clients. OpenCL and Vulkan share the
+compute types in `micron::gfx`. Rebuild clients after the storage change.
+Adapter names, vendor strings, driver versions and device versions now use
+`micron::aggregate_array` storage. Its natural alignment keeps the original
+field sizes and preserves partial grid initialization. For example,
+`compute_grid{1, 4, 16}` describes one 16-byte buffer. Pass `.data()` when a C
+API needs a string pointer.
+
 The following example uses the OpenCL 1.2 device wrapper with a Linux ICD loader
 and a device that can compile OpenCL C. Call
-`micron::gfx::opencl::query_device(index, info)` to check the adapter name, GPU flag,
+`micron::cl::query_device(index, info)` to check the adapter name, GPU flag,
 compiler, memory, work-group limits, fp16, fp64 and packed or unpacked integer dot
 support. Enumeration follows loader order, up to 32 platforms with 32 devices each.
 Select the index explicitly. The existing synchronous `compute_plan` keeps its
@@ -154,10 +171,10 @@ This example runs two kernels on the same allocation. Both enqueues precede
 the blocking read.
 
 ```cpp
-#include <micron/gfx/opencl.hpp>
+#include <micron/opencl.hpp>
 #include <micron/parallel/device.hpp>
 
-namespace cl = micron::gfx::opencl;
+namespace cl = micron::cl;
 
 i32 apply(u32 index, u32 (&values)[64])
 {
@@ -169,7 +186,7 @@ i32 apply(u32 index, u32 (&values)[64])
     kernel void mc_add(global uint *x, uint n) { x[get_global_id(0)] += n; }
     kernel void mc_mul(global uint *x, uint n) { x[get_global_id(0)] *= n; }
   )";
-  constexpr micron::gfx::compute_range grid{ 1, { 64 }, { 4 } };
+  constexpr micron::cl::compute_range grid{ 1, { 64 }, { 4 } };
   if ( i32 e = dev.open(index) ) return e;
   if ( i32 e = dev.build(code, source) ) return e;
   if ( i32 e = x.allocate(dev, 64) ) return e;

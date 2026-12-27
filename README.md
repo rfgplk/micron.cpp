@@ -257,7 +257,7 @@ All headers live under `src/` and may be included directly. Each top-level modul
 - **`gfx/`** -- fundamental graphics layer
 - **`gfx/gl`** -- openGL graphics stack
 - **[`gfx/vk`](src/gfx/vk.hpp)** covers Vulkan graphics, compute and optional ray queries.
-- **[`gfx/opencl.hpp`](src/gfx/opencl.hpp)** includes the [Khronos registry bindings](src/gfx/opencl_registry.hpp), typed extension lookup, source, binary and IL builds, resident buffers, events and profiling. The device wrapper uses an in-order OpenCL 1.2 queue. Link the Linux loader with `--lib OpenCL`. For `-k` with that loader, follow the [main-thread startup instructions](tests/README.md#compilation-and-freestanding-startup).
+- **[`opencl.hpp`](src/opencl.hpp)** exposes `micron::cl` and includes the [Khronos registry bindings](src/opencl/registry.hpp), typed extension lookup, source, binary and IL builds, resident buffers, events and profiling. The device wrapper uses an in-order OpenCL 1.2 queue. Link the Linux loader with `--lib OpenCL`. For `-k` with that loader, follow the [main-thread startup instructions](tests/README.md#compilation-and-freestanding-startup).
 - **[`parallel/device.hpp`](src/parallel/device.hpp)** provides typed device buffers and reusable kernel sequences. The [OpenCL guide and tests](tests/README.md#opencl-compute) cover setup, replay, transfer accounting and hardware checks.
 
 ###### Memory

@@ -5,9 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "opencl_api.hpp"
+#include "api.hpp"
 
-namespace micron::gfx::opencl
+namespace micron::cl
 {
 // NOTE: the caller keeps the backing storage unchanged until the last lookup
 class extensions
@@ -59,13 +59,14 @@ class extensions
   __measure(Handle handle, u32 key, u32 version_key, __list &list, usize &total) noexcept
   {
     if ( i32 err = Get(handle, key, 0, nullptr, &list.name_bytes) ) return err;
-    if ( !list.name_bytes || list.name_bytes > usize(-1) - total ) return invalid_value;
+    if ( !list.name_bytes || list.name_bytes > micron::numeric_limits<usize>::max() - total ) return invalid_value;
     total += list.name_bytes;
     if ( i32 err = Get(handle, version_key, 0, nullptr, &list.version_bytes) ) {
       if ( err != invalid_value ) return err;
       list.version_bytes = 0;
     }
-    if ( list.version_bytes % sizeof(api::cl_name_version) || list.version_bytes > usize(-1) - total ) return invalid_value;
+    if ( list.version_bytes % sizeof(api::cl_name_version) || list.version_bytes > micron::numeric_limits<usize>::max() - total )
+      return invalid_value;
     total += list.version_bytes;
     return 0;
   }
@@ -125,7 +126,7 @@ public:
     if ( i32 err = __measure<api::clGetDeviceInfo>(dev, device_key, device_versions, device_list, total) ) return err;
     if ( i32 err = __measure<api::clGetPlatformInfo>(parent, platform_key, platform_versions, platform_list, total) ) return err;
     const usize padding = (device_list.version_bytes || platform_list.version_bytes) ? alignof(api::cl_name_version) - 1 : 0;
-    if ( total > usize(-1) - padding ) return invalid_value;
+    if ( total > micron::numeric_limits<usize>::max() - padding ) return invalid_value;
     if ( required ) *required = total + padding;
     if ( !storage ) return 0;
     if ( bytes < total + padding ) return invalid_value;
@@ -177,4 +178,4 @@ public:
     return __lookup(__platform_list, cmd);
   }
 };
-}      // namespace micron::gfx::opencl
+}      // namespace micron::cl

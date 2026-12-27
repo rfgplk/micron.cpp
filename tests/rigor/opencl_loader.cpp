@@ -3,7 +3,7 @@
 //  Distributed under the Boost Software License, Version 1.0.
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
-#include <micron/gfx/opencl.hpp>
+#include <micron/opencl.hpp>
 #include <micron/parallel/device.hpp>
 
 #include "../snowball/snowball.hpp"
@@ -22,13 +22,22 @@ struct _cl_kernel { };
 
 struct _cl_mem { };
 
-namespace cl = micron::gfx::opencl;
+namespace cl = micron::cl;
 namespace api = cl::__api;
 using namespace micron::parallel;
 using sb::require_true;
 static_assert(!device_element<volatile u32> && !device_element<const u32> && !device_element<void *> && device_element<f32>);
 static_assert(cl::scalar<f32> && cl::scalar<u64> && !cl::scalar<bool> && !cl::scalar<u32 *>);
 static_assert(!kernel_argument<cl::kernel<>, u32 *> && kernel_argument<cl::kernel<>, cl::buffer>);
+static_assert(cl::compute_adapter{}.name.size() == 256);
+static_assert(sizeof(cl::compute_adapter) == 257 && alignof(cl::compute_adapter) == alignof(char));
+static_assert(micron::is_trivially_copyable_v<cl::compute_adapter>);
+static_assert(sizeof(cl::compute_grid) == 2 * sizeof(u32) + 4 * sizeof(usize));
+static_assert(cl::compute_grid{ 1, 4, 16 }.count() == 1);
+static_assert(cl::compute_grid{ 1, 4, 16, 24 }.count() == 2);
+static_assert(cl::compute_range{ 1, 16, 0, 0, 4 }.local[0] == 4);
+static_assert(cl::compute_grid{ 1, 4, { 16 } }.count() == 1);
+static_assert(cl::compute_range{ 1, { 16 }, { 4 } }.local[1] == 0);
 static_assert(!cl::device_info{ .version = "OpenCL 1.1 example" }.supports_1_2());
 static_assert(cl::device_info{ .version = "OpenCL 1.2 example" }.supports_1_2());
 
@@ -37,7 +46,7 @@ static_assert(kernel_argument<cl::kernel<>, cl::api::cl_uint3> && kernel_argumen
 static_assert(sizeof(cl::api::cl_uint3) == 16 && alignof(cl::api::cl_double16) == 128);
 static_assert(!micron::is_same_v<cl::api::cl_half4, cl::api::cl_ushort4>);
 
-namespace micron::gfx::opencl::__api
+namespace micron::cl::__api
 {
 static platform platforms[2];
 static device adapter;
@@ -120,11 +129,19 @@ clGetDeviceInfo(device *, u32 key, usize capacity, void *out, usize *written)
                  capacity, out, written);
   case value::cl_device_extensions_with_version:
     return versioned ? reply(versions, capacity, out, written) : invalid_value;
-  case device_version: {
-    constexpr char version[] = "OpenCL 1.2";
-    for ( usize j = 0; j < sizeof(version); ++j ) static_cast<char *>(out)[j] = version[j];
-    break;
+  case device_name: {
+    if ( capacity != 256 ) return invalid_value;
+    cl::compute_name name{};
+    name[0] = 'a';
+    name[254] = 'z';
+    return reply(name, capacity, out, written);
   }
+  case vendor:
+    return reply("vendor", capacity, out, written);
+  case driver_version:
+    return reply("driver", capacity, out, written);
+  case device_version:
+    return reply("OpenCL 1.2", capacity, out, written);
   case available:
   case compiler:
   case compute_units:
@@ -206,8 +223,9 @@ clGetKernelInfo(kernel *, u32, usize, void *out, usize *)
 }
 
 i32
-clGetKernelWorkGroupInfo(kernel *, device *, u32 key, usize, void *out, usize *)
+clGetKernelWorkGroupInfo(kernel *, device *, u32 key, usize bytes, void *out, usize *)
 {
+  if ( key == required_group && bytes != 3 * sizeof(usize) ) return invalid_value;
   if ( key == kernel_group_size ) *static_cast<usize *>(out) = 8;
   return 0;
 }
@@ -274,7 +292,7 @@ clReleaseContext(context *)
   return 0;
 }
 }
-}      // namespace micron::gfx::opencl::__api
+}      // namespace micron::cl::__api
 
 void
 extension_checks()
@@ -331,7 +349,10 @@ main()
   api::all_failed = true;
   require_true(cl::query_device(0, info) == cl::out_of_resources);
   api::all_failed = false;
-  require_true(!cl::query_device(0, info) && cl::query_device(1, info) == cl::device_not_found);
+  require_true(!cl::query_device(0, info));
+  require_true(info.adapter.name[0] == 'a' && info.adapter.name[254] == 'z' && !info.adapter.name[255]);
+  require_true(info.vendor[0] == 'v' && info.driver[0] == 'd' && info.supports_1_2());
+  require_true(cl::query_device(1, info) == cl::device_not_found && !info.adapter.name[0] && !info.vendor[0]);
   cl::device dev;
   api::queue_error = cl::out_of_resources;
   require_true(dev.open(0) == cl::out_of_resources && !api::contexts && !dev.ready());
@@ -343,7 +364,7 @@ main()
   require_true(dev.allocate(data, 257) == cl::invalid_buffer_size);
   require_true(!dev.allocate(data, 256));
   device_sequence<cl::device, 2> work;
-  constexpr micron::gfx::compute_range range{ 1, { 64 }, { 8 } };
+  constexpr cl::compute_range range{ 1, { 64 }, { 8 } };
   require_true(work.append(dev, p, "f", { 1, { 64 }, { 16 } }, data) == cl::invalid_group_size);
   require_true(!work.size() && !api::kernels && api::references == 1);
   require_true(!work.append(dev, p, "f", range, data));
