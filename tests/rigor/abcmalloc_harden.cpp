@@ -41,7 +41,7 @@ fill(byte *p, usize n, byte v)
   for ( usize i = 0; i < n; ++i ) p[i] = v;
 }
 
-constexpr usize kBlocks = 64;
+constexpr usize kBlocks = 97;      // force overflow of the hardened remote queue
 constexpr usize kSize = 96;
 
 struct handoff {
