@@ -538,7 +538,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace __impl
   // Reserve one bit per doubling of the maximum input length on this slow
   // path. Dividing before rescaling also keeps a finite mean representable.
   struct __wide_total {
-    static constexpr f128 scale = sizeof(f128) > sizeof(f64) ? 1 : (sizeof(usize) == 4 ? 0x1p32 : 0x1p64);
+    static constexpr f128 scale = sizeof(f128) > sizeof(f64) ? 1 : (sizeof(usize) == 4 ? f128(0x1p32) : f128(0x1p64));
     f128 sum = 0;
 
     constexpr void

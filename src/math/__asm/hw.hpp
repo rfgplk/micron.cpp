@@ -10,6 +10,7 @@
 #include "../../simd/aliases.hpp"
 #include "../../simd/intrin.hpp"
 #include "../../types.hpp"
+#include "../ieee.hpp"
 #if defined(__micron_arch_wasm_any)
 #include "../../bits/wasm/math/real.hpp"
 #endif
@@ -28,8 +29,8 @@ template<typename F>
 __constexpr_sqrt(F x) noexcept
 {
   if ( x == F(0) or x == F(1) ) return x;
-  if ( !(x > F(0)) ) return x == x ? F(__builtin_nan("")) : x;      // negative -> NaN, NaN -> itself
-  if ( x >= F(__builtin_huge_val()) ) return x;                     // +inf; the reduction cannot end
+  if ( !(x > F(0)) ) return x == x ? ieee::qnan_v<F>(0) : x;
+  if ( x >= ieee::inf_v<F>() ) return x;
 
   constexpr bool single = sizeof(F) == sizeof(f32);
   int e = 0;
