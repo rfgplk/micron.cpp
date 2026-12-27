@@ -6,13 +6,13 @@
 
 #### a core library implementation (& redesign) of libc and the C++ Standard Library
 
-**micron** is a header-only C++23 core library providing algorithms, containers, iterators, functions, and OS interfaces. Native programs built from this branch (`bsd`) run on **FreeBSD only**.
+**micron** is a header-only C++23 core library providing algorithms, containers, iterators, functions, and OS interfaces. Native programs built from this branch (`netbsd`) run on **NetBSD only**.
 *micron* aims to replace the STL entirely, down to the allocator, threading primitives and startup code.
 
 </div>
 
-[![FreeBSD](https://img.shields.io/badge/FreeBSD-15.2-AB2B28?logo=freebsd&logoColor=white)](docs/FREEBSD.md)
-[![bsd branch](https://img.shields.io/badge/branch-bsd-blue)](https://github.com/rfgplk/micron.cpp/tree/bsd)
+[![NetBSD](https://img.shields.io/badge/NetBSD-11.1-AB2B28?logo=netbsd&logoColor=white)](docs/NETBSD.md)
+[![netbsd branch](https://img.shields.io/badge/branch-netbsd-blue)](docs/NETBSD.md)
 ![Version](https://img.shields.io/badge/version-1.11.2.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
@@ -25,41 +25,42 @@
 <br/>
 
 > [!NOTE]
-> the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd) targets FreeBSD 15.2 on **amd64** and **AArch64**.
+> the [`netbsd` branch](docs/NETBSD.md) targets NetBSD 11.1 on **amd64** and **AArch64**.
 >
 > the baremetal *micron* implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
 
 #### Features
   - a templated C++ standard library implementation, designed from the **ground up** in C++23
   - a self-contained, freestanding runtime with its own startup code, allocator and threads
-  - direct access to the FreeBSD syscall API on **amd64** and **AArch64**
+  - direct access to the NetBSD syscall API on **amd64** and **AArch64**
   - algorithmic functions designed around pure functional semantics where applicable
   - cache-aware algorithms and compile-time SIMD selection
-  - asynchronous file I/O with FreeBSD AIO and coroutine scheduling with `kqueue`
+  - asynchronous file I/O with NetBSD AIO and coroutine scheduling with `kqueue`
 
 > [!IMPORTANT]
-> For this branch, start with the [FreeBSD guide](docs/FREEBSD.md).
+> For this branch, start with the [NetBSD guide](docs/NETBSD.md).
 > The [offline reference](docs/reference/index.html) predates the fork and includes obsolete OS interfaces.
 
 ##### Using the Library
 
-Include the headers you need from `src/`. Keep `external/` alongside it for the CPU and SIMD dispatch headers. On FreeBSD, multithreaded code can use the **hosted** default that links the system `pthread` library or micron's freestanding backend. See *Threading & Concurrency* below. For examples, check out the `examples/` directory.
+Include the headers you need from `src/`. Keep `external/` alongside it for the CPU and SIMD dispatch headers. On NetBSD, multithreaded code can use the **hosted** default that links the system `pthread` library or micron's freestanding backend. See *Threading & Concurrency* below. For examples, check out the `examples/` directory.
 
 ##### Installation
 
-Clone the `bsd` branch via SSH or HTTPS.
+Use a full checkout of the `netbsd` branch. On a build host with Chef, Clang, LLD and Python 3.10 or later, run the following from the checkout root.
 
 ```sh
-git clone --branch bsd git@github.com:rfgplk/micron.cpp.git
-# or
-git clone --branch bsd https://github.com/rfgplk/micron.cpp.git
+chef help
+python3 scripts/provision_externals.py
+python3 scripts/cross_netbsd.py amd64 tests/rigor/netbsd.cpp
+python3 scripts/cross_netbsd.py aarch64 tests/rigor/netbsd.cpp
 ```
 
-On FreeBSD, use the base Clang toolchain, Git and Python 3.10 or later. Run `python3 scripts/provision_externals.py` from the repository root to restore the matching architecture headers and tools from Git history.
+The two static executables are `bin/amd64/netbsd` and `bin/aarch64/netbsd`. Run each on its matching NetBSD system. See the [NetBSD guide](docs/NETBSD.md) for hosted builds, the regression suite and QEMU.
 
-###### the Duck build tool
+###### Native Duck builds on NetBSD
 
-Duck reads the build and test commands in [duckfiles/](duckfiles/). From the repository root, build Duck and run the local checks.
+With Clang and LLD installed from pkgsrc, Duck reads the build and test commands in [duckfiles/](duckfiles/). From the repository root, build Duck and run the local checks.
 
 ```sh
 sh scripts/bootstap_duck.sh
@@ -68,7 +69,7 @@ bin/duck batch duckfiles/test.duck
 bin/duck batch duckfiles/bsd.duck
 ```
 
-The default tests run the short smoke suite. The [FreeBSD suite](duckfiles/bsd.duck) exercises native syscalls, threads, process control and I/O. Use `bin/duck splat duckfiles/build.duck` to see the compiler commands.
+The default tests run the short smoke suite. The [NetBSD suite](duckfiles/bsd.duck) exercises native syscalls, threads, process control and I/O. Use `bin/duck splat duckfiles/build.duck` to see the compiler commands.
 
 ###### amd64 / x86_64 and AArch64 / arm64
 
@@ -86,7 +87,7 @@ For browser integration and build profiles, see the [WebAssembly reference](docs
 
 ###### Freestanding builds
 
-Duck defaults to Clang. Use `-k` for freestanding FreeBSD, `-ke` to include exception handling,
+Duck defaults to Clang. Use `-k` for freestanding NetBSD, `-ke` to include exception handling,
 and `-s` for a static executable. Duck looks for the CRT in `--start`, then `$MICRON_START`,
 then `/usr/local/libexec/micron`.
 
@@ -98,14 +99,6 @@ bin/duck batch duckfiles/freestanding.duck
 ###### GCC and Clang
 
 Duck has separate GCC and Clang flag profiles. Select GCC with `--gcc`. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers both architectures. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
-
-To cross-link static FreeBSD executables with Clang and LLD, run the following from the
-provisioned checkout. Run each binary on the corresponding FreeBSD machine or full-system guest.
-
-```sh
-python3 scripts/cross_freebsd.py amd64 tests/rigor/freebsd.cpp
-python3 scripts/cross_freebsd.py aarch64 tests/rigor/freebsd.cpp
-```
 
 ###### x86 ISA levels
 
@@ -139,18 +132,18 @@ in short:
 
 ###### Is micron entirely self-sufficient?
 
-The freestanding path uses micron headers, the micron CRT and the FreeBSD kernel ABI.
+The freestanding path uses micron headers, the micron CRT and the NetBSD kernel ABI.
 Hosted builds use the system startup and pthread runtime. Duck is a separate build tool.
 
 ###### Architecture Support
 
 | Support | Architectures | Status |
 |------|---------------|--------|
-| 🟢 **Full** | `amd64` / `x86_64` | Fully supported and tested on FreeBSD 15.2. |
-| 🟢 **Full** | `arm64` / `aarch64` | Fully supported and tested on FreeBSD 15.2. |
+| 🟢 **Tested** | `amd64` / `x86_64` | NetBSD 11.1 under QEMU. |
+| 🟢 **Tested** | `arm64` / `aarch64` | NetBSD 11.1 under QEMU. |
 
 > [!IMPORTANT]
-> Native OS support on `bsd` is specific to **FreeBSD** and uses its syscall ABI and kernel conventions. The separate WebAssembly backend runs through micron's JavaScript host.
+> Native OS support on `netbsd` is specific to **NetBSD** and uses its syscall ABI and kernel conventions. The separate WebAssembly backend runs through micron's JavaScript host.
 
 > [!NOTE]
 > Why no Windows / macOS support?
@@ -158,12 +151,12 @@ Hosted builds use the system startup and pthread runtime. Duck is a separate bui
 
 ##### Threading & Concurrency
 
-On FreeBSD, the `__micron_freestanding` macro selects between two threading backends for the *same source API*.
+On NetBSD, the `__micron_freestanding` macro selects between two threading backends for the *same source API*.
 
-- **Hosted (default)** Threads use the system POSIX `pthread` implementation, FreeBSD's `libthr`.
-- **Freestanding** *micron* creates workers with `thr_new`, sets up thread-local storage and waits for the kernel to confirm thread exit before reusing a worker's stack.
+- **Hosted (default)** Threads use the system POSIX `pthread` implementation, NetBSD's `libpthread`.
+- **Freestanding** *micron* creates workers with `_lwp_create`, sets up thread-local storage and waits for the kernel to confirm thread exit before reusing a worker's stack.
 
-The synchronization layer uses `_umtx_op` to put threads to sleep and wake them when a shared value changes.
+The synchronization layer uses `__futex` to put threads to sleep and wake them when a shared value changes.
 
 ##### Reflection (C++26)
 
@@ -220,7 +213,7 @@ All headers live under `src/` and may be included directly. Each top-level modul
 - **`heap/`** -- heap and priority structures (binary, binomial, fibonacci, quake, bloom filter, heapq)
 - **`queue/`** -- FIFO queues (`queue`, `conqueue`, `iqueue`, `lambda_queue`, `spsc_queue`)
 - **`stacks/`** -- LIFO stacks (`stack`, `fstack`, `istack`, `sstack`, `constack`, `cactus`)
-- **[`bsd/`](src/bsd/)** implements [FreeBSD services](docs/FREEBSD.md), including process control, descriptors, sysctl, timers and Capsicum.
+- **[`bsd/`](src/bsd/)** implements [NetBSD services](docs/NETBSD.md), including process control, descriptors, sysctl, timers and event queues.
 - **`bsd/elf/`** and **`bsd/dynamic.hpp`** implement ELF inspection and dynamic loading.
 - **`hash/`** -- hash function family (`zzz`, `xxhash`, `fnv`, `murmur`, `crc`, `bernstein`, `fib`, `checksum`).
 - **`sort/`** -- sorting algorithms (quick, merge, heap, radix, bitonic, comb, counting, insertion, bubble, stable, selection)
@@ -272,7 +265,7 @@ These modules build under both the hosted (`pthread`) and the freestanding backe
 - **`tasks/`** -- lightweight task abstraction
 
 ###### OS and I/O
-- **`io/`** -- high-level I/O: files, filesystems (incl. concurrent), paths, pipes, streams, formatting, console, serial, stdin/stdout/stderr, FTW, real-path resolution, **flash** file queues backed by FreeBSD AIO
+- **`io/`** -- high-level I/O: files, filesystems (incl. concurrent), paths, pipes, streams, formatting, console, serial, stdin/stdout/stderr, FTW, real-path resolution, **flash** file queues backed by NetBSD AIO
 - **`io/graph.hpp`** -- opt-in edge-list, adjacency-list, Matrix Market, DIMACS, and versioned binary graph I/O
 - **`io/os/`** -- POSIX I/O wrappers (block, dir, file, terminal, volatile, iosys)
 - **`io/term/`** -- ANSI terminal helpers

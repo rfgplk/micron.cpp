@@ -1,7 +1,7 @@
 # Testing Micron
 
-Run Duck from the checkout root. [INSTALL](../INSTALL) covers the compiler, external headers
-and bootstrap. A quick local check builds the hosted example and the FreeBSD CRT, then runs the
+For Chef cross builds and guest execution, see [NetBSD checks](#netbsd-checks). Run native Duck commands from the checkout root. [INSTALL](../INSTALL) covers the compiler, external headers
+and bootstrap. A quick local check builds the hosted example and the NetBSD CRT, then runs the
 smoke and native ABI tests.
 
 ```sh
@@ -37,29 +37,29 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | File stem | Purpose |
 | --- | --- |
 | `test`, `smoke` | Short C++23 checks in `tests/smoke/`. Both entry points run the same suite. |
-| `core`, `io`, `pointers` | FreeBSD, threading, file I/O, allocation and ownership checks. |
+| `core`, `io`, `pointers` | NetBSD, threading, file I/O, allocation and ownership checks. |
 | `bsd` | Native syscall ABI, files, kqueue, processes, clocks, thread startup, synchronization, TLS, EH, MX, coroutine I/O and hosted ELF lookup. |
 | `process`, `process_cross` | Process management, signals and timers. Fixtures use the host shell and core utilities. Run the separate process-limit test as an unprivileged user. |
-| `threads`, `thread_stacks`, `thread_stacks_cross` | Worker lifecycle, launch failures, TLS isolation and destruction, stack pressure and reuse on both FreeBSD targets. |
+| `threads`, `thread_stacks`, `thread_stacks_cross` | Worker lifecycle, launch failures, TLS isolation and destruction, stack pressure and reuse on both NetBSD targets. |
 | `sync` | All 18 original synchronization suites in hosted and freestanding builds. Tests that assert exceptions use `-ke`. |
 | `thread_sync`, `thread_sync_cross` | Worker cancellation, arena shutdown, publication, waits and lifetime regressions. Native runs include ASan/UBSan and TSan. Cross builds target AArch64. |
 | `algorithms`, `algorithm_cross`, `lz`, `fuzz_algo` | Eager and lazy ranges, sorting, selection and seeded comparisons against oracles. |
 | `fuzz` | Fixed-seed cases from `tests/fuzz/`. The aggregate generator needs GCC with C++26 reflection. |
 | `maps`, `vectors`, `strings`, `queues`, `hash` | Container and hashing suites. |
-| `maps_checks` | Map aliases, duplicate keys, Swiss probe limits and retained snapshots on both FreeBSD targets. Includes lifetime checks under ASan/UBSan, scalar GCC and the freestanding exception runtime. |
+| `maps_checks` | Map aliases, duplicate keys, Swiss probe limits and retained snapshots on both NetBSD targets. Includes lifetime checks under ASan/UBSan, scalar GCC and the freestanding exception runtime. |
 | `maps_bench` | Build the 58 map workloads for individual or aggregate profiling. |
 | `math`, `math_portable`, `graph` | Numerical, portable math and graph tests. |
 | `malloc_impl` | Verify default, explicit Fibonacci and legacy selection, Fibonacci page splitting and coalescing, legacy sheets, 32-worker reallocations and remote frees, frozen grants and resize accounting. |
 | `abcmalloc`, `allocator_types` | Exercise the shared ABC allocation API, hardening, adapter policies, cross-thread resize and allocator fuzzing. |
 | `memory_checks` | Checked operations, ownership, alignment, allocator boundaries and mapping offsets on four targets. |
 | `memory`, `simd` | Native and target-specific memory and vector checks. Some rows use QEMU. |
-| `simd_intrinsics` | Compile the SIMD umbrella and packet operations with GCC and Clang on both FreeBSD targets. Use `scripts/check_simd_intrinsics.sh --arch i386` for one target. |
+| `simd_intrinsics` | Compile the SIMD umbrella and packet operations with GCC and Clang on both NetBSD targets. Use `scripts/check_simd_intrinsics.sh --arch i386` for one target. |
 | `simd_matrix`, `simd_regressions` | GCC and Clang packet, scan and boundary checks. AVX-512 rows build without running. |
 | `simd_bench` | Build amd64 and AArch64 benchmarks. |
 | `simd_focus` | Run protected-page, ASCII and quake tests on amd64 and AArch64. Build focused comparisons for long, short, unaligned and early-exit inputs. |
 | `sanitize` | Hosted Clang and GCC AddressSanitizer and UndefinedBehaviorSanitizer runs. |
 | `tls` | CRT and worker TLS, static PIE, descriptor reuse, attachment lifetime and worker stack checks. |
-| `freestanding`, `cross` | FreeBSD entry shapes and TLS for amd64 and AArch64. |
+| `freestanding`, `cross` | NetBSD entry shapes and TLS for amd64 and AArch64. |
 | `compile` | Native GCC and Clang object generation for `tests/compiletests/`. |
 | `verify_compile_gcc` (amd64), `verify_compile_gcc_arm64`, `verify_compile_clang` | Large compiler matrices. Allow time and disk space for thousands of invocations. |
 | `wasm`, `verify_compile_wasm` | Node.js runtime and Clang WebAssembly build checks. |
@@ -69,33 +69,35 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 For a longer TLS run, append `--def MICRON_STACK_ROUNDS=32` to an individual
 `thread_stack_tls.cpp` command. Each round creates four simultaneous workers per
 supported stack size from 64 KiB to 4 MiB. On hosted AArch64 the suite checks that the
-FreeBSD pthread backend rejects stacks below its minimum and releases the mapping.
+NetBSD pthread backend rejects stacks below its minimum and releases the mapping.
 
 The concurrency matrix uses the local CRT for both freestanding modes. A failed
 `status_thread::start` with `-error::op_not_supported` is the hosted contract. Hosted
 worker tests use the pthread-backed owners. The queued inlet stress suite retains its
 progress watchdog and allows 1,200 seconds overall on oversubscribed hosts. Cancellation tests use the exit path for each backend. See [the TSan limitation](../ISSUES.md#worker-lifecycle).
 
-## FreeBSD checks
+## NetBSD checks
 
-Run the regression batch on a FreeBSD guest. It includes the default, BSD and process
-batches, then exercises both libc++ include orders, the base-system ELF corpus,
-memory mappings, threads and asynchronous I/O. Run the independent Clang header
-comparison on the same guest or point it at a matching sysroot on a cross host.
+The [NetBSD guide](../docs/NETBSD.md) covers the ISO sets, toolchain and QEMU
+commands. For example, with an AArch64 sysroot on a cross host, run
 
 ```sh
-bin/duck batch duckfiles/bsd_audit.duck
-python3 scripts/check_freebsd_abi.py
+python3 scripts/check_syscall_tables.py "$sysroot/usr/include/sys/syscall.h"
+python3 scripts/check_netbsd_abi.py --target aarch64 --sysroot "$sysroot"
+python3 scripts/cross_netbsd.py aarch64 --suite
+python3 scripts/cross_netbsd.py aarch64 --suite --hosted --sysroot "$sysroot"
 ```
 
-Compare the syscall constants to the guest headers and build the freestanding ABI smoke test.
-The cross compiler needs Clang with the selected backend and LLD. Transfer the resulting
-`bin/aarch64.freebsd` to FreeBSD on AArch64 for execution. A passing test exits with 1.
+Transfer `bin/aarch64`, `scripts/run_netbsd.sh`, `tests/smoke`, `tests/support` and
+`README.md` together. From that directory on NetBSD run
 
 ```sh
-python3 scripts/check_syscall_tables.py /usr/include/sys/syscall.h
-python3 scripts/cross_freebsd.py aarch64 tests/rigor/freebsd.cpp
+sh scripts/run_netbsd.sh bin/aarch64/freestanding.list bin/aarch64/hosted.list
 ```
+
+For native builds run `bin/duck batch duckfiles/bsd_audit.duck`. Both procedures
+cover the smoke suite, native ABI, processes, threading, asynchronous I/O, ELF
+loading and both include orders for libc and libstdc++.
 
 For dynamic loader fixtures run `sh tests/support/dl/build.sh` first. The non-PIE host
 regression needs a dynamic symbol table and must run as an executable with zero load bias.
@@ -105,7 +107,7 @@ clang++ -std=c++23 -I. -Isrc -O2 -rdynamic -Wl,-no-pie tests/build/host_dso_bias
 bin/host_dso_bias
 ```
 
-The optional GCC profile requires the ports toolchain. Use `verify_compile_gcc.duck`
+The native GCC profile uses the system compiler. Use `verify_compile_gcc.duck`
 on amd64, `verify_compile_gcc_arm64.duck` on AArch64 and `verify_compile_clang.duck`
 for both targets. Check cross compiler, sanitizer,
 ISA and package requirements before running the larger manifests. Use `bin/duck splat`
@@ -116,7 +118,7 @@ come from the original host environment. Collect new baselines on the target mac
 
 The device test needs both loaders and a working device for each API. It checks buffer
 bounds and compares 64 dispatches against CPU results on each adapter. Run it from
-the checkout root with the FreeBSD libraries installed under `/usr/local/lib`.
+the checkout root with the NetBSD graphics libraries available to the loader.
 
 ```sh
 glslc -O tests/rigor/device_compute.comp -o bin/device_compute.spv

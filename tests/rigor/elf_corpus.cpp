@@ -1565,11 +1565,7 @@ main(void)
 
   constexpr const char *roots[] = { "/bin", "/usr/lib" };
 
-  // Deliberately a require, not a skip. micron is FreeBSD-only and /bin always exists, so an
-  // unreadable root means the directory plumbing is broken, not that the box is unusual -- and a
-  // skip here would turn that into a silent, instant PASS. It already nearly did: aarch64 used
-  // the amd64 O_DIRECTORY value, every opendir returned -EINVAL, and the sweep "passed" in 20ms
-  // having parsed nothing.
+  // failing to open a corpus root must not turn the entire sweep into a silent pass
   test_case("both corpus roots are readable");
   {
     for ( const char *r : roots ) {

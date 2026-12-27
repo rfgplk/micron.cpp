@@ -33,8 +33,8 @@ The [import script](../../../scripts/sync_fibmalloc.py) pins the upstream revisi
 `python3 scripts/sync_fibmalloc.py --check` with a sibling fibmalloc checkout to verify the headers.
 Use `--upstream <path>` for another checkout and `--write` to refresh the snapshot. The import
 rewrites Micron includes to relative paths and leaves out the standalone umbrella.
-It reapplies the FreeBSD changes from merge `b8756e92` before checking or writing the
-headers. Keep that merge and its second parent available in the local Git history.
+It reapplies the NetBSD changes between the matching Linux snapshot and the port
+revision pinned in the script. Keep both revisions available in the local Git history.
 
 ## Allocator types
 

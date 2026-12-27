@@ -82,8 +82,12 @@ def declarations(macros):
     layout("iovec_t<char>", "struct iovec", "iov_base iov_len")
     layout("flock_t", "struct flock", "l_start l_end:l_len l_pid l_type l_whence")
     layout("unix_address", "struct sockaddr_un", "length:sun_len family:sun_family path:sun_path")
-    checks[f"sizeof({px}__lwp_context)"] = "sizeof(ucontext_t)"
-    checks[f"__builtin_offsetof({px}__lwp_context, regs)"] = "__builtin_offsetof(ucontext_t, uc_mcontext)"
+    ctx = px + "__lwp_context"
+    checks[f"sizeof({ctx})"] = "sizeof(ucontext_t)"
+    checks[f"__builtin_offsetof({ctx}, flags)"] = "__builtin_offsetof(ucontext_t, uc_flags)"
+    checks[f"__builtin_offsetof({ctx}, regs)"] = "__builtin_offsetof(ucontext_t, uc_mcontext.__gregs)"
+    tls = "_mc_tlsbase" if "__amd64__" in macros else "__gregs[_REG_TPIDR]"
+    checks[f"__builtin_offsetof({ctx}, tls)"] = f"__builtin_offsetof(ucontext_t, uc_mcontext.{tls})"
     layout("kevent_t", "struct kevent", "ident filter flags fflags data udata ext")
     layout("pollfd", "struct pollfd", "fd events revents")
     if "__amd64__" in macros:

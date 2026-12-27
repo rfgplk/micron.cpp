@@ -1,45 +1,37 @@
-Micron for FreeBSD 15.2
-=======================
+Micron for NetBSD 11.1
+======================
 
-Use a full Git checkout on amd64 or AArch64. Install Git and Python 3.10
-or newer. The native build uses the base Clang toolchain and LLD. Run
-from the repository root.
+Use a separate full checkout of the netbsd branch. From its root, with
+Chef, Clang, LLD and Python 3.10 or newer on the build host, run
 
+    chef help
     python3 scripts/provision_externals.py
-    sh scripts/bootstap_duck.sh
-    bin/duck batch duckfiles/build.duck
-    bin/duck batch duckfiles/test.duck
-    bin/duck batch duckfiles/bsd.duck
+    python3 scripts/cross_netbsd.py amd64 tests/rigor/netbsd.cpp
+    python3 scripts/cross_netbsd.py aarch64 tests/rigor/netbsd.cpp
 
 Provisioning reads pinned headers and tools from Git history. Shallow
-clones may need the fetch command printed by the script. Existing files
-are preserved. Use a separate checkout for this branch so the external
-headers, Duck executable and CRT match the operating system.
+clones may need the fetch command printed by the script. Keep external/
+alongside src/ and use <micron/...> with the checkout root on the include
+path. The micron symlink points at src/.
 
-Include <micron/...> with the repository root on the include path. Keep
-the micron symlink and external/ alongside src/. Duck puts its output in
-bin/. Use the local CRT for a freestanding static build.
+Run bin/amd64/netbsd and bin/aarch64/netbsd on their respective NetBSD
+machines or full-system guests. Each returns 1 for success. For Chef
+suite builds, hosted sysroots, ABI checks and QEMU see docs/NETBSD.md.
 
+Native builds
+-------------
+
+For Duck on NetBSD install Clang and LLD from pkgsrc. The bootstrap uses
+/usr/pkg/bin/clang++ by default. From a provisioned worktree run
+
+    sh scripts/bootstap_duck.sh
     bin/duck build examples/array.cpp --std c++23 -k -s --start ./start -i . -i src
+    bin/duck batch duckfiles/bsd_audit.duck
 
-Use -ke to include micron's exception runtime. Hosted builds omit -k and
--ke and use the system runtime. Programs using hosted threads need libthr
-(-lpthread). Duck adds it for hosted builds.
+Use -ke for the freestanding exception runtime. Hosted builds omit -k
+and -ke and link against the target runtime including libpthread.
 
 Optional system installation uses scripts/install_local.py for headers
 under /usr/local/include and scripts/install_start.py for the CRT under
-/usr/local/libexec/micron. The installers require root. Duck honors
---start first, then MICRON_START, then the installed location.
-
-Cross builds
-------------
-
-On a build host with Clang and LLD, provision the checkout and run
-
-    python3 scripts/cross_freebsd.py amd64 tests/rigor/freebsd.cpp
-    python3 scripts/cross_freebsd.py aarch64 tests/rigor/freebsd.cpp
-
-Copy bin/amd64.freebsd and bin/aarch64.freebsd to matching FreeBSD systems
-or full-system guests. Each test returns 1 for success. This freestanding
-path needs no FreeBSD sysroot. Hosted cross links need a target runtime.
-See docs/FREEBSD.md and tests/README.md for the ABI and test procedures.
+/usr/local/libexec/micron. Duck honors --start first, then MICRON_START,
+then the installed location.

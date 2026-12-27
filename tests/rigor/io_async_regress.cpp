@@ -83,8 +83,7 @@ pipe_checks()
   byte back[8]{};
   const auto partial = p.read_bytes(back, 8);
   sb::require(!partial.ok && !partial.eof && partial.bytes == 3 && back[0] == 21 && back[2] == 23);
-  // FreeBSD grows pipes dynamically. Exercise the unwritten suffix
-  // without assuming a kernel-specific capacity or a particular page size.
+  // exercise partial writes without assuming a pipe capacity or page size
   constexpr usize n = 1u << 20;
   micron::buffer body(n);
   for ( usize i = 0; i < n; ++i ) body[i] = static_cast<byte>(i * 13 + 19);
