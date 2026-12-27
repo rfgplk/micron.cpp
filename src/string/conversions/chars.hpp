@@ -356,6 +356,11 @@ inline constexpr chars4_result
 to_chars4(char *out, usize stride, const f64 (&values)[4]) noexcept
 {
   chars4_result result{};
+  if ( !out || !stride || stride > ~usize{ 0 } / 4 ) return result;
+  if ( stride < f64_shortest_chars_capacity ) {
+    for ( usize i = 0; i < 4; ++i ) result.lengths[i] = to_chars(out + i * stride, stride, values[i]);
+    return result;
+  }
   __impl::__fpconv::d2s_buffered4(values, out, stride, result.lengths);
   return result;
 }
@@ -364,6 +369,11 @@ inline constexpr chars4_result
 to_chars4(char *out, usize stride, const f32 (&values)[4]) noexcept
 {
   chars4_result result{};
+  if ( !out || !stride || stride > ~usize{ 0 } / 4 ) return result;
+  if ( stride < f32_shortest_chars_capacity ) {
+    for ( usize i = 0; i < 4; ++i ) result.lengths[i] = to_chars(out + i * stride, stride, values[i]);
+    return result;
+  }
   __impl::__fpconv::f2s_buffered4(values, out, stride, result.lengths);
   return result;
 }

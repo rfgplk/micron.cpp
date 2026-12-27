@@ -2118,7 +2118,7 @@ template<typename T>
 f32
 to_float(const T &o)
 {
-  const char *p = reinterpret_cast<const char *>(o.cdata());
+  const auto *p = o.cdata();
   if ( p == nullptr ) return 0.0f;
   return __pf::__parse_prefix<f32, true>(p, p + o.size());
 }
@@ -2148,7 +2148,7 @@ template<typename T>
 f64
 to_double(const T &o)
 {
-  const char *p = reinterpret_cast<const char *>(o.cdata());
+  const auto *p = o.cdata();
   if ( p == nullptr ) return 0.0;
   return __pf::__parse_prefix<f64, true>(p, p + o.size());
 }
@@ -2242,7 +2242,7 @@ template<typename T>
 inline micron::option<f64, parse_error>
 parse_double(const T &o)
 {
-  return __impl::__parse_opt<f64>(reinterpret_cast<const char *>(o.cdata()), o.size());
+  return __impl::__parse_opt<f64>(o.cdata(), o.size());
 }
 
 template<typename T>
@@ -2253,7 +2253,7 @@ template<typename T>
 inline micron::option<f32, parse_error>
 parse_float(const T &o)
 {
-  return __impl::__parse_opt<f32>(reinterpret_cast<const char *>(o.cdata()), o.size());
+  return __impl::__parse_opt<f32>(o.cdata(), o.size());
 }
 
 inline i32
