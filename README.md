@@ -168,9 +168,9 @@ Freestanding Linux builds use Micron’s own startup code, threading runtime and
 |------|---------------|--------|
 | 🟢 **Full** | `amd64` / `x86_64`, `arm64` / `aarch64` | Linux on `master` and FreeBSD 15.2 on [`bsd`](https://github.com/rfgplk/micron.cpp/tree/bsd). |
 | 🟢 **Full** | `i386` / `x86`, `arm32` / `armv7-a` | Linux on `master`. |
-| 🟢 **Tested** | `i386` (SSE2), `amd64` / `x86_64`, `arm64` / `aarch64` | NetBSD 11.1 on [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd). |
 | 🟢 **Browser** | `wasm32` (WebAssembly) | Tested freestanding backend with optional SIMD128, worker threads, and C++ exceptions. |
-| 🟡 **Experimental** | `riscv64` | [Freestanding Linux on RV64GC](docs/RISCV64.md) with GCC or Clang. Use `--riscv64 -k` and the matching CRT. Scalar only. RVV is deferred. |
+| 🟠 **Tested** | `i386` (SSE2), `amd64` / `x86_64`, `arm64` / `aarch64` | NetBSD 11.1 on [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd). |
+| ⚪  **Experimental** | `riscv64` | [Freestanding Linux on RV64GC](docs/RISCV64.md) with GCC or Clang. Use `--riscv64 -k` and the matching CRT. Scalar only. RVV is deferred. |
 | 🔵 **Future** | `POWER` (`ppc64`) | Planned in the future. No backend present today. |
 
 > [!IMPORTANT]
