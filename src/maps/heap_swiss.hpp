@@ -171,7 +171,7 @@ class heap_swiss_map
       usize g = (start + i) & __cap_mask;
       ::micron::__mask em = __maps::match_free(__ctrl + g);
       if ( em.any() ) {
-        usize probe = (g + em.lowest()) & __cap_mask;
+        usize probe = (g + static_cast<usize>(em.lowest())) & __cap_mask;
         return __place(probe, h2, micron::forward<KK>(key), micron::forward<VV>(value));
       }
       i += __group;
@@ -189,14 +189,14 @@ class heap_swiss_map
       usize g = (start + i) & __cap_mask;
       ::micron::__mask m = __maps::match_ctrl(__ctrl + g, h2);
       while ( m.any() ) {
-        usize probe = (g + m.lowest()) & __cap_mask;
+        usize probe = (g + static_cast<usize>(m.lowest())) & __cap_mask;
         if ( __entries[probe].key == key ) return const_cast<V *>(micron::addr(__entries[probe].value));
         m.clear_lowest();
       }
       if constexpr ( Inserting ) {
         if ( *slot == static_cast<usize>(-1) ) {
           const auto free = __maps::match_free(__ctrl + g);
-          if ( free.any() ) *slot = (g + free.lowest()) & __cap_mask;
+          if ( free.any() ) *slot = (g + static_cast<usize>(free.lowest())) & __cap_mask;
         }
       }
       if ( __maps::match_ctrl(__ctrl + g, __empty).any() ) return nullptr;
@@ -571,7 +571,7 @@ public:
       usize g = (start + i) & __cap_mask;
       ::micron::__mask m = __maps::match_ctrl(__ctrl + g, h2);
       while ( m.any() ) {
-        usize probe = (g + m.lowest()) & __cap_mask;
+        usize probe = (g + static_cast<usize>(m.lowest())) & __cap_mask;
         if ( __entries[probe].key == key ) {
           if constexpr ( !micron::is_trivially_destructible_v<__hs_entry> ) __entries[probe].~__hs_entry();
           __mirror_ctrl(probe, __deleted);

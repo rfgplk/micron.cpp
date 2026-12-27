@@ -768,7 +768,7 @@ memcmp256(const T *__restrict src, const T *__restrict dest, const u64 count) no
   const u64 bytes = count * sizeof(T);
   if ( bytes < 32 ) return memcmp128(src, dest, count);
   auto difference = [&](u64 offset, u32 mask) -> i64 {
-    const auto pos = offset + __builtin_ctz(mask);
+    const auto pos = offset + static_cast<u64>(__builtin_ctz(mask));
     return static_cast<i64>(s[pos]) - d[pos];
   };
 
