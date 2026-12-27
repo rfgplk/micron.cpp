@@ -33,6 +33,24 @@ main()
     return 1;
   }
 
+  test_case("a moved handle finalizes its module exactly once");
+  {
+    static usize calls = 0;
+    {
+      micron::elf::handle_t source = micron::elf::open(micron::elf::resolve_soname("libwayland-client.so.0").c_str());
+      auto &dyn = micron::elf::__loaded_modules->dyn;
+      static auto original = dyn.fini;
+      dyn.fini = [] {
+        ++calls;
+        if ( original ) original();
+      };
+      micron::elf::handle_t target(static_cast<micron::elf::handle_t &&>(source));
+      require_true(target.valid() && calls == 0);
+    }
+    require_true(calls == 1);
+  }
+  end_test_case();
+
   test_case("open() returns a valid handle for an absolute path");
   {
     micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libwayland-client.so.0").c_str());
