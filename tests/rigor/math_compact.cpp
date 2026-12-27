@@ -1,6 +1,7 @@
 // Copyright (c) 2026 David Lucius Severus
 // Distributed under the Boost Software License, Version 1.0.
 #include "../../src/math/blas/mixed.hpp"
+#include "../../src/array/aggregate.hpp"
 #include "../../src/vector/vector.hpp"
 
 #include "../../src/cmalloc.hpp"
@@ -150,6 +151,46 @@ integer_gemm(bool ta, bool tb)
   sb::require_true(exact);
 }
 
+constexpr bool
+constant_product()
+{
+  micron::aggregate_array<i8, 32> a{};
+  i32 c{};
+  return mx::gemm_i8_row(false, true, 1, 1, 32, a.data(), 32, 127, a.data(), 32, -128, &c, 1) == mx::status::ok
+         && c == 32 * -127 * 128;
+}
+
+static_assert(constant_product());
+
+template<mx::integer_accumulator Acc>
+void
+contiguous_rows()
+{
+  constexpr usize m = 3, n = 9, lda = 144, ldb = 141, ldc = 11;
+  micron::aggregate_array<i8, m * lda + 1> a;
+  micron::aggregate_array<i8, n * ldb + 3> b;
+  micron::aggregate_array<Acc, m * ldc> out;
+  for ( usize i = 0; i < a.size(); ++i ) a[i] = static_cast<i8>(i * 43 + i / 7);
+  for ( usize i = 0; i < b.size(); ++i ) b[i] = static_cast<i8>(i * 67 + i / 5);
+  for ( usize k = 0; k <= 133; ++k )
+    for ( i32 za : { -128, 0, 127 } )
+      for ( i32 zb : { -128, 0, 127 } ) {
+        for ( auto &v : out ) v = 123;
+        const auto status = mx::gemm_i8_row(false, true, m, n, k, a.data() + 1, lda, za, b.data() + 3, ldb, zb, out.data(), ldc);
+        bool valid = status == mx::status::ok;
+        for ( usize i = 0; i < m; ++i ) {
+          for ( usize j = 0; j < n; ++j ) {
+            i64 reference{};
+            for ( usize z = 0; z < k; ++z )
+              reference += (static_cast<i64>(a[1 + i * lda + z]) - za) * (static_cast<i64>(b[3 + j * ldb + z]) - zb);
+            valid &= out[i * ldc + j] == reference;
+          }
+          valid &= out[i * ldc + n] == 123 && out[i * ldc + n + 1] == 123;
+        }
+        sb::require_true(valid);
+      }
+}
+
 void
 boundaries()
 {
@@ -215,6 +256,8 @@ main()
       integer_gemm<i32>(ta, tb);
       integer_gemm<i64>(ta, tb);
     }
+  contiguous_rows<i32>();
+  contiguous_rows<i64>();
   boundaries();
   sb::end_test_case();
   return 1;
