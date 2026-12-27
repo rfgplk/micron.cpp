@@ -11,6 +11,7 @@
 #include "load.hpp"       // arched
 #include "types.hpp"      // arched
 
+#if !defined(__micron_simd_generic)
 __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes")
 #include "types/simd_dispatch.hpp"
 
@@ -167,3 +168,4 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes")
 #endif
 
 };      // namespace micron
+#endif

@@ -115,6 +115,10 @@ sqrt_ss(f32 x) noexcept
   f32 r;
   __asm__("fsqrt" : "=t"(r) : "0"(x));
   return r;
+#elif defined(__micron_arch_riscv64)
+  f32 r;
+  asm("fsqrt.s %0, %1" : "=f"(r) : "f"(x));
+  return r;
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
   return simd::neon::get_lane_f32<0>(simd::neon::sqrt(simd::neon::splat_f32(x)));
 #elif defined(__micron_arch_arm32) && defined(__micron_arm_neon)
@@ -151,6 +155,10 @@ sqrt_sd(f64 x) noexcept
   // same as sqrt_ss
   f64 r;
   __asm__("fsqrt" : "=t"(r) : "0"(x));
+  return r;
+#elif defined(__micron_arch_riscv64)
+  f64 r;
+  asm("fsqrt.d %0, %1" : "=f"(r) : "f"(x));
   return r;
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
   return simd::neon::get_lane_f64<0>(simd::neon::sqrt(simd::neon::splat_f64(x)));
@@ -211,6 +219,10 @@ fmadd_ss(f32 a, f32 b, f32 c) noexcept
   f32 r = c;
   __asm__("vfmadd231ss %2, %1, %0" : "+x"(r) : "x"(a), "x"(b));
   return r;
+#elif defined(__micron_arch_riscv64)
+  f32 r;
+  asm("fmadd.s %0, %1, %2, %3" : "=f"(r) : "f"(a), "f"(b), "f"(c));
+  return r;
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
   return __builtin_fmaf(a, b, c);      // emits scalar fmadd on arm64; matches the consteval path
 #elif defined(__micron_arch_arm32) && defined(__micron_arm_fma) && defined(__micron_arm_neon)
@@ -240,6 +252,10 @@ fmadd_sd(f64 a, f64 b, f64 c) noexcept
 #if defined(__micron_x86_fma)
   f64 r = c;
   __asm__("vfmadd231sd %2, %1, %0" : "+x"(r) : "x"(a), "x"(b));
+  return r;
+#elif defined(__micron_arch_riscv64)
+  f64 r;
+  asm("fmadd.d %0, %1, %2, %3" : "=f"(r) : "f"(a), "f"(b), "f"(c));
   return r;
 #elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
   return __builtin_fma(a, b, c);      // emits scalar fmadd on arm64; matches the consteval path

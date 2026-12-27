@@ -17,7 +17,7 @@
 #define __mc_libgcc_sym __attribute__((weak, used, retain))
 #endif
 
-#if !defined(__micron_arch_amd64) && !defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_32)
 
 extern "C" __mc_libgcc_sym unsigned long long
 __udivmoddi4(unsigned long long n, unsigned long long d, unsigned long long *rem) noexcept
@@ -73,24 +73,51 @@ __moddi3(long long n, long long d) noexcept
   return n < 0 ? -static_cast<long long>(r) : static_cast<long long>(r);
 }
 
+#endif
+
+#if defined(__micron_arch_width_32) || defined(__micron_arch_riscv64)
 // 64-bit bit-scans: higher optimization levels lower __builtin_ctzll/clzll on u64 to these
 // on 32-bit targets instead of the two-half inline sequence
 extern "C" __mc_libgcc_sym int
 __ctzdi2(unsigned long long x) noexcept
 {
   if ( x == 0 ) return 64;
+#if defined(__micron_arch_riscv64)
+  // NOTE: gcc lowers even the word builtin to the same runtime helper on rv64gc
+  int n = 0;
+  for ( int shift = 32; shift; shift >>= 1 ) {
+    if ( !(x << (64 - shift)) ) {
+      n += shift;
+      x >>= shift;
+    }
+  }
+  return n;
+#else
   unsigned lo = static_cast<unsigned>(x);
   if ( lo ) return __builtin_ctz(lo);
   return 32 + __builtin_ctz(static_cast<unsigned>(x >> 32));
+#endif
 }
 
 extern "C" __mc_libgcc_sym int
 __clzdi2(unsigned long long x) noexcept
 {
   if ( x == 0 ) return 64;
+#if defined(__micron_arch_riscv64)
+  // NOTE: gcc lowers even the word builtin to the same runtime helper on rv64gc
+  int n = 0;
+  for ( int shift = 32; shift; shift >>= 1 ) {
+    if ( !(x >> (64 - shift)) ) {
+      n += shift;
+      x <<= shift;
+    }
+  }
+  return n;
+#else
   unsigned hi = static_cast<unsigned>(x >> 32);
   if ( hi ) return __builtin_clz(hi);
   return 32 + __builtin_clz(static_cast<unsigned>(x));
+#endif
 }
 
 extern "C" __mc_libgcc_sym int
@@ -113,7 +140,7 @@ __popcountsi2(unsigned int v) noexcept
 extern "C" __mc_libgcc_sym int
 __popcountdi2(unsigned long long v) noexcept
 {
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_64)
   v = v - ((v >> 1) & 0x5555555555555555ull);
   v = (v & 0x3333333333333333ull) + ((v >> 2) & 0x3333333333333333ull);
   v = (v + (v >> 4)) & 0x0f0f0f0f0f0f0f0full;

@@ -49,9 +49,10 @@
 // arches
 #if defined(__micron_arch_arm_any)
 #elif defined(__micron_arch_x86_any)
+#elif defined(__micron_arch_riscv64)
 #elif defined(__micron_arch_wasm32)
 #else
-#error "micron: supported targets are amd64, i386, armv7-a, aarch64 and wasm32"
+#error "micron: supported targets are amd64, i386, armv7-a, aarch64, riscv64 and wasm32"
 #endif
 
 struct __ct_type_checker {
@@ -116,6 +117,9 @@ struct __ct_type_checker {
     static_assert(sizeof(long) == 8, "AMD64 long must be 64-bit (LP64)");
 #elif defined(__micron_arch_x86)
     static_assert(sizeof(long) == 4, "x86 long must be 32-bit (ILP32)");
+#elif defined(__micron_arch_riscv64)
+    static_assert(sizeof(long) == 8 && sizeof(void *) == 8 && sizeof(long double) == 16);
+    static_assert(__atomic_always_lock_free(4, nullptr) && __atomic_always_lock_free(8, nullptr));
 #elif defined(__micron_arch_arm64)
     static_assert(sizeof(long) == 8, "ARM64 long must be 64-bit");
 #elif defined(__micron_arch_arm32)

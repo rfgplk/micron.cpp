@@ -44,7 +44,7 @@
 #endif
 
 // dynamically fire up the config for abcmalloc depending on target
-#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
+#if defined(__micron_arch_width_64)
 #define __ABC_AMD64
 // technically not always true, but for our use cases it effectively is
 // extending to x86 as well, the EMBED profile near perfectly matches classical x86 environments

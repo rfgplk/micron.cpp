@@ -258,6 +258,20 @@ dfa_free(dfa *d) noexcept
   micron::free(d);
 }
 
+inline bool
+dfa_table_has_match(const dfa *d, const char *in, usize n) noexcept
+{
+  i32 s = d->start;
+  if ( d->accept[s] ) return true;
+  if ( n == 0 ) return d->eol_accept[s] != 0;
+  for ( usize i = 0; i < n; ++i ) {
+    s = d->table[(usize)s * 256 + (u8)in[i]];
+    if ( d->accept[s] ) return true;
+  }
+  return d->eol_accept[s] != 0;
+}
+
+#if !defined(__micron_simd_generic)
 // one PSHUFB per byte (<=16 states), unrolled 4 bytes per iteration; four loads are independent, shuffles chained on cur
 inline bool
 dfa_sheng_has_match(const dfa *d, const char *in, usize n) noexcept
@@ -297,18 +311,13 @@ dfa_sheng_has_match(const dfa *d, const char *in, usize n) noexcept
   return (cur.byte0() & kShengEol) != 0;
 }
 
+#else
 inline bool
-dfa_table_has_match(const dfa *d, const char *in, usize n) noexcept
+dfa_sheng_has_match(const dfa *d, const char *in, usize n) noexcept
 {
-  i32 s = d->start;
-  if ( d->accept[s] ) return true;
-  if ( n == 0 ) return d->eol_accept[s] != 0;
-  for ( usize i = 0; i < n; ++i ) {
-    s = d->table[(usize)s * 256 + (u8)in[i]];
-    if ( d->accept[s] ) return true;
-  }
-  return d->eol_accept[s] != 0;
+  return dfa_table_has_match(d, in, n);
 }
+#endif
 
 inline bool
 dfa_accel_has_match(const dfa *d, const char *in, usize n) noexcept

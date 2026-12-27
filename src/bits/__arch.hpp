@@ -99,6 +99,23 @@ inline constexpr unsigned __micron_width = __wordsize;
 #define __micron_wasm_eh 1
 #endif
 #include "wasm/features.hpp"
+#elif defined(__riscv)
+#if __riscv_xlen != 64 || __SIZEOF_POINTER__ != 8 || __SIZEOF_LONG__ != 8 || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "micron: RISC-V requires little-endian RV64 LP64"
+#endif
+#if !defined(__riscv_atomic) || !defined(__riscv_mul) || !defined(__riscv_float_abi_double)
+#error "micron: build for RV64GC with -mabi=lp64d"
+#endif
+#if __STDC_HOSTED__
+#error "micron: riscv64 requires the freestanding runtime (-k)"
+#endif
+#define __micron_arch_riscv64 7
+#define __micron_arch_width_64 1
+#define __wordsize 64
+#define __syscall_wordsize 64
+#define __micron_simd_generic 1
+inline constexpr unsigned __micron_arch = __micron_arch_riscv64;
+inline constexpr unsigned __micron_width = __wordsize;
 #elif defined(__x86_64__) || defined(_M_X64) || defined(__amd64__)
 #define __micron_arch_amd64 1
 #define __micron_arch_width_64 1
@@ -140,8 +157,7 @@ inline constexpr unsigned __micron_width = __wordsize;
 #define __micron_arch_arm_any 1
 #endif
 
-// arches whose kernel ABI is the asm-generic unified syscall table (arm64; riscv64 in the future)
-#if defined(__micron_arch_arm64)
+#if defined(__micron_arch_arm64) || defined(__micron_arch_riscv64)
 #define __micron_syscall_generic 1
 #endif
 
@@ -653,7 +669,7 @@ inline constexpr unsigned __micron_width = __wordsize;
 #endif
 
 #if defined(__micron_x86_fma) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon))                                              \
-    || (defined(__micron_arch_arm32) && defined(__micron_arm_fma))
+    || (defined(__micron_arch_arm32) && defined(__micron_arm_fma)) || defined(__micron_arch_riscv64)
 #define __micron_hw_fma 1
 #endif
 

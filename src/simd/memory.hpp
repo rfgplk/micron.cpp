@@ -2,7 +2,9 @@
 
 #include "../bits/__arch.hpp"
 
-#if defined(__micron_arch_wasm_any)
+#if defined(__micron_simd_generic)
+#include "arch/memory_generic.hpp"
+#elif defined(__micron_arch_wasm_any)
 #include "../bits/wasm/simd/memory.hpp"
 #elif defined(__micron_arm_neon) && defined(__micron_arch_arm64)
 #include "arch/memory_arm64.hpp"

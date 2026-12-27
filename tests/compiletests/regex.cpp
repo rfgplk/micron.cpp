@@ -82,6 +82,7 @@ force_truffle_build(const rgx::charreach &cls)
 // v128::shuffle itself, on every 128-bit integer lane width, so the SSSE3 gate and its SSE2 leg are
 // both codegen'd rather than merely parsed.
 
+#if !defined(__micron_simd_generic)
 [[gnu::noinline]] void
 force_shuffle(unsigned char *out, const unsigned char *a, const unsigned char *b)
 {
@@ -90,6 +91,9 @@ force_shuffle(unsigned char *out, const unsigned char *a, const unsigned char *b
   c.uload(const_cast<unsigned char *>(b));
   x.shuffle(c).get(reinterpret_cast<signed char *>(out));
 }
+#else
+static_assert(!rgx::kShengAvailable);
+#endif
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // the porcelain, which is what actually reaches the DFA in practice

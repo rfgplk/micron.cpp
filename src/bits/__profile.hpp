@@ -9,6 +9,11 @@
 //
 // WARNING: every header that reads one of these knobs ___MUST___ include this file directly
 
+#if defined(__micron_arch_riscv64) && !defined(MICRON_ABC_VA_RESERVE_SIZE)
+// NOTE: leave room for the rest of the process on sv39
+#define MICRON_ABC_VA_RESERVE_SIZE (256ULL << 20)
+#endif
+
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // MICRON_PROFILE_TINY
 #if defined(MICRON_PROFILE_TINY)

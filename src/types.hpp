@@ -157,7 +157,7 @@ using f16 = _Float16;
 using f32 = _Float32;
 using f64 = _Float64;
 using f128 = _Float128;
-#elif defined(__micron_compiler_gcc) && defined(__micron_lang_cpp23) && defined(__micron_arch_arm64)
+#elif defined(__micron_compiler_gcc) && defined(__micron_lang_cpp23) && (defined(__micron_arch_arm64) || defined(__micron_arch_riscv64))
 using f16 = float;
 using f32 = float;
 using f64 = double;
