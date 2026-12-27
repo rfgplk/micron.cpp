@@ -1,4 +1,4 @@
-# Run from the checkout root on FreeBSD.
+# run from the checkout root on netbsd
 test tests/rigor/process_runtime.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/process
 test tests/rigor/process_syscalls.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/process
 test tests/rigor/bsd_rigors_prelim.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/process

@@ -23,7 +23,7 @@ main()
   sb::print("=== ELF HOST MODULES ===");
 
   micron::elf::init_host_modules();
-  if ( micron::elf::host_find("libc.so.7") == nullptr ) {
+  if ( micron::elf::host_find("libc.so.12") == nullptr ) {
     sb::print("no native shared libc mapped into this process -- suite skipped");
     sb::print("=== ALL TESTS PASSED ===");
     return 1;
@@ -36,9 +36,9 @@ main()
   }
   end_test_case();
 
-  test_case("host_find locates libc.so.7");
+  test_case("host_find locates libc.so.12");
   {
-    const auto *m = micron::elf::host_find("libc.so.7");
+    const auto *m = micron::elf::host_find("libc.so.12");
     require_true(m != nullptr);
   }
   end_test_case();
@@ -59,7 +59,7 @@ main()
 
   test_case("host_dso wraps an already-loaded library");
   {
-    micron::host_dso libc("libc.so.7");
+    micron::host_dso libc("libc.so.12");
     require_true(libc.valid());
     void *fn = libc.sym("getpid");
     require_true(fn != nullptr);
@@ -68,12 +68,11 @@ main()
 
   test_case("calling getpid through host_dso returns this process's pid");
   {
-    micron::host_dso libc("libc.so.7");
+    micron::host_dso libc("libc.so.12");
     using getpid_fn = int (*)();
     auto getpid = libc.sym_as<getpid_fn>("getpid");
     require_true(getpid != nullptr);
-    micron::host_dso libsys("libsys.so.7");
-    require_true(getpid == libsys.sym_as<getpid_fn>("getpid"));
+    require_true(reinterpret_cast<void *>(getpid) == micron::elf::host_resolve_sym("getpid"));
     require_true(getpid() == micron::syscall(SYS_getpid));
   }
   end_test_case();

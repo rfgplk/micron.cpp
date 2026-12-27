@@ -129,8 +129,9 @@ __clang_cross_flags(const config_t &conf, bool linking)
 {
   if ( !__is_clang(conf) || conf.arch == __arch::wasm32 ) return {};
   string_type r = clang_flags::target;
-  r += conf.arch == __arch::arm64 ? "aarch64-unknown-freebsd15.2" : "x86_64-unknown-freebsd15.2";
+  r += conf.arch == __arch::arm64 ? "aarch64-unknown-netbsd11.1" : "x86_64-unknown-netbsd11.1";
   if ( linking && conf.freestanding ) r += " -fuse-ld=lld";
+  if ( linking && !conf.freestanding ) r += " -lgcc_s";
   return r;
 }
 

@@ -1,5 +1,5 @@
-# Run from the checkout root on FreeBSD.
-test tests/rigor/freebsd.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
+# run from the checkout root on netbsd
+test tests/rigor/netbsd.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/bsd_abi.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/kernel.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd
 test tests/rigor/bsd_system.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/bsd

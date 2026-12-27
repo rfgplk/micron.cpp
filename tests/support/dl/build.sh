@@ -16,8 +16,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 arch=${1:-$(uname -m)}
 CC=${CC:-clang}
 case "$arch" in
-  x64|amd64|x86_64) FLAGS="--target=x86_64-unknown-freebsd15.2 -fuse-ld=lld"; out="$here/x64" ;;
-  arm64|aarch64) FLAGS="--target=aarch64-unknown-freebsd15.2 -fuse-ld=lld"; out="$here/arm64" ;;
+  x64|amd64|x86_64) FLAGS="--target=x86_64-unknown-netbsd11.1 -fuse-ld=lld"; out="$here/x64" ;;
+  arm64|aarch64) FLAGS="--target=aarch64-unknown-netbsd11.1 -fuse-ld=lld"; out="$here/arm64" ;;
   *) echo "unknown arch '$arch' (amd64|arm64)" >&2; exit 2 ;;
 esac
 

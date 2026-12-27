@@ -30,7 +30,7 @@ inline emu_t
 emulator_for(const config_t &conf)
 {
   if ( conf.arch == __native_arch || conf.arch == __arch::wasm32 ) return {};
-  // Cross execution requires a FreeBSD user-mode emulator and a static image.
+  // cross execution requires a netbsd emulator and a static image
   if ( conf.arch == __arch::arm64 ) return { "/usr/local/bin/qemu-aarch64-static", "/" };
   return { "/usr/local/bin/qemu-x86_64-static", "/" };
 }

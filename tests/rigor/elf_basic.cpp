@@ -21,7 +21,7 @@ main()
 {
   sb::print("=== ELF LOADER BASIC ===");
 
-  require_false(micron::elf::resolve_soname("libz.so.6").empty());
+  require_false(micron::elf::resolve_soname("libz.so.1").empty());
 
   test_case("rejects nonexistent soname");
   {
@@ -29,16 +29,16 @@ main()
   }
   end_test_case();
 
-  test_case("loads libz.so.6 by soname");
+  test_case("loads libz.so.1 by soname");
   {
-    micron::dso zlib("libz.so.6");
+    micron::dso zlib("libz.so.1");
     require_true(zlib.valid());
   }
   end_test_case();
 
   test_case("resolves zlibVersion");
   {
-    micron::dso zlib("libz.so.6");
+    micron::dso zlib("libz.so.1");
     void *fn = zlib.sym("zlibVersion");
     require_true(fn != nullptr);
   }
@@ -46,7 +46,7 @@ main()
 
   test_case("missing symbol returns nullptr");
   {
-    micron::dso zlib("libz.so.6");
+    micron::dso zlib("libz.so.1");
     void *fn = zlib.sym("totally-not-a-real-symbol-9999");
     require_true(fn == nullptr);
   }
@@ -55,7 +55,7 @@ main()
   test_case("absolute path load");
   {
 
-    auto path = micron::elf::resolve_soname("libz.so.6");
+    auto path = micron::elf::resolve_soname("libz.so.1");
     require_false(path.empty());
     micron::dso zlib = micron::dso::from_path(path.c_str());
     require_true(zlib.valid());
@@ -65,7 +65,7 @@ main()
   test_case("a wrong-class library is refused, not silently mapped");
   {
 
-    const char *other = sizeof(void *) == 8 ? "/usr/lib32/libz.so.6" : "/lib/libz.so.6";
+    const char *other = sizeof(void *) == 8 ? "/usr/lib32/libz.so.1" : "/lib/libz.so.1";
     auto probe = micron::elf::__file_exists(other);
     if ( probe ) {
       require_throw([&] { (void)micron::dso::from_path(other); });

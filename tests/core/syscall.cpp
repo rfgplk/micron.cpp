@@ -25,7 +25,7 @@ main(void)
 {
   test_case("raw SYS_mmap round-trips through micron::syscall");
   {
-    const long raw = mc::syscall(SYS_mmap, nullptr, 4096, mc::prot_read | mc::prot_write, mc::map_private | mc::map_anonymous, -1, 0);
+    const long raw = mc::syscall(SYS_mmap, nullptr, 4096, mc::prot_read | mc::prot_write, mc::map_private | mc::map_anonymous, -1, 0, 0);
     // the kernel answers -errno in the return register, never MAP_FAILED
     require_true(raw > 0);
 
@@ -51,7 +51,7 @@ main(void)
   test_case("a bad syscall answers -errno rather than trapping");
   {
     // length 0 is EINVAL for mmap; the raw entry must surface it as a negative return
-    const long bad = mc::syscall(SYS_mmap, nullptr, 0, mc::prot_read, mc::map_private | mc::map_anonymous, -1, 0);
+    const long bad = mc::syscall(SYS_mmap, nullptr, 0, mc::prot_read, mc::map_private | mc::map_anonymous, -1, 0, 0);
     require_true(bad < 0);
   }
   end_test_case();

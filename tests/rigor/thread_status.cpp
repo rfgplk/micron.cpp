@@ -75,7 +75,7 @@ main()
   sb::end_test_case();
 #endif
 
-  sb::test_case("umtx rejects null and skips a mismatched value");
+  sb::test_case("futex rejects null and skips a mismatched value");
   const int pid = micron::try_fork();
   sb::require_true(pid >= 0);
   if ( !pid ) {

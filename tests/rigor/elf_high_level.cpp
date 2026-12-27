@@ -23,11 +23,29 @@ main()
 {
   sb::print("=== ELF HIGH-LEVEL FACADE ===");
 
-  require_false(micron::elf::resolve_soname("libz.so.6").empty());
+  require_false(micron::elf::resolve_soname("libz.so.1").empty());
+
+  test_case("a moved handle finalizes its module exactly once");
+  {
+    static usize calls = 0;
+    {
+      micron::elf::handle_t source = micron::elf::open(micron::elf::resolve_soname("libz.so.1").c_str());
+      auto &dyn = micron::elf::__loaded_modules->dyn;
+      static auto original = dyn.fini;
+      dyn.fini = [] {
+        ++calls;
+        if ( original ) original();
+      };
+      micron::elf::handle_t target(static_cast<micron::elf::handle_t &&>(source));
+      require_true(target.valid() && calls == 0);
+    }
+    require_true(calls == 1);
+  }
+  end_test_case();
 
   test_case("open() returns a valid handle for an absolute path");
   {
-    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.6").c_str());
+    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.1").c_str());
     require_true(h.valid());
   }
   end_test_case();
@@ -40,14 +58,14 @@ main()
 
   test_case("open_soname() resolves a known soname via default search paths");
   {
-    micron::elf::handle_t h = micron::elf::open_soname("libz.so.6");
+    micron::elf::handle_t h = micron::elf::open_soname("libz.so.1");
     require_true(h.valid());
   }
   end_test_case();
 
   test_case("list_symbols() returns a non-empty vector for a loaded .so");
   {
-    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.6").c_str());
+    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.1").c_str());
     const auto &syms = micron::elf::list_symbols(h);
     require_true(syms.size() > 0);
   }
@@ -55,7 +73,7 @@ main()
 
   test_case("list_symbols() enumerates zlibVersion as a defined function");
   {
-    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.6").c_str());
+    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.1").c_str());
     const auto &syms = micron::elf::list_symbols(h);
     bool found = false;
     for ( const auto &s : syms ) {
@@ -73,7 +91,7 @@ main()
 
   test_case("list_symbols() reports at least one undefined import");
   {
-    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.6").c_str());
+    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.1").c_str());
     const auto &syms = micron::elf::list_symbols(h);
     bool any_undef = false;
     for ( const auto &s : syms ) {
@@ -88,7 +106,7 @@ main()
 
   test_case("execute<>() throws library_error on a missing symbol");
   {
-    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.6").c_str());
+    micron::elf::handle_t h = micron::elf::open(micron::elf::resolve_soname("libz.so.1").c_str());
     require_throw([&] { micron::elf::execute(h, "definitely-not-a-real-symbol-zzz9"); });
   }
   end_test_case();

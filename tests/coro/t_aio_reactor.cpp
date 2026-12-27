@@ -28,7 +28,7 @@ static void
 msleep(long ms)
 {
   micron::timespec_t ts{ ms / 1000, (ms % 1000) * 1000000l };
-  micron::syscall(SYS_nanosleep, &ts, nullptr);
+  micron::syscall(SYS___nanosleep50, &ts, nullptr);
 }
 
 static micron::task<i32>

@@ -41,7 +41,7 @@ static void
 msleep(long ms)
 {
   micron::timespec_t ts{ ms / 1000, (ms % 1000) * 1000000l };
-  micron::syscall(SYS_nanosleep, &ts, nullptr);
+  micron::syscall(SYS___nanosleep50, &ts, nullptr);
 }
 
 static max_t
@@ -391,7 +391,7 @@ main()
       auto th = micron::solo::spawn<micron::auto_thread<>>([]() {
         while ( burst_go.get(micron::memory_order_acquire) == 0 ) {
           micron::timespec_t ts{ 0, 1000000l };
-          micron::syscall(SYS_nanosleep, &ts, nullptr);
+          micron::syscall(SYS___nanosleep50, &ts, nullptr);
         }
         for ( u32 i = 0; i < BURST_READS; ++i ) micron::syscall(SYS_write, burst_pfd[i][1], "x", 1);
       });
@@ -452,7 +452,7 @@ main()
               d->store(tot, micron::memory_order_release);
               if ( tot >= PIPE_PAYLOAD ) break;
               micron::timespec_t ts{ 0, 3000000l };      // drain slowly: ~100ms total
-              micron::syscall(SYS_nanosleep, &ts, nullptr);
+              micron::syscall(SYS___nanosleep50, &ts, nullptr);
             }
           },
           pfd[0], &drained);

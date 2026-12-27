@@ -12,7 +12,7 @@
 # Usage:  bash tests/build/sanitize.sh [TEST_NAME ...]
 # With no args: runs the full curated set.
 #
-# Requires a FreeBSD compiler with AddressSanitizer support.
+# requires a netbsd compiler with address sanitizer support
 # Exits with the first non-zero test exit code, or 0 if all pass.
 
 set -u

@@ -161,13 +161,22 @@ main()
   }
   sb::end_test_case();
 
-  sb::test_case("FreeBSD mmap accepts unaligned byte offsets beyond 4 GiB");
+  sb::test_case("netbsd file mappings preserve the byte offset");
   {
-    const int fd = micron::memfd_create("micron-mapping-test", 0);
+    namespace px = micron::posix;
+    const char *path = "micron-mapping-test.tmp";
+    const int fd = px::open(path, px::o_rdwr | px::o_create | px::o_excl, 0600);
     sb::require_true(fd >= 0);
-    constexpr i64 offset = i64{ 1 } << 32;
+    sb::require_true(px::unlink(path) == 0);
+    constexpr i64 high = i64{ 1 } << 32;
     byte value = 0x73;
-    sb::require_true(micron::posix::pwrite(fd, &value, 1, offset) == 1);
+    sb::require_true(px::pwrite(fd, &value, 1, 0) == 1);
+    sb::require_true(px::lseek(fd, high, px::seek_set) == high && px::pread(fd, &value, 1, high) == 0);
+    // tmpfs can account for the entire hole against the mount limit
+    const auto wrote = px::pwrite(fd, &value, 1, high);
+    sb::require_true(wrote == 1 || wrote == -ENOSPC);
+    const i64 offset = wrote == 1 ? high : micron::page_size;
+    if ( wrote != 1 ) sb::require_true(px::pwrite(fd, &value, 1, offset) == 1);
     auto *page = micron::mmap(nullptr, micron::page_size, micron::prot_read, micron::map_private, fd, offset);
     sb::require_false(micron::mmap_failed(page));
     sb::require(*reinterpret_cast<byte *>(page), value);

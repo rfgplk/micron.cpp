@@ -189,7 +189,7 @@ compile --clang tests/support/mx_cont_stub.cpp --x86 -O2 -k --raw-obj --cont --s
 
 compile --clang tests/compiletests/abc_inspect_layout.cpp --x86 -O2 --raw-obj --ubsan -i . -i src -i tests -o bin/compiletests-clang/amd64_ubsan_abc_inspect
 
-# FreeBSD AArch64
+# netbsd aarch64
 # ---- arm64 (armv8-a) ----
 compile --clang tests/compiletests/ --arm64 -O0 --raw-obj -i . -i src -i tests -o bin/compiletests-clang/arm64_O0
 compile --clang tests/compiletests/ --arm64 -O1 --raw-obj -i . -i src -i tests -o bin/compiletests-clang/arm64_O1

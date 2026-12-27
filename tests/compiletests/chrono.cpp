@@ -304,7 +304,7 @@ use_posix(void)
   g_sink_i = pp::lutimes("/nonexistent", tvs);
 
   g_sink_u = micron::getauxval(micron::at_pagesz);
-  g_sink_u = micron::auxval_has(micron::at_ncpus) ? 1u : 0u;
+  g_sink_u = micron::auxval_has(micron::at_stackbase) ? 1u : 0u;
 }
 
 void

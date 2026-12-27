@@ -26,9 +26,8 @@ main(int argc, char **argv)
   micron::posix::sigaddset(blk, micron::posix::sig_usr1);
   micron::posix::sigaddset(blk, micron::posix::sig_usr2);
   micron::posix::sigprocmask(micron::posix::sig_block, blk, nullptr);
-  const long pid = static_cast<long>(micron::syscall(SYS_getpid));
   const long tid = static_cast<long>(micron::__thread_id());
-  micron::syscall(SYS_thr_kill2, pid, tid, micron::posix::sig_usr2);
+  micron::syscall(SYS__lwp_kill, tid, micron::posix::sig_usr2);
 
   if ( eq(what, "null") ) {
     volatile int *p = reinterpret_cast<volatile int *>(0x10);
@@ -39,7 +38,7 @@ main(int argc, char **argv)
     return *p;
   }
 
-  byte *m = reinterpret_cast<byte *>(micron::syscall(SYS_mmap, nullptr, 8192, 3 /*R|W*/, 0x22 /*PRIVATE|ANON*/, -1, 0));
+  byte *m = reinterpret_cast<byte *>(micron::syscall(SYS_mmap, nullptr, 8192, 3 /*R|W*/, 0x22 /*PRIVATE|ANON*/, -1, 0, 0));
   for ( int i = 0; i < 4096; ++i ) m[i] = 0xa5;
   micron::syscall(SYS_mprotect, m + 4096, 4096, 0 /*PROT_NONE*/);
   volatile byte *g = m + 4096;

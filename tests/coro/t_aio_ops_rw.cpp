@@ -273,12 +273,12 @@ main()
       long isec, iusec, vsec, vusec;
     } timer{ 0, 1000, 0, 1000 };
 
-    micron::syscall(SYS_setitimer, 0 /*ITIMER_REAL*/, &timer, nullptr);
+    micron::syscall(SYS___setitimer50, 0 /*ITIMER_REAL*/, &timer, nullptr);
     int pfd[2];
     sb::require(micron::syscall(SYS_pipe2, pfd, 0) == 0);
     sb::check(coro::sync_wait(pingpong(pfd[0], pfd[1], 256)) == 0);
     itv off{ 0, 0, 0, 0 };
-    micron::syscall(SYS_setitimer, 0, &off, nullptr);
+    micron::syscall(SYS___setitimer50, 0, &off, nullptr);
     micron::posix::sigaction(14, old, nullptr);
     micron::syscall(SYS_close, pfd[0]);
     micron::syscall(SYS_close, pfd[1]);

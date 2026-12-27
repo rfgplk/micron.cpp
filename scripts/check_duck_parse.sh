@@ -128,8 +128,8 @@ want "clang --no-lto" "$(compile_line build t.cpp --clang --no-lto -o out)" "-fn
 wantnot "clang --no-lto drops ThinLTO" "$(compile_line build t.cpp --clang --no-lto -o out)" "-flto=thin"
 must_fail "reject armv7" build t.cpp --clang --arm --raw-obj -o out
 must_fail "reject i386" build t.cpp --clang --i386 --raw-obj -o out
-want "clang arm64 cross driver" "$(compile_line build t.cpp --clang --arm64 --raw-obj -o out)" "/clang++" "--target=aarch64-unknown-freebsd15.2"
-want "clang gas follows the target" "$(compile_line build boot.s --clang --x86 --raw-obj -o out)" "/clang " "--target=x86_64-unknown-freebsd15.2"
+want "clang arm64 cross driver" "$(compile_line build t.cpp --clang --arm64 --raw-obj -o out)" "/clang++" "--target=aarch64-unknown-netbsd11.1"
+want "clang gas follows the target" "$(compile_line build boot.s --clang --x86 --raw-obj -o out)" "/clang " "--target=x86_64-unknown-netbsd11.1"
 clang_k=$(compile_line build t.cpp --clang -k --start mystart -o out)
 want "clang freestanding preserves the main ABI" "$clang_k" \
      "-fhosted" "-fno-builtin" "-D__micron_freestanding=1" "-fno-unwind-tables" "-fno-asynchronous-unwind-tables"

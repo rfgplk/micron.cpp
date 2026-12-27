@@ -11,7 +11,7 @@ namespace mc = micron;
 namespace px = micron::posix;
 
 static_assert(sizeof(mc::pollfd) == 8);
-static_assert(sizeof(mc::kevent_t) == 64);
+static_assert(sizeof(mc::kevent_t) == 72);
 
 int
 main()

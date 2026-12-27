@@ -1,4 +1,4 @@
-# Native FreeBSD AArch64 GCC. Use verify_compile_clang.duck to cross-compile.
+# native netbsd aarch64 gcc use verifycompileclangduck to crosscompile
 # ---- arm64 (armv8-a) ----
 compile --gcc tests/compiletests/ --arm64 -O0 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O0
 compile --gcc tests/compiletests/ --arm64 -O1 --raw-obj -i . -i src -i tests -o bin/compiletests/arm64_O1

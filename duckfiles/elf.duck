@@ -20,7 +20,7 @@ test tests/rigor/dl_dynamic.cpp --arm64 -s --timeout 120 -i . -i src -i tests -o
 test tests/rigor/dl_secure.cpp --arm64 -s --timeout 120 -i . -i src -i tests -o bin/elf/arm64
 
 # ------------------------------------------------------------------------
-# Compare the FreeBSD /bin and /usr/lib ELF corpus against the in-test oracle.
+# compare the netbsd  bin and  usr lib elf corpus against the intest oracle
 test tests/rigor/elf_corpus.cpp --timeout 600 -i . -i src -i tests -o bin/elf/x64
 test tests/rigor/elf_corpus.cpp --arm64 -s --def MICRON_ELF_CORPUS_MAX_FILE_MB=48 --def MICRON_ELF_CORPUS_MIN_FILES=256 --timeout 900 -i . -i src -i tests -o bin/elf/arm64
 

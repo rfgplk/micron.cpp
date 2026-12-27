@@ -34,18 +34,18 @@ for name, flags, diagnostic in [
     ('workers without TLS', ['-DMICRON_WASM_THREADS', '-matomics', '-mbulk-memory', '-DMICRON_NO_TLS'], 'require thread-local storage'),
     ('legacy exception selector', ['-D__micron_eh'], 'require -fwasm-exceptions'),
     ('fast math', ['-ffast-math'], 'requires strict floating-point'),
-    ('ELF runtime', ['-DMICRON_ATTACH_MODULE'], 'cannot use a FreeBSD, metal or ELF'),
+    ('ELF runtime', ['-DMICRON_ATTACH_MODULE'], 'cannot use a NetBSD, metal or ELF'),
 ]:
     check(name, BASE[:-1] + flags + ['-'], foundation, diagnostic)
 for header, diagnostic in [
-    ('syscall.hpp', 'FreeBSD syscalls are unavailable'),
+    ('syscall.hpp', 'NetBSD syscalls are unavailable'),
     ('io.hpp', 'native filesystem I/O is unavailable'),
     ('vector/reserved_vector.hpp', 'requires virtual memory reservation'),
     ('tasks/coroutine/fiber.hpp', 'stack switching is unavailable'),
     ('parallel/engine.hpp', 'task-based parallel engine is unavailable'),
     ('elf.hpp', 'ELF loading is unavailable'),
     ('dynamic.hpp', 'native dynamic loading is unavailable'),
-    ('sec.hpp', 'FreeBSD security controls are unavailable'),
+    ('sec.hpp', 'NetBSD security controls are unavailable'),
 ]:
     check('unsupported ' + header, BASE, f'#include <micron/{header}>\n', diagnostic)
 

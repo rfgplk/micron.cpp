@@ -1,4 +1,4 @@
-# Run from the checkout root on FreeBSD.
+# run from the checkout root on netbsd
 test tests/coro/t_acore.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
 test tests/coro/t_aio_cancel.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro
 test tests/coro/t_aio_file.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 120 -o bin/coro

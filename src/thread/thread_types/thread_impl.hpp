@@ -160,7 +160,6 @@ __thread_owns(const void *payload) noexcept
   return context && context->payload == payload;
 }
 
-template<bool Forced = false>
 inline void
 __finish_thread() noexcept
 {
@@ -174,13 +173,12 @@ __finish_thread() noexcept
   }
   micron::__run_thread_dtors();
 #if !defined(__micron_freestanding)
-  // On normal hosted exits pthread key destructors run after C++ TLS destructors.
-  if constexpr ( Forced )
+  // pthread exit runs native destructors before the key releases dynamic tls
+  if ( micron::__micron_join_word )
 #endif
     if ( micron::__dynamic_tls_exit_hook ) micron::__dynamic_tls_exit_hook();
   if ( auto hook = __atomic_load_n(&micron::__thread_exit_hook, __ATOMIC_ACQUIRE) ) hook();
 #if defined(MICRON_ENABLE_ATTACH) && !defined(__micron_freestanding)
-  // The forced exit path bypasses pthread's native cleanup.
   if ( __attach_host_tls_ready() ) __attach_frame_unregister(__attach_pthread_base());
 #endif
   micron::__micron_thread_alive_word = nullptr;
@@ -190,7 +188,7 @@ __finish_thread() noexcept
 [[noreturn]] inline void
 __micron_thread_die_impl() noexcept
 {
-  __finish_thread<true>();
+  __finish_thread();
   micthread::__exit_thread(0);
 }
 

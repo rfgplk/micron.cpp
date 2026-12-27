@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 David Lucius Severus. Boost Software License 1.0.
-"""Compare micron with independent FreeBSD headers using Clang, without linking."""
+"""Compare micron with independent NetBSD headers using Clang, without linking."""
 
 import argparse
 from pathlib import Path
@@ -10,16 +10,14 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SYSTEM = """
-sys/types sys/param sys/elf sys/auxv ufs/ufs/quota sys/user sys/capsicum sys/cpuset sys/disk sys/event sys/eventfd
-sys/ioctl sys/mman sys/mount sys/ptrace sys/procdesc sys/resource sys/socket
-sys/stat sys/thr sys/time sys/vdso sys/timerfd sys/timex sys/times sys/uio sys/un sys/utsname sys/ucontext
-sys/wait sys/random sys/inotify aio dirent errno fcntl limits poll pthread sched signal spawn termios time
-unistd dev/evdev/input dev/evdev/uinput
+sys/types sys/param sys/exec_elf sys/sysctl sys/ptrace sys/event sys/eventfd sys/ioctl sys/mman sys/mount
+sys/resource sys/socket sys/stat sys/statvfs sys/time sys/timerfd sys/timex sys/times sys/uio sys/un sys/utsname
+sys/wait sys/random aio dirent errno fcntl limits poll pthread sched signal spawn termios time unistd ucontext
 """
 # Each header's exported constants are matched to macros from the target.
 POSIX = """
 bsd/sys/fcntl bsd/sys/limits bsd/sys/ioctl bsd/sys/poll bsd/sys/resource bsd/sys/sched bsd/sys/system
-bsd/sys/signal bsd/sys/stat_structs bsd/sys/statfs bsd/sys/ptrace bsd/sys/input bsd/sys/input_ids
+bsd/sys/signal bsd/sys/ptrace bsd/sys/stat_structs bsd/sys/statfs
 bsd/io/io_structs bsd/io/sys io/os/term
 """
 MICRON = "bsd/elf/auxv bsd/sys/time bsd/sys/spawn bsd/process/wait memory/mmap_bits bsd/sys/event_codes"
@@ -47,17 +45,13 @@ def declarations(macros):
             checks[name] = name
     for name, macro in zip("in pri out error hangup invalid read_normal read_prio write_normal write_prio read_hangup".split(),
                            "IN PRI OUT ERR HUP NVAL RDNORM RDBAND WRNORM WRBAND RDHUP".split()):
-        checks[px + "poll_" + name] = "POLL" + macro
-    for code, size, native in [(0x20, 8, "EVIOCGBIT(0, 8)"), (0x21, 128, "EVIOCGBIT(EV_KEY, 128)"),
-                               (6, 256, "EVIOCGNAME(256)"), (7, 256, "EVIOCGPHYS(256)"), (9, 8, "EVIOCGPROP(8)")]:
-        checks[f"{px}io_request({px}__ioc_read, 'E', {code}, {size})"] = native
-    for index in (0, 1):
-        checks[f"{px}cap_rights_t{{}}.words[{index}]"] = f"CAPRIGHT({index}, 0)"
+        if "POLL" + macro in macros:
+            checks[px + "poll_" + name] = "POLL" + macro
     checks["micron::map_huge_2mb"] = "MAP_ALIGNED(21)"
-    checks["micron::map_populate"] = "MAP_PREFAULT_READ"
-    checks["micron::map_fixed_noreplace"] = "MAP_FIXED | MAP_EXCL"
-    checks["micron::clock_monotonic_raw"] = "CLOCK_MONOTONIC_PRECISE"
-    checks[px + "poll_ignore_eof"] = "POLLINIGNEOF"
+    checks["micron::prot_reserve"] = "PROT_MPROTECT(PROT_READ | PROT_WRITE)"
+    checks[px + "cpu_setsize"] = "MAXCPUS"
+    checks["micron::at_execpath"] = "AT_SUN_EXECNAME"
+    checks["micron::at_hwcap"] = "AT_SUN_HWCAP"
     for name in "P_PID P_PGID P_ALL".split():
         checks["micron::" + name] = name
     for kind in "mutex attr rwlock barrier mutexattr cond condattr rwlockattr barrierattr".split():
@@ -78,37 +72,30 @@ def declarations(macros):
             checks[f"__builtin_offsetof({t}, {left})"] = f"__builtin_offsetof({native}, {right})"
             checks[f"sizeof((({t}*)0)->{left})"] = f"sizeof((({native}*)0)->{right})"
 
-    layout("auxv_t", "Elf64_Auxinfo", "a_type a_val:a_un", "micron::")
+    layout("auxv_t", "Aux64Info", "a_type a_val:a_v", "micron::")
     layout("mount_iovec", "struct iovec", "base:iov_base len:iov_len")
-    layout("dqblk_t", "struct dqblk64", "dqb_bhardlimit dqb_bsoftlimit dqb_curblocks dqb_curinodes dqb_btime")
-    for name in "quotaon quotaoff sync getquota setquota setuse getfmt".split():
-        checks[f"{px}qcmd({px}q_{name}, 0)"] = "Q_GETQUOTASIZE" if name == "getfmt" else "Q_" + name.upper()
-    vdso = "micron::chrono::vdso::__impl::"
-    layout("hands", "struct vdso_timehands", "algorithm:th_algo generation:th_gen scale:th_scale "
-           "offset_count:th_offset_count mask:th_counter_mask offset:th_offset boot:th_boottime", vdso)
-    for field, native in [("version", "ver"), ("enabled", "enabled"), ("current", "current"), ("slots", "th")]:
-        checks[f"__builtin_offsetof({vdso}timekeep, {field})"] = f"__builtin_offsetof(struct vdso_timekeep, tk_{native})"
     layout("stat_t", "struct stat", "st_dev st_ino st_nlink st_mode st_uid st_gid st_rdev st_atim st_mtim st_ctim "
-           "st_birthtim st_size st_blocks st_blksize st_flags st_gen st_filerev")
-    layout("statfs_t", "struct statfs", "f_flags f_bsize f_bfree f_bavail f_files f_namemax f_owner f_fsid "
+           "st_birthtim st_size st_blocks st_blksize st_flags st_gen")
+    layout("statfs_t", "struct statvfs", "f_flags:f_flag f_bsize f_bfree f_bavail f_files f_namemax f_owner f_fsid "
            "f_fstypename f_mntfromname f_mntonname")
-    layout("__bsd_dirent", "struct dirent", "d_ino:d_fileno d_off d_reclen d_type d_namlen d_name")
+    layout("__bsd_dirent", "struct dirent", "d_ino:d_fileno d_reclen d_type d_namlen d_name")
     layout("iovec_t<char>", "struct iovec", "iov_base iov_len")
-    layout("flock_t", "struct flock", "l_start l_end:l_len l_pid l_type l_whence l_sysid")
+    layout("flock_t", "struct flock", "l_start l_end:l_len l_pid l_type l_whence")
     layout("unix_address", "struct sockaddr_un", "length:sun_len family:sun_family path:sun_path")
-    layout("thr_param", "struct thr_param", "start_func arg stack_base stack_size tls_base tls_size child_tid parent_tid flags rtp")
+    checks[f"sizeof({px}__lwp_context)"] = "sizeof(ucontext_t)"
+    checks[f"__builtin_offsetof({px}__lwp_context, regs)"] = "__builtin_offsetof(ucontext_t, uc_mcontext)"
     layout("kevent_t", "struct kevent", "ident filter flags fflags data udata ext")
     layout("pollfd", "struct pollfd", "fd events revents")
     if "__amd64__" in macros:
         checks[f"__builtin_offsetof({px}__fault_context, mc)"] = "__builtin_offsetof(ucontext_t, uc_mcontext)"
-        for field in "onstack rdi rsi rdx rcx r8 r9 rax rbx rbp r10 r11 r12 r13 r14 r15 trapno fs gs addr flags es ds err rip cs eflags rsp ss".split():
-            native = "rflags" if field == "eflags" else field
-            checks[f"__builtin_offsetof({px}__fault_regs, {field})"] = f"__builtin_offsetof(mcontext_t, mc_{native})"
+        checks[f"__builtin_offsetof({px}__fault_context, sigmask)"] = "__builtin_offsetof(ucontext_t, uc_sigmask)"
+        for field in "rdi rsi rdx rcx r8 r9 r10 r11 r12 r13 r14 r15 rbp rbx rax gs fs es ds trapno err rip cs eflags rsp ss".split():
+            reg = "RFLAGS" if field == "eflags" else field.upper()
+            checks[f"__builtin_offsetof({px}__fault_regs, {field})"] = f"_REG_{reg} * sizeof(__greg_t)"
     checks["micron::__syscall_errno_max"] = "ELAST"
-    for status in ("0", "0x13", "0xff", "0x147f", "0x87", "0xff00", "0x123400"):
+    for status in ("0", "0x13", "0xff", "0x147f", "0x87", "0xffff", "0xff00", "0x123400"):
         for name in "wifexited wifstopped wifsignaled wifcontinued wtermsig wexitstatus wstopsig".split():
             checks[f"micron::{name}({status})"] = f"{name.upper()}({status})"
-    layout("shm_largepage_conf", "struct shm_largepage_conf", "psind alloc_policy pad")
     layout("aiocb", "struct aiocb", "fd:aio_fildes offset:aio_offset buf:aio_buf count:aio_nbytes opcode:aio_lio_opcode "
            "priority:aio_reqprio event:aio_sigevent", "micron::io::flash::engine::")
     layout("timer_t", "timer_t")
@@ -119,13 +106,8 @@ def declarations(macros):
     layout("rlimit_t", "struct rlimit", "rlim_cur rlim_max")
     layout("rusage_t", "struct rusage", "ru_utime ru_stime ru_maxrss ru_nivcsw")
     layout("utsname_t", "struct utsname", "sysname nodename release version machine")
-    layout("cpu_set_t", "cpuset_t")
-    layout("cap_rights_t", "cap_rights_t")
     layout("sched_param", "struct sched_param", "sched_priority")
     layout("termios_t", "struct termios", "c_iflag c_oflag c_cflag c_lflag c_cc c_ispeed c_ospeed")
-    layout("input_event", "struct input_event", "time type code value", "")
-    for name in "input_id input_absinfo input_keymap_entry uinput_setup uinput_abs_setup".split():
-        layout(name + "_t", "struct " + name)
     for name, fields in {
         "timespec": "tv_sec tv_nsec", "timeval": "tv_sec tv_usec",
         "itimerspec": "it_interval it_value", "itimerval": "it_interval it_value",
@@ -134,13 +116,12 @@ def declarations(macros):
         "sigevent": "sigev_notify sigev_signo sigev_value",
     }.items():
         layout(name + "_t", "struct " + name, fields, "micron::")
-    layout("kinfo_proc", "struct kinfo_proc", "size:ki_structsize pid:ki_pid ppid:ki_ppid pgid:ki_pgid sid:ki_sid uid:ki_uid "
-           "ruid:ki_ruid svuid:ki_svuid rgid:ki_rgid svgid:ki_svgid groups:ki_groups vm_size:ki_size rss:ki_rssize "
-           "text:ki_tsize data:ki_dsize stack:ki_ssize runtime:ki_runtime start:ki_start state:ki_stat nice:ki_nice "
-           "tdname:ki_tdname comm:ki_comm moretdname:ki_moretdname threads:ki_numthreads tid:ki_tid usage:ki_rusage children:ki_rusage_ch")
-    for field in "start end offset protection type".split():
-        checks[f"__builtin_offsetof({px}vm_entry, {field})"] = f"__builtin_offsetof(struct kinfo_vmentry, kve_{field})"
-    checks[f"sizeof({px}vm_entry)"] = "__builtin_offsetof(struct kinfo_vmentry, kve_path)"
+    layout("kinfo_proc", "struct kinfo_proc2", "pid:p_pid ppid:p_ppid pgid:p__pgid sid:p_sid uid:p_uid "
+           "ruid:p_ruid svuid:p_svuid rgid:p_rgid svgid:p_svgid groups:p_groups rss:p_vm_rssize "
+           "text:p_vm_tsize data:p_vm_dsize stack:p_vm_ssize state:p_stat nice:p_nice "
+           "comm:p_comm threads:p_nlwps vm_pages:p_vm_vsize mapped_pages:p_vm_msize")
+    layout("vm_entry", "struct kinfo_vmentry", "start:kve_start end:kve_end offset:kve_offset "
+           "protection:kve_protection type:kve_type path:kve_path")
     return checks
 
 
@@ -153,7 +134,7 @@ def main():
     base = [args.clang, "--no-default-config", "--sysroot=" + args.sysroot, "-Wno-everything", "-ferror-limit=20"]
     if args.target:
         arch = "x86_64" if args.target == "amd64" else "aarch64"
-        base.append("--target=" + arch + "-unknown-freebsd15.2")
+        base.append("--target=" + arch + "-unknown-netbsd11.1")
 
     def compile_text(flags, source):
         try:
@@ -163,6 +144,8 @@ def main():
 
     system = "".join(f"#include <{h}.h>\n" for h in SYSTEM.split())
     library = "".join(f"#include <micron/{h}.hpp>\n" for h in (POSIX + MICRON + " " + EXTRA).split())
+    # choose the integer form of the wait macros for constant evaluation
+    system += "#undef _W_INT\n#define _W_INT(i) (i)\n"
     macros = set(re.findall(r"^#define (\w+)\s", compile_text(["-x", "c", "-E", "-dM"], system), re.M))
     checks = declarations(macros)
 

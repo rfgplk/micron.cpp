@@ -133,7 +133,7 @@ main()
   sb::test_case("thread payloads release every constructed argument, including partial launches");
   payloads();
   sb::end_test_case();
-  sb::test_case("FreeBSD worker names use the requested kernel tid and respect both bounds");
+  sb::test_case("NetBSD worker names use the requested kernel tid and respect both bounds");
   names();
   sb::end_test_case();
   return 1;

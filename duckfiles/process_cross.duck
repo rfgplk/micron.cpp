@@ -1,4 +1,4 @@
-# Build static binaries for full-system FreeBSD guests.
+# build static binaries for fullsystem netbsd guests
 build tests/rigor/process_runtime.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/process_cross/x86
 build tests/rigor/process_syscalls.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/process_cross/x86
 build tests/rigor/child_spawn.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/process_cross/x86

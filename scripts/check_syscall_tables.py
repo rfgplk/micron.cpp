@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Distributed under the Boost Software License, Version 1.0.
-"""Compare micron's native table with one or more FreeBSD sys/syscall.h files."""
+"""Compare micron's native table with one or more NetBSD sys/syscall.h files."""
 
 import argparse
 from pathlib import Path
@@ -32,7 +32,7 @@ def main():
         for name in sorted(table.keys() | expected.keys()):
             mismatch = table.get(name) != expected.get(name)
             if args.verbose or mismatch:
-                print(name, "micron", table.get(name), "FreeBSD", expected.get(name))
+                print(name, "micron", table.get(name), "NetBSD", expected.get(name))
             failed |= mismatch
         print(header, len(expected), "definitions checked")
     return int(failed)

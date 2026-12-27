@@ -43,7 +43,7 @@ help(void)
   mc::console("    run        build a single source then exec the resulting binary,");
   mc::console("               replacing the duck process (one source only)");
   mc::console("    emulate    build a single source then run it under user-mode qemu (one source only)");
-  mc::console("               requires a FreeBSD user-mode emulator for the other architecture");
+  mc::console("               requires a NetBSD user-mode emulator for the other architecture");
   mc::console("    test       build sources, run each (under qemu when cross-targeted)");
   mc::console("               `test parallel` builds then runs everything concurrently");
   mc::console("               targets whose cross toolchain or qemu is absent are skipped, not failed");
@@ -124,8 +124,8 @@ help(void)
   mc::set_color(mc::color::yellow);
   mc::console("FLAGS:  architecture");
   mc::set_color(mc::color::reset);
-  mc::console("    --x86             target FreeBSD amd64");
-  mc::console("    --arm64           target FreeBSD arm64");
+  mc::console("    --x86             target NetBSD amd64");
+  mc::console("    --arm64           target NetBSD arm64");
   mc::console("    --aarch64         alias for --arm64");
   mc::console("    -64               64-bit ABI                  (-m64 on x86, default)");
   mc::console("");

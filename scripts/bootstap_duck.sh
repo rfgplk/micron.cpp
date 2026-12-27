@@ -6,7 +6,7 @@ if [ ! -f external/x86/x86.h ] || [ ! -f external/arm/arm.h ] || [ ! -f external
   python3 scripts/provision_externals.py
 fi
 
-duck_cxx=${CXX:-/usr/bin/clang++}
+duck_cxx=${CXX:-/usr/pkg/bin/clang++}
 mkdir -p bin
 duck_build_output=$(mktemp bin/.duck.XXXXXXXX)
 trap 'rm -f "$duck_build_output"' EXIT HUP INT TERM
@@ -15,7 +15,7 @@ case "$duck_cxx" in
 *clang++*)
   "$duck_cxx" -std=c++23 -O3 -ffast-math -Wall -Wextra -Wpedantic \
     -Wno-variadic-macros -Wno-inline -fstack-protector-strong -fstack-clash-protection \
-    -fstrict-overflow -fdiagnostics-color=always tools/src/main.cc -lm -lpthread \
+    -fstrict-overflow -fdiagnostics-color=always tools/src/main.cc -lm -lpthread -lgcc_s \
     -I. -I./src -L./libs/ -o "$duck_build_output"
   ;;
 *)

@@ -64,11 +64,11 @@ enum __opt_modes : u32 { optimized = 0, debug };
 
 enum __comp_type : u32 { linked = 0, object, assembly, preprocessed };
 
-constexpr const string_type __compiler_gcc = "/usr/local/bin/gcc";
-constexpr const string_type __compiler_clang = "/usr/bin/clang";
-constexpr const string_type __compiler_gpp = "/usr/local/bin/g++";
-constexpr const string_type __compiler_clangpp = "/usr/bin/clang++";
-constexpr const string_type __assembler_nasm = "/usr/local/bin/nasm";
+constexpr const string_type __compiler_gcc = "/usr/bin/gcc";
+constexpr const string_type __compiler_clang = "/usr/pkg/bin/clang";
+constexpr const string_type __compiler_gpp = "/usr/bin/g++";
+constexpr const string_type __compiler_clangpp = "/usr/pkg/bin/clang++";
+constexpr const string_type __assembler_nasm = "/usr/pkg/bin/nasm";
 
 #if defined(__micron_arch_arm64)
 constexpr u32 __native_arch = __arch::arm64;
@@ -377,13 +377,13 @@ finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_ty
   }
 
   if ( conf.arch != __arch::wasm32 && (conf.width != 64 || conf.arch == __arch::arm) )
-    mc::cerror("FreeBSD requires --x86 -64 or --arm64");
+    mc::cerror("NetBSD requires --x86 -64 or --arm64");
   switch ( conf.compiler ) {
   case __compilers::nasm:
     conf.compiler_path = __assembler_nasm;
     break;
   case __compilers::gnucc:
-    if ( conf.arch != __native_arch ) mc::cerror("use --clang for FreeBSD cross compilation");
+    if ( conf.arch != __native_arch ) mc::cerror("use --clang for NetBSD cross compilation");
     conf.compiler_path = conf.language == __languages::cpp ? __compiler_gpp : __compiler_gcc;
     if ( conf.language == __languages::c ) conf.standard = gcc::__standard_c11;
     break;

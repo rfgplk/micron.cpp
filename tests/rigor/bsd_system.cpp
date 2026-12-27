@@ -15,7 +15,7 @@ namespace px = micron::posix;
 int
 main()
 {
-  static_assert(sizeof(px::flock_t) == (alignof(i64) == 4 ? 24 : 32));
+  static_assert(sizeof(px::flock_t) == 24);
   const char *path = "bsd.accounts";
   px::auto_fd fd{ px::open(path, px::o_rdwr | px::o_create | px::o_excl, 0600) };
   if ( !fd ) return 6;
@@ -23,7 +23,7 @@ main()
     const char *p;
     ~cleanup() { px::unlink(p); }
   } files{ path };
-  px::flock_t lock{ (i64(1) << 34) + 10, 64, 0, px::f_rdlck, px::seek_set, 0 };
+  px::flock_t lock{ (i64(1) << 34) + 10, 64, 0, px::f_rdlck, px::seek_set };
   if ( px::fcntl(fd.fd, px::f_setlk, &lock) ) return 6;
   if ( px::fcntl(fd.raw(), px::f_getlk, &lock) || lock.l_type != px::f_unlck ) return 6;
   if ( px::fcntl(fd.raw(), px::f_setlk, &lock) ) return 6;

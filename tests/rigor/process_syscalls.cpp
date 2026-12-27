@@ -18,7 +18,7 @@
 namespace mc = micron;
 namespace px = micron::posix;
 
-static_assert(sizeof(px::siginfo_t) == 80);
+static_assert(sizeof(px::siginfo_t) == 128);
 static_assert(sizeof(mc::timespec_t) == 16);
 static_assert(sizeof(mc::itimerspec_t) == 32);
 static_assert(sizeof(px::rlimit_t) == 16);
@@ -56,7 +56,7 @@ test_signals()
     sb::require_true(px::sigprocmask(px::sig_block, mask, &out) == 0 && out.__val[px::__sigsize - 1] == 0);
     out.__val[px::__sigsize - 1] = 123;
     sb::require_true(px::sigpending(out) == 0 && out.__val[px::__sigsize - 1] == 0);
-    for ( int i = 1; i <= 128; ++i ) {
+    for ( int i = 1; i <= px::sig_rtmax; ++i ) {
       px::sigaddset(mask, i);
       sb::require_true(px::sigismember(mask, i) == 1);
     }
@@ -128,7 +128,14 @@ test_timers()
     t.arm(1234.25, mc::unit::milliseconds, 25.75, mc::unit::microseconds);
     sb::require_true(t.current.it_value.tv_sec == 1 && t.current.it_value.tv_nsec == 234250000);
     const auto got = t.gettime();
-    sb::require_true(got.it_interval.tv_sec == 0 && got.it_interval.tv_nsec == 25750);
+    sb::require_true(t.current.it_interval.tv_sec == 0 && t.current.it_interval.tv_nsec == 25750);
+    // the kernel rounds a sub tick interval up to one tick
+    const int mib[]{ 1, 12 };
+    int clockinfo[5]{};
+    usize size = sizeof(clockinfo);
+    sb::require_true(px::sysctl(mib, 2, clockinfo, &size) == 0 && clockinfo[1] > 0);
+    const long tick = clockinfo[1] * 1000L;
+    sb::require_true(got.it_interval.tv_sec == 0 && got.it_interval.tv_nsec == (tick > 25750 ? tick : 25750));
     t.arm_once(0.5, mc::unit::milliseconds);
     sb::require_true(t.current.it_value.tv_nsec == 500000 && t.wait() == 1 && !t.armed());
     auto moved = mc::timerfd_t<>::nonblocking();

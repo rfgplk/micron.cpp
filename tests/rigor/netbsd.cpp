@@ -11,11 +11,11 @@
 #include "../../src/bsd/sys/stat.hpp"
 #include "../../src/bsd/sys/statfs.hpp"
 #include "../../src/bsd/sysctl.hpp"
-#include "../../src/bsd/sys/input.hpp"
+#include "../../src/bsd/sys/ioctl.hpp"
 #include "../../src/io/os/block.hpp"
 
-static_assert(micron::posix::ui_set_evbit() == 0x20045564);
-static_assert(micron::io::diocgsectorsize == 0x40046480);
+static_assert(micron::posix::fionread == 0x4004667f);
+static_assert(micron::io::diocgsectorsize == 0x40046485);
 #include "../../src/chrono/vdso.hpp"
 #include "../../src/sync/futex.hpp"
 
@@ -25,7 +25,7 @@ namespace os = micron::posix;
 #define check(expr)                                                                                                                        \
   do {                                                                                                                                     \
     if ( !(expr) ) {                                                                                                                       \
-      constexpr char message[] = "FreeBSD check failed at " #expr "\n";                                                                   \
+      constexpr char message[] = "NetBSD check failed at " #expr "\n";                                                                   \
       mc::syscall(SYS_write, 2, message, sizeof(message) - 1);                                                                              \
       return 6;                                                                                                                            \
     }                                                                                                                                      \
@@ -58,36 +58,40 @@ main()
   u32 word = 0;
   check(mc::try_wait_futex(&word, 0, &timeout) == -mc::error::timed_out);
 
-  // The indirect syscall needs a seventh word for the file offset.
+  // the file offset occupies the seventh word
+  check(os::open("/bin/sh", os::o_resolve_beneath) == -EOPNOTSUPP);
   int fd = os::open("/bin/sh", os::o_rdonly);
   check(fd >= 0);
+  check(os::fcntl(fd, os::f_dup2fd, 0) == -EOPNOTSUPP);
+  char path[os::path_max]{};
+  check(os::fcntl(fd, os::f_getpath, path) == 0 && path[0] == '/');
   os::stat_t st{};
   check(os::fstat(fd, st) == 0 && st.st_size > 8192);
   char expected[64]{};
   check(os::pread(fd, expected, sizeof(expected), 4096) == sizeof(expected));
-  long addr = mc::syscall(SYS_syscall, SYS_mmap, nullptr, 4096, mc::prot_read, mc::map_private, fd, 4096);
+  long addr = mc::syscall(SYS_mmap, nullptr, 4096, mc::prot_read, mc::map_private, fd, 0, 4096);
   check(!mc::syscall_failed(addr));
   for ( usize i = 0; i < sizeof(expected); ++i ) check(reinterpret_cast<char *>(addr)[i] == expected[i]);
   check(mc::syscall(SYS_munmap, addr, 4096) == 0);
   os::statfs_t fs{};
   check(os::fstatfs(fd, fs) == 0 && fs.f_bsize > 0 && fs.f_fstypename[0]);
   os::cap_rights_t rights{};
-  check(os::cap_rights_get(fd, rights) == 0);
+  check(os::cap_rights_get(fd, rights) == -EOPNOTSUPP);
   check(os::close(fd) == 0);
   fd = os::open("/", os::o_directory | os::o_rdonly);
   check(fd >= 0);
   alignas(8) byte buf[8192];
   auto &entry = *reinterpret_cast<os::__bsd_dirent *>(buf);
-  check(os::getdents(fd, entry, sizeof(buf)) > 0 && entry.d_reclen >= 24 && entry.d_namlen > 0);
+  check(os::getdents(fd, entry, sizeof(buf)) > 0 && entry.d_reclen >= 16 && entry.d_namlen > 0);
   check(os::close(fd) == 0);
 
   int pair[2]{};
   check(mc::syscall(SYS_socketpair, 1, 1, 0, pair) == 0);
-  // The indirect form takes eight syscall arguments including the flags.
   fd = os::open("/bin/sh", os::o_rdonly);
   check(fd >= 0);
-  os::off64_t sent = 0;
-  check(mc::syscall(SYS_syscall, SYS_sendfile, fd, pair[1], 4096, sizeof(expected), nullptr, &sent, 0) == 0);
+  os::off64_t position = 4096;
+  const auto sent = os::sendfile(pair[1], fd, &position, sizeof(expected));
+  check(position == 4096 + sizeof(expected));
   check(sent == sizeof(expected) && os::read(pair[0], buf, sizeof(expected)) == sent);
   for ( usize i = 0; i < sizeof(expected); ++i ) check(buf[i] == static_cast<byte>(expected[i]));
   check(os::close(fd) == 0);
@@ -99,6 +103,8 @@ main()
   ev.flags = os::ev_add | os::ev_oneshot;
   check(os::kevent(kq, &ev, 1, nullptr, 0) == 0);
   check(os::write(pair[1], "x", 1) == 1);
+  int available = 0;
+  check(os::ioctl(pair[0], os::fionread, &available) == 0 && available == 1);
   timeout = { 1, 0 };
   check(os::kevent(kq, nullptr, 0, &result, 1, &timeout) == 1 && result.ident == ev.ident && result.filter == ev.filter);
   check(os::read(pair[0], buf, 1) == 1 && buf[0] == 'x');

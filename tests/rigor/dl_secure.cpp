@@ -65,10 +65,10 @@ main()
   test_case("ordinary exec honours a path list, AT_SECURE drops the untrusted forms");
   {
 
-    const char *soname = "libc.so.7";
+    const char *soname = "libc.so.12";
     auto sys = dl::resolve_dependency(soname, nullptr, nullptr, nullptr);
     if ( sys.empty() ) {
-      sb::print("no libc.so.7 in the default search paths -- path-list cases skipped");
+      sb::print("no libc.so.12 in the default search paths -- path-list cases skipped");
     } else {
 
       auto dir = dl::__dirname_of(sys.c_str());

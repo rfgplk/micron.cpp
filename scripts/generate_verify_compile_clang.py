@@ -16,7 +16,7 @@ OUTPUT = ROOT / "duckfiles" / "verify_compile_clang.duck"
 def generate() -> str:
     lines = SOURCE.read_text().splitlines()
     arm = SOURCE.with_name("verify_compile_gcc_arm64.duck")
-    lines += ["", "# FreeBSD AArch64"] + arm.read_text().splitlines()[1:]
+    lines += ["", "# netbsd aarch64"] + arm.read_text().splitlines()[1:]
     result: list[str] = []
     skipping_reflection = False
 

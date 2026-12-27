@@ -2,7 +2,7 @@
 // Distributed under the Boost Software License, Version 1.0.
 #include "../../src/types.hpp"
 
-#if !defined(__micron_arch_wasm32) || defined(__micron_arch_x86) || defined(__micron_arch_x86_any) || defined(__micron_os_freebsd)
+#if !defined(__micron_arch_wasm32) || defined(__micron_arch_x86) || defined(__micron_arch_x86_any) || defined(__micron_os_netbsd)
 #error "WebAssembly must select its own architecture and environment"
 #endif
 #if defined(__micron_x86_sse2) || defined(__micron_x86_avx2) || defined(__micron_arm_neon)

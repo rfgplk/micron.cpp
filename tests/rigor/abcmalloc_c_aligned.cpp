@@ -10,8 +10,8 @@ extern "C" {
 void *aligned_alloc(usize, usize) __micron_c_alloc_spec;
 int posix_memalign(void **, usize, usize) __micron_c_alloc_spec;
 void *memalign(usize, usize) noexcept;
-void *valloc(usize) noexcept;
-void *pvalloc(usize) noexcept;
+void *valloc(usize) __micron_c_alloc_spec;
+void *pvalloc(usize) __micron_c_alloc_spec;
 }
 
 namespace

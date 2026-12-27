@@ -14,7 +14,7 @@ main()
   {
     const auto host = mc::read_process_capacity();
     sys::cpu_set_t cpus;
-    sb::require_true(host.total_bytes && host.total_bytes == sys::sysctl_value<u64>("hw.physmem"));
+    sb::require_true(host.total_bytes && host.total_bytes == sys::sysctl_value<u64>("hw.physmem64"));
     sb::require_true(host.available_bytes <= host.total_bytes);
     sb::require_true(sys::sched_getaffinity(0, sizeof(cpus), cpus) == 0 && cpus.cpu_count() == host.cpus);
   }
