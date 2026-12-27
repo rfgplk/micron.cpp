@@ -116,9 +116,9 @@ mremap(addr_t *old_addr, usize old_size, usize new_size, int flags, addr_t *new_
 }
 
 inline int
-mincore(addr_t *addr, usize length, unsigned char *vec)
+mincore(addr_t *addr, usize __length, unsigned char *vec)
 {
-  return static_cast<int>(micron::syscall(SYS_mincore, addr, length, vec));
+  return static_cast<int>(micron::syscall(SYS_mincore, addr, __length, vec));
 }
 
 template<typename T>
