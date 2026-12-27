@@ -503,7 +503,7 @@ class __concurrent_arena
     const usize minimum = auto_thread_stack_size + micthread::__guard_size();
     return Sz < minimum ? minimum : Sz;
 #elif defined(__micron_arch_arm64) && !defined(__micron_freestanding)
-    const usize minimum = 131072 + micthread::__guard_size();
+    const usize minimum = 16384 + micthread::__guard_size();
     return Sz < minimum ? minimum : Sz;
 #else
     return Sz;

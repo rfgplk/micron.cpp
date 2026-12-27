@@ -14,11 +14,7 @@ namespace mc = micron;
 namespace
 {
 constexpr usize kib = 1024;
-#if defined(__micron_arch_arm64) && !defined(__micron_freestanding)
-constexpr usize small = 192 * kib;      // GNU pthreads require 128 KiB above the guard
-#else
 constexpr usize small = 128 * kib;
-#endif
 
 mc::thread_attr_t
 attrs(addr_t *base, usize size)

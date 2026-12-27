@@ -115,22 +115,6 @@ main()
       const auto bytes = sizes[(i + round) % (sizeof(sizes) / sizeof(sizes[0]))];
       // On a 64 KiB page kernel a 64 KiB mapping cannot contain a guard and a worker.
       if ( bytes <= mc::micthread::__guard_size() ) continue;
-#if defined(__micron_arch_arm64) && !defined(__micron_freestanding)
-      // GNU pthreads check the usable extent after the caller-provided guard.
-      if ( bytes - mc::micthread::__guard_size() < 131072 ) {
-        record r{};
-        auto attr = prepare(r, bytes, 0);
-        bool rejected = false;
-        try {
-          mc::group_thread<> too_small(attr, [] { });
-        } catch ( const mc::except::thread_error & ) {
-          rejected = true;
-        }
-        unsigned char resident;
-        sb::require(rejected && mc::mincore(attr.stack_addr, 1, &resident) == -ENOMEM);
-        continue;
-      }
-#endif
       run_wave(bytes, first);
       first += 4;
     }
