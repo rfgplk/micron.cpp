@@ -95,6 +95,102 @@ block_size(const header &h, u64 ts) noexcept
          + static_cast<u64>(h.leapcnt) * (ts + 4u) + static_cast<u64>(h.isstdcnt) + static_cast<u64>(h.isutcnt);
 }
 
+// slim tzif files can end their explicit transitions decades before the present
+// the footer describes recurring changes in local wall time
+struct __month_rule {
+  i32 month, week, day, seconds = 7200;
+
+  i64
+  instant(i32 year, i32 before) const noexcept
+  {
+    const i32 first = static_cast<i32>(weekday_of(year, month, 1));
+    i32 date = 1 + (day + 7 - first) % 7 + (week - 1) * 7;
+    if ( date > static_cast<i32>(days_in_month(year, month)) ) date -= 7;
+    return days_from_civil(year, month, date) * 86400 + seconds - before;
+  }
+};
+
+struct __footer {
+  const u8 *p, *end;
+
+  bool
+  take(u8 c) noexcept
+  {
+    if ( p == end || *p != c ) return false;
+    ++p;
+    return true;
+  }
+
+  bool
+  name() noexcept
+  {
+    if ( take('<') ) {
+      while ( p != end && *p != '>' ) ++p;
+      return take('>');
+    }
+    const auto *start = p;
+    while ( p != end && ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')) ) ++p;
+    return p - start >= 3;
+  }
+
+  bool
+  number(i32 &n, i32 max) noexcept
+  {
+    const auto *start = p;
+    n = 0;
+    while ( p != end && *p >= '0' && *p <= '9' ) {
+      n = n * 10 + *p++ - '0';
+      if ( n > max ) return false;
+    }
+    return p != start;
+  }
+
+  bool
+  time(i32 &value) noexcept
+  {
+    const bool neg = take('-');
+    if ( !neg ) take('+');
+    i32 h, m = 0, s = 0;
+    if ( !number(h, 167) || (take(':') && (!number(m, 59) || (take(':') && !number(s, 59)))) ) return false;
+    value = (neg ? -1 : 1) * (h * 3600 + m * 60 + s);
+    return true;
+  }
+
+  bool
+  rule(__month_rule &r) noexcept
+  {
+    return take(',') && take('M') && number(r.month, 12) && r.month && take('.') && number(r.week, 5) && r.week && take('.')
+           && number(r.day, 6) && (!take('/') || time(r.seconds));
+  }
+
+  void
+  extend(i64 *trans, i32 *off, usize cap, usize &n) noexcept
+  {
+    if ( !n || n == cap || !take('\n') ) return;
+    i32 standard;
+    if ( !name() || !time(standard) || !name() ) return;
+    i32 summer = standard - 3600;
+    if ( p == end || (*p != ',' && !time(summer)) ) return;
+    __month_rule start{}, stop{};
+    if ( !rule(start) || !rule(stop) || !take('\n') ) return;
+    const i64 last = trans[n - 1];
+    if ( last < -62135596800LL || last > 253402300799LL ) return;
+    auto append = [&](i64 t, i32 offset) {
+      if ( n < cap && t > trans[n - 1] ) {
+        trans[n] = t;
+        off[n++] = offset;
+      }
+    };
+    for ( i32 year = civil_from_days(last / 86400).y; n < cap && year <= 9999; ++year ) {
+      const auto a = start.instant(year, -standard);
+      const auto b = stop.instant(year, -summer);
+      if ( b < a ) append(b, -standard);
+      append(a, -summer);
+      if ( b > a ) append(b, -standard);
+    }
+  }
+};
+
 inline bool
 parse_v2(const u8 *p, usize avail, i64 *trans, i32 *off, usize cap, usize &n_out, i32 &first_out) noexcept
 {
@@ -125,6 +221,7 @@ parse_v2(const u8 *p, usize avail, i64 *trans, i32 *off, usize cap, usize &n_out
     off[n] = static_cast<i32>(be32(ttinfo + static_cast<u64>(ti) * 6u));
     ++n;
   }
+  __footer{ p + need, p + avail }.extend(trans, off, cap, n);
   n_out = n;
   return true;
 }

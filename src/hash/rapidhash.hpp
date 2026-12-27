@@ -73,7 +73,7 @@ rapid_read64(const u8 *p) noexcept
 {
   u64 v;
   micron::cbytecpy<sizeof(u64)>(&v, p);
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#if defined(__micron_endian_big)
   v = __builtin_bswap64(v);
 #endif
   return v;
@@ -84,7 +84,7 @@ rapid_read32(const u8 *p) noexcept
 {
   u32 v;
   micron::cbytecpy<sizeof(u32)>(&v, p);
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#if defined(__micron_endian_big)
   v = __builtin_bswap32(v);
 #endif
   return (u64)v;

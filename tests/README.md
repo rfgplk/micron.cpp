@@ -9,6 +9,12 @@ bin/duck batch duckfiles/build.duck
 bin/duck batch duckfiles/test.duck
 ```
 
+Run `python3 scripts/check_arch_guards.py` to check for direct compiler guards.
+The two C ABI headers keep their C++ linkage checks, and the generated bbmalloc
+configuration keeps its upstream optimization and exception checks.
+The compile matrices use `tests/compiletests/kernel_version.cpp` to check the
+target macros and public kernel name and type for Linux, bare metal and WebAssembly.
+
 For one test, pass both local include roots and the test support directory. For freestanding
 tests also pass `-k --start ./start` or `-ke --start ./start`.
 

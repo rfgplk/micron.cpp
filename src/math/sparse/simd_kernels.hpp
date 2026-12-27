@@ -279,7 +279,7 @@ avx2_scal_f32(f32 alpha_in, f32 *__restrict__ x_in, usize n) noexcept
 [[gnu::always_inline]] inline float32x4_t
 neon_fma_f32(float32x4_t acc, float32x4_t a, float32x4_t b) noexcept
 {
-#if defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
   return simd::neon::fma_f32(acc, a, b);
 #else
   return simd::neon::add(acc, simd::neon::mul(a, b));

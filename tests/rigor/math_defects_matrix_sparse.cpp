@@ -108,7 +108,7 @@ main()
   }
   end_test_case();
 
-#if defined(__micron_arch_amd64) && defined(__AVX2__) && defined(__FMA__)
+#if defined(__micron_arch_amd64) && defined(__micron_x86_avx2) && defined(__micron_x86_fma)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // (b) micro_kernel_6x8_avx2_f64_asm_aligned stores C with vmovapd, so all six row

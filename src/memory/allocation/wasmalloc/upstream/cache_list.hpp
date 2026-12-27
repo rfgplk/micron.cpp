@@ -30,7 +30,7 @@
 namespace bb
 {
 
-template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small> struct __tlsf_list {
+template<usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small> struct __tlsf_list {
   static_assert((Sheet & (Sheet - 1)) == 0 && Sheet >= 1024, "bb: sheet must be a power of two of at least 1 KiB");
   static_assert(SlLog2 >= 1 && SlLog2 <= 5, "bb: SlLog2 out of range");
   static_assert(MaxSheets >= 1 && MaxSheets <= 64, "bb: MaxSheets out of range");
@@ -51,8 +51,7 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   static constexpr usize __table_n = (__table_max >> 4) + 1;
 
   static_assert(__fl_count >= 1 && __fl_count <= 27, "bb: derived first-level count out of range");
-  static_assert(__bits::__log2(__data_bytes) - __fl_shift < __fl_count,
-                "bb: first-level count cannot index the largest block");
+  static_assert(__bits::__log2(__data_bytes) - __fl_shift < __fl_count, "bb: first-level count cannot index the largest block");
   static_assert(__data_bytes > header_size && __data_bytes % __block_align == 0, "bb: sheet data span invalid");
   static_assert(SmallMax % 16 == 0 && __table_max * 2 <= __data_bytes, "bb: small class does not fit the sheet");
 
@@ -75,9 +74,9 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   __make_table() noexcept
   {
     __search_table t{};
-    for( usize i = 0; i < __table_n; ++i ) {
+    for ( usize i = 0; i < __table_n; ++i ) {
       const u32 size = static_cast<u32>(i << 4);
-      if( size < __min_block ) {
+      if ( size < __min_block ) {
         t.fl[i] = 0;
         t.sl[i] = 0;
         continue;
@@ -141,10 +140,8 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   reset() noexcept
   {
     fl_bitmap = 0;
-    for( i32 i = 0; i < __fl_count; ++i )
-      sl_bitmap[i] = 0;
-    for( i32 i = 0; i < __list_count; ++i )
-      heads[i] = __null_off;
+    for ( i32 i = 0; i < __fl_count; ++i ) sl_bitmap[i] = 0;
+    for ( i32 i = 0; i < __list_count; ++i ) heads[i] = __null_off;
     count = 0;
     allocated_bytes = 0;
     __scratch.bsize_flags = 0;
@@ -183,12 +180,10 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
     i32 fl = 0;
     i32 sl = 0;
     mapping_insert(size, fl, sl);
-    if( fl >= __fl_count )
-      return { __null_off, 0 };
+    if ( fl >= __fl_count ) return { __null_off, 0 };
     const u32 idx = static_cast<u32>(fl) * __sl_count + static_cast<u32>(sl);
     const u32 off = heads[idx];
-    if( off != __null_off && bsize(hdr(off)) >= size )
-      return { off, idx };
+    if ( off != __null_off && bsize(hdr(off)) >= size ) return { off, idx };
     return { __null_off, 0 };
   }
 
@@ -197,21 +192,21 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   {
     i32 fl = 0;
     i32 sl = 0;
-    if( size <= __table_max ) [[likely]] {
+    if ( size <= __table_max ) [[likely]] {
       fl = __search.fl[size >> 4];
       sl = __search.sl[size >> 4];
     } else {
       mapping_search(size, fl, sl);
-      if( fl >= __fl_count ) [[unlikely]]
+      if ( fl >= __fl_count ) [[unlikely]]
         return __find_exact(size);
     }
     const u32 m = sl_bitmap[fl] & (~0u << sl);
-    if( m != 0 ) [[likely]] {
+    if ( m != 0 ) [[likely]] {
       const u32 idx = static_cast<u32>(fl) * __sl_count + static_cast<u32>(__bits::__ctz32(m));
       return { heads[idx], idx };
     }
     const u32 fm = fl_bitmap & (~0u << (fl + 1));
-    if( fm != 0 ) {
+    if ( fm != 0 ) {
       const i32 hf = __bits::__ctz32(fm);
       const u32 idx = static_cast<u32>(hf) * __sl_count + static_cast<u32>(__bits::__ctz32(sl_bitmap[hf]));
       return { heads[idx], idx };
@@ -276,7 +271,7 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   static inline usize
   adjusted(usize n) noexcept
   {
-    if( n - 1 >= __data_bytes ) [[unlikely]]
+    if ( n - 1 >= __data_bytes ) [[unlikely]]
       return 0;
     return (n + (header_size + __block_align - 1)) & ~(__block_align - 1);
   }
@@ -317,11 +312,11 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   allocate(usize n) noexcept
   {
     const usize adj = adjusted(n);
-    if( adj == 0 ) [[unlikely]]
+    if ( adj == 0 ) [[unlikely]]
       return { nullptr, 0 };
     byte *const rb = rbase;
     const __hit f = find_free(static_cast<u32>(adj));
-    if( f.off == __null_off ) [[unlikely]]
+    if ( f.off == __null_off ) [[unlikely]]
       return { nullptr, 0 };
     tlsf_hdr *h = hdr_at(rb, f.off);
     const u32 bs = bsize(h);
@@ -329,7 +324,7 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
     heads[f.idx] = nx;
     __clear_if_empty(f.idx, nx);
     u32 take = static_cast<u32>(adj);
-    if( bs - take >= __min_block ) {
+    if ( bs - take >= __min_block ) {
       const u32 rem = f.off + take;
       tlsf_hdr *rh = hdr_at(rb, rem);
       rh->bsize_flags = bs - take;
@@ -353,14 +348,14 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
     const u32 rel = up - sheet;
     constexpr u32 lo = static_cast<u32>(__data_off + header_size);
     constexpr u32 span = static_cast<u32>(Sheet - header_size) - lo;
-    if( ((rel - lo) >= span) | ((rel & (__block_align - 1)) != 0) ) [[unlikely]]
+    if ( ((rel - lo) >= span) | ((rel & (__block_align - 1)) != 0) ) [[unlikely]]
       return { __null_off, 0 };
     const tlsf_hdr *h = hdr(up - static_cast<u32>(header_size));
     const u32 f = h->bsize_flags;
     const u32 bs = f & ~__tlsf_flags;
     const bool ok = __marked(sheet, rel) & ((f & (__tlsf_alloc | __tlsf_sentinel)) == __tlsf_alloc) & (bs >= __min_block)
                     & (rel - static_cast<u32>(header_size) + bs <= Sheet - header_size);
-    if( !ok ) [[unlikely]]
+    if ( !ok ) [[unlikely]]
       return { __null_off, 0 };
     return { up - static_cast<u32>(header_size), bs - static_cast<u32>(header_size) };
   }
@@ -387,14 +382,14 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
     allocated_bytes -= bs;
     const u32 next = off + bs;
     tlsf_hdr *nh = hdr_at(rb, next);
-    if( is_free(nh) ) {
+    if ( is_free(nh) ) {
       const u32 nb = bsize(nh);
       remove_free(next, nb);
       bs += nb;
     }
     const u32 prev = h->prev_phys;
     tlsf_hdr *ph = hdr_at(rb, prev);
-    if( is_free(ph) ) {
+    if ( is_free(ph) ) {
       const u32 pb = bsize(ph);
       remove_free(prev, pb);
       bs += pb;
@@ -411,15 +406,12 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   shrink(u32 off, usize n) noexcept
   {
     const usize adj = adjusted(n);
-    if( adj == 0 )
-      return false;
+    if ( adj == 0 ) return false;
     byte *const rb = rbase;
     tlsf_hdr *h = hdr_at(rb, off);
     const u32 bs = bsize(h);
-    if( adj > bs )
-      return false;
-    if( bs - adj < __min_block )
-      return true;
+    if ( adj > bs ) return false;
+    if ( bs - adj < __min_block ) return true;
     const u32 take = static_cast<u32>(adj);
     const u32 rem = off + take;
     tlsf_hdr *rh = hdr_at(rb, rem);
@@ -429,7 +421,7 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
     allocated_bytes -= rest;
     const u32 next = off + bs;
     tlsf_hdr *nh = hdr_at(rb, next);
-    if( is_free(nh) ) {
+    if ( is_free(nh) ) {
       const u32 nb = bsize(nh);
       remove_free(next, nb);
       rest += nb;
@@ -444,25 +436,21 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   grow(u32 off, usize n) noexcept
   {
     const usize adj = adjusted(n);
-    if( adj == 0 )
-      return false;
+    if ( adj == 0 ) return false;
     byte *const rb = rbase;
     tlsf_hdr *h = hdr_at(rb, off);
     const u32 bs = bsize(h);
-    if( adj <= bs )
-      return true;
+    if ( adj <= bs ) return true;
     const u32 next = off + bs;
     tlsf_hdr *nh = hdr_at(rb, next);
-    if( !is_free(nh) )
-      return false;
+    if ( !is_free(nh) ) return false;
     const u32 nb = bsize(nh);
     const u32 span = bs + nb;
-    if( span < adj )
-      return false;
+    if ( span < adj ) return false;
     remove_free(next, nb);
     const u32 take = static_cast<u32>(adj);
     const u32 rest = span - take;
-    if( rest >= __min_block ) {
+    if ( rest >= __min_block ) {
       const u32 rem = off + take;
       tlsf_hdr *rh = hdr_at(rb, rem);
       rh->bsize_flags = rest;
@@ -489,8 +477,7 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   bool
   add_sheet(u32 sheet) noexcept
   {
-    if( count >= MaxSheets || rbase == nullptr )
-      return false;
+    if ( count >= MaxSheets || rbase == nullptr ) return false;
     tlsf_hdr *start = hdr(sheet);
     start->bsize_flags = static_cast<u32>(__data_off) | __tlsf_alloc | __tlsf_sentinel;
     start->prev_phys = __null_off;
@@ -513,8 +500,7 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   bool
   remove_sheet(u32 sheet) noexcept
   {
-    if( count == 0 || !sheet_empty(sheet) )
-      return false;
+    if ( count == 0 || !sheet_empty(sheet) ) return false;
     remove_free(sheet + static_cast<u32>(__data_off), static_cast<u32>(__data_bytes));
     --count;
     return true;
@@ -523,15 +509,12 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   usize
   largest_free() const noexcept
   {
-    if( fl_bitmap == 0 )
-      return 0;
+    if ( fl_bitmap == 0 ) return 0;
     const i32 fl = __bits::__fls32(fl_bitmap);
-    if( fl >= __fl_count || sl_bitmap[fl] == 0 )
-      return 0;
+    if ( fl >= __fl_count || sl_bitmap[fl] == 0 ) return 0;
     const i32 sl = __bits::__fls32(sl_bitmap[fl]);
     const u32 off = heads[fl * __sl_count + sl];
-    if( off == __null_off )
-      return 0;
+    if ( off == __null_off ) return 0;
     const u32 bs = bsize(hdr(off));
     return bs <= header_size ? 0 : bs - header_size;
   }
@@ -540,11 +523,10 @@ template <usize Sheet, i32 SlLog2, u32 MaxSheets, usize SmallMax = __class_small
   free_block_count() const noexcept
   {
     u32 c = 0;
-    for( i32 i = 0; i < __list_count; ++i )
-      for( u32 o = heads[i]; o != __null_off && c <= 0xFFFFFF; o = hdr(o)->next_free )
-        ++c;
+    for ( i32 i = 0; i < __list_count; ++i )
+      for ( u32 o = heads[i]; o != __null_off && c <= 0xFFFFFF; o = hdr(o)->next_free ) ++c;
     return c;
   }
 };
 
-};
+};      // namespace bb

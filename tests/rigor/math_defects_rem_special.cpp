@@ -118,7 +118,7 @@ round_half_even(u64 m, u64 d) noexcept
 
 // -ffinite-math-only, which -Ofast implies, is a PROMISE that no infinity reaches this code, so
 // there is nothing left to assert about one
-#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0
+#if defined(__micron_finite_math_only)
 constexpr bool __nonfinite_testable = false;
 #else
 constexpr bool __nonfinite_testable = true;

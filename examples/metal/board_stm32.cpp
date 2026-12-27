@@ -21,9 +21,10 @@
 // -semihosting-config enable=on. See board_virt.cpp for why semihosting and not something the
 // hardware provides: it is the only exit that can carry micron's PASS sentinel as a number.
 
+#include "../../src/bits/__arch.hpp"
 #include "../../src/port/backends/__mport_abi.hpp"
 
-#if !defined(__ARM_ARCH_PROFILE) || (__ARM_ARCH_PROFILE != 'M')
+#if !defined(__micron_arm_profile_m)
 #error "board_stm32.cpp is an ARMv7-M board port -- build it with duck --cortex-m"
 #endif
 

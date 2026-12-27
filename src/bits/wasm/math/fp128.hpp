@@ -19,15 +19,14 @@
 #endif
 
 // AVOID COMPILER PORTABILITY ISSUES
-#if defined(__SIZEOF_INT128__)                                                                                                             \
-    && (defined(__FLT128_MANT_DIG__) || defined(__SIZEOF_FLOAT128__) || (defined(__LDBL_MANT_DIG__) && __LDBL_MANT_DIG__ == 113))
+#if defined(__micron_binary128_helpers)
 __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic")
     // IEEE-754 binary128 soft float runtime helpers
     namespace
 {
-#if defined(__FLT128_MANT_DIG__)
+#if defined(__micron_flt128_mant_dig)
   using __tf_t = _Float128;
-#elif defined(__SIZEOF_FLOAT128__)
+#elif defined(__micron_float128_bytes)
   using __tf_t = __float128;
 #else
   using __tf_t = long double;

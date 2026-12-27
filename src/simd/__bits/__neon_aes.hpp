@@ -11,8 +11,7 @@
 #error "__neon_aes.hpp included on a non-ARM build"
 #endif
 
-#if !defined(__ARM_FEATURE_AES) && !defined(__ARM_FEATURE_CRYPTO) && !defined(__micron_arm_aes)
-#else
+#if defined(__micron_arm_aes) || defined(__micron_arm_crypto)
 
 #if defined(__micron_arch_arm64)
 #include "__vector_types_arm64.hpp"
@@ -123,4 +122,4 @@ __micron_diagnostic_pop
 };      // namespace simd
 };      // namespace micron
 
-#endif      // __ARM_FEATURE_AES
+#endif

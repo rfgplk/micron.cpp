@@ -28,8 +28,7 @@
 
 #if defined(__micron_x86_bmi2) && defined(__micron_x86_adx)
 #if !defined(MICRON_ARBINT_X86_ADX_KERNEL)
-#if defined(__znver3__) || defined(__znver4__) || defined(__znver5__) || defined(__skylake__) || defined(__skylake_avx512__)               \
-    || defined(__alderlake__) || defined(__icelake_client__) || defined(__icelake_server__) || defined(__sapphirerapids__)
+#if defined(__micron_x86_prefer_adx)
 #define MICRON_ARBINT_X86_ADX_KERNEL 1
 #else
 #define MICRON_ARBINT_X86_ADX_KERNEL 0

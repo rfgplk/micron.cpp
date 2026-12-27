@@ -64,11 +64,9 @@ memalign(usize alignment, usize size) noexcept
 extern "C" [[gnu::used]] inline int
 posix_memalign(void **out, usize alignment, usize size) noexcept
 {
-  if( out == nullptr || alignment < sizeof(void *) || !bb::__bits::__is_pow2(alignment) )
-    return 22;
+  if ( out == nullptr || alignment < sizeof(void *) || !bb::__bits::__is_pow2(alignment) ) return 22;
   void *p = static_cast<void *>(bb::aligned_balloc(alignment, size).ptr);
-  if( p == nullptr && size != 0 )
-    return 12;
+  if ( p == nullptr && size != 0 ) return 12;
   *out = p;
   return 0;
 }
@@ -83,7 +81,6 @@ extern "C" [[gnu::used]] inline void *
 pvalloc(usize size) noexcept
 {
   const usize n = bb::__bits::__round_up_sat(size, micron::page_size);
-  if( n == bb::__bits::__usize_max )
-    return nullptr;
+  if ( n == bb::__bits::__usize_max ) return nullptr;
   return static_cast<void *>(bb::aligned_balloc(micron::page_size, n).ptr);
 }

@@ -85,7 +85,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") __micron_diag
 
 #if defined(__micron_arch_arm_any) && defined(__micron_arm_neon)
 
-#if defined(__micron_arch_arm64) || (defined(__ARM_ARCH) && __ARM_ARCH >= 8)
+#if defined(__micron_arch_arm64) || (defined(__micron_arm_arch_version) && __micron_arm_arch_version >= 8)
   [[gnu::always_inline]] inline simd::f128
   sqrt(simd::f128 x) noexcept
   {

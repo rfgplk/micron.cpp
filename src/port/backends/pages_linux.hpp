@@ -28,6 +28,35 @@ constexpr usize large_page_size = micron::large_page_size;
 
 constexpr bool has_paging = true;
 
+inline usize
+__mapping_page_size() noexcept
+{
+#if defined(__micron_arch_arm64)
+  // fixed mappings need the kernel page size even when the allocator uses a larger granule
+  static usize cached = 0;
+  if ( const usize size = __atomic_load_n(&cached, __ATOMIC_RELAXED) ) return size;
+
+  usize size = page_size;
+  constexpr long at_fdcwd = -100, cloexec = 02000000;
+  constexpr usize at_pagesz = 6;
+  const long fd = micron::syscall(SYS_openat, at_fdcwd, "/proc/self/auxv", cloexec, 0);
+  if ( !micron::syscall_failed(fd) ) {
+    usize entry[2];
+    while ( micron::syscall(SYS_read, fd, entry, sizeof(entry)) == static_cast<long>(sizeof(entry)) && entry[0] ) {
+      if ( entry[0] != at_pagesz ) continue;
+      if ( entry[1] == 4096 || entry[1] == 16384 || entry[1] == 65536 ) size = entry[1];
+      break;
+    }
+    micron::syscall(SYS_close, fd);
+  }
+  usize expected = 0;
+  if ( !__atomic_compare_exchange_n(&cached, &expected, size, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED) ) return expected;
+  return size;
+#else
+  return page_size;
+#endif
+}
+
 struct page_span {
   addr_t *ptr;
   usize len;
@@ -109,7 +138,7 @@ struct __sysinfo_raw {
   kernel_ulong_t totalhigh;
   kernel_ulong_t freehigh;
   u32 mem_unit;
-#if __wordsize == 32
+#if defined(__micron_arch_width_32)
   char _f[8];
 #endif
 };

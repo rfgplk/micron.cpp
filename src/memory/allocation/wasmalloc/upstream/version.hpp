@@ -34,4 +34,4 @@ get_version(void)
   return (BBMALLOC_VERSION_MAJOR << 16) | (BBMALLOC_VERSION_MINOR << 8) | BBMALLOC_VERSION_PATCH;
 }
 
-};
+};      // namespace bb

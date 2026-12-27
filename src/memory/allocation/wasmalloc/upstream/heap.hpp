@@ -54,35 +54,26 @@ struct __heap {
   __bb_cold bool
   __clear_of_all(const void *lo, usize len) const noexcept
   {
-    for( u32 i = 0; i < count; ++i )
-      if( regions[i].overlaps(lo, len) )
-        return false;
+    for ( u32 i = 0; i < count; ++i )
+      if ( regions[i].overlaps(lo, len) ) return false;
     return true;
   }
 
   __bb_cold bool
   __attach(byte *mem, usize len, u8 *tags, usize tag_cap, bool zeroed) noexcept
   {
-    if( count >= __max_regions || mem == nullptr || len == 0 )
-      return false;
+    if ( count >= __max_regions || mem == nullptr || len == 0 ) return false;
     const uintptr_t a = reinterpret_cast<uintptr_t>(mem);
-    if( a + len < a )
-      return false;
-    if( !__clear_of_all(mem, len) )
-      return false;
-    if( tags != nullptr ) {
-      if( tag_cap == 0 )
-        return false;
+    if ( a + len < a ) return false;
+    if ( !__clear_of_all(mem, len) ) return false;
+    if ( tags != nullptr ) {
+      if ( tag_cap == 0 ) return false;
       const uintptr_t t = reinterpret_cast<uintptr_t>(tags);
-      if( t + tag_cap < t )
-        return false;
-      if( t < a + len && a < t + tag_cap )
-        return false;
-      if( !__clear_of_all(tags, tag_cap) )
-        return false;
+      if ( t + tag_cap < t ) return false;
+      if ( t < a + len && a < t + tag_cap ) return false;
+      if ( !__clear_of_all(tags, tag_cap) ) return false;
     }
-    if( !regions[count].attach(mem, len, tags, tag_cap, zeroed) )
-      return false;
+    if ( !regions[count].attach(mem, len, tags, tag_cap, zeroed) ) return false;
     ++count;
     inited = true;
     return true;
@@ -97,12 +88,10 @@ struct __heap {
   __bb_cold bool
   init() noexcept
   {
-    if( inited )
-      return count > 0;
+    if ( inited ) return count > 0;
     inited = true;
     const __pool_desc d = __configured_pool();
-    if( d.mem != nullptr )
-      __attach(d.mem, d.len, d.tags, d.tag_cap, d.zeroed);
+    if ( d.mem != nullptr ) __attach(d.mem, d.len, d.tags, d.tag_cap, d.zeroed);
     return count > 0;
   }
 
@@ -116,25 +105,22 @@ struct __heap {
   reset() noexcept
   {
     (void)__ensure();
-    for( u32 i = 0; i < count; ++i )
-      regions[i].reset();
+    for ( u32 i = 0; i < count; ++i ) regions[i].reset();
   }
 
   __bb_slow __region *
   __region_slow(const void *p) noexcept
   {
-    if( !__ensure() )
-      return nullptr;
-    for( u32 i = 0; i < count; ++i )
-      if( regions[i].contains(p) )
-        return &regions[i];
+    if ( !__ensure() ) return nullptr;
+    for ( u32 i = 0; i < count; ++i )
+      if ( regions[i].contains(p) ) return &regions[i];
     return nullptr;
   }
 
   __bb_hot __region *
   region_of(const void *p) noexcept
   {
-    if( regions[0].contains(p) ) [[likely]]
+    if ( regions[0].contains(p) ) [[likely]]
       return &regions[0];
     return __region_slow(p);
   }
@@ -143,17 +129,17 @@ struct __heap {
   locate(const void *p) noexcept
   {
     __region *r = region_of(p);
-    if( r == nullptr ) [[unlikely]]
+    if ( r == nullptr ) [[unlikely]]
       return { nullptr, 0, __null_off, tier::none };
     const u32 off = r->off_of(p);
-    if( r->buddy.is_sheet_at(off & ~static_cast<u32>(__region::__sheet - 1)) ) {
+    if ( r->buddy.is_sheet_at(off & ~static_cast<u32>(__region::__sheet - 1)) ) {
       const auto o = r->tlsf.owns_len(p);
-      if( o.hdr == __null_off ) [[unlikely]]
+      if ( o.hdr == __null_off ) [[unlikely]]
         return { r, 0, __null_off, tier::none };
       return { r, o.payload, o.hdr, tier::tlsf };
     }
     const i32 o = r->buddy.__order_at(static_cast<const byte *>(p));
-    if( o < 0 ) [[unlikely]]
+    if ( o < 0 ) [[unlikely]]
       return { r, 0, __null_off, tier::none };
     return { r, buddy_t::order_size(o), static_cast<u32>(o), tier::buddy };
   }
@@ -161,19 +147,16 @@ struct __heap {
   __bb_cold bool
   __grow(usize bytes) noexcept
   {
-    if constexpr( !__growable ) {
+    if constexpr ( !__growable ) {
       (void)bytes;
       return false;
     } else {
-      if( count >= __max_regions )
-        return false;
+      if ( count >= __max_regions ) return false;
       usize want = __bits::__next_pow2(bytes);
-      if( want <= __bits::__usize_max / 2 )
-        want *= 2;
+      if ( want <= __bits::__usize_max / 2 ) want *= 2;
       want = __bits::__round_up_sat(want, __default_tlsf_sheet);
       const __pool_desc d = __grow_pool(want);
-      if( d.mem == nullptr )
-        return false;
+      if ( d.mem == nullptr ) return false;
       return __attach(d.mem, d.len, d.tags, d.tag_cap, d.zeroed);
     }
   }
@@ -182,26 +165,22 @@ struct __heap {
   __alloc_scan(usize n) noexcept
   {
     chunk_t c{ nullptr, 0 };
-    if( n <= __class_small ) {
+    if ( n <= __class_small ) {
       c = regions[0].small_alloc_slow(n);
-      if constexpr( __max_regions > 1 ) {
-        for( u32 i = 1; i < count && c.ptr == nullptr; ++i )
-          c = regions[i].small_alloc(n);
+      if constexpr ( __max_regions > 1 ) {
+        for ( u32 i = 1; i < count && c.ptr == nullptr; ++i ) c = regions[i].small_alloc(n);
       }
-      if( c.ptr != nullptr )
-        return c;
+      if ( c.ptr != nullptr ) return c;
       collect_stats<stat_type::fallback>();
       c = regions[0].large_alloc(n);
-      if constexpr( __max_regions > 1 ) {
-        for( u32 i = 1; i < count && c.ptr == nullptr; ++i )
-          c = regions[i].large_alloc(n);
+      if constexpr ( __max_regions > 1 ) {
+        for ( u32 i = 1; i < count && c.ptr == nullptr; ++i ) c = regions[i].large_alloc(n);
       }
       return c;
     }
     c = regions[0].large_alloc_slow(n);
-    if constexpr( __max_regions > 1 ) {
-      for( u32 i = 1; i < count && c.ptr == nullptr; ++i )
-        c = regions[i].large_alloc(n);
+    if constexpr ( __max_regions > 1 ) {
+      for ( u32 i = 1; i < count && c.ptr == nullptr; ++i ) c = regions[i].large_alloc(n);
     }
     return c;
   }
@@ -209,12 +188,10 @@ struct __heap {
   __bb_slow chunk_t
   __alloc_slow(usize n) noexcept
   {
-    if( n == 0 || (!inited && !init()) )
-      return { nullptr, 0 };
+    if ( n == 0 || (!inited && !init()) ) return { nullptr, 0 };
     chunk_t c = __alloc_scan(n);
-    if constexpr( __growable ) {
-      if( c.ptr == nullptr && __grow(n) )
-        c = __alloc_scan(n);
+    if constexpr ( __growable ) {
+      if ( c.ptr == nullptr && __grow(n) ) c = __alloc_scan(n);
     }
     return c;
   }
@@ -222,16 +199,16 @@ struct __heap {
   __bb_hot chunk_t
   alloc(usize n) noexcept
   {
-    if( count == 0 ) [[unlikely]]
+    if ( count == 0 ) [[unlikely]]
       return __alloc_slow(n);
-    if( n <= __class_small ) {
+    if ( n <= __class_small ) {
       const chunk_t c = regions[0].tlsf.allocate(n);
-      if( c.ptr != nullptr ) [[likely]]
+      if ( c.ptr != nullptr ) [[likely]]
         return c;
       return __alloc_slow(n);
     }
     const chunk_t c = regions[0].buddy.allocate(n);
-    if( c.ptr != nullptr ) [[likely]]
+    if ( c.ptr != nullptr ) [[likely]]
       return c;
     return __alloc_slow(n);
   }
@@ -240,20 +217,17 @@ struct __heap {
   __alloc_aligned_scan(usize n, usize alignment) noexcept
   {
     chunk_t c{ nullptr, 0 };
-    for( u32 i = 0; i < count && c.ptr == nullptr; ++i )
-      c = regions[i].large_alloc_aligned(n, alignment);
+    for ( u32 i = 0; i < count && c.ptr == nullptr; ++i ) c = regions[i].large_alloc_aligned(n, alignment);
     return c;
   }
 
   __bb_slow chunk_t
   __alloc_aligned_slow(usize n, usize alignment) noexcept
   {
-    if( !inited && !init() )
-      return { nullptr, 0 };
+    if ( !inited && !init() ) return { nullptr, 0 };
     chunk_t c = __alloc_aligned_scan(n, alignment);
-    if constexpr( __growable ) {
-      if( c.ptr == nullptr && __grow(n > alignment ? n + alignment : alignment * 2) )
-        c = __alloc_aligned_scan(n, alignment);
+    if constexpr ( __growable ) {
+      if ( c.ptr == nullptr && __grow(n > alignment ? n + alignment : alignment * 2) ) c = __alloc_aligned_scan(n, alignment);
     }
     return c;
   }
@@ -261,14 +235,13 @@ struct __heap {
   __bb_hot chunk_t
   alloc_aligned(usize n, usize alignment) noexcept
   {
-    if( n == 0 || !__bits::__is_pow2(alignment) ) [[unlikely]]
+    if ( n == 0 || !__bits::__is_pow2(alignment) ) [[unlikely]]
       return { nullptr, 0 };
-    if( alignment <= native_alignment )
-      return alloc(n);
-    if( count == 0 ) [[unlikely]]
+    if ( alignment <= native_alignment ) return alloc(n);
+    if ( count == 0 ) [[unlikely]]
       return __alloc_aligned_slow(n, alignment);
     const chunk_t c = regions[0].buddy.allocate_aligned(n, alignment);
-    if( c.ptr != nullptr ) [[likely]]
+    if ( c.ptr != nullptr ) [[likely]]
       return c;
     return __alloc_aligned_slow(n, alignment);
   }
@@ -276,11 +249,11 @@ struct __heap {
   __bb_hot bool
   release(const __located &l, void *p) noexcept
   {
-    if( l.t == tier::tlsf ) {
+    if ( l.t == tier::tlsf ) {
       l.r->small_free(l.off);
       return true;
     }
-    if( l.t == tier::buddy ) {
+    if ( l.t == tier::buddy ) {
       l.r->buddy.deallocate_order(static_cast<byte *>(p), static_cast<i32>(l.off));
       return true;
     }
@@ -314,23 +287,19 @@ struct __heap {
   usize
   shrink_at(const __located &l, usize n) noexcept
   {
-    if( l.t == tier::tlsf )
-      return l.r->tlsf.shrink(l.off, n) ? l.r->tlsf.payload(l.off) : 0;
-    if( l.t == tier::buddy )
-      return n <= l.len ? l.len : 0;
+    if ( l.t == tier::tlsf ) return l.r->tlsf.shrink(l.off, n) ? l.r->tlsf.payload(l.off) : 0;
+    if ( l.t == tier::buddy ) return n <= l.len ? l.len : 0;
     return 0;
   }
 
   usize
   grow_at(const __located &l, void *p, usize n) noexcept
   {
-    if( l.t == tier::tlsf ) {
-      if( n > __class_small )
-        return 0;
+    if ( l.t == tier::tlsf ) {
+      if ( n > __class_small ) return 0;
       return l.r->tlsf.grow(l.off, n) ? l.r->tlsf.payload(l.off) : 0;
     }
-    if( l.t == tier::buddy )
-      return l.r->buddy.grow(static_cast<byte *>(p), n);
+    if ( l.t == tier::buddy ) return l.r->buddy.grow(static_cast<byte *>(p), n);
     return 0;
   }
 
@@ -345,8 +314,7 @@ struct __heap {
   {
     (void)__ensure();
     usize s = 0;
-    for( u32 i = 0; i < count; ++i )
-      s += regions[i].available();
+    for ( u32 i = 0; i < count; ++i ) s += regions[i].available();
     return s;
   }
 
@@ -355,8 +323,7 @@ struct __heap {
   {
     (void)__ensure();
     usize s = 0;
-    for( u32 i = 0; i < count; ++i )
-      s += regions[i].used();
+    for ( u32 i = 0; i < count; ++i ) s += regions[i].used();
     return s;
   }
 
@@ -365,10 +332,9 @@ struct __heap {
   {
     (void)__ensure();
     usize m = 0;
-    for( u32 i = 0; i < count; ++i ) {
+    for ( u32 i = 0; i < count; ++i ) {
       const usize v = regions[i].largest_free();
-      if( v > m )
-        m = v;
+      if ( v > m ) m = v;
     }
     return m;
   }
@@ -378,8 +344,7 @@ struct __heap {
   {
     (void)__ensure();
     usize s = 0;
-    for( u32 i = 0; i < count; ++i )
-      s += regions[i].buddy.__total();
+    for ( u32 i = 0; i < count; ++i ) s += regions[i].buddy.__total();
     return s;
   }
 
@@ -391,10 +356,10 @@ struct __heap {
   }
 };
 
-template <usize Id> struct __heap_store {
+template<usize Id> struct __heap_store {
   static inline __heap value = {};
 };
 
 inline __heap &__the_heap = __heap_store<__abi_id>::value;
 
-};
+};      // namespace bb

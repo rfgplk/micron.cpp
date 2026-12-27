@@ -54,4 +54,4 @@ inline usize available() noexcept;
 inline usize largest_free() noexcept;
 inline usize capacity() noexcept;
 
-};
+};      // namespace bb

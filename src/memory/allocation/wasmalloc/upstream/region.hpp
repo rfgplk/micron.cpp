@@ -53,16 +53,14 @@ struct alignas(64) __region {
   {
     live = buddy.init(mem, len, tags, tag_cap, __default_max_alignment, zeroed);
     spare = __null_off;
-    if( live )
-      tlsf.init(buddy.base);
+    if ( live ) tlsf.init(buddy.base);
     return live;
   }
 
   void
   reset() noexcept
   {
-    if( !live )
-      return;
+    if ( !live ) return;
     buddy.reset();
     tlsf.init(buddy.base);
     spare = __null_off;
@@ -71,12 +69,10 @@ struct alignas(64) __region {
   __bb_slow void
   flush_spare() noexcept
   {
-    if( spare == __null_off )
-      return;
+    if ( spare == __null_off ) return;
     const u32 s = spare;
     spare = __null_off;
-    if( buddy.is_sheet_at(s) && tlsf.sheet_empty(s) )
-      release_sheet(s);
+    if ( buddy.is_sheet_at(s) && tlsf.sheet_empty(s) ) release_sheet(s);
   }
 
   __bb_hot bool
@@ -88,8 +84,7 @@ struct alignas(64) __region {
   inline bool
   overlaps(const void *lo, usize len) const noexcept
   {
-    if( !live )
-      return false;
+    if ( !live ) return false;
     const uintptr_t a = reinterpret_cast<uintptr_t>(lo);
     const uintptr_t b = a + len;
     const uintptr_t r = reinterpret_cast<uintptr_t>(buddy.raw_mem);
@@ -106,41 +101,35 @@ struct alignas(64) __region {
   __bb_slow void
   release_sheet(u32 sheet) noexcept
   {
-    if( !live || sheet == __null_off )
-      return;
+    if ( !live || sheet == __null_off ) return;
     byte *p = buddy.base + sheet;
-    if( !buddy.__in_range(p) || !buddy.is_sheet_at(sheet) )
-      return;
-    if( !tlsf.remove_sheet(sheet) )
-      return;
+    if ( !buddy.__in_range(p) || !buddy.is_sheet_at(sheet) ) return;
+    if ( !tlsf.remove_sheet(sheet) ) return;
     buddy.unmark_sheet(p);
-    if( buddy.deallocate(p) != ret_flag::ok ) {
+    if ( buddy.deallocate(p) != ret_flag::ok ) {
       buddy.mark_sheet(p);
       (void)tlsf.add_sheet(sheet);
       return;
     }
-    if( spare == sheet )
-      spare = __null_off;
+    if ( spare == sheet ) spare = __null_off;
     collect_stats<stat_type::sheet_released>();
   }
 
   __bb_slow chunk_t
   small_alloc_slow(usize n) noexcept
   {
-    if( tlsf.count >= __max_tlsf_sheets )
-      return { nullptr, 0 };
+    if ( tlsf.count >= __max_tlsf_sheets ) return { nullptr, 0 };
     chunk_t s = buddy.allocate(__sheet);
-    if( s.ptr == nullptr )
-      return { nullptr, 0 };
+    if ( s.ptr == nullptr ) return { nullptr, 0 };
     const u32 fresh = off_of(s.ptr);
-    if( !tlsf.add_sheet(fresh) ) {
+    if ( !tlsf.add_sheet(fresh) ) {
       (void)buddy.deallocate(s.ptr);
       return { nullptr, 0 };
     }
     buddy.mark_sheet(s.ptr);
     collect_stats<stat_type::sheet_acquired>();
     chunk_t c = tlsf.allocate(n);
-    if( c.ptr == nullptr ) {
+    if ( c.ptr == nullptr ) {
       release_sheet(fresh);
       return { nullptr, 0 };
     }
@@ -151,7 +140,7 @@ struct alignas(64) __region {
   small_alloc(usize n) noexcept
   {
     const chunk_t c = tlsf.allocate(n);
-    if( c.ptr == nullptr ) [[unlikely]]
+    if ( c.ptr == nullptr ) [[unlikely]]
       return small_alloc_slow(n);
     return c;
   }
@@ -159,7 +148,7 @@ struct alignas(64) __region {
   __bb_slow void
   __sheet_emptied(u32 sheet) noexcept
   {
-    if( spare == __null_off || !tlsf.sheet_empty(spare) ) {
+    if ( spare == __null_off || !tlsf.sheet_empty(spare) ) {
       spare = sheet;
       return;
     }
@@ -170,15 +159,13 @@ struct alignas(64) __region {
   small_free(u32 hdr_off) noexcept
   {
     const u32 s = tlsf.deallocate(hdr_off);
-    if( s != __null_off && s != spare )
-      __sheet_emptied(s);
+    if ( s != __null_off && s != spare ) __sheet_emptied(s);
   }
 
   __bb_slow chunk_t
   large_alloc_slow(usize n) noexcept
   {
-    if( spare == __null_off || !buddy.servable(n) )
-      return { nullptr, 0 };
+    if ( spare == __null_off || !buddy.servable(n) ) return { nullptr, 0 };
     flush_spare();
     return buddy.allocate(n);
   }
@@ -187,7 +174,7 @@ struct alignas(64) __region {
   large_alloc(usize n) noexcept
   {
     const chunk_t c = buddy.allocate(n);
-    if( c.ptr == nullptr ) [[unlikely]]
+    if ( c.ptr == nullptr ) [[unlikely]]
       return large_alloc_slow(n);
     return c;
   }
@@ -196,7 +183,7 @@ struct alignas(64) __region {
   large_alloc_aligned(usize n, usize alignment) noexcept
   {
     chunk_t c = buddy.allocate_aligned(n, alignment);
-    if( c.ptr == nullptr && spare != __null_off && buddy.servable_aligned(n, alignment) ) {
+    if ( c.ptr == nullptr && spare != __null_off && buddy.servable_aligned(n, alignment) ) {
       flush_spare();
       c = buddy.allocate_aligned(n, alignment);
     }
@@ -206,8 +193,7 @@ struct alignas(64) __region {
   usize
   available() const noexcept
   {
-    if( !live )
-      return 0;
+    if ( !live ) return 0;
     const usize t = buddy.__total();
     const usize u = used();
     return u >= t ? 0 : t - u;
@@ -218,8 +204,7 @@ struct alignas(64) __region {
   {
     const usize b = buddy.used();
     usize credit = static_cast<usize>(tlsf.count) * tlsf_t::__data_bytes;
-    if( spare != __null_off && buddy.is_sheet_at(spare) && tlsf.sheet_empty(spare) )
-      credit += __sheet - tlsf_t::__data_bytes;
+    if ( spare != __null_off && buddy.is_sheet_at(spare) && tlsf.sheet_empty(spare) ) credit += __sheet - tlsf_t::__data_bytes;
     return (b < credit ? 0 : b - credit) + tlsf.allocated_bytes;
   }
 
@@ -229,10 +214,9 @@ struct alignas(64) __region {
     flush_spare();
     const usize b = buddy.largest_free();
     usize t = tlsf.largest_free();
-    if( t > __class_small )
-      t = __class_small;
+    if ( t > __class_small ) t = __class_small;
     return b > t ? b : t;
   }
 };
 
-};
+};      // namespace bb

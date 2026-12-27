@@ -50,8 +50,7 @@ inline usize
 __strlen(const char *s) noexcept
 {
   usize n = 0;
-  while( s[n] != '\0' )
-    ++n;
+  while ( s[n] != '\0' ) ++n;
   return n;
 }
 
@@ -69,7 +68,7 @@ __print_unsigned(u64 v) noexcept
   do {
     buf[--i] = static_cast<char>('0' + (v % 10));
     v /= 10;
-  } while( v != 0 );
+  } while ( v != 0 );
   __write(buf + i, sizeof(buf) - i);
 }
 
@@ -80,7 +79,7 @@ __print_ptr(const void *p) noexcept
   buf[0] = '0';
   buf[1] = 'x';
   uintptr_t v = reinterpret_cast<uintptr_t>(p);
-  for( usize i = sizeof(buf); i > 2; --i ) {
+  for ( usize i = sizeof(buf); i > 2; --i ) {
     const unsigned d = static_cast<unsigned>(v & 0xF);
     buf[i - 1] = static_cast<char>(d < 10 ? '0' + d : 'a' + d - 10);
     v >>= 4;
@@ -101,7 +100,7 @@ __report(const char *msg, const void *p) noexcept
 inline void
 __notice(const char *msg, u64 v) noexcept
 {
-  if constexpr( __default_debug_notices ) {
+  if constexpr ( __default_debug_notices ) {
     __write("bbmalloc: ");
     __write(msg);
     __write(" ");
@@ -118,12 +117,11 @@ __halt(int code) noexcept
 {
 #if defined(MICRON_BB_NO_DIAG)
   (void)code;
-  for( ;; )
-    __builtin_trap();
+  for ( ;; ) __builtin_trap();
 #else
   micron::port::halt(code);
 #endif
 }
 
-};
-};
+};      // namespace __bits
+};      // namespace bb

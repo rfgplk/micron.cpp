@@ -516,7 +516,7 @@ main()
   }
   end_test_case();
 
-#if defined(__EXCEPTIONS)
+#if defined(__micron_exceptions)
   test_case("a throwing target ctor must not orphan the heap block");
   {
     using Thr = mtest::Throwing<mtest::throw_on::copy_ctor, 7>;

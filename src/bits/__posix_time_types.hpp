@@ -44,7 +44,7 @@ constexpr static const i32 clock_boottime_alarm = 9;
 constexpr static const i32 clock_tai = 11;
 constexpr static const i32 timer_abstime = 1;
 
-#if __wordsize == 64
+#if defined(__micron_arch_width_64)
 struct timeval_t {
   time64_t tv_sec;              /* Seconds.  */
   posix::suseconds64_t tv_usec; /* Microseconds.  */
@@ -54,7 +54,7 @@ struct timespec_t {
   time64_t tv_sec; /* Seconds.  */
   slong_t tv_nsec; /* Nanoseconds.  */
 };
-#elif __wordsize == 32
+#elif defined(__micron_arch_width_32)
 struct timeval_t {
   i32 tv_sec;  /* Seconds (legacy 32-bit timeval; getrusage/setitimer use durations, not absolute time) */
   i32 tv_usec; /* Microseconds */

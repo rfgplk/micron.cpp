@@ -823,15 +823,15 @@ __mc_vget_low_4(f32, float32x4_t, float32x2_t);
 __mc_vget_low_2(s64, int64x2_t, int64x1_t);
 __mc_vget_low_2(u64, uint64x2_t, uint64x1_t);
 
-#if defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_crypto)
+#if defined(__micron_arm_crypto)
 __mc_vget_low_2(p64, poly64x2_t, poly64x1_t);
 #endif
 
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
 __mc_vget_low_8(f16, float16x8_t, float16x4_t);
 #endif
 
-#if defined(__ARM_FEATURE_BF16) || defined(__micron_arm_bf16)
+#if defined(__micron_arm_bf16)
 __mc_vget_low_8(bf16, bfloat16x8_t, bfloat16x4_t);
 #endif
 
@@ -867,15 +867,15 @@ __mc_vcombine_4(f32, float32x2_t, float32x4_t);
 __mc_vcombine_2(s64, int64x1_t, int64x2_t);
 __mc_vcombine_2(u64, uint64x1_t, uint64x2_t);
 
-#if defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_crypto)
+#if defined(__micron_arm_crypto)
 __mc_vcombine_2(p64, poly64x1_t, poly64x2_t);
 #endif
 
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
 __mc_vcombine_8(f16, float16x4_t, float16x8_t);
 #endif
 
-#if defined(__ARM_FEATURE_BF16) || defined(__micron_arm_bf16)
+#if defined(__micron_arm_bf16)
 __mc_vcombine_8(bf16, bfloat16x4_t, bfloat16x8_t);
 #endif
 
@@ -2205,7 +2205,7 @@ __mc_vshll_n(u32, "u32", uint32x2_t, uint64x2_t);
 
 #undef __mc_vshll_n
 
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
 #define __mc_vshrn_plain(SUF, ASM, T_IN, T_OUT)                                                                                            \
   __inline_g T_OUT vshrn_n_##SUF(T_IN v, const int n) noexcept { return __builtin_convertvector(v >> n, T_OUT); }
 #else
@@ -2927,7 +2927,7 @@ __mc_vmovl(u32, "u32", uint32x2_t, uint64x2_t);
 
 #undef __mc_vmovl
 
-#if defined(__ARM_FP16_FORMAT_IEEE) || defined(__micron_arm_fp16)
+#if defined(__micron_arm_fp16)
 __inline_g float32x4_t
 vcvt_f32_f16(float16x4_t v) noexcept
 {
@@ -3334,7 +3334,7 @@ vextq_p16(poly16x8_t a, poly16x8_t b, const int n) noexcept
   return (poly16x8_t)vextq_s16((int16x8_t)a, (int16x8_t)b, n);
 }
 
-#if defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_crypto)
+#if defined(__micron_arm_crypto)
 
 __inline_g uint8x16_t
 vmull_p64(poly64x1_t a, poly64x1_t b) noexcept

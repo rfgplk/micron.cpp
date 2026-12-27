@@ -80,7 +80,7 @@ constexpr inline i32
 __log2(usize v) noexcept
 {
   i32 r = 0;
-  while( v > 1 ) {
+  while ( v > 1 ) {
     v >>= 1;
     ++r;
   }
@@ -90,7 +90,7 @@ __log2(usize v) noexcept
 [[gnu::always_inline]] inline i32
 __fls(usize v) noexcept
 {
-  if constexpr( sizeof(usize) == 8 )
+  if constexpr ( sizeof(usize) == 8 )
     return 63 - __builtin_clzll(static_cast<unsigned long long>(v));
   else
     return 31 - __builtin_clz(static_cast<unsigned int>(v));
@@ -117,11 +117,9 @@ __ctz64(u64 v) noexcept
 [[gnu::always_inline]] inline usize
 __next_pow2(usize v) noexcept
 {
-  if( v <= 1 )
-    return 1;
+  if ( v <= 1 ) return 1;
   const i32 top = __fls(v - 1) + 1;
-  if( top >= static_cast<i32>(sizeof(usize) * 8) )
-    return __usize_max;
+  if ( top >= static_cast<i32>(sizeof(usize) * 8) ) return __usize_max;
   return static_cast<usize>(1) << top;
 }
 
@@ -132,6 +130,6 @@ __round_up_sat(usize v, usize a) noexcept
   return r < v ? __usize_max : r;
 }
 
-};
+};      // namespace __bits
 
-};
+};      // namespace bb

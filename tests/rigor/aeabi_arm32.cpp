@@ -52,7 +52,7 @@
 #include "../snowball/snowball.hpp"
 using namespace snowball;
 
-#if defined(__micron_arch_arm32) && defined(__ARM_EABI__)
+#if defined(__micron_arm_eabi)
 
 #include "../../src/math/__gcc_int_syms.hpp"
 
@@ -96,7 +96,7 @@ struct ipair {
 extern "C" void __mc_probe_uldivmod(u64 __n, u64 __d, u64 *__q, u64 *__r) noexcept;
 extern "C" void __mc_probe_ldivmod(i64 __n, i64 __d, i64 *__q, i64 *__r) noexcept;
 
-#if defined(__thumb__)
+#if defined(__micron_arm_thumb)
 #define __mc_probe_thumb ".thumb_func\n\t"
 #else
 #define __mc_probe_thumb ""

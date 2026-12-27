@@ -14,7 +14,7 @@ static_assert(sizeof(long double) == 16 && alignof(long double) == 16);
 static_assert(sizeof(__micron_guard_t) == 4);
 static_assert(micron::is_integral_v<__int128> && micron::is_integral_v<unsigned __int128>);
 static_assert(__ct_type_checker::check());
-#if defined(__wasm_simd128__) && !defined(MICRON_NO_SIMD)
+#if defined(__micron_wasm_has_simd128) && !defined(MICRON_NO_SIMD)
 static_assert(__micron_simd_width == 128);
 #else
 static_assert(__micron_simd_width == 0);

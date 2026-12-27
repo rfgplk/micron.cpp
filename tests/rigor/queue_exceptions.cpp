@@ -16,7 +16,7 @@
 #include "../../src/queue/spsc_queue.hpp"
 #include "../../src/queue/static_mpmc.hpp"
 
-#if !defined(__cpp_exceptions)
+#if !defined(__micron_exceptions)
 int
 main()
 {

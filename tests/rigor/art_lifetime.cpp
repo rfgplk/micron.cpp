@@ -4,7 +4,9 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-#if defined(__GNUC__) && !defined(__clang__)
+#include "../../src/bits/__arch.hpp"
+
+#if defined(__micron_compiler_gcc)
 #pragma GCC diagnostic error "-Wmaybe-uninitialized"
 #endif
 

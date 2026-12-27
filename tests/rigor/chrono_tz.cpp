@@ -403,6 +403,43 @@ test_tzif(void)
   }
   end_test_case();
 
+  test_case("a slim zone extends the last year using local transition rules");
+  {
+    constexpr u8 tail[] = "\nCET-1CEST,M3.5.0,M10.5.0/3\n";
+    u8 data[128 + sizeof(tail)]{};
+    // one type per header; the second block has a single explicit transition
+    auto header = [](u8 *p, u8 count) {
+      p[0] = 'T';
+      p[1] = 'Z';
+      p[2] = 'i';
+      p[3] = 'f';
+      p[4] = '2';
+      p[35] = count;
+      p[39] = 1;
+      p[43] = 4;
+    };
+    auto type = [](u8 *p) {
+      p[2] = 0x0e;
+      p[3] = 0x10;
+      p[6] = 'C';
+      p[7] = 'E';
+      p[8] = 'T';
+    };
+    header(data, 0);
+    type(data + 44);
+    header(data + 54, 1);
+    constexpr u64 january = 1735689600;
+    for ( usize i = 0; i < 8; ++i ) data[98 + i] = static_cast<u8>(january >> (56 - 8 * i));
+    type(data + 107);
+    for ( usize i = 0; i < sizeof(tail) - 1; ++i ) data[117 + i] = tail[i];
+    ch::tz::tz_storage<4> slim;
+    require_true(ch::tz::parse(data, 117 + sizeof(tail) - 2, slim) && slim.n == 1);
+    require_true(ch::tz::parse(data, 117 + sizeof(tail) - 1, slim) && slim.n == 4);
+    require_true(slim.trans[1] == tz_gap_2025 && slim.trans[2] == tz_fold_2025 && slim.trans[3] == tz_gap_2026);
+    require_true(slim.off[1] == 7200 && slim.off[2] == 3600 && slim.off[3] == 7200);
+  }
+  end_test_case();
+
   // the rest only runs where the system actually has a zone database
   test_case("a real zone parses, if /usr/share/zoneinfo exists here");
   {

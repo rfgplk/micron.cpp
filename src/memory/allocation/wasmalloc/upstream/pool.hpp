@@ -41,10 +41,11 @@ struct __pool_desc {
 };
 
 #if defined(MICRON_BB_STATIC_POOL)
-template <usize Id> struct __pool_store {
+template<usize Id> struct __pool_store {
   alignas(__default_max_alignment) static inline byte mem[MICRON_BB_STATIC_POOL];
   static inline u8 tags[MICRON_BB_STATIC_POOL / __default_min_block];
 };
+
 static_assert(MICRON_BB_STATIC_POOL >= 4 * __default_tlsf_sheet, "bb: static pool too small");
 #endif
 
@@ -62,13 +63,11 @@ __configured_pool() noexcept
 #elif defined(MICRON_BB_LINKER_POOL)
   const uintptr_t lo = reinterpret_cast<uintptr_t>(&__heap_start[0]);
   const uintptr_t hi = reinterpret_cast<uintptr_t>(&__heap_end[0]);
-  if( hi <= lo )
-    return { nullptr, 0, nullptr, 0, false };
+  if ( hi <= lo ) return { nullptr, 0, nullptr, 0, false };
   return { __heap_start, static_cast<usize>(hi - lo), nullptr, 0, false };
 #elif defined(MICRON_BB_PORT_POOL)
   auto s = micron::port::page_alloc(static_cast<usize>(MICRON_BB_PORT_POOL));
-  if( s.failed() )
-    return { nullptr, 0, nullptr, 0, false };
+  if ( s.failed() ) return { nullptr, 0, nullptr, 0, false };
   return { reinterpret_cast<byte *>(s.ptr), s.len, nullptr, 0, false };
 #else
   return { nullptr, 0, nullptr, 0, false };
@@ -87,13 +86,10 @@ inline __pool_desc
 __grow_pool(usize bytes) noexcept
 {
   usize n = bytes < __grow_bytes ? __grow_bytes : bytes;
-  if( n > __default_max_region_bytes )
-    n = __default_max_region_bytes;
-  if( n < bytes )
-    return { nullptr, 0, nullptr, 0, false };
+  if ( n > __default_max_region_bytes ) n = __default_max_region_bytes;
+  if ( n < bytes ) return { nullptr, 0, nullptr, 0, false };
   auto s = micron::port::page_alloc(n);
-  if( s.failed() )
-    return { nullptr, 0, nullptr, 0, false };
+  if ( s.failed() ) return { nullptr, 0, nullptr, 0, false };
   return { reinterpret_cast<byte *>(s.ptr), s.len, nullptr, 0, false };
 }
 
@@ -109,4 +105,4 @@ __grow_pool(usize) noexcept
 
 #endif
 
-};
+};      // namespace bb

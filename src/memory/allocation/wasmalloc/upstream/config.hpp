@@ -67,7 +67,7 @@
 
 #if defined(BB_HOT_GATE_NEGATIVE)
 #define __bb_hot [[gnu::noinline]] inline
-#elif defined(__OPTIMIZE_SIZE__)
+#elif defined(__micron_optimize_size)
 #define __bb_hot inline
 #else
 #define __bb_hot [[gnu::always_inline]] inline
@@ -112,7 +112,7 @@ constexpr static const bool __default_collect_stats = false;
 constexpr static const i32 __max_orders = []() constexpr {
   i32 r = 0;
   usize v = __default_max_region_bytes / __default_min_block;
-  while( v > 0 ) {
+  while ( v > 0 ) {
     v >>= 1;
     ++r;
   }
@@ -132,7 +132,7 @@ constexpr static const usize __abi_id = []() constexpr {
                       static_cast<usize>(__default_order_cache_cap),
                       static_cast<usize>(__max_orders),
                       __default_redzone ? __default_redzone_size : 0 };
-  for( usize i = 0; i < sizeof(k) / sizeof(k[0]); ++i ) {
+  for ( usize i = 0; i < sizeof(k) / sizeof(k[0]); ++i ) {
     h ^= k[i] + static_cast<usize>(0x165667B19E3779F9ull) + (h << 6) + (h >> 2);
   }
   return h;
@@ -144,8 +144,7 @@ static_assert(__class_small % 16 == 0, "bb: __class_small must be a multiple of 
 static_assert((__default_tlsf_sheet & (__default_tlsf_sheet - 1)) == 0, "bb: sheet must be a power of two");
 static_assert(__default_tlsf_sheet >= 1024 && __default_tlsf_sheet % __default_min_block == 0, "bb: sheet size invalid");
 static_assert(__class_small <= __default_tlsf_sheet / 16, "bb: __class_small too large for the sheet");
-static_assert((__default_max_alignment & (__default_max_alignment - 1)) == 0
-                  && __default_max_alignment >= __default_min_block,
+static_assert((__default_max_alignment & (__default_max_alignment - 1)) == 0 && __default_max_alignment >= __default_min_block,
               "bb: max alignment invalid");
 static_assert(__default_max_region_bytes <= 0xFFFFFFFFull && __default_max_region_bytes >= 4 * __default_tlsf_sheet,
               "bb: max region bytes out of range");
@@ -154,16 +153,14 @@ static_assert(__max_regions >= 1 && __max_regions <= 8, "bb: __max_regions out o
 static_assert(__max_tlsf_sheets >= 1 && __max_tlsf_sheets <= 64, "bb: __max_tlsf_sheets out of range");
 static_assert(__default_order_cache_cap <= 4, "bb: cache cap out of range");
 static_assert(__default_fail_result >= 0 && __default_fail_result <= 2, "bb: fail result out of range");
-static_assert(__default_double_free_action >= 0 && __default_double_free_action <= 2,
-              "bb: double free action out of range");
+static_assert(__default_double_free_action >= 0 && __default_double_free_action <= 2, "bb: double free action out of range");
 static_assert(__default_redzone_action >= 0 && __default_redzone_action <= 2, "bb: redzone action out of range");
 static_assert(__default_redzone_size % 16 == 0, "bb: redzone must be a multiple of 16");
-static_assert(!__default_redzone || __default_redzone_size < __class_small,
-              "bb: redzone must fit under the small class");
+static_assert(!__default_redzone || __default_redzone_size < __class_small, "bb: redzone must fit under the small class");
 static_assert(__max_orders >= 4 && __max_orders <= 63, "bb: derived order count out of range");
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 #else
 static_assert(__default_fail_result != 2, "bb: exception fail policy without exceptions");
 #endif
 
-};
+};      // namespace bb

@@ -129,7 +129,7 @@ template<ieee754_floating F>
 __classification_bits(F x) noexcept
 {
   auto bits = to_bits(x);
-#if defined(__micron_compiler_clang) && defined(__FAST_MATH__)
+#if defined(__micron_compiler_clang) && defined(__micron_fast_math)
   // LLVM recognizes the exponent test and can fold it back to a finite-only FP comparison.
   if !consteval {
     asm("" : "+r"(bits));
@@ -229,7 +229,7 @@ template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 __special_value(typename traits<F>::uint_type bits) noexcept
 {
-#if defined(__micron_compiler_clang) && defined(__FAST_MATH__)
+#if defined(__micron_compiler_clang) && defined(__micron_fast_math)
   if !consteval {
     if constexpr ( __has_bits<F> ) asm("" : "+r"(bits));
   }

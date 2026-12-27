@@ -21,7 +21,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") namespace mic
     u64 lo;
     u64 hi;
   };
-#if defined(__SIZEOF_INT128__)
+#if defined(__micron_has_int128)
   inline constexpr __fmt_uint128_t
   umul128(u64 a, u64 b)
   {
@@ -50,7 +50,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") namespace mic
   [[gnu::always_inline]] inline constexpr u64
   umul128_add_hi64(u64 a, u64 b, u64 c)
   {
-#if defined(__SIZEOF_INT128__)
+#if defined(__micron_has_int128)
     if !consteval {
       const unsigned __int128 p = static_cast<unsigned __int128>(a) * static_cast<unsigned __int128>(b) + c;
       return static_cast<u64>(p >> 64);

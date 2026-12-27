@@ -52,7 +52,7 @@ check_ptr_valid(const void *p) noexcept
 [[gnu::always_inline]] inline void
 zero_on_alloc(byte *p, usize n) noexcept
 {
-  if constexpr( __default_zero_on_alloc )
+  if constexpr ( __default_zero_on_alloc )
     __builtin_memset(p, 0, n);
   else {
     (void)p;
@@ -63,9 +63,9 @@ zero_on_alloc(byte *p, usize n) noexcept
 [[gnu::always_inline]] inline void
 scrub_on_free(byte *p, usize n) noexcept
 {
-  if constexpr( __default_zero_on_free )
+  if constexpr ( __default_zero_on_free )
     __builtin_memset(p, 0, n);
-  else if constexpr( __default_poison_on_free )
+  else if constexpr ( __default_poison_on_free )
     __builtin_memset(p, __default_poison_byte, n);
   else {
     (void)p;
@@ -78,7 +78,7 @@ constexpr static const usize __rz = __default_redzone ? __default_redzone_size :
 [[gnu::always_inline]] inline void
 write_redzone(byte *p, usize user) noexcept
 {
-  if constexpr( __default_redzone )
+  if constexpr ( __default_redzone )
     __builtin_memset(p + user, __default_redzone_byte, __rz);
   else {
     (void)p;
@@ -89,10 +89,9 @@ write_redzone(byte *p, usize user) noexcept
 [[gnu::always_inline]] inline bool
 verify_redzone(const byte *p, usize user) noexcept
 {
-  if constexpr( __default_redzone ) {
-    for( usize i = 0; i < __rz; ++i )
-      if( p[user + i] != __default_redzone_byte )
-        return false;
+  if constexpr ( __default_redzone ) {
+    for ( usize i = 0; i < __rz; ++i )
+      if ( p[user + i] != __default_redzone_byte ) return false;
     return true;
   } else {
     (void)p;
@@ -104,10 +103,10 @@ verify_redzone(const byte *p, usize user) noexcept
 __bb_cold bool
 handle_bad_free(const void *p) noexcept
 {
-  if constexpr( __default_double_free_action == 0 ) {
+  if constexpr ( __default_double_free_action == 0 ) {
     (void)p;
     return false;
-  } else if constexpr( __default_double_free_action == 1 ) {
+  } else if constexpr ( __default_double_free_action == 1 ) {
     __bits::__report("bad or double free", p);
     return false;
   } else {
@@ -119,10 +118,10 @@ handle_bad_free(const void *p) noexcept
 __bb_cold bool
 handle_redzone_trip(const void *p) noexcept
 {
-  if constexpr( __default_redzone_action == 0 ) {
+  if constexpr ( __default_redzone_action == 0 ) {
     (void)p;
     return false;
-  } else if constexpr( __default_redzone_action == 1 ) {
+  } else if constexpr ( __default_redzone_action == 1 ) {
     __bits::__report("redzone overrun", p);
     return false;
   } else {
@@ -131,4 +130,4 @@ handle_redzone_trip(const void *p) noexcept
   }
 }
 
-};
+};      // namespace bb

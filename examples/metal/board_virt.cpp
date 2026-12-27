@@ -30,6 +30,7 @@
 // cannot carry an exit code and micron's PASS sentinel is a number. A test that can only report
 // "stopped" is not a test.
 
+#include "../../src/bits/__arch.hpp"
 #include "../../src/port/backends/__mport_abi.hpp"
 
 namespace
@@ -70,7 +71,7 @@ uart_put(char __c) noexcept
 [[gnu::always_inline]] inline mc_mport_i64
 cnt_ticks(void) noexcept
 {
-#if defined(__aarch64__)
+#if defined(__micron_arch_arm64)
   mc_mport_i64 __v;
   __asm__ __volatile__("isb\n\tmrs %0, cntvct_el0" : "=r"(__v) : : "memory");
   return __v;
@@ -84,7 +85,7 @@ cnt_ticks(void) noexcept
 [[gnu::always_inline]] inline mc_mport_u32
 cnt_freq(void) noexcept
 {
-#if defined(__aarch64__)
+#if defined(__micron_arch_arm64)
   mc_mport_i64 __v;
   __asm__ __volatile__("mrs %0, cntfrq_el0" : "=r"(__v));
   return static_cast<mc_mport_u32>(__v);
@@ -105,14 +106,14 @@ constexpr unsigned long kAdpStoppedApplicationExit = 0x20026ul;
 semihost_exit(int __code) noexcept
 {
   volatile unsigned long __blk[2] = { kAdpStoppedApplicationExit, static_cast<unsigned long>(__code) };
-#if defined(__aarch64__)
+#if defined(__micron_arch_arm64)
   register unsigned long __x0 asm("x0") = kSysExitExtended;
   register const volatile unsigned long *__x1 asm("x1") = __blk;
   __asm__ __volatile__("hlt #0xF000" : : "r"(__x0), "r"(__x1) : "memory");
 #else
   register unsigned long __r0 asm("r0") = kSysExitExtended;
   register const volatile unsigned long *__r1 asm("r1") = __blk;
-#if defined(__thumb__)
+#if defined(__micron_arm_thumb)
   __asm__ __volatile__("svc 0xAB" : : "r"(__r0), "r"(__r1) : "memory");
 #else
   __asm__ __volatile__("svc 0x00123456" : : "r"(__r0), "r"(__r1) : "memory");

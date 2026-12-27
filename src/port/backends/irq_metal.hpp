@@ -61,7 +61,7 @@ irq_restore(irq_state __state) noexcept
   __asm__ __volatile__("msr daif, %0" : : "r"(__state) : "memory");
 }
 
-#elif defined(__micron_arch_arm32) && defined(__ARM_ARCH_PROFILE) && (__ARM_ARCH_PROFILE == 'M')
+#elif defined(__micron_arm_profile_m)
 
 [[gnu::always_inline]] inline irq_state
 irq_save(void) noexcept

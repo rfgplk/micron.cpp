@@ -11,8 +11,7 @@
 #error "__neon_crc32.hpp included on a non-ARM build"
 #endif
 
-#if !defined(__ARM_FEATURE_CRC32) && !defined(__micron_arm_crc32)
-#else
+#if defined(__micron_arm_crc32)
 
 #include "../../types.hpp"
 
@@ -192,4 +191,4 @@ __micron_diagnostic_pop
 };      // namespace simd
 };      // namespace micron
 
-#endif      // __ARM_FEATURE_CRC32
+#endif

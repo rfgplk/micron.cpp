@@ -11,7 +11,7 @@
 
 // NOTE: just like initializer_list this must be in the std namespace and clone the standard api exactly 
 
-#if !defined(__cpp_impl_coroutine)
+#if !defined(__micron_coroutines)
 #error "micron <coroutine> requires coroutine language support (compile with -std=c++20 or later)"
 #endif
 

@@ -21,6 +21,8 @@
 #
 # Use sh scripts/bootstap_duck.sh to build the local driver with kernel and metal support.
 
+compile tests/compiletests/kernel_version.cpp --x86 --kernel -O2 --raw-obj --start ./start -i . -i src -i tests -o bin/barebones/version_kernel
+compile tests/compiletests/kernel_version.cpp --cortex-m cortex-m4 --metal --minsize --raw-obj --start ./start --def MICRON_BB_PORT_POOL=49152 -i . -i src -i tests -o bin/barebones/version_metal
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # the scalar SIMD tier on x86 -- the ISA is present, MICRON_NO_SIMD says do not use it.

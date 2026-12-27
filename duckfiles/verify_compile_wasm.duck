@@ -1,5 +1,6 @@
 # Native WASM compile/link matrix; no browser canvas sources.
 # tests/wasm/suite.py runs the full runtime matrix and checks emitted instructions.
+build tests/compiletests/kernel_version.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --raw-obj -i tests -o bin/wasm-matrix/scalar
 build tests/wasm/arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 -i tests -o bin/wasm-matrix/scalar
 build tests/compiletests/wasm_arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 --raw-obj -i tests -o bin/wasm-matrix/scalar
 build tests/wasm/arch.cpp --wasm32 --std c++23 --start start -i . -i src -O2 -ke -i tests -o bin/wasm-matrix/scalar-eh

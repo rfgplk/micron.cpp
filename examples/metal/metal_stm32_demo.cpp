@@ -37,7 +37,7 @@
 #error "MICRON_PORT_METAL must select the barebones allocator -- see defs.hpp. abcmalloc reserves 256 GiB of VA."
 #endif
 
-#if !defined(__ARM_ARCH_PROFILE) || (__ARM_ARCH_PROFILE != 'M')
+#if !defined(__micron_arm_profile_m)
 #error "metal_stm32_demo.cpp is sized for an MCU -- build it with duck --cortex-m (metal_demo.cpp is the board-class one)"
 #endif
 

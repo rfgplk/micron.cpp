@@ -41,7 +41,7 @@ __zmask(const u64 w) noexcept
 __attribute__((always_inline)) inline usize
 __popcnt_flags(const u64 m) noexcept
 {
-#if defined(__POPCNT__) || defined(__micron_arm_any)
+#if defined(__micron_x86_popcnt)
   return static_cast<usize>(__builtin_popcountll(m));
 #else
   return static_cast<usize>((((m >> 7) * 0x0101010101010101ull) >> 56) & 0xFFu);

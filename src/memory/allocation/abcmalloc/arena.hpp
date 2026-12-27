@@ -88,7 +88,7 @@ __prealloc_share(u64 total)
 
   constexpr u64 w = __weight_for_class<Class>();
 
-  if constexpr ( __wordsize == 64 ) {
+  if constexpr ( __micron_width == 64 ) {
     u64 frac = static_cast<u64>((static_cast<u128>(total) * w) / __class_weight_denom);
     if ( frac % __system_pagesize != 0 ) frac += __system_pagesize - (frac % __system_pagesize);
     return frac;

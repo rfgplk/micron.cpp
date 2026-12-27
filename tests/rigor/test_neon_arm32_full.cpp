@@ -204,7 +204,7 @@ main()
   }
   end_test_case();
 
-#if defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
   test_case("phase 17 extension: FMA (vfmaq_f32)");
   {
     float32x4_t a = vdupq_n_f32(10.f);

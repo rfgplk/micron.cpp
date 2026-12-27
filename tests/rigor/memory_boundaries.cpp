@@ -160,6 +160,26 @@ main()
   }
   sb::end_test_case();
 
+  sb::test_case("fixed mappings occupy exactly one kernel page for a short request");
+  {
+    auto region = micron::map_allocator<>::create(3 * micron::page_size, micron::page_size);
+    // let the kernel identify the first page boundary after the aligned base
+    usize step = 4096;
+    while ( step <= micron::page_size && micron::munmap(reinterpret_cast<addr_t *>(region.ptr + step), 1) != 0 ) step *= 4;
+    sb::require_true(step <= micron::page_size);
+    byte *slot = region.ptr + step;
+    slot[step] = 0x71;
+    auto fixed = micron::fixed_map_allocator::create_at(slot, 137);
+    sb::require(fixed.ptr, slot);
+    sb::require(fixed.len, usize{ 137 });
+    sb::require(abc::query_size(slot), step);
+    micron::fixed_map_allocator::destroy(fixed);
+    sb::require_false(abc::within(slot));
+    sb::require(slot[step], byte{ 0x71 });
+    micron::map_allocator<>::destroy(region);
+  }
+  sb::end_test_case();
+
   sb::test_case("mmap rejects unaligned and unrepresentable offsets");
   sb::require_true(micron::mmap_failed(micron::mmap(nullptr, micron::page_size, micron::prot_read,
                                                    micron::map_private | micron::map_anonymous, -1, 1)));

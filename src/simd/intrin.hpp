@@ -79,7 +79,7 @@
 #include "__bits/__round_modes.hpp"
 #include "__bits/__vector_types_amd64.hpp"
 
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
 #include "__bits/__clang_compat_amd64.hpp"
 #endif
 
@@ -110,24 +110,24 @@
 #if defined(__micron_arch_arm64) && defined(__micron_arm_neon)
 
 #include "__bits/__vector_types_arm64.hpp"
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
 #include "__bits/__clang_compat_arm64.hpp"
 #endif
 #include "__bits/__neon_arm64.hpp"
 
-#if defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
 #include "__bits/__neon_fma.hpp"
 #endif
 
-#if defined(__micron_arm_aes) || defined(__ARM_FEATURE_AES) || defined(__ARM_FEATURE_CRYPTO)
+#if defined(__micron_arm_aes) || defined(__micron_arm_crypto)
 #include "__bits/__neon_aes.hpp"
 #endif
 
-#if defined(__micron_arm_pmull) || defined(__ARM_FEATURE_PMULL) || defined(__ARM_FEATURE_CRYPTO)
+#if defined(__micron_arm_pmull)
 #include "__bits/__neon_pmull.hpp"
 #endif
 
-#if defined(__micron_arm_crc32) || defined(__ARM_FEATURE_CRC32)
+#if defined(__micron_arm_crc32)
 #include "__bits/__neon_crc32.hpp"
 #endif
 
@@ -139,19 +139,19 @@
 #include "__bits/__neon_arm32.hpp"
 #include "__bits/__vector_types_arm32.hpp"
 
-#if defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
 #include "__bits/__neon_fma.hpp"
 #endif
 
-#if defined(__micron_arm_aes) || defined(__ARM_FEATURE_AES) || defined(__ARM_FEATURE_CRYPTO)
+#if defined(__micron_arm_aes) || defined(__micron_arm_crypto)
 #include "__bits/__neon_aes.hpp"
 #endif
 
-#if defined(__micron_arm_pmull) || defined(__ARM_FEATURE_PMULL) || defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_crypto)
+#if defined(__micron_arm_pmull)
 #include "__bits/__neon_pmull.hpp"
 #endif
 
-#if defined(__micron_arm_crc32) || defined(__ARM_FEATURE_CRC32)
+#if defined(__micron_arm_crc32)
 #include "__bits/__neon_crc32.hpp"
 #endif
 

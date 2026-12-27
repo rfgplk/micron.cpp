@@ -46,10 +46,10 @@ inline micron::__chunk<byte>
 __fail(usize n) noexcept(__default_fail_result != 2)
 {
   collect_stats<stat_type::failure>();
-  if constexpr( __default_fail_result == 0 ) {
+  if constexpr ( __default_fail_result == 0 ) {
     (void)n;
     return { nullptr, 0 };
-  } else if constexpr( __default_fail_result == 1 ) {
+  } else if constexpr ( __default_fail_result == 1 ) {
     __notice("allocation failed for", n);
     __halt(__critical_exit);
   } else {
@@ -64,8 +64,7 @@ __fail(usize n) noexcept(__default_fail_result != 2)
 inline micron::__chunk<byte>
 __finish(micron::__chunk<byte> c, usize requested) noexcept
 {
-  if( c.ptr == nullptr )
-    return c;
+  if ( c.ptr == nullptr ) return c;
   const usize user = c.len - __rz;
   write_redzone(c.ptr, user);
   zero_on_alloc(c.ptr, user);
@@ -75,7 +74,7 @@ __finish(micron::__chunk<byte> c, usize requested) noexcept
   return { c.ptr, user };
 }
 
-};
+};      // namespace __bits
 
 inline bool
 attach(byte *ptr, usize len) noexcept
@@ -110,30 +109,23 @@ reset() noexcept
 __bb_hot micron::__chunk<byte>
 balloc(usize size) noexcept(__default_fail_result != 2)
 {
-  if( size == 0 )
-    return { nullptr, 0 };
+  if ( size == 0 ) return { nullptr, 0 };
   usize want = 0;
-  if( check_add_overflow(size, __rz, want) )
-    return __bits::__fail(size);
+  if ( check_add_overflow(size, __rz, want) ) return __bits::__fail(size);
   micron::__chunk<byte> c = __the_heap.alloc(want);
-  if( c.ptr == nullptr )
-    return __bits::__fail(size);
+  if ( c.ptr == nullptr ) return __bits::__fail(size);
   return __bits::__finish(c, size);
 }
 
 inline micron::__chunk<byte>
 aligned_balloc(usize alignment, usize size) noexcept(__default_fail_result != 2)
 {
-  if( size == 0 || !__bits::__is_pow2(alignment) )
-    return { nullptr, 0 };
-  if( alignment <= native_alignment )
-    return balloc(size);
+  if ( size == 0 || !__bits::__is_pow2(alignment) ) return { nullptr, 0 };
+  if ( alignment <= native_alignment ) return balloc(size);
   usize want = 0;
-  if( check_add_overflow(size, __rz, want) )
-    return __bits::__fail(size);
+  if ( check_add_overflow(size, __rz, want) ) return __bits::__fail(size);
   micron::__chunk<byte> c = __the_heap.alloc_aligned(want, alignment);
-  if( c.ptr == nullptr )
-    return __bits::__fail(size);
+  if ( c.ptr == nullptr ) return __bits::__fail(size);
   return __bits::__finish(c, size);
 }
 
@@ -141,8 +133,7 @@ inline micron::__chunk<byte>
 zalloc(usize size) noexcept(__default_fail_result != 2)
 {
   micron::__chunk<byte> c = balloc(size);
-  if( c.ptr != nullptr )
-    __builtin_memset(c.ptr, 0, c.len);
+  if ( c.ptr != nullptr ) __builtin_memset(c.ptr, 0, c.len);
   return c;
 }
 
@@ -152,7 +143,7 @@ fetch(usize size) noexcept(__default_fail_result != 2)
   return zalloc(size);
 }
 
-template <typename T>
+template<typename T>
   requires(micron::is_trivially_constructible_v<T>)
 inline T *
 fetch() noexcept(__default_fail_result != 2)
@@ -204,18 +195,17 @@ __release_located(const __located &l, void *ptr, usize block) noexcept
   return __the_heap.release(l, ptr);
 }
 
-};
+};      // namespace __bits
 
 __bb_hot bool
 dealloc(void *ptr) noexcept
 {
-  if( ptr == nullptr )
-    return true;
+  if ( ptr == nullptr ) return true;
   const __located l = __the_heap.locate(ptr);
-  if( l.len == 0 || l.len < __rz ) [[unlikely]]
+  if ( l.len == 0 || l.len < __rz ) [[unlikely]]
     return handle_bad_free(ptr);
   byte *p = static_cast<byte *>(ptr);
-  if( !verify_redzone(p, l.len - __rz) ) [[unlikely]]
+  if ( !verify_redzone(p, l.len - __rz) ) [[unlikely]]
     (void)handle_redzone_trip(ptr);
   return __bits::__release_located(l, ptr, l.len);
 }
@@ -233,7 +223,7 @@ dealloc(byte *ptr, usize len) noexcept
   (void)dealloc(static_cast<void *>(ptr));
 }
 
-template <typename T>
+template<typename T>
   requires(!micron::is_same_v<T, byte> && !micron::is_same_v<T, void>)
 inline void
 dealloc(T *ptr) noexcept
@@ -241,7 +231,7 @@ dealloc(T *ptr) noexcept
   (void)dealloc(static_cast<void *>(ptr));
 }
 
-template <typename T>
+template<typename T>
   requires(!micron::is_same_v<T, byte> && !micron::is_same_v<T, void>)
 inline void
 dealloc(T *ptr, usize len) noexcept
@@ -283,40 +273,36 @@ aligned_free(void *ptr, usize) noexcept
 inline micron::__chunk<byte>
 resize(micron::__chunk<byte> old, usize size, usize preserve, usize alignment) noexcept(__default_fail_result != 2)
 {
-  if( !__bits::__is_pow2(alignment) )
-    return { nullptr, 0 };
-  if( old.ptr == nullptr )
-    return alignment <= native_alignment ? balloc(size) : aligned_balloc(alignment, size);
-  if( size == 0 ) {
+  if ( !__bits::__is_pow2(alignment) ) return { nullptr, 0 };
+  if ( old.ptr == nullptr ) return alignment <= native_alignment ? balloc(size) : aligned_balloc(alignment, size);
+  if ( size == 0 ) {
     (void)dealloc(static_cast<void *>(old.ptr));
     return { nullptr, 0 };
   }
   const __located l = __the_heap.locate(old.ptr);
   const usize block = l.len;
-  if( block == 0 || block < __rz ) {
+  if ( block == 0 || block < __rz ) {
     (void)handle_bad_free(old.ptr);
     return { nullptr, 0 };
   }
   const usize have = block - __rz;
-  if( !verify_redzone(old.ptr, have) )
-    (void)handle_redzone_trip(old.ptr);
+  if ( !verify_redzone(old.ptr, have) ) (void)handle_redzone_trip(old.ptr);
   const bool placed = (reinterpret_cast<uintptr_t>(old.ptr) & (alignment - 1)) == 0;
   usize want = 0;
   const bool sane = !check_add_overflow(size, __rz, want);
-  if( size <= have && placed ) {
+  if ( size <= have && placed ) {
     const usize nb = sane ? __the_heap.shrink_at(l, want) : 0;
-    if( nb != 0 ) {
+    if ( nb != 0 ) {
       const usize now = nb < __rz ? 0 : nb - __rz;
       write_redzone(old.ptr, now);
-      if( block > nb )
-        collect_stats<stat_type::freed>(block - nb);
+      if ( block > nb ) collect_stats<stat_type::freed>(block - nb);
       return { old.ptr, now };
     }
     return { old.ptr, have };
   }
-  if( placed && sane ) {
+  if ( placed && sane ) {
     const usize nb = __the_heap.grow_at(l, old.ptr, want);
-    if( nb != 0 ) {
+    if ( nb != 0 ) {
       const usize now = nb - __rz;
       write_redzone(old.ptr, now);
       collect_stats<stat_type::granted>(nb - block);
@@ -324,17 +310,12 @@ resize(micron::__chunk<byte> old, usize size, usize preserve, usize alignment) n
     }
   }
   micron::__chunk<byte> next = alignment <= native_alignment ? balloc(size) : aligned_balloc(alignment, size);
-  if( next.ptr == nullptr )
-    return { nullptr, 0 };
+  if ( next.ptr == nullptr ) return { nullptr, 0 };
   usize copy = preserve;
-  if( copy > old.len )
-    copy = old.len;
-  if( copy > have )
-    copy = have;
-  if( copy > next.len )
-    copy = next.len;
-  if( copy != 0 )
-    __builtin_memcpy(next.ptr, old.ptr, copy);
+  if ( copy > old.len ) copy = old.len;
+  if ( copy > have ) copy = have;
+  if ( copy > next.len ) copy = next.len;
+  if ( copy != 0 ) __builtin_memcpy(next.ptr, old.ptr, copy);
   (void)__bits::__release_located(l, static_cast<void *>(old.ptr), block);
   return next;
 }
@@ -346,8 +327,7 @@ resize_chunk(micron::__chunk<byte> old, usize size, usize preserve) noexcept(__d
 }
 
 [[nodiscard]] inline micron::__chunk<byte>
-aligned_resize(micron::__chunk<byte> old, usize size, usize preserve,
-               usize alignment) noexcept(__default_fail_result != 2)
+aligned_resize(micron::__chunk<byte> old, usize size, usize preserve, usize alignment) noexcept(__default_fail_result != 2)
 {
   return resize(old, size, preserve, alignment);
 }
@@ -362,18 +342,15 @@ inline void *
 calloc(usize num, usize size) noexcept(__default_fail_result != 2)
 {
   usize total = 0;
-  if( check_mul_overflow(num, size, total) )
-    return static_cast<void *>(__bits::__fail(size).ptr);
+  if ( check_mul_overflow(num, size, total) ) return static_cast<void *>(__bits::__fail(size).ptr);
   return static_cast<void *>(salloc(total));
 }
 
 inline void *
 realloc(void *ptr, usize size) noexcept(__default_fail_result != 2)
 {
-  if( ptr == nullptr )
-    return static_cast<void *>(alloc(size));
-  return static_cast<void *>(
-      resize({ static_cast<byte *>(ptr), __bits::__usize_max }, size, __bits::__usize_max, native_alignment).ptr);
+  if ( ptr == nullptr ) return static_cast<void *>(alloc(size));
+  return static_cast<void *>(resize({ static_cast<byte *>(ptr), __bits::__usize_max }, size, __bits::__usize_max, native_alignment).ptr);
 }
 
 inline void
@@ -385,10 +362,8 @@ free(void *ptr) noexcept
 inline void *
 aligned_alloc(usize alignment, usize size) noexcept(__default_fail_result != 2)
 {
-  if( !__bits::__is_pow2(alignment) )
-    return static_cast<void *>(__bits::__fail(size).ptr);
-  if( size == 0 || (size & (alignment - 1)) != 0 )
-    return static_cast<void *>(__bits::__fail(size).ptr);
+  if ( !__bits::__is_pow2(alignment) ) return static_cast<void *>(__bits::__fail(size).ptr);
+  if ( size == 0 || (size & (alignment - 1)) != 0 ) return static_cast<void *>(__bits::__fail(size).ptr);
   return static_cast<void *>(aligned_balloc(alignment, size).ptr);
 }
 
@@ -421,11 +396,9 @@ inline u32
 fragmentation_permille() noexcept
 {
   const u64 avail = __the_heap.available();
-  if( avail == 0 )
-    return 0;
+  if ( avail == 0 ) return 0;
   const u64 largest = __the_heap.largest_free();
-  if( largest >= avail )
-    return 0;
+  if ( largest >= avail ) return 0;
   return static_cast<u32>(1000 - (largest * 1000) / avail);
 }
 
@@ -449,7 +422,7 @@ which() noexcept
   __bits::__write(" largest ");
   __bits::__print_unsigned(__the_heap.largest_free());
   __bits::__write("\n");
-  for( u32 i = 0; i < __the_heap.count; ++i ) {
+  for ( u32 i = 0; i < __the_heap.count; ++i ) {
     __bits::__write("  region ");
     __bits::__print_unsigned(i);
     __bits::__write(" sheets ");
@@ -462,4 +435,4 @@ which() noexcept
   }
 }
 
-};
+};      // namespace bb

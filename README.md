@@ -26,6 +26,8 @@ compile-time interface to the target environment.
 
 > [!WARNING]
 > This branch is the **barebones** variant. Its primary targets are Linux kernel modules and bare-metal images. A hosted Linux backend is also available.
+>
+> For the full Linux userspace library, see [`master`](https://github.com/rfgplk/micron.cpp/tree/master). The FreeBSD implementation lives on [`bsd`](https://github.com/rfgplk/micron.cpp/tree/bsd).
 
 ## Features
 
@@ -48,6 +50,10 @@ The backend is selected at compile time. `MICRON_PORT_KERNEL` and `MICRON_PORT_M
 | Linux kernel | `duck ... --kernel` or the example kbuild | kernel symbols | `micron::bb` | relocatable module object |
 | Bare metal | `duck ... --metal` or `examples/metal/Makefile` | board hooks | `micron::bb` | linked image |
 | WebAssembly | `bin/duck ... --wasm32` | wasm host imports | `wasmalloc` | wasm32 module |
+
+`<micron/version.hpp>` reports `MICRON_KERNEL_TYPE` and `MICRON_KERNEL_NAME` for the selected target.
+Linux userspace and kernel modules report `kernel_linux` and `"Linux"`. Bare metal and WebAssembly
+report `kernel_none` and `"none"`, even when the cross compiler targets Linux.
 
 `--kernel` and `--metal` are not `duck run` targets: the former is linked by kbuild, while the latter needs a board or boot-loader environment. Use the workflows documented below.
 

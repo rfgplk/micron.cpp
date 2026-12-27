@@ -39,11 +39,6 @@ namespace math
 namespace __shim
 {
 
-#if defined(__micron_x86_fma) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon))                                              \
-    || (defined(__micron_arch_arm32) && defined(__micron_arm_fma))
-#define __MC_SHIM_HW_FMA 1
-#endif
-
 // mkbits::rem::fmod ORs in the implicit one before its subnormal-normalisation loop
 template<ieee754_floating F>
 [[nodiscard]] inline F
@@ -83,7 +78,7 @@ hypot(F x, F y) noexcept
   return mkbits::manip::scalbn<F>(r, e);
 }
 
-#if !defined(__MC_SHIM_HW_FMA)
+#if !defined(__micron_hw_fma)
 // s + e == a + b exactly
 template<ieee754_floating F>
 [[gnu::always_inline]] inline void
@@ -99,7 +94,7 @@ two_sum(F a, F b, F &s, F &e) noexcept
 [[nodiscard]] inline f64
 fma(f64 a, f64 b, f64 c) noexcept
 {
-#if defined(__MC_SHIM_HW_FMA)
+#if defined(__micron_hw_fma)
   return hw::fmadd_sd(a, b, c);
 #else
   const f64 p = hw::fp_barrier(f64(a * b));
@@ -133,7 +128,7 @@ fma(f64 a, f64 b, f64 c) noexcept
 [[nodiscard]] inline f32
 fma(f32 a, f32 b, f32 c) noexcept
 {
-#if defined(__MC_SHIM_HW_FMA)
+#if defined(__micron_hw_fma)
   return hw::fmadd_ss(a, b, c);
 #else
   // 24 + 24 significand bits, and f32's exponent range cannot over- or underflow f64, so the
@@ -159,7 +154,7 @@ fma(f32 a, f32 b, f32 c) noexcept
 };      // namespace micron
 
 __micron_diagnostic_push      // we are deliberately (re)defining functions the compiler knows as builtins
-#if !defined(__clang__)
+#if !defined(__micron_compiler_clang)
     __micron_diagnostic_ignored("-Wbuiltin-declaration-mismatch")
 #endif
 #define __MC_M1(NAME, DBODY, FBODY, LBODY)                                                                                                 \
@@ -349,7 +344,6 @@ static_assert(micron::math::mkbits::trig_ns::atan2<f64>(-1.0, 0.0) < -1.5707,
 
 #undef __MC_M1
 #undef __MC_M2
-#undef __MC_SHIM_HW_FMA
 
 __micron_diagnostic_pop
 // libgcc integer fns

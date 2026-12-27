@@ -37,12 +37,12 @@ namespace
 [[gnu::always_inline]] inline u64
 cycles() noexcept
 {
-#if defined(__x86_64__) || defined(__i386__)
+#if defined(__micron_arch_x86_any)
   u32 lo = 0;
   u32 hi = 0;
   __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi));
   return (static_cast<u64>(hi) << 32) | lo;
-#elif defined(__aarch64__)
+#elif defined(__micron_arch_arm64)
   u64 v = 0;
   __asm__ __volatile__("mrs %0, cntvct_el0" : "=r"(v));
   return v;

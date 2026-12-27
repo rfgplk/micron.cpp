@@ -268,7 +268,7 @@ bspline_span(const F *u, usize n_ctrl, u32 degree, F x, usize &last) noexcept
       return last;
     }
   }
-#if defined(__OPTIMIZE__) && defined(__micron_arch_amd64)
+#if defined(__micron_optimizing) && defined(__micron_arch_amd64)
   if ( n_ctrl >= 32 ) {
     usize lo = degree;
     const usize max_delta = n_ctrl - 1 - degree;

@@ -445,20 +445,11 @@ template<class F>
 [[gnu::noinline]] inline bool
 __guard_read(F &&f) noexcept
 {
-  // NOTE: `if constexpr` does NOT protect __dr_setjmp here -- it is a non-dependent name, and
-  // [temp.res] requires those to be declared even in a discarded branch. It exists only on amd64,
-  // so the guard has to be #if. Pre-existing; the arm64 doctor cell added in Phase 4 found it.
-#if !defined(__micron_arch_amd64)
-  f();
-  return true;
-#else
-  if constexpr ( !__crash_safe_on ) {
-    f();
-    return true;
-  } else {
+#if defined(__micron_arch_amd64)
+  if constexpr ( __crash_safe_on ) {
     if ( __dr_setjmp(__fault_jmp) != 0 ) {
       __fault_armed = false;
-      return false;      // faulted
+      return false;
     }
     __fault_armed = true;
     f();
@@ -466,6 +457,8 @@ __guard_read(F &&f) noexcept
     return true;
   }
 #endif
+  f();
+  return true;
 }
 
 struct __fault_installer {

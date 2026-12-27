@@ -277,7 +277,7 @@ main()
 
   sb::test_case("bitonic networks against insertion sort");
   sb::require(network<u16>() && network<i32>() && network<u32>() && network<float>() && network<double>());
-#if !defined(__FAST_MATH__)
+#if !defined(__micron_fast_math)
   {
     float a[64];
     for ( usize i = 0; i < 64; ++i ) a[i] = i & 1 ? -0.0f : 0.0f;
@@ -294,7 +294,7 @@ main()
 #endif
   sb::end_test_case();
 
-#if defined(__micron_arm_neon) && defined(__micron_arch_arm64) && !defined(__FAST_MATH__)
+#if defined(__micron_arm_neon) && defined(__micron_arch_arm64) && !defined(__micron_fast_math)
   sb::test_case("AArch64 NEON extrema, reductions and absolute differences");
   {
     namespace arm = s::__bits;

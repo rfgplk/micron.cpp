@@ -110,7 +110,7 @@ denormals_live() noexcept
 
 // -fno-signed-zeros, implied by -Ofast, is a promise that the sign of a zero is not observable, and
 // gcc acts on it: measured, the -0.0 pow returns folds away in the comparison, not in the callee
-#if defined(__NO_SIGNED_ZEROS__) || defined(__FAST_MATH__)
+#if defined(__micron_no_signed_zeros) || defined(__micron_fast_math)
 constexpr bool __signed_zero_testable = false;
 #else
 constexpr bool __signed_zero_testable = true;

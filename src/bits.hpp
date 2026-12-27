@@ -97,7 +97,7 @@ template<typename T>
 inline __attribute__((always_inline)) constexpr T
 rotl32(const T x, const i8 r)
 {
-  if constexpr ( __has_builtin(__builtin_rotateleft32) )
+  if constexpr ( __micron_has_builtin(__builtin_rotateleft32) )
     return __builtin_rotateleft32(x, r);
   else
     return (x << r) | (x >> (32 - r));
@@ -107,7 +107,7 @@ template<typename T>
 inline __attribute__((always_inline)) constexpr T
 rotl64(const T x, const i8 r)
 {
-  if constexpr ( __has_builtin(__builtin_rotateleft64) )
+  if constexpr ( __micron_has_builtin(__builtin_rotateleft64) )
     return __builtin_rotateleft64(x, r);
   else
     return (x << r) | (x >> (64 - r));
@@ -117,7 +117,7 @@ template<typename T>
 inline __attribute__((always_inline)) constexpr T
 rotr32(const T x, const i8 r)
 {
-  if constexpr ( __has_builtin(__builtin_rotateright32) )
+  if constexpr ( __micron_has_builtin(__builtin_rotateright32) )
     return __builtin_rotateright32(x, r);
   else
     return (x >> r) | (x << (32 - r));
@@ -127,7 +127,7 @@ template<typename T>
 inline __attribute__((always_inline)) constexpr T
 rotr64(const T x, const i8 r)
 {
-  if constexpr ( __has_builtin(__builtin_rotateright64) )
+  if constexpr ( __micron_has_builtin(__builtin_rotateright64) )
     return __builtin_rotateright64(x, r);
   else
     return (x >> r) | (x << (64 - r));

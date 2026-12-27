@@ -8,7 +8,7 @@
 #include "../src/math/matrix/mat.hpp"
 #include "../src/std.hpp"
 
-#if defined(__AVX2__) && defined(__FMA__)
+#if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
 #include "../src/simd/aliases.hpp"
 #include "../src/simd/arch/types_amd64.hpp"
 #endif
@@ -91,7 +91,7 @@ ref_gemv4(const mat4f &m, const vec4f &v, vec4f &out) noexcept
   }
 }
 
-#if defined(__AVX2__) && defined(__FMA__)
+#if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
 [[gnu::always_inline]] inline void
 sse_gemm4(const mat4f &a, const mat4f &b, mat4f &out) noexcept
 {
@@ -170,7 +170,7 @@ measure() noexcept
           g_vout[i] = ml::matvec(g_a[i], g_v[i]);
           clobber(&g_vout[i]);
         }
-#if defined(__AVX2__) && defined(__FMA__)
+#if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
         else if constexpr ( Op == op::gemm_sse ) {
           sse_gemm4(g_a[i], g_b[i], g_c[i]);
           clobber(&g_c[i]);
@@ -197,7 +197,7 @@ f64
 verify() noexcept
 {
   f64 worst = 0;
-#if defined(__AVX2__) && defined(__FMA__)
+#if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
   for ( u64 i = 0; i < N; ++i ) {
     mat4f cr, cs;
     ref_gemm4(g_a[i], g_b[i], cr);
@@ -240,7 +240,7 @@ main()
   report("  scalar (col-access)  : ", gm_ref);
   const f64 gm_mc = measure<op::matmul_mc>();
   report("  math::matmul         : ", gm_mc);
-#if defined(__AVX2__) && defined(__FMA__)
+#if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
   const f64 gm_sse = measure<op::gemm_sse>();
   report("  hand SSE LinearComb  : ", gm_sse);
   micron::io::println("  speedup x100 = ", static_cast<u64>((gm_ref / gm_sse) * 100.0 + 0.5));
@@ -252,7 +252,7 @@ main()
   report("  scalar               : ", gv_ref);
   const f64 gv_mc = measure<op::matvec_mc>();
   report("  math::matvec         : ", gv_mc);
-#if defined(__AVX2__) && defined(__FMA__)
+#if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
   const f64 gv_sse = measure<op::gemv_sse>();
   report("  hand SSE (mul+hadd)  : ", gv_sse);
   micron::io::println("  speedup x100 = ", static_cast<u64>((gv_ref / gv_sse) * 100.0 + 0.5));

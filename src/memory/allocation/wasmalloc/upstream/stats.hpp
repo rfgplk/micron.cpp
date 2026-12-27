@@ -42,46 +42,36 @@ struct bb_stats {
   u64 failures;
 };
 
-enum class stat_type : int {
-  alloc,
-  dealloc,
-  requested,
-  granted,
-  freed,
-  sheet_acquired,
-  sheet_released,
-  fallback,
-  failure
-};
+enum class stat_type : int { alloc, dealloc, requested, granted, freed, sheet_acquired, sheet_released, fallback, failure };
 
 #if defined(MICRON_BB_STATS)
 inline bb_stats __stats = { true, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 #endif
 
-template <stat_type S>
+template<stat_type S>
 [[gnu::always_inline]] inline void
 collect_stats(usize n = 0) noexcept
 {
 #if defined(MICRON_BB_STATS)
-  if constexpr( S == stat_type::alloc )
+  if constexpr ( S == stat_type::alloc )
     __stats.alloc_requests += 1;
-  else if constexpr( S == stat_type::dealloc )
+  else if constexpr ( S == stat_type::dealloc )
     __stats.dealloc_requests += 1;
-  else if constexpr( S == stat_type::requested )
+  else if constexpr ( S == stat_type::requested )
     __stats.bytes_requested += n;
-  else if constexpr( S == stat_type::granted ) {
+  else if constexpr ( S == stat_type::granted ) {
     __stats.bytes_granted += n;
     __stats.current_usage += n;
-  } else if constexpr( S == stat_type::freed ) {
+  } else if constexpr ( S == stat_type::freed ) {
     __stats.bytes_freed += n;
     __stats.current_usage = n > __stats.current_usage ? 0 : __stats.current_usage - n;
-  } else if constexpr( S == stat_type::sheet_acquired )
+  } else if constexpr ( S == stat_type::sheet_acquired )
     __stats.sheets_acquired += 1;
-  else if constexpr( S == stat_type::sheet_released )
+  else if constexpr ( S == stat_type::sheet_released )
     __stats.sheets_released += 1;
-  else if constexpr( S == stat_type::fallback )
+  else if constexpr ( S == stat_type::fallback )
     __stats.fallbacks += 1;
-  else if constexpr( S == stat_type::failure )
+  else if constexpr ( S == stat_type::failure )
     __stats.failures += 1;
 #else
   (void)n;
@@ -106,4 +96,4 @@ reset_stats() noexcept
 #endif
 }
 
-};
+};      // namespace bb

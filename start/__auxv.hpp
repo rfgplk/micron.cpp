@@ -97,7 +97,7 @@ constexpr static const unsigned long at_l3_cachegeometry = 47;
 
 constexpr static const unsigned long at_minsigstksz = 51;      // minimum stack size for signal delivery
 
-#if defined(__micron_arch_amd64) || (__SIZEOF_POINTER__ == 8)
+#if defined(__micron_arch_width_64)
 struct phdr_t {
   u32 p_type;
   u32 p_flags;
@@ -153,7 +153,7 @@ struct tls_image {
   u64 align;              // p_align from PT_TLS (0 if no PT_TLS)
 };
 
-#if defined(__micron_arch_amd64) || (__SIZEOF_POINTER__ == 8)
+#if defined(__micron_arch_width_64)
 struct ehdr_t {
   byte e_ident[16];
   u16 e_type;

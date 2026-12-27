@@ -12,7 +12,7 @@
 extern "C" [[noreturn]] void __cxa_throw_bad_array_new_length();
 #endif
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 namespace
 {
 [[gnu::noinline]] void
@@ -46,11 +46,47 @@ preserved(usize value, bool rethrow)
   asm volatile("" : "+r"(held) : : "memory");
   return held == value && caught == 99;
 }
+
+[[gnu::noinline]] void
+throw_with_arguments(usize *out, usize a, usize b, usize c, usize d, usize e)
+{
+  *out = a + b + c + d + e;
+  throw 73;
+}
+
+[[gnu::noinline]] bool
+stack_arguments()
+{
+  auto *volatile call = throw_with_arguments;
+#if defined(__micron_arch_x86)
+  usize previous = 0;
+#endif
+  for ( int i = 0; i < 8; ++i ) {
+    usize result = 0;
+    try {
+      call(&result, 1, 2, 3, 4, 5);
+      return false;
+    } catch ( int error ) {
+      if ( error != 73 || result != 15 ) return false;
+#if defined(__micron_arch_x86)
+      // a frame pointer can hide stack drift from the value checks
+      usize stack;
+      asm volatile("movl %%esp, %0" : "=r"(stack) : : "memory");
+      if ( i && stack != previous ) return false;
+      previous = stack;
+#endif
+    }
+  }
+  return true;
+}
 }      // namespace
 
 int
 main()
 {
+  sb::test_case("catch restores the caller stack after passing arguments");
+  sb::require_true(stack_arguments());
+  sb::end_test_case();
   sb::test_case("throw and catch preserve live callee-saved registers");
   for ( const usize value : { usize(1), usize(0x12345678), usize(0x7abcdef0), usize(0xffffffff) } )
     sb::require_true(preserved(value, false) && preserved(value, true));

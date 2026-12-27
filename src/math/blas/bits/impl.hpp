@@ -432,7 +432,7 @@ gemv_t_panel_neon_f32(usize m, usize n, float alpha, const __packed_f32 *A, ssiz
       for ( usize i = 0; i < mc; ++i ) {
         const float32x4_t ax = simd::neon::splat_f32(alpha * x[ic + i]);
         const __packed_f32 *ap = Ap + i * NB;
-#if defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
         y0 = simd::neon::fma_f32(y0, ax, simd::neon::load_f32(ap + 0));
         y1 = simd::neon::fma_f32(y1, ax, simd::neon::load_f32(ap + 4));
         y2 = simd::neon::fma_f32(y2, ax, simd::neon::load_f32(ap + 8));

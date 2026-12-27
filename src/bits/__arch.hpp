@@ -12,8 +12,60 @@
 
 #include "__compilers.hpp"
 
-// this is here so we don't clutter the root dir
-// TODO: change all code macros to use these defs
+#if defined(__has_feature)
+#define __micron_has_feature(x) __has_feature(x)
+#else
+#define __micron_has_feature(x) 0
+#endif
+#if defined(__has_builtin)
+#define __micron_has_builtin(x) __has_builtin(x)
+#else
+#define __micron_has_builtin(x) 0
+#endif
+#if defined(__has_include)
+#define __micron_has_include(x) __has_include(x)
+#else
+#define __micron_has_include(x) 0
+#endif
+#if defined(__FAST_MATH__)
+#define __micron_fast_math 1
+#endif
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
+#define __micron_finite_math_only 1
+#endif
+#if defined(__NO_SIGNED_ZEROS__)
+#define __micron_no_signed_zeros 1
+#endif
+#if defined(__PIC__) || defined(__pic__)
+#define __micron_pic 1
+#endif
+#if defined(__ILP32__)
+#define __micron_ilp32 1
+#endif
+#if defined(__BIGGEST_ALIGNMENT__)
+#define __micron_biggest_alignment __BIGGEST_ALIGNMENT__
+#endif
+#if defined(__FLT_EVAL_METHOD__)
+#define __micron_flt_eval_method __FLT_EVAL_METHOD__
+#endif
+#if defined(__FLT128_MANT_DIG__)
+#define __micron_flt128_mant_dig __FLT128_MANT_DIG__
+#endif
+#if defined(__SIZEOF_FLOAT128__)
+#define __micron_float128_bytes __SIZEOF_FLOAT128__
+#endif
+#if defined(__STDCPP_FLOAT128_T__)
+#define __micron_stdfloat128 1
+#endif
+#if defined(__STDCPP_FLOAT16_T__)
+#define __micron_stdfloat16 1
+#endif
+#if defined(__FLT16_MAX__) || defined(__STDCPP_FLOAT16_T__)
+#define __micron_has_float16 1
+#endif
+#if defined(__BFLT16_MAX__) || defined(__BF16_MIN__)
+#define __micron_has_bfloat16 1
+#endif
 
 #if defined(__GNUC__)
 #define GCC_VERSION_FULL (__GNUC__ * 10000 + __GNUC_MINOR__ * 100 + __GNUC_PATCHLEVEL__)
@@ -31,6 +83,21 @@
 #define __syscall_wordsize 32
 inline constexpr unsigned __micron_arch = __micron_arch_wasm32;
 inline constexpr unsigned __micron_width = __wordsize;
+#if defined(__wasi__) || defined(__EMSCRIPTEN__)
+#define __micron_wasm_hosted 1
+#endif
+#if defined(__wasm_simd128__)
+#define __micron_wasm_has_simd128 1
+#endif
+#if defined(__wasm_atomics__)
+#define __micron_wasm_atomics 1
+#endif
+#if defined(__wasm_bulk_memory__)
+#define __micron_wasm_bulk_memory 1
+#endif
+#if defined(__WASM_EXCEPTIONS__)
+#define __micron_wasm_eh 1
+#endif
 #include "wasm/features.hpp"
 #elif defined(__x86_64__) || defined(_M_X64) || defined(__amd64__)
 #define __micron_arch_amd64 1
@@ -137,7 +204,11 @@ inline constexpr unsigned __micron_width = __wordsize;
 #define __micron_ldbl_max_exp __LDBL_MAX_EXP__
 #define __micron_ldbl_denorm_min __LDBL_DENORM_MIN__
 
-#if defined(__FLT128_MANT_DIG__) && defined(__micron_has_int128) && !defined(__micron_ldbl_binary128)
+#if defined(__micron_has_int128) && (defined(__micron_flt128_mant_dig) || defined(__micron_float128_bytes) || defined(__micron_ldbl_binary128))
+#define __micron_binary128_helpers 1
+#endif
+
+#if defined(__micron_flt128_mant_dig) && defined(__micron_has_int128) && !defined(__micron_ldbl_binary128)
 #define __micron_f128_distinct 1
 #endif
 
@@ -175,6 +246,13 @@ inline constexpr unsigned __micron_width = __wordsize;
 #if defined(__micron_arch_x86_any)
 
 // sse
+#if defined(__AVX10_2__)
+#define __micron_x86_avx10_2 1
+#endif
+#if defined(__znver3__) || defined(__znver4__) || defined(__znver5__) || defined(__skylake__) || defined(__skylake_avx512__) \
+    || defined(__alderlake__) || defined(__icelake_client__) || defined(__icelake_server__) || defined(__sapphirerapids__)
+#define __micron_x86_prefer_adx 1
+#endif
 #if defined(__SSE__)
 #define __micron_x86_sse 1
 #endif
@@ -343,6 +421,9 @@ inline constexpr unsigned __micron_width = __wordsize;
 
 #if defined(__micron_arch_arm_any)
 
+#if defined(__arm64ec__)
+#define __micron_arm64ec 1
+#endif
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #define __micron_arm_neon 1
 #endif
@@ -469,6 +550,12 @@ inline constexpr unsigned __micron_width = __wordsize;
 #endif
 
 #if defined(__micron_arch_arm32)
+#if defined(__ARM_EABI__)
+#define __micron_arm_eabi 1
+#endif
+#if defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'M'
+#define __micron_arm_profile_m 1
+#endif
 #if defined(__ARM_ARCH)
 #define __micron_arm_arch_version __ARM_ARCH
 #endif
@@ -591,6 +678,7 @@ inline constexpr unsigned __micron_width = __wordsize;
 #undef __micron_x86_sse4_1
 #undef __micron_x86_sse4_2
 #undef __micron_x86_avx
+#undef __micron_x86_avx10_2
 #undef __micron_x86_avx2
 #undef __micron_x86_fma
 #undef __micron_x86_avx512f
@@ -630,6 +718,15 @@ inline constexpr unsigned __micron_width = __wordsize;
 
 // NOTE: this lib is only made for gcc, but it's good to have fallbacks
 
+#if defined(__cpp_exceptions) || defined(__EXCEPTIONS)
+#define __micron_exceptions 1
+#endif
+#if defined(__cpp_impl_three_way_comparison)
+#define __micron_three_way_comparison 1
+#endif
+#if defined(__cpp_impl_coroutine)
+#define __micron_coroutines 1
+#endif
 #if defined(__cplusplus)
 #define __micron_lang_cpp 1
 // NOTE: gcc still reports the c++26 placeholder 202400L, so this cannot test for a 2026xx value
@@ -661,6 +758,9 @@ inline constexpr unsigned __micron_width = __wordsize;
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // optimize flags
 
+#if __micron_has_feature(debug_info)
+#define __micron_debug_info 1
+#endif
 #if defined(__OPTIMIZE__)
 #define __micron_optimizing 1
 #else
@@ -686,16 +786,16 @@ inline constexpr unsigned __micron_width = __wordsize;
 #define __micron_pgo_use 1
 #endif
 
-#if defined(__SANITIZE_ADDRESS__) || (defined(__has_feature) && __has_feature(address_sanitizer))
+#if defined(__SANITIZE_ADDRESS__) || __micron_has_feature(address_sanitizer)
 #define __micron_sanitize_asan 1
 #endif
-#if defined(__SANITIZE_THREAD__) || (defined(__has_feature) && __has_feature(thread_sanitizer))
+#if defined(__SANITIZE_THREAD__) || __micron_has_feature(thread_sanitizer)
 #define __micron_sanitize_tsan 1
 #endif
-#if defined(__SANITIZE_MEMORY__) || (defined(__has_feature) && __has_feature(memory_sanitizer))
+#if defined(__SANITIZE_MEMORY__) || __micron_has_feature(memory_sanitizer)
 #define __micron_sanitize_msan 1
 #endif
-#if defined(__SANITIZE_UNDEFINED__) || (defined(__has_feature) && __has_feature(undefined_behavior_sanitizer))
+#if defined(__SANITIZE_UNDEFINED__) || __micron_has_feature(undefined_behavior_sanitizer)
 #define __micron_sanitize_ubsan 1
 #endif
 #if defined(__micron_sanitize_asan) || defined(__micron_sanitize_tsan) || defined(__micron_sanitize_msan)                                  \
@@ -708,32 +808,17 @@ inline constexpr unsigned __micron_width = __wordsize;
 #endif
 
 // %%%%%%%%%%%%%%%%%%%%%%%
-// again, linux only but good to have all just in case
 
 #if defined(__micron_arch_wasm32)
 #define __micron_os_wasm 1
-#elif defined(__linux__)
-#define __micron_os_linux 1
-#elif defined(__APPLE__) && defined(__MACH__)
-#define __micron_os_macos 1
-#elif defined(_WIN32) || defined(_WIN64)
-#define __micron_os_windows 1
-#elif defined(__FreeBSD__)
-#define __micron_os_freebsd 1
-#elif defined(__OpenBSD__)
-#define __micron_os_openbsd 1
-#elif defined(__NetBSD__)
-#define __micron_os_netbsd 1
-#elif defined(__DragonFly__)
-#define __micron_os_dragonfly 1
-#elif defined(__ANDROID__)
-#define __micron_os_android 1
+#elif defined(MICRON_PORT_METAL)
+#define __micron_os_metal 1
+#elif (defined(__linux__) + defined(__FreeBSD__) + defined(__NetBSD__)) > 1
+#error "micron: conflicting native kernel targets"
+#elif !defined(__linux__)
+#error "micron: the native userspace and kernel ports require a Linux target"
 #else
-#define __micron_os_unknown 1
-#endif
-
-#if defined(__micron_os_linux) || defined(__micron_os_macos) || defined(__micron_os_freebsd) || defined(__micron_os_openbsd)               \
-    || defined(__micron_os_netbsd) || defined(__micron_os_dragonfly) || defined(__micron_os_android)
+#define __micron_os_linux 1
 #define __micron_os_posix 1
 #endif
 
@@ -751,8 +836,9 @@ inline constexpr unsigned __micron_width = __wordsize;
 #define __micron_endian_big 1
 #endif
 
-#if defined(__FAST_MATH__)
-#define __micron_fast_math
+#if defined(__micron_x86_fma) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon))                                              \
+    || (defined(__micron_arch_arm32) && defined(__micron_arm_fma))
+#define __micron_hw_fma 1
 #endif
 
 #if defined(__micron_arch_wasm32) || (defined(__micron_x86_avx2) && defined(__micron_x86_fma))                                             \
