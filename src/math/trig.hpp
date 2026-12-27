@@ -26,18 +26,21 @@ namespace micron
 namespace math
 {
 
+#if defined(__micron_no_long_double)
+#define __micron_trig_long_double(SIGNATURE, EXPR)
+#else
+#define __micron_trig_long_double(SIGNATURE, EXPR) constexpr long double SIGNATURE noexcept { return static_cast<long double>(EXPR); }
+#endif
+
 #define __micron_trig_unary_fn(NAME, KERNEL_NS, KERNEL_FN)                                                                                 \
   constexpr float NAME(float x) noexcept { return float(mkbits::KERNEL_NS::KERNEL_FN<f32>(f32(x))); }                                      \
   constexpr double NAME(double x) noexcept { return double(mkbits::KERNEL_NS::KERNEL_FN<f64>(f64(x))); }                                   \
-  constexpr long double NAME(long double x) noexcept { return static_cast<long double>(mkbits::KERNEL_NS::KERNEL_FN<f64>(f64(x))); }
+  __micron_trig_long_double(NAME(long double x), mkbits::KERNEL_NS::KERNEL_FN<f64>(f64(x)))
 
 #define __micron_trig_binary_fn(NAME, KERNEL_NS, KERNEL_FN)                                                                                \
   constexpr float NAME(float x, float y) noexcept { return float(mkbits::KERNEL_NS::KERNEL_FN<f32>(f32(x), f32(y))); }                     \
   constexpr double NAME(double x, double y) noexcept { return double(mkbits::KERNEL_NS::KERNEL_FN<f64>(f64(x), f64(y))); }                 \
-  constexpr long double NAME(long double x, long double y) noexcept                                                                        \
-  {                                                                                                                                        \
-    return static_cast<long double>(mkbits::KERNEL_NS::KERNEL_FN<f64>(f64(x), f64(y)));                                                    \
-  }
+  __micron_trig_long_double(NAME(long double x, long double y), mkbits::KERNEL_NS::KERNEL_FN<f64>(f64(x), f64(y)))
 
 __micron_trig_unary_fn(sin, trig_ns, sin);
 __micron_trig_unary_fn(cos, trig_ns, cos);
@@ -56,7 +59,18 @@ __micron_trig_unary_fn(floor, round_ns, floor);
 __micron_trig_unary_fn(ceil, round_ns, ceil);
 __micron_trig_unary_fn(fabs, manip, fabs);
 __micron_trig_binary_fn(fmod, rem, fmod);
+__micron_trig_unary_fn(erf, special_ns, erf);
+__micron_trig_unary_fn(erfc, special_ns, erfc);
+__micron_trig_unary_fn(tgamma, special_ns, tgamma);
+__micron_trig_unary_fn(exp2, exp_ns, exp2);
+__micron_trig_unary_fn(fcos, trig_ns, cos);
+__micron_trig_unary_fn(ftan, trig_ns, tan);
+__micron_trig_unary_fn(fasin, trig_ns, asin);
+__micron_trig_unary_fn(facos, trig_ns, acos);
+__micron_trig_unary_fn(fatan, trig_ns, atan);
+__micron_trig_binary_fn(fatan2, trig_ns, atan2);
 
+#undef __micron_trig_long_double
 #undef __micron_trig_unary_fn
 #undef __micron_trig_binary_fn
 
@@ -72,11 +86,13 @@ frexp(double x, int *exponent) noexcept
   return double(mkbits::manip::frexp<f64>(f64(x), exponent));
 }
 
+#if !defined(__micron_no_long_double)
 inline long double
 frexp(long double x, int *exponent) noexcept
 {
   return static_cast<long double>(mkbits::manip::frexp<f64>(f64(x), exponent));
 }
+#endif
 
 constexpr float
 ldexp(float x, int n) noexcept
@@ -90,11 +106,13 @@ ldexp(double x, int n) noexcept
   return double(mkbits::manip::ldexp<f64>(f64(x), n));
 }
 
+#if !defined(__micron_no_long_double)
 constexpr long double
 ldexp(long double x, int n) noexcept
 {
   return static_cast<long double>(mkbits::manip::ldexp<f64>(f64(x), n));
 }
+#endif
 
 inline float
 modf(float x, float *iptr) noexcept
@@ -112,6 +130,7 @@ modf(double x, double *iptr) noexcept
   return x == i ? double(mkbits::manip::copysign<f64>(0, x)) : x - i;
 }
 
+#if !defined(__micron_no_long_double)
 inline long double
 modf(long double x, long double *iptr) noexcept
 {
@@ -119,78 +138,7 @@ modf(long double x, long double *iptr) noexcept
   *iptr = i;
   return x - i;
 }
-
-constexpr float
-erf(float x) noexcept
-{
-  return float(mkbits::special_ns::erf<f32>(f32(x)));
-}
-
-constexpr double
-erf(double x) noexcept
-{
-  return double(mkbits::special_ns::erf<f64>(f64(x)));
-}
-
-constexpr long double
-erf(long double x) noexcept
-{
-  return static_cast<long double>(mkbits::special_ns::erf<f64>(f64(x)));
-}
-
-constexpr float
-erfc(float x) noexcept
-{
-  return float(mkbits::special_ns::erfc<f32>(f32(x)));
-}
-
-constexpr double
-erfc(double x) noexcept
-{
-  return double(mkbits::special_ns::erfc<f64>(f64(x)));
-}
-
-constexpr long double
-erfc(long double x) noexcept
-{
-  return static_cast<long double>(mkbits::special_ns::erfc<f64>(f64(x)));
-}
-
-constexpr float
-tgamma(float x) noexcept
-{
-  return float(mkbits::special_ns::tgamma<f32>(f32(x)));
-}
-
-constexpr double
-tgamma(double x) noexcept
-{
-  return double(mkbits::special_ns::tgamma<f64>(f64(x)));
-}
-
-constexpr long double
-tgamma(long double x) noexcept
-{
-  return static_cast<long double>(mkbits::special_ns::tgamma<f64>(f64(x)));
-}
-
-constexpr float
-exp2(float x) noexcept
-{
-  return float(mkbits::exp_ns::exp2<f32>(f32(x)));
-}
-
-constexpr double
-exp2(double x) noexcept
-{
-  return double(mkbits::exp_ns::exp2<f64>(f64(x)));
-}
-
-constexpr long double
-exp2(long double x) noexcept
-{
-  return static_cast<long double>(mkbits::exp_ns::exp2<f64>(f64(x)));
-}
+#endif
 
 #if defined(__micron_stdfloat16) && defined(_GLIBCXX_FLOAT_IS_IEEE_BINARY32)
 constexpr _Float16
@@ -457,114 +405,6 @@ modf(_Float128 x, _Float128 *iptr) noexcept
   return _Float128(f64(x) - i);
 }
 #endif
-
-constexpr float
-fcos(float x) noexcept
-{
-  return float(mkbits::trig_ns::cos<f32>(f32(x)));
-}
-
-constexpr double
-fcos(double x) noexcept
-{
-  return double(mkbits::trig_ns::cos<f64>(f64(x)));
-}
-
-constexpr long double
-fcos(long double x) noexcept
-{
-  return static_cast<long double>(mkbits::trig_ns::cos<f64>(f64(x)));
-}
-
-constexpr float
-ftan(float x) noexcept
-{
-  return float(mkbits::trig_ns::tan<f32>(f32(x)));
-}
-
-constexpr double
-ftan(double x) noexcept
-{
-  return double(mkbits::trig_ns::tan<f64>(f64(x)));
-}
-
-constexpr long double
-ftan(long double x) noexcept
-{
-  return static_cast<long double>(mkbits::trig_ns::tan<f64>(f64(x)));
-}
-
-constexpr float
-fasin(float x) noexcept
-{
-  return float(mkbits::trig_ns::asin<f32>(f32(x)));
-}
-
-constexpr double
-fasin(double x) noexcept
-{
-  return double(mkbits::trig_ns::asin<f64>(f64(x)));
-}
-
-constexpr long double
-fasin(long double x) noexcept
-{
-  return static_cast<long double>(mkbits::trig_ns::asin<f64>(f64(x)));
-}
-
-constexpr float
-facos(float x) noexcept
-{
-  return float(mkbits::trig_ns::acos<f32>(f32(x)));
-}
-
-constexpr double
-facos(double x) noexcept
-{
-  return double(mkbits::trig_ns::acos<f64>(f64(x)));
-}
-
-constexpr long double
-facos(long double x) noexcept
-{
-  return static_cast<long double>(mkbits::trig_ns::acos<f64>(f64(x)));
-}
-
-constexpr float
-fatan(float x) noexcept
-{
-  return float(mkbits::trig_ns::atan<f32>(f32(x)));
-}
-
-constexpr double
-fatan(double x) noexcept
-{
-  return double(mkbits::trig_ns::atan<f64>(f64(x)));
-}
-
-constexpr long double
-fatan(long double x) noexcept
-{
-  return static_cast<long double>(mkbits::trig_ns::atan<f64>(f64(x)));
-}
-
-constexpr float
-fatan2(float y, float x) noexcept
-{
-  return float(mkbits::trig_ns::atan2<f32>(f32(y), f32(x)));
-}
-
-constexpr double
-fatan2(double y, double x) noexcept
-{
-  return double(mkbits::trig_ns::atan2<f64>(f64(y), f64(x)));
-}
-
-constexpr long double
-fatan2(long double y, long double x) noexcept
-{
-  return static_cast<long double>(mkbits::trig_ns::atan2<f64>(f64(y), f64(x)));
-}
 
 };      // namespace math
 };      // namespace micron

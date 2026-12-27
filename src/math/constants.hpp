@@ -112,12 +112,14 @@ pi_t<double>() noexcept
   return 3.14159265358979323846;
 }
 
+#if !defined(__micron_no_long_double)
 template<>
 constexpr long double
 pi_t<long double>() noexcept
 {
   return 3.14159265358979323846L;
 }
+#endif
 
 template<typename T> constexpr T default_eps() noexcept;
 
@@ -159,12 +161,14 @@ default_eps<double>() noexcept
   return 1e-12;
 }
 
+#if !defined(__micron_no_long_double)
 template<>
 constexpr long double
 default_eps<long double>() noexcept
 {
   return 1e-15L;
 }
+#endif
 
 inline constexpr float e_float = constant_e<float>;
 inline constexpr float log2e_float = constant_log2e<float>;

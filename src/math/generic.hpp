@@ -200,11 +200,13 @@ fpow(double x, double y) noexcept
   return powerf(x, y);
 }
 
+#if !defined(__micron_no_long_double)
 constexpr long double
 fpow(long double x, long double y) noexcept
 {
   return powerflong(x, y);
 }
+#endif
 
 constexpr f64
 expf64(f64 x)
@@ -240,11 +242,13 @@ fexp(double x) noexcept
   return expf64(x);
 }
 
+#if !defined(__micron_no_long_double)
 constexpr long double
 fexp(long double x) noexcept
 {
   return expf128(x);
 }
+#endif
 
 constexpr f32
 logf32(f32 x)
@@ -378,6 +382,7 @@ flog2(double x) noexcept
   return double(mkbits::log_ns::log2<f64>(f64(x)));
 }
 
+#if !defined(__micron_no_long_double)
 constexpr long double
 flog2(long double x) noexcept
 {
@@ -387,6 +392,7 @@ flog2(long double x) noexcept
   return static_cast<long double>(mkbits::log_ns::log2<f64>(f64(x)));
 #endif
 }
+#endif
 
 constexpr i32
 log2(i32 x)
@@ -961,6 +967,10 @@ ffma(T a, T b, T c) noexcept
     return __builtin_fmaf(a, b, c);
   } else if constexpr ( is_same_v<T, double> ) {
     return __builtin_fma(a, b, c);
+#if defined(__micron_no_long_double)
+  } else {
+    static_assert(sizeof(T) <= sizeof(double), "wide fma requires long double support");
+#else
   } else if constexpr ( is_same_v<T, long double> ) {
     return __builtin_fmal(a, b, c);
   } else if constexpr ( sizeof(T) <= sizeof(float) ) {
@@ -969,14 +979,17 @@ ffma(T a, T b, T c) noexcept
     return static_cast<T>(__builtin_fma(static_cast<double>(a), static_cast<double>(b), static_cast<double>(c)));
   } else {
     return static_cast<T>(__builtin_fmal(static_cast<long double>(a), static_cast<long double>(b), static_cast<long double>(c)));
+#endif
   }
 }
 
+#if !defined(__micron_no_long_double)
 constexpr long double
 ffmal(long double a, long double b, long double c) noexcept
 {
   return __builtin_fmal(a, b, c);
 }
+#endif
 
 template<typename T>
   requires is_floating_point_v<T>
