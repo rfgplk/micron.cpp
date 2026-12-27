@@ -46,7 +46,8 @@ def main():
     probe("overflow", "", 0, "slack canary clobbered", "block metadata header INVALID")
     probe("structdump", "", 0, "block metadata header INVALID", "leaks: live tracked pointers")
     for name, arg in [("structdump", "hw"), ("wild", "guard"), ("wild", "null"), ("wild", "noncanon")]:
-        probe(name, arg, -signal.SIGSEGV, "FAULT (hardware): SIGSEGV")
+        mask = ["USR1 USR2"] if name == "wild" else []
+        probe(name, arg, -signal.SIGSEGV, "FAULT (hardware): SIGSEGV", *mask)
 
 
 if __name__ == "__main__":

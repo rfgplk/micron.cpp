@@ -1445,10 +1445,10 @@ __forensics(const void *p, bool bt) noexcept
 inline const char *
 __sig_name(unsigned sig) noexcept
 {
-  static const char *const names[32] = { nullptr, "HUP",  "INT",  "QUIT", "ILL",    "TRAP",   "ABRT",  "BUS",  "FPE",  "KILL", "USR1",
-                                         "SEGV",  "USR2", "PIPE", "ALRM", "TERM",   "STKFLT", "CHLD",  "CONT", "STOP", "TSTP", "TTIN",
-                                         "TTOU",  "URG",  "XCPU", "XFSZ", "VTALRM", "PROF",   "WINCH", "IO",   "PWR",  "SYS" };
-  return sig < 32 ? names[sig] : nullptr;
+  static const char *const names[] = { nullptr, "HUP",  "INT",  "QUIT", "ILL", "TRAP", "ABRT", "EMT",  "FPE",  "KILL", "BUS",
+                                        "SEGV",  "SYS",  "PIPE", "ALRM", "TERM", "URG", "STOP", "TSTP", "CONT", "CHLD", "TTIN",
+                                        "TTOU",  "IO",   "XCPU", "XFSZ", "VTALRM", "PROF", "WINCH", "INFO", "USR1", "USR2", "THR", "LIBRT" };
+  return sig < sizeof(names) / sizeof(*names) ? names[sig] : nullptr;
 }
 
 inline void

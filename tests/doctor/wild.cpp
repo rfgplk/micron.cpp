@@ -39,10 +39,13 @@ main(int argc, char **argv)
     return *p;
   }
 
-  byte *m = reinterpret_cast<byte *>(micron::syscall(SYS_mmap, nullptr, 8192, 3 /*R|W*/, 0x22 /*PRIVATE|ANON*/, -1, 0));
-  for ( int i = 0; i < 4096; ++i ) m[i] = 0xa5;
-  micron::syscall(SYS_mprotect, m + 4096, 4096, 0 /*PROT_NONE*/);
-  volatile byte *g = m + 4096;
+  constexpr usize page = micron::page_size;
+  auto *m = reinterpret_cast<byte *>(
+      micron::mmap(nullptr, 2 * page, micron::prot_read | micron::prot_write, micron::map_private | micron::map_anonymous, -1, 0));
+  if ( micron::mmap_failed(m) ) return 6;
+  for ( usize i = 0; i < page; ++i ) m[i] = 0xa5;
+  if ( micron::mprotect(m + page, page, micron::prot_none) != 0 ) return 6;
+  volatile byte *g = m + page;
   *g = 1;
   return static_cast<int>(*g);
 }
