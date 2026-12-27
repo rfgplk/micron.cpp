@@ -27,7 +27,7 @@
 > [!NOTE]
 > the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd) targets FreeBSD 15.2 on **amd64** and **AArch64**.
 >
-> the baremetal micron implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
+> the baremetal *micron* implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
 
 #### Features
   - a templated C++ standard library implementation, designed from the **ground up** in C++23
@@ -151,6 +151,10 @@ Hosted builds use the system startup and pthread runtime. Duck is a separate bui
 
 > [!IMPORTANT]
 > Native OS support on `bsd` is specific to **FreeBSD** and uses its syscall ABI and kernel conventions. The separate WebAssembly backend runs through micron's JavaScript host.
+
+> [!NOTE]
+> Why no Windows / macOS support?
+> Sadly Windows doesn't actually ship (or have the concept) of a stable syscall ABI and targetting the Win32 API would defeat the purpose of this library (having an unbroken provenance from the kernel up). A macOS port might (?) eventually be released, but since I don't own a Mac machine I don't have a reliable way of actually testing it.
 
 ##### Threading & Concurrency
 

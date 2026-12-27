@@ -145,7 +145,7 @@ class compute_plan
   bool ready{};
 
   bool
-  allocate(binding &b, usize bytes, const VkPhysicalDeviceMemoryProperties &props) noexcept
+  allocate(binding &b, usize bytes, const VkPhysicalDeviceMemoryProperties &props, bool readback) noexcept
   {
     using namespace __compute;
     VkBufferCreateInfo bi{};
@@ -158,12 +158,14 @@ class compute_plan
     VkMemoryAllocateInfo ai{};
     ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     ai.allocationSize = req.size;
-    // prefer directly accessible device memory and fall back to coherent host memory
+    // reading uncached device memory from the host can serialize every load
+    // prefer host cached mappings for readback and device local mappings otherwise
+    const auto preferred = readback ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     for ( int pass = 0; pass < 2; ++pass )
       for ( u32 j = 0; j < props.memoryTypeCount; ++j ) {
         auto flags = props.memoryTypes[j].propertyFlags;
         if ( !(req.memoryTypeBits & (1u << j)) || !(flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)
-             || !(flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) || bool(flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != (pass == 0) )
+             || !(flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) || bool(flags & preferred) != (pass == 0) )
           continue;
         ai.memoryTypeIndex = j;
         if ( !create(b.memory, AllocateMemory, device, &ai) ) continue;
@@ -223,8 +225,16 @@ public:
   bool
   prepare(u32 index, const u32 *words, usize word_count, compute_grid grid) noexcept
   {
+    return prepare_with_readback(index, words, word_count, grid, 0);
+  }
+
+  // each set bit requests cached host reads for the corresponding storage binding
+  bool
+  prepare_with_readback(u32 index, const u32 *words, usize word_count, compute_grid grid, u32 mask) noexcept
+  {
     using namespace __compute;
     const u32 n = grid.count();
+    if ( mask >> n ) return false;
     if ( host.handle || !n || !words || word_count < 5 || word_count > usize(-1) / 4 || words[0] != 0x07230203 ) return false;
     compute_adapter info{};
     VkPhysicalDeviceLimits limits{};
@@ -252,7 +262,7 @@ public:
     GetPhysicalDeviceMemoryProperties(pd, &memory);
     VkDescriptorSetLayoutBinding bindings[4]{};
     for ( u32 j = 0; j < n; ++j ) {
-      if ( !allocate(buffers[j], grid.bytes[j], memory) ) return false;
+      if ( !allocate(buffers[j], grid.bytes[j], memory, mask & (1u << j)) ) return false;
       bindings[j] = { j, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
     }
     VkDescriptorSetLayoutCreateInfo li{};
