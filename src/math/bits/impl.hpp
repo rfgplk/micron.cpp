@@ -83,8 +83,12 @@ fma(F a, F b, F c) noexcept
     return F(__builtin_fmaf(float(a), float(b), float(c)));
   else if constexpr ( sizeof(F) == sizeof(double) )
     return F(__builtin_fma(double(a), double(b), double(c)));
+#if defined(__micron_no_long_double)
+  static_assert(sizeof(F) <= sizeof(double), "wide fma requires long double support");
+#else
   else
     return F(__builtin_fmal(static_cast<long double>(a), static_cast<long double>(b), static_cast<long double>(c)));
+#endif
 #endif
 }
 

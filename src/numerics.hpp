@@ -1740,6 +1740,7 @@ __micron_diagnostic_push __micron_diagnostic_nan
     static constexpr bool tinyness_before = false;
   };
 
+#if !defined(__micron_no_long_double)
   template<> class numeric_limits<long double>
   {
   public:
@@ -1826,6 +1827,7 @@ __micron_diagnostic_push __micron_diagnostic_nan
     static constexpr bool traps = false;
     static constexpr bool tinyness_before = false;
   };
+#endif
 
   template<class T> class numeric_limits<const T>: public numeric_limits<T>
   {

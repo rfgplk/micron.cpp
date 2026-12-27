@@ -159,6 +159,12 @@ inline constexpr unsigned __micron_width = __wordsize;
 #define __micron_has_int128 1
 #endif
 
+// clang still reports the long double layout when x87 is disabled but rejects definitions using it
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86_any) \
+    && (defined(MICRON_NO_FP) || (defined(__micron_arch_amd64) && !defined(__SSE2__)))
+#define __micron_no_long_double 1
+#endif
+
 #if defined(__LDBL_MANT_DIG__)
 #if __LDBL_MANT_DIG__ == 53
 #define __micron_ldbl_binary64 1

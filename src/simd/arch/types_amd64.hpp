@@ -35,15 +35,17 @@ using b64 = __m64;
 using f128 = __m128;
 using d128 = __m128d;
 using i128 = __m128i;
-using h128 = __m128h;
 using f256 = __m256;
 using d256 = __m256d;
-using h256 = __m256h;
 using i256 = __m256i;
 using f512 = __m512;
 using d512 = __m512d;
 using i512 = __m512i;
+#if defined(__micron_has_float16)
+using h128 = __m128h;
+using h256 = __m256h;
 using h512 = __m512h;
+#endif
 
 __micron_diagnostic_push __micron_diagnostic_ignored("-Wignored-attributes") template<typename T>
 concept is_simd_type = micron::same_as<T, b64> or micron::same_as<T, f128> or micron::same_as<T, d128> or micron::same_as<T, i128>
