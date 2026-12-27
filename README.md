@@ -13,6 +13,7 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 
 [![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)](#architecture-support)
 [![FreeBSD on the bsd branch](https://img.shields.io/badge/FreeBSD-bsd-AB2B28?logo=freebsd&logoColor=white)](https://github.com/rfgplk/micron.cpp/tree/bsd)
+[![NetBSD on the netbsd branch](https://img.shields.io/badge/NetBSD-netbsd-FF6600?logo=netbsd&logoColor=white)](https://github.com/rfgplk/micron.cpp/tree/netbsd)
 ![Version](https://img.shields.io/badge/version-1.11.2.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
@@ -26,6 +27,8 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 
 > [!NOTE]
 > the *micron* FreeBSD implementation lives on the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd).
+>
+> the *micron* NetBSD implementation lives on the [`netbsd` branch](https://github.com/rfgplk/micron.cpp/tree/netbsd).
 >
 > the baremetal *micron* implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
 
@@ -164,11 +167,12 @@ Yes, *micron* relies on no external code other than what is included in this rep
 |------|---------------|--------|
 | 🟢 **Full** | `amd64` / `x86_64`, `arm64` / `aarch64` | Linux on `master` and FreeBSD 15.2 on [`bsd`](https://github.com/rfgplk/micron.cpp/tree/bsd). |
 | 🟢 **Full** | `i386` / `x86`, `arm32` / `armv7-a` | Linux on `master`. |
+| 🟢 **Tested** | `i386` (SSE2), `amd64` / `x86_64`, `arm64` / `aarch64` | NetBSD 11.1 on [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd). |
 | 🟢 **Browser** | `wasm32` (WebAssembly) | Tested freestanding backend with optional SIMD128, worker threads, and C++ exceptions. |
 | 🔵 **Future** | `RISC-V`, `POWER` (`ppc64`) | Planned in the future. No backend present today. |
 
 > [!IMPORTANT]
-> The `master` branch uses the **Linux** syscall ABI. For **FreeBSD**, use the headers and startup code from the [`bsd` branch](https://github.com/rfgplk/micron.cpp/tree/bsd). The WebAssembly backend runs through micron's JavaScript host.
+> The `master` branch uses the **Linux** syscall ABI. Use the headers and startup code from [`bsd`](https://github.com/rfgplk/micron.cpp/tree/bsd) for **FreeBSD** and [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd) for **NetBSD**. See the [NetBSD guide](https://github.com/rfgplk/micron.cpp/blob/netbsd/docs/NETBSD.md) for build instructions. The WebAssembly backend runs through micron's JavaScript host.
 
 > [!NOTE]
 > Why no Windows / macOS support?
