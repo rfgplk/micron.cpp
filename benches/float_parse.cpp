@@ -55,7 +55,7 @@ workload(suite &bench, const char *strict, const char *prefix)
       return bits(micron::format::to_float(p, left));
   });
 }
-}      // namespace
+}
 
 int
 main(int argc, char **argv)

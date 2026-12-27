@@ -360,6 +360,8 @@ __micron_math_precise_begin namespace micron
   constexpr static const i32 __pow5_128_min = -342;
   constexpr static const i32 __pow5_128_max = 308;
 
+  inline constexpr f32 __pow10_exact32[11] = { 1e0f, 1e1f, 1e2f, 1e3f, 1e4f, 1e5f, 1e6f, 1e7f, 1e8f, 1e9f, 1e10f };
+
   inline constexpr f64 __pow10_exact[23]
       = { 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22 };
 
@@ -488,6 +490,23 @@ __micron_math_precise_begin namespace micron
   constexpr static const i64 __exp_clamp = 100000000000000000ll;
 
   template<bool Bounded, typename T>
+  inline constexpr i64
+  __exponent(const T *&p, const T *e) noexcept
+  {
+    const T *q = p + 1;
+    const bool neg = __live<Bounded>(q, e) && *q == static_cast<T>('-');
+    if ( neg || (__live<Bounded>(q, e) && *q == static_cast<T>('+')) ) ++q;
+    if ( !__live<Bounded>(q, e) || !__is_digit(*q) ) return 0;
+    i64 v = 0;
+    do {
+      if ( v < __exp_clamp ) v = v * 10 + __digit_val(*q);
+      ++q;
+    } while ( __live<Bounded>(q, e) && __is_digit(*q) );
+    p = q;
+    return neg ? -v : v;
+  }
+
+  template<bool Bounded, typename T>
   inline constexpr bool
   __scan_hex(const T *&p, const T *e, __scan_t<T> &s) noexcept
   {
@@ -530,23 +549,7 @@ __micron_math_precise_begin namespace micron
     }
     // the binary-exponent part is optional here, as it is for from_chars
     if ( __live<Bounded>(p, e) && (*p == static_cast<T>('p') || *p == static_cast<T>('P')) ) {
-      const T *psave = p;
-      ++p;
-      bool eneg = false;
-      if ( __live<Bounded>(p, e) && (*p == static_cast<T>('+') || *p == static_cast<T>('-')) ) {
-        eneg = (*p == static_cast<T>('-'));
-        ++p;
-      }
-      if ( !__live<Bounded>(p, e) || !__is_digit(*p) )
-        p = psave;
-      else {
-        i64 v = 0;
-        while ( __live<Bounded>(p, e) && __is_digit(*p) ) {
-          if ( v < __exp_clamp ) v = v * 10 + static_cast<i64>(__digit_val(*p));
-          ++p;
-        }
-        bexp += eneg ? -v : v;
-      }
+      bexp += __exponent<Bounded>(p, e);
     }
     s.mant = mant;
     s.exp10 = bexp;
@@ -570,8 +573,35 @@ __micron_math_precise_begin namespace micron
   }
 
   template<bool Bounded, typename T>
+  inline constexpr void
+  __fraction_tail(const T *&p, const T *e, u64 &mant, i64 &exp10, bool &truncated) noexcept
+  {
+    while ( __live<Bounded>(p, e) && __is_digit(*p) ) {
+      if constexpr ( Bounded && __is_same(T, char) ) {
+        if !consteval {
+          if ( mant > __mant_cap && e - p >= 8 ) {
+            u32 group;
+            if ( micron::__impl::__digits::read8(p, group) ) {
+              truncated |= group != 0;
+              p += 8;
+              continue;
+            }
+          }
+        }
+      }
+      u32 d = __digit_val(*p);
+      if ( mant <= __mant_cap ) {
+        mant = mant * 10 + d;
+        --exp10;
+      } else if ( d )
+        truncated = true;
+      ++p;
+    }
+  }
+
+  template<bool Bounded, typename T>
   inline constexpr __scan_t<T>
-  __scan(const T *p, const T *e) noexcept
+  __scan_general(const T *p, const T *e) noexcept
   {
     __scan_t<T> s;
     s.stop = p;
@@ -723,51 +753,15 @@ __micron_math_precise_begin namespace micron
           }
         }
       }
-      while ( __live<Bounded>(p, e) && __is_digit(*p) ) {
-        if constexpr ( Bounded && __is_same(T, char) ) {
-          if !consteval {
-            if ( mant > __mant_cap && e - p >= 8 ) {
-              u32 group;
-              if ( micron::__impl::__digits::read8(p, group) ) {
-                s.truncated |= group != 0;
-                p += 8;
-                continue;
-              }
-            }
-          }
-        }
-        u32 d = __digit_val(*p);
-        if ( mant <= __mant_cap ) {
-          mant = mant * 10 + d;
-          --exp10;
-        } else if ( d )
-          s.truncated = true;
-        any = true;
-        ++p;
-      }
+      __fraction_tail<Bounded>(p, e, mant, exp10, s.truncated);
+      any |= p != s.frac_first;
       s.frac_last = p;
     }
     if ( !any ) return s;
 
     if ( __live<Bounded>(p, e) && (*p == static_cast<T>('e') || *p == static_cast<T>('E')) ) {
-      const T *save = p;
-      ++p;
-      bool eneg = false;
-      if ( __live<Bounded>(p, e) && (*p == static_cast<T>('+') || *p == static_cast<T>('-')) ) {
-        eneg = (*p == static_cast<T>('-'));
-        ++p;
-      }
-      if ( !__live<Bounded>(p, e) || !__is_digit(*p) )
-        p = save;      // "1e" / "1e+"
-      else {
-        i64 v = 0;
-        while ( __live<Bounded>(p, e) && __is_digit(*p) ) {
-          if ( v < __exp_clamp ) v = v * 10 + static_cast<i64>(__digit_val(*p));      // clamp, never wrap
-          ++p;
-        }
-        s.exp_lit = eneg ? -v : v;
-        exp10 += s.exp_lit;
-      }
+      s.exp_lit = __exponent<Bounded>(p, e);
+      exp10 += s.exp_lit;
     }
 
     if ( exp10 > __exp_clamp ) exp10 = __exp_clamp;
@@ -778,6 +772,61 @@ __micron_math_precise_begin namespace micron
     s.kind = __kind::number;
     s.stop = p;
     return s;
+  }
+
+  [[gnu::always_inline]] inline decimal_digits8
+  __fraction_block(const char *first, const char *p, const char *e) noexcept
+  {
+    if ( e - p >= 8 ) return read_decimal_digits8(p, 8);
+    if ( p == e ) return {};
+    if ( e - first < 8 ) return read_decimal_digits8(p, static_cast<usize>(e - p));
+    // NOTE: the final word lies inside the supplied range
+    u64 word;
+    __builtin_memcpy(&word, e - 8, 8);
+#if defined(__micron_endian_big)
+    word = __builtin_bswap64(word);
+#endif
+    return __digits::__prefix8(word >> (8 * (8 - (e - p))));
+  }
+
+  template<bool Bounded, typename T>
+  inline constexpr __scan_t<T>
+  __scan(const T *first, const T *e) noexcept
+  {
+    if constexpr ( Bounded && __is_same(T, char) ) {
+      if !consteval {
+        if ( e - first >= 5 ) {
+          const bool neg = *first == '-';
+          const char *start = first + neg;
+          const char *p = start + 1;
+          u64 mant = __digit_val(*start);
+          if ( mant <= 9 ) {
+            if ( __is_digit(*p) ) {
+              mant = mant * 10 + __digit_val(*p++);
+              if ( __is_digit(*p) ) mant = mant * 10 + __digit_val(*p++);
+            }
+            if ( *p == '.' ) {
+              const char *fraction = ++p;
+              // NOTE: three integer digits and two full blocks always fit
+              for ( u32 i = 0; i < 2; ++i ) {
+                const auto block = __fraction_block(first, p, e);
+                mant = mant * __pow10_u64[block.count] + block.value;
+                p += block.count;
+                if ( block.count < 8 ) break;
+              }
+              i64 exp = fraction - p;
+              bool truncated = false;
+              __fraction_tail<true>(p, e, mant, exp, truncated);
+              const char *last = p;
+              i64 literal = 0;
+              if ( p != e && (*p | 32) == 'e' ) literal = __exponent<true>(p, e);
+              return { mant, exp + literal, literal, 0, p, start, fraction - 1, fraction, last, neg, truncated, __kind::number };
+            }
+          }
+        }
+      }
+    }
+    return __scan_general<Bounded>(first, e);
   }
 
   //%%%%%%%%%%%%%%%%%
@@ -818,6 +867,17 @@ __micron_math_precise_begin namespace micron
     return __assemble<F>(neg, static_cast<u64>(__fmt_traits<F>::infinite_power), m);
   }
 
+  template<typename F> struct __scale_limits {
+    u64 limits[16]{};
+
+    consteval __scale_limits()
+    {
+      for ( u32 i = 0; i < 16; ++i ) limits[i] = __fmt_traits<F>::fast_path_max_mantissa / __pow10_u64[i];
+    }
+  };
+
+  template<typename F> inline constexpr __scale_limits<F> __scale_max{};
+
   template<typename F>
   inline constexpr bool
   __exact(u64 mant, i64 exp10, bool neg, F &out) noexcept
@@ -832,17 +892,17 @@ __micron_math_precise_begin namespace micron
       if ( exp10 > TR::fast_path_max_exp ) {
         if ( exp10 > TR::fast_path_scale_max ) return false;
         const i64 shift = exp10 - TR::fast_path_max_exp;
-        if ( mant > TR::fast_path_max_mantissa / __pow10_u64[shift] ) return false;
+        if ( mant > __scale_max<F>.limits[shift] ) return false;
         mant *= __pow10_u64[shift];
         exp10 = TR::fast_path_max_exp;
       }
 
-      f64 v = static_cast<f64>(mant);
-      if ( exp10 > 0 )
-        v = v * __pow10_exact[exp10];
-      else if ( exp10 < 0 )
-        v = v / __pow10_exact[-exp10];
-      out = neg ? -static_cast<F>(v) : static_cast<F>(v);
+      const i64 signed_mant = neg ? -static_cast<i64>(mant) : static_cast<i64>(mant);
+      const F v = static_cast<F>(signed_mant);
+      if constexpr ( sizeof(F) == 4 )
+        out = exp10 < 0 ? v / __pow10_exact32[-exp10] : v * __pow10_exact32[exp10];
+      else
+        out = exp10 < 0 ? v / __pow10_exact[-exp10] : v * __pow10_exact[exp10];
       return true;
     }
   }
