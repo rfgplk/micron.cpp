@@ -106,10 +106,11 @@ bin/duck batch duckfiles/freestanding.duck
 For an installed CRT use `scripts/install_start.py [dir]`. Duck looks for the CRT in the explicit
 `--start` directory, then `$MICRON_START`, then `/usr/src/mc_start`.
 
-###### GCC and Clang
+###### Compiler Support
 
-`duck` has separate GCC and Clang flag profiles. Select Clang with `--clang`; its optimization,
-warning, LTO, freestanding, and cross-compilation flags are translated to Clang spellings.
+Micron supports only GCC and Clang (LLVM). Its C++23 headers use GNU-style inline assembly, atomic builtins and compiler type traits. The estimated minimum versions are **GCC 15** and **Clang 21**.
+
+Duck defaults to GCC. Select Clang with `--clang`.
 
 ```bash
 CXX=clang++ sh scripts/bootstap_duck.sh
@@ -169,7 +170,8 @@ Yes, *micron* relies on no external code other than what is included in this rep
 | 🟢 **Full** | `i386` / `x86`, `arm32` / `armv7-a` | Linux on `master`. |
 | 🟢 **Tested** | `i386` (SSE2), `amd64` / `x86_64`, `arm64` / `aarch64` | NetBSD 11.1 on [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd). |
 | 🟢 **Browser** | `wasm32` (WebAssembly) | Tested freestanding backend with optional SIMD128, worker threads, and C++ exceptions. |
-| 🔵 **Future** | `RISC-V`, `POWER` (`ppc64`) | Planned in the future. No backend present today. |
+| 🟡 **Experimental** | `riscv64` | Freestanding RV64GC Linux on the separate `micron-riscv` branch. |
+| 🔵 **Future** | `POWER` (`ppc64`) | Planned in the future. No backend present today. |
 
 > [!IMPORTANT]
 > The `master` branch uses the **Linux** syscall ABI. Use the headers and startup code from [`bsd`](https://github.com/rfgplk/micron.cpp/tree/bsd) for **FreeBSD** and [`netbsd`](https://github.com/rfgplk/micron.cpp/tree/netbsd) for **NetBSD**. See the [NetBSD guide](https://github.com/rfgplk/micron.cpp/blob/netbsd/docs/NETBSD.md) for build instructions. The WebAssembly backend runs through micron's JavaScript host.
