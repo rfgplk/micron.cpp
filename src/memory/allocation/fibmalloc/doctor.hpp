@@ -1621,11 +1621,10 @@ __dump_sched_sig_context(const u64 *at_fault) noexcept
 #if defined(__micron_os_bsd)
   micron::posix::cpu_set_t cpus;
   if ( micron::posix::sched_getaffinity(0, sizeof(cpus), cpus) == 0 ) {
-    constexpr usize words = sizeof(cpus) / sizeof(u64);
-    static_assert(sizeof(cpus) == words * sizeof(u64));
-    u64 aff[words];
-    __builtin_memcpy(aff, &cpus, sizeof(aff));
-    constexpr usize ar = sizeof(aff);
+    constexpr usize ar = sizeof(cpus);
+    constexpr usize words = (ar + sizeof(u64) - 1) / sizeof(u64);
+    u64 aff[words]{};
+    __builtin_memcpy(aff, &cpus, ar);
 #else
   u64 aff[16] = {};
   const long ar = static_cast<long>(micron::syscall(SYS_sched_getaffinity, 0, sizeof(aff), aff));
