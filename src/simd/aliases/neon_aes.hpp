@@ -45,8 +45,7 @@ rev_bytes_q(uint8x16_t v) noexcept
   return __bits::vextq_u8(r, r, 8);
 }
 
-#if ( defined(__micron_arch_arm64) || defined(__micron_arch_arm32) )                                                                       \
-    && (defined(__ARM_FEATURE_PMULL) || defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_pmull) || defined(__micron_arm_crypto))
+#if defined(__micron_arm_pmull)
 
 __inline_nc uint8x16_t
 clmul_lo(uint8x16_t a, uint8x16_t b) noexcept
@@ -64,7 +63,7 @@ clmul_hi(uint8x16_t a, uint8x16_t b) noexcept
 
 #endif
 
-#if defined(__ARM_FEATURE_AES) || defined(__ARM_FEATURE_CRYPTO) || defined(__micron_arm_aes)
+#if defined(__micron_arm_aes) || defined(__micron_arm_crypto)
 
 __inline_nc uint8x16_t
 enc_round(uint8x16_t state, uint8x16_t key) noexcept

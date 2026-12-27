@@ -17,7 +17,7 @@
 #define __mc_libgcc_sym __attribute__((weak, used, retain))
 #endif
 
-#if !defined(__x86_64__) && !defined(__aarch64__)
+#if !defined(__micron_arch_amd64) && !defined(__micron_arch_arm64)
 
 extern "C" __mc_libgcc_sym unsigned long long
 __udivmoddi4(unsigned long long n, unsigned long long d, unsigned long long *rem) noexcept
@@ -113,7 +113,7 @@ __popcountsi2(unsigned int v) noexcept
 extern "C" __mc_libgcc_sym int
 __popcountdi2(unsigned long long v) noexcept
 {
-#if defined(__x86_64__) || defined(__aarch64__)
+#if defined(__micron_arch_amd64) || defined(__micron_arch_arm64)
   v = v - ((v >> 1) & 0x5555555555555555ull);
   v = (v & 0x3333333333333333ull) + ((v >> 2) & 0x3333333333333333ull);
   v = (v + (v >> 4)) & 0x0f0f0f0f0f0f0f0full;
@@ -123,7 +123,7 @@ __popcountdi2(unsigned long long v) noexcept
 #endif
 }
 
-#if defined(__SIZEOF_INT128__)
+#if defined(__micron_has_int128)
 __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") extern "C" __mc_libgcc_sym __micron_optimize_no_tree_loop_distribute
     unsigned __int128 __udivti3(unsigned __int128 n, unsigned __int128 d) noexcept
 {

@@ -7,7 +7,7 @@
 
 #include "__vector_types_amd64.hpp"
 
-#if !defined(__clang__)
+#if !defined(__micron_compiler_clang)
 #error "__clang_compat_amd64.hpp is a Clang-only compatibility layer"
 #endif
 

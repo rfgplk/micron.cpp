@@ -5,6 +5,17 @@ It retains the `src/bsd/` include paths and the BSD test manifests. Keep the
 worktree's CRT, headers and generated binaries together. The `bsd` branch
 continues to target FreeBSD and `master` targets Linux.
 
+Include `<micron/version.hpp>` to read `MICRON_KERNEL_TYPE` and
+`MICRON_KERNEL_NAME`. An accidental Linux or FreeBSD target fails at compile
+time. Run `python3 scripts/check_arch_guards.py` to check the source tree
+for direct uses of compiler guards outside the architecture headers.
+
+The GCC 12.5 shipped on both NetBSD 11.1 images can compile the standalone
+kernel and compiler probes. It lacks C++23 features required by the rest
+of Micron. Use Clang for the cross builds below. For native Duck builds
+with `--gcc`, point `MICRON_GXX` at a GCC 15 or newer C++ driver and
+`MICRON_GCC` at the matching C driver.
+
 ## Build with Chef
 
 Use a full checkout, Python 3.10 or later, Chef with its Duck recipes, Clang

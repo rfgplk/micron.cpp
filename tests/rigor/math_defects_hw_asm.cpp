@@ -18,7 +18,7 @@
 namespace hw = micron::math::hw;
 
 #if defined(__micron_arch_x86_any) && !defined(__micron_x86_sse)
-#define __mc_hw_no_sse_x86 1
+#define __micron_hw_no_sse_x86 1
 #endif
 
 // volatile in, volatile out: the first defeats the `if consteval` body, the second forces the result
@@ -75,7 +75,7 @@ sqrt_values_hold() noexcept
   return true;
 }
 
-#if defined(__mc_hw_no_sse_x86)
+#if defined(__micron_hw_no_sse_x86)
 
 // snowball is unbuildable on this target; reaching main at all is the finding
 int

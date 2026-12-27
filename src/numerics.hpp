@@ -18,14 +18,14 @@ __micron_diagnostic_push __micron_diagnostic_nan
   constexpr int _char = 8;
   };      // namespace bits
 
-#if __wordsize == 64
+#if defined(__micron_arch_width_64)
 #define __micron_long_bits 64
 #define __micron_long_max 9223372036854775807L
 #define __micron_long_min (-9223372036854775807L - 1)
 #define __micron_ulong_max 18446744073709551615UL
 #define __micron_long_digits 63
 #define __micron_long_digits10 18
-#elif __wordsize == 32
+#elif defined(__micron_arch_width_32)
 #define __micron_long_bits 32
 #define __micron_long_max 2147483647L
 #define __micron_long_min (-2147483647L - 1)

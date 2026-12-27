@@ -28,7 +28,7 @@ struct cpuid_regs {
 __cpuid_read(u32 leaf, u32 sub = 0) noexcept
 {
   cpuid_regs r{ 0, 0, 0, 0 };
-#if defined(__micron_arch_x86) && (defined(__PIC__) || defined(__pic__))
+#if defined(__micron_arch_x86) && defined(__micron_pic)
   // NOTE: on 32-bit PIC ebx is the GOT pointer and cannot be an output operand
   __asm__ __volatile__("xchgl %%ebx, %1\n\t"
                        "cpuid\n\t"

@@ -13,7 +13,7 @@
 #include "../sqrt.hpp"
 #include "hyperplane.hpp"
 
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_begin
 #endif
     namespace micron
@@ -106,6 +106,6 @@ __micron_math_precise_begin
   };      // namespace geometry
   };      // namespace math
 };      // namespace micron
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_end
 #endif

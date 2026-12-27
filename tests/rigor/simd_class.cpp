@@ -200,7 +200,7 @@ test_v256(void)
 
 #endif      // __micron_x86_avx2
 
-#if defined(__AVX512F__)
+#if defined(__micron_x86_avx512f)
 
 static void
 test_v512(void)
@@ -241,7 +241,7 @@ main()
 #else
   print("[v256 needs AVX2 - skipped at this ISA level]");
 #endif
-#if defined(__AVX512F__)
+#if defined(__micron_x86_avx512f)
   test_v512();
 #else
   print("[v512 body compiled; execution needs -mavx512f - skipped]");

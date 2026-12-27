@@ -211,19 +211,14 @@ fmadd_sd_is_fused(void) noexcept
 template<typename T>
 concept __mc_tf_shim_live = requires(T v) { __tf_bits(v); };
 
-#if defined(__FLT128_MANT_DIG__)
+#if defined(__micron_flt128_mant_dig)
 using __mc_tf_probe = _Float128;
-#elif defined(__SIZEOF_FLOAT128__)
+#elif defined(__micron_float128_bytes)
 using __mc_tf_probe = __float128;
-#elif defined(__LDBL_MANT_DIG__) && __LDBL_MANT_DIG__ == 113
+#elif defined(__micron_ldbl_binary128)
 using __mc_tf_probe = long double;
 #else
 using __mc_tf_probe = f64;
-#endif
-
-#if defined(__SIZEOF_INT128__)                                                                                                             \
-    && (defined(__FLT128_MANT_DIG__) || defined(__SIZEOF_FLOAT128__) || (defined(__LDBL_MANT_DIG__) && __LDBL_MANT_DIG__ == 113))
-#define __mc_target_has_binary128 1
 #endif
 
 // the residual correction is a veltkamp split: exact only where every operation rounds to its own
@@ -232,8 +227,8 @@ using __mc_tf_probe = f64;
 // split 1 ulp short on 99.9% of inputs, and -ffast-math on 16.5%. Neither is reachable from micron:
 // the software root is a consteval body everywhere except armv7 with no FPU, where
 // __FLT_EVAL_METHOD__ is 0. So the run-time sweep claims the bit-exact result only where it is owed
-#if defined(__FLT_EVAL_METHOD__) && __FLT_EVAL_METHOD__ == 0 && !defined(__FAST_MATH__)
-#define __mc_exact_fp_at_runtime 1
+#if defined(__micron_flt_eval_method) && __micron_flt_eval_method == 0 && !defined(__micron_fast_math)
+#define __micron_exact_fp_at_runtime 1
 #endif
 
 int
@@ -269,7 +264,7 @@ main()
 
   test_case("the software root reproduces this target's hardware root, bit for bit");
   {
-#if defined(__mc_exact_fp_at_runtime)
+#if defined(__micron_exact_fp_at_runtime)
     require_true(software_matches_hardware());
 #else
     skip("x87 excess precision or -ffast-math here: the residual correction is exact in neither");
@@ -288,7 +283,7 @@ main()
     (void)rt_sw_sqrt(-inf);
     (void)rt_sw_sqrtf(__builtin_huge_valf());
     require_true(rt_sw_sqrt(1.0) == 1.0);
-#if !defined(__FAST_MATH__)
+#if !defined(__micron_fast_math)
     require_true(rt_sw_sqrt(0.0) == 0.0);
     require_true(__builtin_bit_cast(u64, rt_sw_sqrt(-0.0)) == 0x8000000000000000ull);
     require_true(rt_sw_sqrt(inf) == inf);
@@ -321,7 +316,7 @@ main()
 
   test_case("the binary128 runtime is compiled wherever the target has one");
   {
-#if defined(__mc_target_has_binary128)
+#if defined(__micron_binary128_helpers)
     require_true(__mc_tf_shim_live<__mc_tf_probe>);
 #else
     require_true(!__mc_tf_shim_live<__mc_tf_probe>);

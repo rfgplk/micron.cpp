@@ -87,7 +87,7 @@ __safe_min_n2() noexcept
   return ieee::from_bits<T>(typename ieee::traits<T>::uint_type(ieee::traits<T>::implicit_one));
 }
 
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_begin
 #endif
     namespace detail
@@ -200,7 +200,7 @@ template<ieee754_floating T> struct alignas(micron::math::vec_align_v<T, 4>) qua
     return math::fabs(diff) <= eps;
   }
 };
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_end
 #endif
 
@@ -297,7 +297,7 @@ conjugate(const quaternion<T> &q) noexcept
   return quaternion<T>{ -q.x, -q.y, -q.z, q.w };
 }
 
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_begin
 #endif
     template<ieee754_floating T>
@@ -317,7 +317,7 @@ __micron_math_precise_begin
   const T inv = T(1) / n2;
   return quaternion<T>{ -q.x * inv, -q.y * inv, -q.z * inv, q.w * inv };
 }
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_end
 #endif
 

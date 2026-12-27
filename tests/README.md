@@ -10,6 +10,10 @@ bin/duck batch duckfiles/test.duck
 bin/duck batch duckfiles/bsd.duck
 ```
 
+Run `python3 scripts/check_arch_guards.py` to check for direct compiler guards.
+The compile matrices include `tests/compiletests/kernel_version.cpp`, which
+checks the target macros and the public kernel name and type.
+
 For one test, pass both local include roots and the test support directory. For freestanding
 tests also pass `-k --start ./start` or `-ke --start ./start`.
 
@@ -107,7 +111,9 @@ clang++ -std=c++23 -I. -Isrc -O2 -rdynamic -Wl,-no-pie tests/build/host_dso_bias
 bin/host_dso_bias
 ```
 
-The native GCC profile uses the system compiler. Use `verify_compile_gcc.duck`
+The native GCC profile defaults to the system compiler. Set `MICRON_GXX`
+and `MICRON_GCC` to the paths of the GCC 15 or newer C++ and C drivers
+on NetBSD 11.1. Use `verify_compile_gcc.duck`
 on amd64, `verify_compile_gcc_arm64.duck` on AArch64 and `verify_compile_clang.duck`
 for both targets. Check cross compiler, sanitizer,
 ISA and package requirements before running the larger manifests. Use `bin/duck splat`

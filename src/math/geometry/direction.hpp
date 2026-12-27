@@ -13,7 +13,7 @@
 #include "../quants/vec.hpp"
 #include "../sqrt.hpp"
 
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_begin
 #endif
     namespace micron::math::geometry::detail
@@ -84,6 +84,6 @@ __micron_math_precise_begin
 
 }      // namespace micron::math::geometry::detail
 
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_end
 #endif

@@ -24,7 +24,7 @@ constexpr static const i32 atomic_hle_release = __ATOMIC_HLE_RELEASE;
 
 namespace atom
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
 typedef unsigned long long __clang_i386_atomic_word __attribute__((aligned(8)));
 
 template<typename T>
@@ -103,10 +103,10 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 load(const T *ptr, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) ) return __clang_i386_atomic_load(ptr);
 #endif
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   if constexpr ( __is_enum(T) ) {
     T value;
     __atomic_load(ptr, &value, memorder);
@@ -120,13 +120,13 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline void
 store(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) ) {
     (void)__clang_i386_atomic_exchange(ptr, val);
     return;
   }
 #endif
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   if constexpr ( __is_enum(T) ) {
     __atomic_store(ptr, &val, memorder);
   } else
@@ -138,10 +138,10 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 exchange(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) ) return __clang_i386_atomic_exchange(ptr, val);
 #endif
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   if constexpr ( __is_enum(T) ) {
     T result;
     __atomic_exchange(ptr, &val, &result, memorder);
@@ -155,7 +155,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline bool
 cmp_exchange_strong(T *ptr, T *expected, T desired)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) ) return __clang_i386_atomic_compare_exchange(ptr, expected, desired);
 #endif
   return __atomic_compare_exchange_n(ptr, expected, desired, false, atomic_seq_cst, atomic_seq_cst);
@@ -165,7 +165,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline bool
 compare_exchange_strong(T *ptr, T *expected, T desired)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) ) return __clang_i386_atomic_compare_exchange(ptr, expected, desired);
 #endif
   return __atomic_compare_exchange_n(ptr, expected, desired, false, atomic_seq_cst, atomic_seq_cst);
@@ -175,7 +175,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline bool
 cmp_exchange_weak(T *ptr, T *expected, T desired)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) ) return __clang_i386_atomic_compare_exchange(ptr, expected, desired);
 #endif
   return __atomic_compare_exchange_n(ptr, expected, desired, true, atomic_seq_cst, atomic_seq_cst);
@@ -185,7 +185,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline bool
 compare_exchange_weak(T *ptr, T *expected, T desired)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) ) return __clang_i386_atomic_compare_exchange(ptr, expected, desired);
 #endif
   return __atomic_compare_exchange_n(ptr, expected, desired, true, atomic_seq_cst, atomic_seq_cst);
@@ -195,10 +195,10 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline bool
 cmp_exchange(T *ptr, T *expected, T desired, bool weak, i32 success_memorder, i32 failure_memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) ) return __clang_i386_atomic_compare_exchange(ptr, expected, desired);
 #endif
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   if constexpr ( __is_enum(T) )
     return __atomic_compare_exchange(ptr, expected, &desired, weak, success_memorder, failure_memorder);
   else
@@ -210,10 +210,10 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline bool
 compare_exchange(T *ptr, T *expected, T desired, bool weak, i32 success_memorder, i32 failure_memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) ) return __clang_i386_atomic_compare_exchange(ptr, expected, desired);
 #endif
-#if defined(__clang__)
+#if defined(__micron_compiler_clang)
   if constexpr ( __is_enum(T) )
     return __atomic_compare_exchange(ptr, expected, &desired, weak, success_memorder, failure_memorder);
   else
@@ -225,7 +225,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 add_fetch(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<false, __clang_i386_atomic_op::add>(ptr, val);
 #endif
@@ -236,7 +236,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 sub_fetch(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<false, __clang_i386_atomic_op::sub>(ptr, val);
 #endif
@@ -247,7 +247,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 and_fetch(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<false, __clang_i386_atomic_op::bit_and>(ptr, val);
 #endif
@@ -258,7 +258,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 xor_fetch(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<false, __clang_i386_atomic_op::bit_xor>(ptr, val);
 #endif
@@ -269,7 +269,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 or_fetch(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<false, __clang_i386_atomic_op::bit_or>(ptr, val);
 #endif
@@ -280,7 +280,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 nand_fetch(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<false, __clang_i386_atomic_op::bit_nand>(ptr, val);
 #endif
@@ -291,7 +291,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 fetch_add(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<true, __clang_i386_atomic_op::add>(ptr, val);
 #endif
@@ -302,7 +302,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 fetch_sub(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<true, __clang_i386_atomic_op::sub>(ptr, val);
 #endif
@@ -313,7 +313,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 fetch_and(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<true, __clang_i386_atomic_op::bit_and>(ptr, val);
 #endif
@@ -324,7 +324,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 fetch_xor(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<true, __clang_i386_atomic_op::bit_xor>(ptr, val);
 #endif
@@ -335,7 +335,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 fetch_or(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<true, __clang_i386_atomic_op::bit_or>(ptr, val);
 #endif
@@ -346,7 +346,7 @@ template<typename T>
 constexpr __attribute__((always_inline)) inline T
 fetch_nand(T *ptr, T val, i32 memorder)
 {
-#if defined(__clang__) && defined(__micron_arch_x86)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_x86)
   if constexpr ( sizeof(T) == sizeof(__clang_i386_atomic_word) )
     return __clang_i386_atomic_rmw<true, __clang_i386_atomic_op::bit_nand>(ptr, val);
 #endif

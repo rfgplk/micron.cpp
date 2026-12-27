@@ -20,7 +20,7 @@ using sb::end_test_case;
 using sb::require;
 using sb::test_case;
 
-#if defined(__SIZEOF_INT128__) && defined(__FLT128_MANT_DIG__)
+#if defined(__micron_has_int128) && defined(__micron_flt128_mant_dig)
 
 __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic")
 
@@ -133,7 +133,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic")
 int
 main()
 {
-#if defined(__SIZEOF_INT128__) && defined(__FLT128_MANT_DIG__)
+#if defined(__micron_has_int128) && defined(__micron_flt128_mant_dig)
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   test_case("a product that rounds up to the smallest normal is delivered, not flushed");
   {
@@ -195,6 +195,6 @@ main()
   return 1;
 }
 
-#if defined(__SIZEOF_INT128__) && defined(__FLT128_MANT_DIG__)
+#if defined(__micron_has_int128) && defined(__micron_flt128_mant_dig)
 __micron_diagnostic_pop
 #endif

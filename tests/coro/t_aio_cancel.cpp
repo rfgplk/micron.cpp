@@ -14,7 +14,7 @@
 namespace coro = micron::coro;
 static int FAILS = 0;
 
-#if defined(__SANITIZE_ADDRESS__)
+#if defined(__micron_sanitize_asan)
 static constexpr u32 HAMMER_ITERS = 2000;
 #else
 static constexpr u32 HAMMER_ITERS = 10000;

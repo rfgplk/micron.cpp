@@ -5,7 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#if !defined(__cplusplus) || __cplusplus < 202400L
+#include "../../src/bits/__arch.hpp"
+
+#if !defined(__micron_lang_cpp26)
 #error "snowball_fuzz requires C++26 (compile with -std=c++26)."
 #endif
 
@@ -26,7 +28,7 @@
 
 #include <initializer_list>
 
-#if defined(__cpp_impl_reflection) && __has_include(<meta>)
+#if defined(__micron_reflection) && __micron_has_include(<meta>)
 #define SNOWBALL_FUZZ_REFLECTION 1
 #include <meta>
 #else
@@ -820,7 +822,7 @@ check_property(const char *name, Fn &&fn, run_config cfg, Gens... gens)
       }
     }(micron::make_index_sequence<traits::arity>{});
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
     try {
       micron::apply(fn, args);
     } catch ( ... ) {
@@ -1267,14 +1269,14 @@ struct scenario {
       exec_ctx ex;
       ex.sc = this;
       ex.produced.resize(p.calls.size());
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
       try {
 #endif
         for ( const call_instance &ci : p.calls ) {
           ex.r = rng::from_seed(ci.seed ? ci.seed : (static_cast<u64>(ci.index) + 1));
           calls_[ci.call].invoke(ex, ci);
         }
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
       } catch ( ... ) {
         micron::sys_exit(7);
       }

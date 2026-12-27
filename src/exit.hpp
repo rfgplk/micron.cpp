@@ -344,7 +344,7 @@ group_exit(int s = exit_ok)
 #if defined(__micron_freestanding)
 extern "C" {
 
-#if defined(__clang__) && defined(__micron_arch_arm32) && !defined(__micron_eh)
+#if defined(__micron_compiler_clang) && defined(__micron_arch_arm32) && !defined(__micron_eh)
 // WARNING: Clang's O0 coroutine lowering leaves EHABI index entries behind even with
 // exceptions and unwind tables disabled
 [[gnu::used, noreturn]] inline void

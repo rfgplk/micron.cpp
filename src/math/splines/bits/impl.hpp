@@ -34,7 +34,7 @@ template<ieee754_floating F>
 [[gnu::always_inline]] inline void
 binary_advance(F knot, F query, usize candidate, usize &index) noexcept
 {
-#if defined(__OPTIMIZE__) && defined(__micron_arch_amd64)
+#if defined(__micron_optimizing) && defined(__micron_arch_amd64)
   if constexpr ( sizeof(F) == 8 ) {
 #if defined(__micron_x86_avx)
     asm volatile("vucomisd %[knot], %[query]\n\t"
@@ -89,7 +89,7 @@ locate_segment(const F *__restrict__ xs, usize n, F x, usize &last) noexcept
     return i + 1;
   }
 
-#if defined(__OPTIMIZE__) && defined(__micron_arch_amd64)
+#if defined(__micron_optimizing) && defined(__micron_arch_amd64)
   usize lo = 0;
   usize step = micron::bit_floor(last_seg);
   if ( step != 0 && last_seg == (step << 1) - 1 ) {

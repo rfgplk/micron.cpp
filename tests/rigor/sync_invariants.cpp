@@ -45,7 +45,7 @@ struct item {
   static void
   check()
   {
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
     if ( fail ) throw 7;
 #endif
   }
@@ -91,7 +91,7 @@ channel_ownership()
 {
   channel<item> c;
   item value(31), out;
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   item::fail = true;
   sb::require_throw([&] { c >> value; });
   require(!c && item::live == 2);
@@ -106,7 +106,7 @@ channel_ownership()
   require(out.n == 31 && !c && item::repeated_moves == 0);
 }
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
 template<class Cell>
 void
 cell_unwind()
@@ -161,7 +161,7 @@ contract_lifetime()
   });
   original.sign();
   eventually([&] { return entered.get(); });
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   requirement_t<bool> extra(true);
   sb::require_throw([&] { original.require(extra); });
   sb::require_throw([&] { original.duration(1); });
@@ -213,7 +213,7 @@ contract_result()
     require(cancelled.violated());
     cancelled.wait();
   }
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   contract<contract_state::strict, bool> failed([]() -> bool { throw 3; });
   failed.sign();
   sb::require_throw([&] { failed.wait(); });
@@ -262,7 +262,7 @@ async_ownership()
   eventually([&] { return done.get(memory_order::acquire); });
   __global_threadpool->clean();
   require(first == 41);
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   sb::require_throw([] { micron::when(nullptr, [] { }); });
   sb::require_throw([&] { micron::when_any([] { }, &flag, static_cast<atomic_token<bool> *>(nullptr)); });
 #endif
@@ -359,7 +359,7 @@ main()
   require(item::live == 0);
   sb::end_test_case();
 
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   sb::test_case("throwing value operations release their inlet, failed defer move keeps its owner");
   cell_unwind<mutex_inlet<item>>();
   cell_unwind<queuing_inlet<item>>();
@@ -438,7 +438,7 @@ main()
     worker.join();
     require(data == 2);
   }
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   sb::require_throw([] { barrier invalid(0); });
 #endif
   sb::end_test_case();

@@ -572,7 +572,7 @@ __nuss_mul_leaf_fixed(__nuss_coeffs rp, __nuss_const_coeffs ap, __nuss_const_coe
   const usize n = N == 0u ? rp.n : N;
   __nuss_coeffs work = __nuss_coeff_span(scratch, n);
   if constexpr ( N != 0u && N <= 8u ) {
-#if defined(__GNUC__)
+#if defined(__micron_compiler_gcc_compat)
 #pragma GCC unroll 8
 #endif
     for ( usize d = 0u; d < N; ++d ) __nuss_coeff_store(work, d, __nuss_mul_leaf_coefficient<true>(ap, bp, N, d));
@@ -631,7 +631,7 @@ __nuss_sqr_leaf_fixed(__nuss_coeffs rp, __nuss_const_coeffs ap, limb_t *scratch)
   const usize n = N == 0u ? rp.n : N;
   __nuss_coeffs work = __nuss_coeff_span(scratch, n);
   if constexpr ( N != 0u && N <= 8u ) {
-#if defined(__GNUC__)
+#if defined(__micron_compiler_gcc_compat)
 #pragma GCC unroll 8
 #endif
     for ( usize d = 0u; d < N; ++d ) __nuss_coeff_store(work, d, __nuss_sqr_leaf_coefficient<true>(ap, N, d));

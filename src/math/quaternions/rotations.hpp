@@ -27,7 +27,7 @@ namespace math
 namespace quaternions
 {
 
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_begin
 #endif
     template<ieee754_floating T>
@@ -81,7 +81,7 @@ to_axis_angle(const quaternion<T> &q) noexcept
   const T inv = T(1) / length;
   return { { x * inv, y * inv, z * inv }, T(2) * angle };
 }
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_end
 #endif
 

@@ -334,7 +334,7 @@ helpers_and_errors()
   d.batches = 0;
   ft::plan<double> p(d);
   sb::require_true(p.execute(static_cast<const complex<double> *>(nullptr), static_cast<complex<double> *>(nullptr), {}) == 0);
-#if defined(__cpp_exceptions)
+#if defined(__micron_exceptions)
   unsigned caught = 0;
   try {
     ft::plan<double> bad(0);

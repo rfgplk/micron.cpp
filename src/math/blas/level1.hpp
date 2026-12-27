@@ -608,7 +608,7 @@ nrm2_fast_packed_f32_neon(const __packed_f32 *__restrict__ x, usize n) noexcept
     float32x4_t b = simd::neon::load_f32(x + i + 4);
     float32x4_t c = simd::neon::load_f32(x + i + 8);
     float32x4_t d = simd::neon::load_f32(x + i + 12);
-#if defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
     s0 = simd::neon::fma_f32(s0, a, a);
     s1 = simd::neon::fma_f32(s1, b, b);
     s2 = simd::neon::fma_f32(s2, c, c);
@@ -622,7 +622,7 @@ nrm2_fast_packed_f32_neon(const __packed_f32 *__restrict__ x, usize n) noexcept
   }
   for ( ; i + 4 <= n; i += 4 ) {
     float32x4_t a = simd::neon::load_f32(x + i);
-#if defined(__micron_arm_fma) || defined(__ARM_FEATURE_FMA)
+#if defined(__micron_arm_fma)
     s0 = simd::neon::fma_f32(s0, a, a);
 #else
     s0 = simd::neon::mla(s0, a, a);
@@ -1671,7 +1671,7 @@ rot(vec_view<F> x, vec_view<F> y, F c, F s) noexcept
   rot<F>(x.n, x.data, x.inc, y.data, y.inc, c, s);
 }
 
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_begin
 #endif
     template<ieee754_floating F>
@@ -1802,7 +1802,7 @@ __micron_math_precise_begin
   }
   param[0] = flag;
 }
-#if defined(__FAST_MATH__)
+#if defined(__micron_fast_math)
 __micron_math_precise_end
 #endif
 

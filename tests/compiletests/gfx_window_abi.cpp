@@ -4,7 +4,9 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 // The display backends throw on setup failure.
-#if defined(__cpp_exceptions)
+#include "../../src/bits/__arch.hpp"
+
+#if defined(__micron_exceptions)
 #include "../../src/gfx/gl/window.hpp"
 
 namespace p = micron::gfx::platform;

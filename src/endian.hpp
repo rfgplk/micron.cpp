@@ -5,13 +5,15 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "bits/__arch.hpp"
+
 static constexpr int little_endian = 1234;
 static constexpr int big_endian = 4321;
 static constexpr int pdp_endian = 3412;
 
-#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#if defined(__micron_endian_big)
 static constexpr int byte_order = big_endian;
-#elif defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_PDP_ENDIAN__)
+#elif defined(__micron_endian_pdp)
 static constexpr int byte_order = pdp_endian;
 #else
 static constexpr int byte_order = little_endian;

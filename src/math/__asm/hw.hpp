@@ -83,7 +83,7 @@ fp_barrier(F x) noexcept
   if consteval {
     return x;
   }
-#if defined(__has_builtin) && __has_builtin(__builtin_assoc_barrier)
+#if __micron_has_builtin(__builtin_assoc_barrier)
   return __builtin_assoc_barrier(x);
 #else
   volatile F v = x;
@@ -110,7 +110,7 @@ sqrt_ss(f32 x) noexcept
   __asm__("sqrtss %1, %0" : "=x"(r) : "x"(x));
 #endif
   return r;
-#elif defined(__micron_arch_x86_any) && defined(__FLT_EVAL_METHOD__) && __FLT_EVAL_METHOD__ == 2
+#elif defined(__micron_arch_x86_any) && defined(__micron_flt_eval_method) && __micron_flt_eval_method == 2
   f32 r;
   __asm__("fsqrt" : "=t"(r) : "0"(x));
   return r;
@@ -146,7 +146,7 @@ sqrt_sd(f64 x) noexcept
   __asm__("sqrtsd %1, %0" : "=x"(r) : "x"(x));
 #endif
   return r;
-#elif defined(__micron_arch_x86_any) && defined(__FLT_EVAL_METHOD__) && __FLT_EVAL_METHOD__ == 2
+#elif defined(__micron_arch_x86_any) && defined(__micron_flt_eval_method) && __micron_flt_eval_method == 2
   // same as sqrt_ss
   f64 r;
   __asm__("fsqrt" : "=t"(r) : "0"(x));

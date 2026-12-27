@@ -191,7 +191,7 @@ __drop_ref(fiber *f) noexcept
 // The promise allocation hook gets only the size. Clang can use aligned
 // vector stores for 32- or 64-byte frame locals even when its default
 // __BIGGEST_ALIGNMENT__ is 16. Cover micron's widest SIMD and cache-line types.
-#if __BIGGEST_ALIGNMENT__ < 64
+#if __micron_biggest_alignment < 64
 inline constexpr usize __frame_align = usize{ 64 };
 #else
 inline constexpr usize __frame_align = usize{ __BIGGEST_ALIGNMENT__ };

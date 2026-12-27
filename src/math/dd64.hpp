@@ -50,7 +50,7 @@ namespace dd
 [[nodiscard, gnu::always_inline]] inline constexpr f64
 __keep(f64 x) noexcept
 {
-#if defined(__has_builtin) && __has_builtin(__builtin_assoc_barrier)
+#if __micron_has_builtin(__builtin_assoc_barrier)
   return __builtin_assoc_barrier(x);
 #else
   return x;

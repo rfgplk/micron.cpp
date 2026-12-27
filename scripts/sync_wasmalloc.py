@@ -31,18 +31,24 @@ def main():
     for name in sorted(n for n in names if n.endswith(".hpp")):
         original = git(args.upstream, "show", f"{REVISION}:src/{name}")
         converted = INCLUDE.sub(r'\1"../../../../\2"\3', original.decode()).encode()
+        if name == "config.hpp":
+            converted = converted.replace(b"defined(__OPTIMIZE_SIZE__)", b"defined(__micron_optimize_size)")
+            converted = converted.replace(b"defined(__cpp_exceptions)", b"defined(__micron_exceptions)")
+        converted = subprocess.check_output(
+            ["clang-format", "--assume-filename", str(DEST / name)], input=converted, cwd=ROOT
+        )
         files[name] = converted
         hashes[name] = {
             "source_sha256": hashlib.sha256(original).hexdigest(),
             "generated_sha256": hashlib.sha256(converted).hexdigest(),
         }
     files["manifest.json"] = (json.dumps({"upstream": "bbmalloc", "revision": REVISION,
-        "transformation": '<micron/X> includes become "../../../../X"', "headers": hashes},
+        "transformation": '<micron/X> includes become "../../../../X" and config uses micron compiler guards before clang-format', "headers": hashes},
         indent=2, sort_keys=True) + "\n").encode()
     files["README"] = (
         "GENERATED -- DO NOT EDIT.\n\n"
         f"Pinned bbmalloc revision: {REVISION}\n"
-        "Only Micron include paths are rewritten. Refresh or verify with:\n"
+        "Import rewrites include paths and compiler guards and applies clang-format. Refresh or verify with:\n"
         "  python3 scripts/sync_wasmalloc.py --write\n"
         "  python3 scripts/sync_wasmalloc.py --check\n"
         "The script reads Git objects and never modifies the upstream checkout.\n"

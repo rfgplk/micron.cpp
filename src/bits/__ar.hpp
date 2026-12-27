@@ -385,7 +385,7 @@ __micron_swap_context(__fiber_ctx *, __fiber_ctx *) noexcept
                "leal 4(%esp), %ecx\n\t"      // caller esp past ret -> from->esp
                "movl %ecx, 0x10(%eax)\n\t"
 #if defined(MICRON_FIBER_FPENV)
-#if defined(__SSE__)
+#if defined(__micron_x86_sse)
                "stmxcsr 0x18(%eax)\n\t"
                "andl $-64, 0x18(%eax)\n\t"      // drop sticky status bits (0-5); control modes only
 #endif
@@ -393,7 +393,7 @@ __micron_swap_context(__fiber_ctx *, __fiber_ctx *) noexcept
 #endif
                "movl 8(%esp), %eax\n\t"      // to (esp still original here)
 #if defined(MICRON_FIBER_FPENV)
-#if defined(__SSE__)
+#if defined(__micron_x86_sse)
                "ldmxcsr 0x18(%eax)\n\t"
 #endif
                "fldcw 0x1c(%eax)\n\t"
@@ -430,7 +430,7 @@ make_context(__fiber_ctx *ctx, void *stack_top, void (*fn)(void *), void *arg) n
   u16 __cw;
   asm volatile("fnstcw %0" : "=m"(__cw));
   ctx->fcw = __cw;
-#if defined(__SSE__)
+#if defined(__micron_x86_sse)
   u32 __mx;
   asm volatile("stmxcsr %0" : "=m"(__mx));
   ctx->mxcsr = __mx & ~0x3Fu;
@@ -534,7 +534,7 @@ __micron_swap_context(__fiber_ctx *, __fiber_ctx *) noexcept
   asm volatile("stm r0, {r4-r11}\n\t"      // r4..r11 at 0x00..0x1c
                "str sp, [r0, #0x20]\n\t"
                "str lr, [r0, #0x24]\n\t"
-#if defined(__ARM_FP)
+#if defined(__micron_arm_fp)
                "add r2, r0, #0x28\n\t"
                "vstm r2, {d8-d15}\n\t"      // callee-saved VFP regs
                "add r2, r1, #0x28\n\t"
