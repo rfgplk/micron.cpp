@@ -187,6 +187,18 @@ closedir(fd_t &ds)
 }
 
 inline __impl_dir
+__dir_entry(const fd_t &fd, const __bsd_dirent64 &entry)
+{
+  u8 type = entry.d_type;
+  if ( type == dt_unknown ) {
+    // optical filesystems may omit the type; preserve links when resolving it
+    stat_t st{};
+    if ( fstatat(fd, entry.d_name, st, at_symlink_nofollow) == 0 ) type = static_cast<u8>((st.st_mode & __format_mask) >> 12);
+  }
+  return { entry.d_name, type, entry.d_ino };
+}
+
+inline __impl_dir
 readdir(const fd_t &_f)
 {
   // A descriptor has no owner here to retain a read-ahead buffer. Request
@@ -203,7 +215,7 @@ readdir(const fd_t &_f)
     if ( nr <= 0 || static_cast<usize>(nr) > size ) break;
     const __bsd_dirent64 *p = nullptr;
     if ( !__dirent64_validate(buf, 0, static_cast<usize>(nr), p) ) break;
-    return { p->d_name, p->d_type, p->d_ino };
+    return __dir_entry(_f, *p);
   }
   return { "", dt_end, 0 };
 }
@@ -238,7 +250,7 @@ readdir_r(const fd_t &_f, readdir_ctx &ctx)
     return { "", dt_end, 0 };
   }
   ctx.bufpos += reclen;
-  return { p->d_name, p->d_type, p->d_ino };
+  return __dir_entry(_f, *p);
 }
 
 inline i32
