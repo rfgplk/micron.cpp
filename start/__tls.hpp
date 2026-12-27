@@ -32,7 +32,7 @@ inline constinit __tls_frame __micron_main_tls{};
 inline __attribute__((always_inline)) byte *
 __tls_mmap(usize bytes) noexcept
 {
-  const long ret = micron::syscall(SYS_mmap, 0UL, bytes, __tls_prot_rw, __tls_map_flags, __tls_mmap_fd, 0, 0L);
+  const long ret = micron::syscall(SYS_mmap, 0UL, bytes, __tls_prot_rw, __tls_map_flags, __tls_mmap_fd, 0, 0LL);
   if ( micron::syscall_failed(ret) ) return nullptr;
   return reinterpret_cast<byte *>(ret);
 }

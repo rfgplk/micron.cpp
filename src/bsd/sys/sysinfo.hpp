@@ -64,7 +64,7 @@ struct sysinfo {
   u32 mem_unit = 0;                      /* Memory unit size in bytes */
 };
 
-static_assert(sizeof(sysinfo) == (sizeof(kernel_ulong_t) == 4 ? 64 : 112));
+static_assert(sizeof(sysinfo) == (sizeof(kernel_ulong_t) == 4 ? 56 : 112));
 
 constexpr const static int __max_cpus = 65535;
 constexpr const static int __bits_size = posix::cpu_bits_size(65535);

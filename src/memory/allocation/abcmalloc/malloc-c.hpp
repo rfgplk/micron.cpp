@@ -125,13 +125,13 @@ memalign(usize alignment, usize size) noexcept
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-valloc(usize size) noexcept
+valloc(usize size) __micron_c_alloc_spec
 {
   return reinterpret_cast<void *>(abc::aligned_balloc(abc::__system_pagesize, size).ptr);
 }
 
 extern "C" __MICRON_C_ALLOC_INTERPOSE void *
-pvalloc(usize size) noexcept
+pvalloc(usize size) __micron_c_alloc_spec
 {
   const usize rounded = (size + abc::__system_pagesize - 1) & ~(abc::__system_pagesize - 1);
   return reinterpret_cast<void *>(abc::aligned_balloc(abc::__system_pagesize, rounded).ptr);

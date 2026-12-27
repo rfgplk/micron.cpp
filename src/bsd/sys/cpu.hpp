@@ -40,7 +40,7 @@ getcpu(void)
   return r < 0 ? r : static_cast<int>(cpu);
 }
 
-constexpr static const int cpu_setsize = 256;
+constexpr static const int cpu_setsize = sizeof(long) == 4 ? 32 : 256;
 constexpr static const int __ncpubits = sizeof(__syscall_ulong_type) * 8;
 
 constexpr usize

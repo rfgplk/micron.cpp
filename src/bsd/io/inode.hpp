@@ -1281,7 +1281,7 @@ is_empty_dir(posix::fd_t fd)
 {
   posix::fd_t tmp{ static_cast<i32>(micron::syscall(SYS_dup, fd.fd)) };
   if ( !tmp ) return false;
-  micron::syscall(SYS_lseek, tmp.fd, 0, 0, posix::seek_set);
+  micron::syscall(SYS_lseek, tmp.fd, 0, 0LL, posix::seek_set);
   alignas(posix::__bsd_dirent64) char buf[512];      // 8-aligned: d_ino is u64 (ARM unaligned fault)
   bool empty = true;
   for ( ;; ) {

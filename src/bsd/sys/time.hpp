@@ -343,7 +343,7 @@ struct timex_t {
   int shift;
   long stabil, jitcnt, calcnt, errcnt, stbcnt;
 };
-static_assert(sizeof(timex_t) == 136);
+static_assert(sizeof(timex_t) == 17 * sizeof(long));
 
 inline i32
 adjtimex(timex_t &tx)

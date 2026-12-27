@@ -19,10 +19,10 @@ namespace mc = micron;
 namespace px = micron::posix;
 
 static_assert(sizeof(px::siginfo_t) == 128);
-static_assert(sizeof(mc::timespec_t) == 16);
-static_assert(sizeof(mc::itimerspec_t) == 32);
+static_assert(sizeof(mc::timespec_t) == sizeof(mc::time_t) + sizeof(long));
+static_assert(sizeof(mc::itimerspec_t) == 2 * sizeof(mc::timespec_t));
 static_assert(sizeof(px::rlimit_t) == 16);
-static_assert(sizeof(px::rusage_t) == 18 * sizeof(long));
+static_assert(sizeof(px::rusage_t) == 2 * sizeof(mc::timeval_t) + 14 * sizeof(long));
 static_assert(sizeof(mc::sched_attr) == 56);
 static_assert(sizeof(px::dqblk_t) == 64);
 static_assert(px::qcmd(px::q_getquota, px::grpquota) == 0x701);

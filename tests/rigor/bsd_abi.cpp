@@ -17,8 +17,8 @@ static_assert(mc::io::__impl::__copy_needs_buffer(-EXDEV));
 static_assert(mc::io::__impl::__copy_needs_buffer(-EOPNOTSUPP));
 static_assert(!mc::io::__impl::__copy_needs_buffer(-ENOTSOCK));
 static_assert(mc::clocks_per_sec == 100 && sizeof(mc::clock_t) == 4);
-static_assert(sizeof(px::sig_atomic_t) == 4 && sizeof(px::nfds_t) == 4 && alignof(px::cpu_set_t) == 8);
-static_assert(sizeof(px::id_t) == 4 && px::id_t(-1) > 0 && sizeof(px::key_t) == 8);
+static_assert(sizeof(px::sig_atomic_t) == 4 && sizeof(px::nfds_t) == 4 && alignof(px::cpu_set_t) == alignof(long));
+static_assert(sizeof(px::id_t) == 4 && px::id_t(-1) > 0 && sizeof(px::key_t) == sizeof(long));
 static_assert(px::rlim_t(-1) > 0 && px::rlim_saved_max == px::rlim_infinity && px::rlim_saved_cur == px::rlim_infinity);
 
 static_assert(px::makedev(0x678, 0xdef01) == 0xdef67801ULL);

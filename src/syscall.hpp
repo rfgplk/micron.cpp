@@ -13,12 +13,14 @@
 #error "micron: NetBSD syscalls are unavailable in the native WebAssembly backend"
 #elif !defined(__micron_os_netbsd)
 #error "Use a NetBSD compiler target for the native syscall ABI"
+#elif defined(__micron_arch_x86)
+#include "bsd/sys/syscall_i386.hpp"
 #elif defined(__micron_arch_amd64)
 #include "bsd/sys/syscall_x86_64.hpp"
 #elif defined(__micron_arch_arm64)
 #include "bsd/sys/syscall_arm64.hpp"
 #else
-#error "NetBSD syscall support requires amd64 or AArch64"
+#error "NetBSD syscall support requires i386 or amd64 or AArch64"
 #endif
 
 namespace micron
@@ -29,16 +31,18 @@ namespace __impl
 
 template<typename T>
 concept __syscall_arg = (micron::is_integral_v<T> || micron::is_pointer_v<T> || micron::is_enum_v<T> || micron::is_null_pointer_v<T>)
-                        && sizeof(T) <= sizeof(long int);
+                        && sizeof(T) <= sizeof(long long);
 
 template<__syscall_arg T>
-inline __attribute__((always_inline)) long int
+inline __attribute__((always_inline)) auto
 __coerce(T __v) noexcept
 {
   if constexpr ( micron::is_null_pointer_v<T> )
     return 0L;
   else if constexpr ( micron::is_pointer_v<T> )
     return static_cast<long int>(reinterpret_cast<__tt_size_t>(__v));
+  else if constexpr ( sizeof(T) > sizeof(long) )
+    return static_cast<long long>(__v);
   else
     return static_cast<long int>(__v);
 }

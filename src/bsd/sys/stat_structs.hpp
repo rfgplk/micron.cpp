@@ -106,7 +106,7 @@ struct stat_t {
   i32 st_blksize;
   u32 st_flags, st_gen, st_spare[2];
 };
-static_assert(sizeof(stat_t) == 152 && __builtin_offsetof(stat_t, st_size) == 112);
+static_assert(sizeof(stat_t) == (sizeof(long) == 4 ? 124 : 152) && __builtin_offsetof(stat_t, st_size) == (sizeof(long) == 4 ? 88 : 112));
 using stat64_t = stat_t;
 #define st_atime st_atim.tv_sec
 #define st_mtime st_mtim.tv_sec

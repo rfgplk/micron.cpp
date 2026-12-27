@@ -482,7 +482,7 @@ test_sigset_algebra()
   sb::end_test_case();
 }
 
-static_assert(sizeof(pp::sigset_t) == 16 && sizeof(pp::sigaction_t) == 32);
+static_assert(sizeof(pp::sigset_t) == 16 && sizeof(pp::sigaction_t) == (sizeof(void *) == 4 ? 24 : 32));
 
 int
 main()

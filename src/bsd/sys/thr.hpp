@@ -45,6 +45,12 @@ struct __lwp_context {
   byte __prefix[52];
   uintptr_t regs[26], tls;
   byte __rest[512];
+#elif defined(__micron_arch_x86)
+  byte __prefix[32];
+  uintptr_t regs[19];
+  byte __fp[644];
+  uintptr_t tls;
+  byte __rest[16];
 #else
   byte __prefix[60];
   uintptr_t regs[34], tls;
@@ -53,6 +59,8 @@ struct __lwp_context {
 };
 #if defined(__micron_arch_amd64)
 static_assert(sizeof(__lwp_context) == 784 && __builtin_offsetof(__lwp_context, regs) == 56);
+#elif defined(__micron_arch_x86)
+static_assert(sizeof(__lwp_context) == 776 && __builtin_offsetof(__lwp_context, tls) == 756);
 #else
 static_assert(sizeof(__lwp_context) == 944 && __builtin_offsetof(__lwp_context, regs) == 64);
 #endif
@@ -69,14 +77,22 @@ thr_new(thr_param &param) noexcept
   if ( result < 0 ) return static_cast<int>(result);
   ctx.flags = 0x80005;
   ctx.tls = reinterpret_cast<uintptr_t>(param.tls_base);
-  ctx.regs[0] = reinterpret_cast<uintptr_t>(param.arg);
   const auto top = (base + param.stack_size) & ~uintptr_t(15);
-#if defined(__micron_arch_amd64)
+#if defined(__micron_arch_x86)
+  // preserve the segment selectors and enter with an aligned caller stack
+  ctx.regs[6] = 0;
+  ctx.regs[14] = reinterpret_cast<uintptr_t>(param.start_func);
+  ctx.regs[17] = top - 20;
+  *reinterpret_cast<uintptr_t *>(top - 20) = 0;
+  *reinterpret_cast<void **>(top - 16) = param.arg;
+#elif defined(__micron_arch_amd64)
+  ctx.regs[0] = reinterpret_cast<uintptr_t>(param.arg);
   ctx.regs[12] = 0;
   ctx.regs[21] = reinterpret_cast<uintptr_t>(param.start_func);
   ctx.regs[24] = top - 8;
   *reinterpret_cast<uintptr_t *>(top - 8) = 0;
 #else
+  ctx.regs[0] = reinterpret_cast<uintptr_t>(param.arg);
   ctx.regs[29] = ctx.regs[30] = 0;
   ctx.regs[31] = top;
   ctx.regs[32] = reinterpret_cast<uintptr_t>(param.start_func);

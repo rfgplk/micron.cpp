@@ -69,7 +69,7 @@ main()
   check(os::fstat(fd, st) == 0 && st.st_size > 8192);
   char expected[64]{};
   check(os::pread(fd, expected, sizeof(expected), 4096) == sizeof(expected));
-  long addr = mc::syscall(SYS_mmap, nullptr, 4096, mc::prot_read, mc::map_private, fd, 0, 4096);
+  long addr = mc::syscall(SYS_mmap, nullptr, 4096, mc::prot_read, mc::map_private, fd, 0, 4096LL);
   check(!mc::syscall_failed(addr));
   for ( usize i = 0; i < sizeof(expected); ++i ) check(reinterpret_cast<char *>(addr)[i] == expected[i]);
   check(mc::syscall(SYS_munmap, addr, 4096) == 0);

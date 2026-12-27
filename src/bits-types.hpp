@@ -28,16 +28,16 @@ using __ulongword_type = unsigned long int;
 #if defined(__micron_arch_arm64)
 constexpr static const int __sizeof_pthread_mutex_t = 40;
 #else
-constexpr static const int __sizeof_pthread_mutex_t = 48;
+constexpr static const int __sizeof_pthread_mutex_t = sizeof(void *) == 4 ? 28 : 48;
 #endif
-constexpr static const int __sizeof_pthread_attr_t = 16;
-constexpr static const int __sizeof_pthread_rwlock_t = 64;
-constexpr static const int __sizeof_pthread_barrier_t = 48;
-constexpr static const int __sizeof_pthread_mutexattr_t = 16;
-constexpr static const int __sizeof_pthread_cond_t = 40;
-constexpr static const int __sizeof_pthread_condattr_t = 16;
-constexpr static const int __sizeof_pthread_rwlockattr_t = 16;
-constexpr static const int __sizeof_pthread_barrierattr_t = 16;
+constexpr static const int __sizeof_pthread_attr_t = sizeof(void *) == 4 ? 12 : 16;
+constexpr static const int __sizeof_pthread_rwlock_t = sizeof(void *) == 4 ? 36 : 64;
+constexpr static const int __sizeof_pthread_barrier_t = sizeof(void *) == 4 ? 32 : 48;
+constexpr static const int __sizeof_pthread_mutexattr_t = sizeof(void *) == 4 ? 8 : 16;
+constexpr static const int __sizeof_pthread_cond_t = sizeof(void *) == 4 ? 24 : 40;
+constexpr static const int __sizeof_pthread_condattr_t = sizeof(void *) == 4 ? 8 : 16;
+constexpr static const int __sizeof_pthread_rwlockattr_t = sizeof(void *) == 4 ? 8 : 16;
+constexpr static const int __sizeof_pthread_barrierattr_t = sizeof(void *) == 4 ? 8 : 16;
 
 #if defined(__micron_arch_width_32)
 using __squad_type = __INT64_TYPE__;

@@ -48,9 +48,9 @@ class engine
     int fd, opcode, priority;
     sigevent_t event;
     int state, error;
-    i64 result;
+    long result;
   };
-  static_assert(sizeof(aiocb) == 88 && __builtin_offsetof(aiocb, event) == 40);
+  static_assert(sizeof(aiocb) == (sizeof(long) == 4 ? 60 : 88) && __builtin_offsetof(aiocb, event) == (sizeof(long) == 4 ? 28 : 40));
 
   struct job {
     aiocb cb;

@@ -52,16 +52,16 @@ inline constexpr i32 pt_get_abi_name = -1;
 inline constexpr i32 pt_firstmach = 32;
 inline constexpr i32 pt_lastmach = -1;
 
-#if defined(__micron_arch_amd64)
+#if defined(__micron_arch_x86_any)
 inline constexpr i32 pt_step = 32;
-inline constexpr i32 pt_clearstep = 40;
-inline constexpr i32 pt_setstep = 39;
+inline constexpr i32 pt_clearstep = sizeof(long) == 4 ? 42 : 40;
+inline constexpr i32 pt_setstep = sizeof(long) == 4 ? 41 : 39;
 inline constexpr i32 pt_getregs = 33;
 inline constexpr i32 pt_setregs = 34;
 inline constexpr i32 pt_getfpregs = 35;
 inline constexpr i32 pt_setfpregs = 36;
-inline constexpr i32 pt_getdbregs = 37;
-inline constexpr i32 pt_setdbregs = 38;
+inline constexpr i32 pt_getdbregs = sizeof(long) == 4 ? 39 : 37;
+inline constexpr i32 pt_setdbregs = sizeof(long) == 4 ? 40 : 38;
 #else
 inline constexpr i32 pt_step = 36;
 inline constexpr i32 pt_clearstep = 38;

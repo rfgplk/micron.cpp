@@ -116,7 +116,10 @@ static_assert(__builtin_offsetof(__fault_regs, rip) == 168 && __builtin_offsetof
 #endif
 
 __extension__ struct siginfo_t {
-  int si_signo, si_code, si_errno, __pad;
+  int si_signo, si_code, si_errno;
+#if defined(__micron_arch_width_64)
+  int __pad;
+#endif
   union {
     __extension__ struct {
       pid_t si_pid;
@@ -128,7 +131,7 @@ __extension__ struct siginfo_t {
     int si_status;
     sigval_t si_value;
   };
-  byte __reason[96];
+  byte __reason[sizeof(long) == 4 ? 104 : 96];
 };
 static_assert(sizeof(siginfo_t) == 128);
 
@@ -141,7 +144,7 @@ struct sigaction_t {
   posix::sigset_t sa_mask;
   u32 sa_flags;
 };
-static_assert(sizeof(sigaction_t) == 32 && __builtin_offsetof(sigaction_t, sa_mask) == 8);
+static_assert(sizeof(sigaction_t) == (sizeof(void *) == 4 ? 24 : 32) && __builtin_offsetof(sigaction_t, sa_mask) == sizeof(void *));
 
 // start funcs
 
@@ -238,7 +241,9 @@ sigprocmask(int how, const posix::sigset_t &set, posix::sigset_t *old)
 [[gnu::naked, noreturn]] inline void
 __sigtramp()
 {
-#if defined(__micron_arch_amd64)
+#if defined(__micron_arch_x86)
+  asm volatile("lea 140(%esp),%eax; mov %eax,4(%esp); mov $308,%eax; int $0x80; ud2");
+#elif defined(__micron_arch_amd64)
   asm volatile("mov %r15,%rdi; mov $308,%eax; syscall; ud2");
 #else
   asm volatile("mov x0,x28; svc #308; brk #0");

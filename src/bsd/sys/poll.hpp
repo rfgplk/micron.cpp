@@ -64,7 +64,7 @@ struct kevent_t {
   void *udata;
   u64 ext[4];
 };
-static_assert(sizeof(kevent_t) == 72);
+static_assert(sizeof(kevent_t) == (sizeof(void *) == 4 ? 60 : 72));
 
 inline constexpr i16 evfilt_read = 0;
 inline constexpr i16 evfilt_write = 1;

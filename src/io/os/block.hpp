@@ -516,7 +516,7 @@ struct block: public os_file {
   do_readahead(posix::off64_t offset, usize count) const
   {
     alive_c();
-    if ( count > __INT64_MAX__ ) return -error::overflow;
+    if ( static_cast<u64>(count) > __INT64_MAX__ ) return -error::overflow;
     return posix::fadvise(__handle.fd, offset, static_cast<posix::off_t>(count), posix::fadv_willneed);
   }
 
