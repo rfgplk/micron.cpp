@@ -381,10 +381,8 @@ template<class F>
 [[gnu::noinline]] inline bool
 __guard_read(F &&f) noexcept
 {
-  if constexpr ( !__crash_safe_on ) {
-    f();
-    return true;
-  } else {
+#if defined(__micron_arch_amd64)
+  if constexpr ( __crash_safe_on ) {
     if ( __dr_setjmp(__fault_jmp) != 0 ) {
       __fault_armed = false;
       return false;
@@ -394,6 +392,9 @@ __guard_read(F &&f) noexcept
     __fault_armed = false;
     return true;
   }
+#endif
+  f();
+  return true;
 }
 
 struct __fault_installer {
