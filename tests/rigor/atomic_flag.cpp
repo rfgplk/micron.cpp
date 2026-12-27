@@ -4,14 +4,6 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 
-// Coverage notes:
-//   atomic_flag uses an atomic_token<bool>. test_and_set ignores its memorder
-//   parameter (always seq_cst via swap) — documented but not asserted.
-//   The wait() variant is a busy-spin; tested for behavior only, not for
-//   futex-backed blocking.
-
-// flag.hpp declares atomic_token/memory_order without including atomic.hpp;
-// pull in atomic.hpp first so the file actually compiles.
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
 #include "../../src/atomic/atomic.hpp"
@@ -125,37 +117,32 @@ main(void)
     constexpr int kEpochs = 100;
     atomic_flag gate;
     atomic_token<int> winner_count{ 0 };
-    atomic_token<int> ready_count{ 0 };
+    atomic_token<int> finished{ 0 };
     atomic_token<int> epoch{ -1 };
 
-    // main thread drives epochs while workers race, so spawn explicit handles and join
-    // after the driver loop (a scope-join RAII guard cannot interleave with the driver).
     micron::__thread_pointer<micron::auto_thread<>> th[kT];
     for ( int t = 0; t < kT; ++t ) {
       th[t] = micron::solo::spawn([&]() {
-        int last_seen = -1;
         for ( int e = 0; e < kEpochs; ++e ) {
-          // wait for the driver to advance the epoch
-          while ( epoch.get(memory_order_acquire) == last_seen ) {
+          while ( epoch.get(memory_order_acquire) != e ) {
           }
-          last_seen = epoch.get(memory_order_acquire);
-          ready_count.fetch_add(1, memory_order_acq_rel);
-          // race
           if ( !gate.test_and_set() ) winner_count.fetch_add(1, memory_order_relaxed);
+          // NOTE: finish the attempt before the driver can clear the gate
+          finished.fetch_add(1, memory_order_acq_rel);
         }
       });
     }
 
     for ( int e = 0; e < kEpochs; ++e ) {
       gate.clear();
-      ready_count.store(0, memory_order_release);
+      winner_count.store(0, memory_order_relaxed);
+      finished.store(0, memory_order_relaxed);
       epoch.store(e, memory_order_release);
-      while ( ready_count.get(memory_order_acquire) < kT ) {
+      while ( finished.get(memory_order_acquire) < kT ) {
       }
+      require(winner_count.get() == 1);
     }
     for ( int t = 0; t < kT; ++t ) micron::solo::join(th[t]);
-
-    require(winner_count.get() == kEpochs);
   }
   end_test_case();
 
