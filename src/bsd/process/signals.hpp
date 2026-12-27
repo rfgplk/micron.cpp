@@ -170,7 +170,7 @@ send_all(signal sig)
 inline int
 send_thread(posix::pid_t tgid, posix::pid_t tid, signal sig)
 {
-  return static_cast<int>(posix::tgkill(tgid, tid, static_cast<int>(sig)));
+  return static_cast<int>(posix::tgkill(tgid, static_cast<unsigned long>(tid), static_cast<int>(sig)));
 }
 
 template<typename Fn>

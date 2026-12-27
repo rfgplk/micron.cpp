@@ -23,16 +23,16 @@ struct sysinfo {
     timespec_t now{};
     if ( clock_gettime(clock_uptime, now) == 0 ) uptime = now.tv_sec;
     totalram = posix::sysctl_value<u64>("hw.physmem64");
-    const u64 page = posix::sysctl_value<int>("hw.pagesize", 4096);
+    const u64 page = static_cast<u64>(posix::sysctl_value<int>("hw.pagesize", 4096));
     struct __vm_stats {
       i64 __head[4], free, __queues[12], swap, used, __events[53], files, __tail[16];
     };
     static_assert(sizeof(__vm_stats) == 712);
     const auto vm = posix::sysctl_value<__vm_stats>("vm.uvmexp2");
-    freeram = vm.free * page;
-    totalswap = vm.swap * page;
-    freeswap = (vm.swap - vm.used) * page;
-    bufferram = vm.files * page;
+    freeram = u64(vm.free) * page;
+    totalswap = u64(vm.swap) * page;
+    freeswap = u64(vm.swap - vm.used) * page;
+    bufferram = u64(vm.files) * page;
     const int processes[]{ 1, 47, 0, 0, sizeof(posix::kinfo_proc), 0x7fffffff };
     posix::__sysctl_records(processes, 6, [&](const posix::kinfo_proc &) {
       if ( procs < 65535 ) ++procs;
@@ -41,7 +41,7 @@ struct sysinfo {
     struct { u32 avg[3]; long scale; } load{};
     usize n = sizeof(load);
     if ( posix::sysctlbyname("vm.loadavg", &load, &n) == 0 && load.scale )
-      for ( int i = 0; i < 3; ++i ) loads[i] = (u64(load.avg[i]) << 16) / load.scale;
+      for ( int i = 0; i < 3; ++i ) loads[i] = (u64(load.avg[i]) << 16) / static_cast<u64>(load.scale);
   }
 
   sysinfo(const sysinfo &) = default;
@@ -80,7 +80,7 @@ getpagesizelive(void) noexcept
 {
   static usize cached = 0;
   if ( usize size = __atomic_load_n(&cached, __ATOMIC_RELAXED) ) return size;
-  const usize ps = posix::sysctl_value<int>("hw.pagesize", getpagesize());
+  const usize ps = static_cast<usize>(posix::sysctl_value<int>("hw.pagesize", getpagesize()));
   __atomic_store_n(&cached, ps, __ATOMIC_RELAXED);
   return ps;
 }

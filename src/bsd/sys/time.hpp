@@ -156,7 +156,7 @@ inline clock_t
 clock(void)
 {
   timespec_t tm;
-  if ( clock_gettime(clock_process_cputime_id, tm) != 0 ) return -1;
+  if ( clock_gettime(clock_process_cputime_id, tm) != 0 ) return static_cast<clock_t>(-1);
   return static_cast<clock_t>(tm.tv_sec * clocks_per_sec + tm.tv_nsec / (1000000000 / clocks_per_sec));
 }
 
@@ -315,15 +315,15 @@ inline clock_t
 times(tms_t &buf)
 {
   struct { timeval_t user, system; long counters[14]; } usage{};
-  auto ticks = [](timeval_t t) { return static_cast<clock_t>(t.tv_sec * clocks_per_sec + t.tv_usec * clocks_per_sec / 1000000); };
-  if ( micron::syscall(SYS___getrusage50, 0, &usage) < 0 ) return -1;
+  auto ticks = [](timeval_t t) { return static_cast<clock_t>(t.tv_sec * clocks_per_sec + static_cast<clock_t>(t.tv_usec) * clocks_per_sec / 1000000); };
+  if ( micron::syscall(SYS___getrusage50, 0, &usage) < 0 ) return static_cast<clock_t>(-1);
   buf.tms_utime = ticks(usage.user);
   buf.tms_stime = ticks(usage.system);
-  if ( micron::syscall(SYS___getrusage50, -1, &usage) < 0 ) return -1;
+  if ( micron::syscall(SYS___getrusage50, -1, &usage) < 0 ) return static_cast<clock_t>(-1);
   buf.tms_cutime = ticks(usage.user);
   buf.tms_cstime = ticks(usage.system);
   timespec_t t{};
-  if ( clock_gettime(clock_monotonic, t) < 0 ) return -1;
+  if ( clock_gettime(clock_monotonic, t) < 0 ) return static_cast<clock_t>(-1);
   return ticks({ t.tv_sec, static_cast<int>(t.tv_nsec / 1000) });
 }
 

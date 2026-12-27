@@ -399,7 +399,7 @@ getcwd(char *buf, usize size)
   if ( r < 0 ) return r;
   usize n = 0;
   while ( n < size && buf[n] ) ++n;
-  return n + 1;
+  return static_cast<max_t>(n + 1);
 }
 
 inline i32
@@ -617,7 +617,7 @@ openat2(i32 dirfd, const char *path, open_how &how)
 {
   if ( how.resolve ) return -error::op_not_supported;
   if ( how.flags >> 32 || how.mode > 07777 ) return -error::invalid_arg;
-  return openat(dirfd, path, static_cast<i32>(how.flags), how.mode);
+  return openat(dirfd, path, static_cast<i32>(how.flags), static_cast<u32>(how.mode));
 }
 
 inline i32
@@ -1005,8 +1005,8 @@ __attr_list(long nr, T target, char *out, usize size)
     for ( long i = 0; i < n; ) {
       const auto len = static_cast<u8>(tmp[i++]);
       if ( len > n - i ) { total = -error::not_representable; break; }
-      const usize end = total + (ns == 1 ? 5 : 7) + len + 1;
-      if ( size && end > size ) { total = -error::not_representable; break; }
+      const max_t end = total + (ns == 1 ? 5 : 7) + len + 1;
+      if ( size && static_cast<usize>(end) > size ) { total = -error::not_representable; break; }
       if ( size ) {
         for ( auto p = prefix; *p; ++p ) out[total++] = *p;
         for ( int j = 0; j < len; ++j ) out[total++] = tmp[i+j];
@@ -1116,7 +1116,7 @@ removexattr(const char *path, const char *name)
 {
   const int ns = __attr_space(name);
   if ( !ns ) return -error::op_not_supported;
-  return micron::syscall(SYS_extattr_delete_file, path, ns, name);
+  return static_cast<i32>(micron::syscall(SYS_extattr_delete_file, path, ns, name));
 }
 
 inline i32
@@ -1124,21 +1124,21 @@ fremovexattr(fd_t fd, const char *name)
 {
   const int ns = __attr_space(name);
   if ( !ns ) return -error::op_not_supported;
-  return micron::syscall(SYS_extattr_delete_fd, fd.fd, ns, name);
+  return static_cast<i32>(micron::syscall(SYS_extattr_delete_fd, fd.fd, ns, name));
 }
 
 inline int
-__anonymous_file(int dir)
+__anonymous_file(int dirfd)
 {
   char name[] = ".micron-0000000000000000";
   u64 random;
   for ( int i = 0; i < 16; ++i ) {
     if ( micron::syscall(SYS_getrandom, &random, sizeof(random), 0) != sizeof(random) ) return -error::io_error;
     for ( int j = 0; j < 16; ++j ) name[8+j] = "0123456789abcdef"[(random >> (j*4)) & 15];
-    const int fd = posix::openat(dir, name, posix::o_create | posix::o_excl | posix::o_rdwr | posix::o_cloexec, 0600);
+    const int fd = posix::openat(dirfd, name, posix::o_create | posix::o_excl | posix::o_rdwr | posix::o_cloexec, 0600);
     if ( fd == -error::file_exists ) continue;
     if ( fd < 0 ) return fd;
-    const int r = posix::unlinkat(dir, name, 0);
+    const int r = posix::unlinkat(dirfd, name, 0);
     if ( !r ) return fd;
     posix::close(fd);
     return r;
