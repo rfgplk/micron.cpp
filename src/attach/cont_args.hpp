@@ -40,7 +40,7 @@ struct micron_graph_ops {
 static_assert(sizeof(micron_graph_ops) == 8 * sizeof(void *), "micron_graph_ops must mirror mx_graph_ops");
 
 // 64 bytes, 8-aligned, no interior padding
-struct micron_cont_args {
+struct alignas(8) micron_cont_args {
   u32 abi;            // 0    == micron_cont_args_abi
   u32 flags;          // 4    micron_cont_args_flag_*
   u64 self_base;      // 8    where this continuation was placed
