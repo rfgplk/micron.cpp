@@ -226,6 +226,9 @@ struct reg_rule {
 };
 
 struct cfi_row {
+#if defined(__micron_arch_x86)
+  usize args_size;
+#endif
   bool cfa_is_expr;
   u32 cfa_reg;
   i64 cfa_off;
@@ -267,6 +270,9 @@ inline void
 run_cfi(const fde_info &fde, usize pc_target, cfi_row &row) noexcept
 {
   for ( int i = 0; i < DWARF_MAX_REG; ++i ) row.rules[i] = reg_rule{ rule_undefined, 0, 0, nullptr, nullptr };
+#if defined(__micron_arch_x86)
+  row.args_size = 0;
+#endif
   row.cfa_is_expr = false;
   row.cfa_reg = 0;
   row.cfa_off = 0;
@@ -441,7 +447,11 @@ run_cfi(const fde_info &fde, usize pc_target, cfi_row &row) noexcept
         break;
       }
       case DW_CFA_GNU_args_size:
+#if defined(__micron_arch_x86)
+        row.args_size = static_cast<usize>(read_uleb128(p));
+#else
         (void)read_uleb128(p);
+#endif
         break;
       default:
         return;

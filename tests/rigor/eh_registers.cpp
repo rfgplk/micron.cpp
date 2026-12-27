@@ -46,11 +46,34 @@ preserved(usize value, bool rethrow)
   asm volatile("" : "+r"(held) : : "memory");
   return held == value && caught == 99;
 }
+
+[[gnu::noinline]] void
+throw_with_arguments(usize *out, usize a, usize b, usize c, usize d, usize e)
+{
+  *out = a + b + c + d + e;
+  throw 73;
+}
+
+[[gnu::noinline]] bool
+stack_arguments()
+{
+  usize result = 0;
+  auto *volatile call = throw_with_arguments;
+  try {
+    call(&result, 1, 2, 3, 4, 5);
+  } catch ( int error ) {
+    return error == 73 && result == 15;
+  }
+  return false;
+}
 }      // namespace
 
 int
 main()
 {
+  sb::test_case("catch restores the caller stack after passing arguments");
+  sb::require_true(stack_arguments());
+  sb::end_test_case();
   sb::test_case("throw and catch preserve live callee-saved registers");
   for ( const usize value : { usize(1), usize(0x12345678), usize(0x7abcdef0), usize(0xffffffff) } )
     sb::require_true(preserved(value, false) && preserved(value, true));
