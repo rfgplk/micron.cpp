@@ -129,7 +129,8 @@ __clang_cross_flags(const config_t &conf, bool linking)
 {
   if ( !__is_clang(conf) || conf.arch == __arch::wasm32 ) return {};
   string_type r = clang_flags::target;
-  r += conf.arch == __arch::arm64 ? "aarch64-unknown-netbsd11.1" : "x86_64-unknown-netbsd11.1";
+  r += conf.arch == __arch::arm64 ? "aarch64" : conf.width == 32 ? "i386" : "x86_64";
+  r += "-unknown-netbsd11.1";
   if ( linking && conf.freestanding ) r += " -fuse-ld=lld";
   if ( linking && !conf.freestanding ) r += " -lgcc_s";
   return r;
@@ -479,7 +480,7 @@ string_type
 batch_cmp(const config_t &conf)
 {
   string_type main_flags = __main_opt_flags(conf);
-  __compose_add(main_flags, __isa_march(conf.isa));
+  __compose_add(main_flags, conf.width == 32 && conf.isa == __isa::base ? "-march=pentium4" : __isa_march(conf.isa));
   const char *comp_type = __flags_comp_type(conf);
   // -c/-S/-E never reach the linker: link inputs and link flags must stay out of those commands
   const bool linking = (conf.compile_type == __comp_type::linked);
@@ -511,12 +512,14 @@ batch_cmp(const config_t &conf)
   const string_type includes_location = __flags_includes(conf);
   const string_type libs_static = __flags_libs_static(conf, linking);
 
-  string_type command_pre = conf.warnings ? make_command(conf.compiler_path, conf.standard, comp_type, main_flags, flags_sanitize, bin_type,
-                                                         freestanding, arch_width, flags_warn_base, flags_warn_extra, flags_warn_ignore,
-                                                         flags_errors_extra, flags_extensions, freestanding_post, flags_extensions_supple)
-                                          : make_command(conf.compiler_path, conf.standard, comp_type, main_flags, flags_sanitize, bin_type,
-                                                         freestanding, arch_width, flags_warn_base, flags_warn_ignore, flags_extensions,
-                                                         freestanding_post, flags_extensions_supple);
+  const string_type cross_flags = __clang_cross_flags(conf, linking);
+  string_type command_pre
+      = conf.warnings
+            ? make_command(conf.compiler_path, cross_flags, conf.standard, comp_type, main_flags, flags_sanitize, bin_type, freestanding,
+                           arch_width, flags_warn_base, flags_warn_extra, flags_warn_ignore, flags_errors_extra, flags_extensions,
+                           freestanding_post, flags_extensions_supple)
+            : make_command(conf.compiler_path, cross_flags, conf.standard, comp_type, main_flags, flags_sanitize, bin_type, freestanding,
+                           arch_width, flags_warn_base, flags_warn_ignore, flags_extensions, freestanding_post, flags_extensions_supple);
 
   string_type command_post = make_command(defines_flags, compile_libs, includes_location, libs_location);
 

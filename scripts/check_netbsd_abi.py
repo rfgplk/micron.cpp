@@ -72,7 +72,7 @@ def declarations(macros):
             checks[f"__builtin_offsetof({t}, {left})"] = f"__builtin_offsetof({native}, {right})"
             checks[f"sizeof((({t}*)0)->{left})"] = f"sizeof((({native}*)0)->{right})"
 
-    layout("auxv_t", "Aux64Info", "a_type a_val:a_v", "micron::")
+    layout("auxv_t", "Aux32Info" if "__i386__" in macros else "Aux64Info", "a_type a_val:a_v", "micron::")
     layout("mount_iovec", "struct iovec", "base:iov_base len:iov_len")
     layout("stat_t", "struct stat", "st_dev st_ino st_nlink st_mode st_uid st_gid st_rdev st_atim st_mtim st_ctim "
            "st_birthtim st_size st_blocks st_blksize st_flags st_gen")
@@ -86,7 +86,7 @@ def declarations(macros):
     checks[f"sizeof({ctx})"] = "sizeof(ucontext_t)"
     checks[f"__builtin_offsetof({ctx}, flags)"] = "__builtin_offsetof(ucontext_t, uc_flags)"
     checks[f"__builtin_offsetof({ctx}, regs)"] = "__builtin_offsetof(ucontext_t, uc_mcontext.__gregs)"
-    tls = "_mc_tlsbase" if "__amd64__" in macros else "__gregs[_REG_TPIDR]"
+    tls = "_mc_tlsbase" if "__amd64__" in macros or "__i386__" in macros else "__gregs[_REG_TPIDR]"
     checks[f"__builtin_offsetof({ctx}, tls)"] = f"__builtin_offsetof(ucontext_t, uc_mcontext.{tls})"
     layout("kevent_t", "struct kevent", "ident filter flags fflags data udata ext")
     layout("pollfd", "struct pollfd", "fd events revents")
@@ -132,13 +132,16 @@ def declarations(macros):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sysroot", default="/")
-    parser.add_argument("--target", choices=("amd64", "aarch64"))
+    parser.add_argument("--target", choices=("amd64", "aarch64", "i386"))
     parser.add_argument("--clang", default="clang")
     args = parser.parse_args()
     base = [args.clang, "--no-default-config", "--sysroot=" + args.sysroot, "-Wno-everything", "-ferror-limit=20"]
     if args.target:
-        arch = "x86_64" if args.target == "amd64" else "aarch64"
+        arch = "x86_64" if args.target == "amd64" else args.target
         base.append("--target=" + arch + "-unknown-netbsd11.1")
+
+    if args.target == "i386":
+        base.append("-march=pentium4")
 
     def compile_text(flags, source):
         try:
@@ -165,7 +168,7 @@ def main():
         return data
 
     expected = values(system, checks.values(), ["-x", "c"])
-    actual = values(library, checks, ["-x", "c++", "-std=c++23", "-fno-access-control", "-nostdinc", "-I.", "-D__micron_freestanding=1"])
+    actual = values(library, checks, ["-x", "c++", "-std=c++23", "-fno-access-control", "-nostdinc", "-I.", "-D__micron_freestanding=1", "-DMICRON_ABC_MT"])
     errors = 0
     for (name, native), x, y in zip(checks.items(), actual, expected):
         if x != y:

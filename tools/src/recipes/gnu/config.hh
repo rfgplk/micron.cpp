@@ -187,7 +187,7 @@ struct config_t {
   u32 timeout{ 0 };                      // --timeout <sec>
                                          // 0 = wait forever, which is duck's historical behavior
   u32 compile_type{ __comp_type::linked };
-  u32 width{ 64 };
+  u32 width{ sizeof(void *) * 8 };
   u32 arch{ __native_arch };
   u32 isa{ __isa::native };      // x86 only; --isa base|v2|v3|v4|native
   u32 compiler{ __compilers::clang };
@@ -376,8 +376,8 @@ finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_ty
     }
   }
 
-  if ( conf.arch != __arch::wasm32 && (conf.width != 64 || conf.arch == __arch::arm) )
-    mc::cerror("NetBSD requires --x86 -64 or --arm64");
+  if ( conf.arch == __arch::arm || (conf.arch == __arch::arm64 && conf.width != 64) )
+    mc::cerror("NetBSD requires --i386 or --x86 -64 or --arm64");
   switch ( conf.compiler ) {
   case __compilers::nasm:
     conf.compiler_path = __assembler_nasm;
@@ -499,6 +499,7 @@ parse_config(config_t &conf, int argc, char **argv, int source_index)
       conf.arch = __arch::arm;
     } else if ( mc::strcmp(argv[i], "--arm64") == 0 or mc::strcmp(argv[i], "--aarch64") == 0 ) {
       conf.arch = __arch::arm64;
+      conf.width = 64;
     } else if ( mc::strcmp(argv[i], "--wasm32") == 0 ) {
       conf.arch = __arch::wasm32;
     } else if ( mc::strcmp(argv[i], "--wasm-simd128") == 0 ) {

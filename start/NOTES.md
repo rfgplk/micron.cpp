@@ -1,7 +1,7 @@
 # NetBSD startup
 
-Link one matching entry stub for amd64 or AArch64. NetBSD supplies a pointer
-to `ps_strings` in `rbx` or `x2`. Each stub extracts argc, argv and envp,
+Link one matching entry stub. NetBSD supplies a pointer to `ps_strings` in
+`ebx` on i386, `rbx` on amd64 and `x2` on AArch64. Each stub extracts argc, argv and envp,
 locates auxv after the environment terminator and calls the C++ entry on a
 16-byte aligned stack. Preserve the `.note.netbsd.ident` note for NetBSD 11.1.
 

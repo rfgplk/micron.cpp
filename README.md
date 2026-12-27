@@ -25,14 +25,14 @@
 <br/>
 
 > [!NOTE]
-> the [`netbsd` branch](docs/NETBSD.md) targets NetBSD 11.1 on **amd64** and **AArch64**.
+> the [`netbsd` branch](docs/NETBSD.md) targets NetBSD 11.1 on **i386**, **amd64** and **AArch64**.
 >
 > the baremetal *micron* implementation lives on the [`barebones` branch](https://github.com/rfgplk/micron.cpp/tree/barebones).
 
 #### Features
   - a templated C++ standard library implementation, designed from the **ground up** in C++23
   - a self-contained, freestanding runtime with its own startup code, allocator and threads
-  - direct access to the NetBSD syscall API on **amd64** and **AArch64**
+  - direct access to the NetBSD syscall API on **i386**, **amd64** and **AArch64**
   - algorithmic functions designed around pure functional semantics where applicable
   - cache-aware algorithms and compile-time SIMD selection
   - asynchronous file I/O with NetBSD AIO and coroutine scheduling with `kqueue`
@@ -52,11 +52,12 @@ Use a full checkout of the `netbsd` branch. On a build host with Chef, Clang, LL
 ```sh
 chef help
 python3 scripts/provision_externals.py
+python3 scripts/cross_netbsd.py i386 tests/rigor/netbsd.cpp
 python3 scripts/cross_netbsd.py amd64 tests/rigor/netbsd.cpp
 python3 scripts/cross_netbsd.py aarch64 tests/rigor/netbsd.cpp
 ```
 
-The two static executables are `bin/amd64/netbsd` and `bin/aarch64/netbsd`. Run each on its matching NetBSD system. See the [NetBSD guide](docs/NETBSD.md) for hosted builds, the regression suite and QEMU.
+The static executables are `bin/i386/netbsd`, `bin/amd64/netbsd` and `bin/aarch64/netbsd`. Run each on its matching NetBSD system. See the [NetBSD guide](docs/NETBSD.md) for hosted builds, the regression suite and QEMU.
 
 ###### Native Duck builds on NetBSD
 
@@ -71,9 +72,9 @@ bin/duck batch duckfiles/bsd.duck
 
 The default tests run the short smoke suite. The [NetBSD suite](duckfiles/bsd.duck) exercises native syscalls, threads, process control and I/O. Use `bin/duck splat duckfiles/build.duck` to see the compiler commands.
 
-###### amd64 / x86_64 and AArch64 / arm64
+###### i386, amd64 / x86_64 and AArch64 / arm64
 
-For either architecture, add the checkout root to the include path and use `#include <micron/...>` through the `micron` symlink. To install the headers system-wide under `/usr/local/include/`, run `python3 scripts/install_local.py` as root. See [INSTALL](INSTALL) for the full procedure.
+Add the checkout root to the include path and use `#include <micron/...>` through the `micron` symlink. To install the headers system-wide under `/usr/local/include/`, run `python3 scripts/install_local.py` as root. See [INSTALL](INSTALL) for the full procedure.
 
 ###### WebAssembly (`wasm32`)
 
@@ -98,7 +99,7 @@ bin/duck batch duckfiles/freestanding.duck
 
 ###### GCC and Clang
 
-Duck has separate GCC and Clang flag profiles. For `--gcc`, set `MICRON_GXX` and `MICRON_GCC` to the paths of the GCC 15 or newer C++ and C drivers. The base GCC 12.5 lacks required C++23 features. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers both architectures. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
+Duck has separate GCC and Clang flag profiles. For `--gcc`, set `MICRON_GXX` and `MICRON_GCC` to the paths of the GCC 15 or newer C++ and C drivers. The base GCC 12.5 lacks required C++23 features. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers amd64 and AArch64. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
 
 ###### x86 ISA levels
 
@@ -139,6 +140,7 @@ Hosted builds use the system startup and pthread runtime. Duck is a separate bui
 
 | Support | Architectures | Status |
 |------|---------------|--------|
+| 🟢 **Tested** | `i386` (SSE2) | NetBSD 11.1 under QEMU. |
 | 🟢 **Tested** | `amd64` / `x86_64` | NetBSD 11.1 under QEMU. |
 | 🟢 **Tested** | `arm64` / `aarch64` | NetBSD 11.1 under QEMU. |
 

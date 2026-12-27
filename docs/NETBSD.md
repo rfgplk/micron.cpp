@@ -1,6 +1,6 @@
 # Micron on NetBSD
 
-The `netbsd` worktree targets little-endian NetBSD 11.1 on amd64 and AArch64.
+The `netbsd` worktree targets little-endian NetBSD 11.1 on i386 with SSE2, amd64 and AArch64.
 It retains the `src/bsd/` include paths and the BSD test manifests. Keep the
 worktree's CRT, headers and generated binaries together. The `bsd` branch
 continues to target FreeBSD and `master` targets Linux.
@@ -10,7 +10,7 @@ Include `<micron/version.hpp>` to read `MICRON_KERNEL_TYPE` and
 time. Run `python3 scripts/check_arch_guards.py` to check the source tree
 for direct uses of compiler guards outside the architecture headers.
 
-The GCC 12.5 shipped on both NetBSD 11.1 images can compile the standalone
+The GCC 12.5 shipped on NetBSD 11.1 can compile the standalone
 kernel and compiler probes. It lacks C++23 features required by the rest
 of Micron. Use Clang for the cross builds below. For native Duck builds
 with `--gcc`, point `MICRON_GXX` at a GCC 15 or newer C++ driver and
@@ -24,11 +24,12 @@ with both target backends and LLD. Run the following in the checkout root.
 ```sh
 chef help
 python3 scripts/provision_externals.py
+python3 scripts/cross_netbsd.py i386 tests/rigor/netbsd.cpp
 python3 scripts/cross_netbsd.py amd64 tests/rigor/netbsd.cpp
 python3 scripts/cross_netbsd.py aarch64 tests/rigor/netbsd.cpp
 ```
 
-These commands create `bin/amd64/netbsd` and `bin/aarch64/netbsd`. The default
+These commands create `bin/i386/netbsd`, `bin/amd64/netbsd` and `bin/aarch64/netbsd`. The default
 is a static freestanding C++23 executable with the local CRT. It needs no
 target sysroot. Use `--eh` for exceptions or select an alternate entry with
 `--direct` or `--mx`. For one source, `-o` names the executable. For a suite
@@ -42,7 +43,8 @@ guest. The two lists record the names and timeouts from the recipes.
 ## Prepare a cross sysroot and test bundle
 
 Use a separate directory for each architecture. This example uses the release
-ISOs and `isoinfo` on a Linux build host. For AArch64 set `arch=aarch64` and
+ISOs and `isoinfo` on a Linux build host. For i386 set `arch=i386` and
+`port=i386`. For AArch64 set `arch=aarch64` and
 `port=evbarm-aarch64`.
 
 ```sh
@@ -95,7 +97,7 @@ tar -xf "$work/tests.tar" -C "$work/root/tmp"
 tar -cf "$work/transfer" -C "$work/root" .
 ```
 
-For amd64, use the boot menu to select a serial console and single-user mode
+For i386 and amd64, use the boot menu to select a serial console and single-user mode
 or use the installer shell on the graphical console.
 
 ```sh
@@ -116,7 +118,7 @@ qemu-system-aarch64 -machine virt,gic-version=3 -cpu cortex-a72 -smp 2 -m 4096 \
 ```
 
 In the guest check the console for the virtio disk name. These machines used
-`ld0` on amd64 and `ld4` on AArch64. Mount a tmpfs on `/tmp` with
+`ld0` on i386 and amd64 and `ld4` on AArch64. Mount a tmpfs on `/tmp` with
 `mount -t tmpfs tmpfs /tmp` if the installer has not already done so.
 Set `disk` accordingly and unpack the bundle.
 
@@ -145,7 +147,7 @@ working directory to exercise the sparse mapping above 4 GiB.
 | Area | NetBSD implementation |
 | --- | --- |
 | Entry | The CRT reads `ps_strings`, initializes auxv and TLS and emits `.note.netbsd.ident`. See [startup](../start/NOTES.md). |
-| Kernel calls | The amd64 and AArch64 stubs convert carry and errno into negative errors. The mmap offset follows a padding word. |
+| Kernel calls | All three stubs convert carry and errno into negative errors. On i386 the syscall number goes in eax and arguments follow the stack return address. The 64-bit mmap offset follows a padding word. Use `lseek` for the full edx and eax result. |
 | Threads | Freestanding workers use `_lwp_create`, a native context and `_lwp_wait` before stack reuse. Hosted workers use pthreads. Word waits use `__futex`. |
 | Processes | Process records and memory maps come from sysctl. Signal actions include a native return trampoline. |
 | Files | Native flags, stat, statvfs, directory entries, kqueue, AIO and local sockets. File transfers use a buffered fallback where needed. |

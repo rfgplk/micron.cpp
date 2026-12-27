@@ -1,8 +1,12 @@
 # build static binaries for fullsystem netbsd guests
-build tests/rigor/netbsd.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
-build tests/rigor/crt_tls_boot.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
-build tests/rigor/thread_stack_tls.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
-build tests/rigor/signals.cpp --clang --std c++23 --x86 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
+build tests/rigor/netbsd.cpp --clang --std c++23 --i386 --isa base -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/i386
+build tests/rigor/crt_tls_boot.cpp --clang --std c++23 --i386 --isa base -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/i386
+build tests/rigor/thread_stack_tls.cpp --clang --std c++23 --i386 --isa base -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/i386
+build tests/rigor/signals.cpp --clang --std c++23 --i386 --isa base -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/i386
+build tests/rigor/netbsd.cpp --clang --std c++23 --x86 -64 --isa base -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
+build tests/rigor/crt_tls_boot.cpp --clang --std c++23 --x86 -64 --isa base -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
+build tests/rigor/thread_stack_tls.cpp --clang --std c++23 --x86 -64 --isa base -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
+build tests/rigor/signals.cpp --clang --std c++23 --x86 -64 --isa base -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/x86
 build tests/rigor/netbsd.cpp --clang --std c++23 --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/arm64
 build tests/rigor/crt_tls_boot.cpp --clang --std c++23 --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/arm64
 build tests/rigor/thread_stack_tls.cpp --clang --std c++23 --arm64 -k -s -O2 --no-lto --start ./start -i . -i src -i tests -o bin/cross/arm64

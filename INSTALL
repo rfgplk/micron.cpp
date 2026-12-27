@@ -6,6 +6,7 @@ Chef, Clang, LLD and Python 3.10 or newer on the build host, run
 
     chef help
     python3 scripts/provision_externals.py
+    python3 scripts/cross_netbsd.py i386 tests/rigor/netbsd.cpp
     python3 scripts/cross_netbsd.py amd64 tests/rigor/netbsd.cpp
     python3 scripts/cross_netbsd.py aarch64 tests/rigor/netbsd.cpp
 
@@ -14,7 +15,7 @@ clones may need the fetch command printed by the script. Keep external/
 alongside src/ and use <micron/...> with the checkout root on the include
 path. The micron symlink points at src/.
 
-Run bin/amd64/netbsd and bin/aarch64/netbsd on their respective NetBSD
+Run bin/i386/netbsd, bin/amd64/netbsd and bin/aarch64/netbsd on their NetBSD
 machines or full-system guests. Each returns 1 for success. For Chef
 suite builds, hosted sysroots, ABI checks and QEMU see docs/NETBSD.md.
 

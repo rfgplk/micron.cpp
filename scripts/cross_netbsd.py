@@ -12,7 +12,8 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ARCHES = {"amd64": ("x86_64", ["--x86", "--isa", "base"]), "aarch64": ("aarch64", ["--arm64"])}
+ARCHES = {"i386": ("i386", ["--i386", "--isa", "base"]),
+          "amd64": ("x86_64", ["--x86", "--isa", "base"]), "aarch64": ("aarch64", ["--arm64"])}
 
 
 def test_lines(path):
@@ -75,6 +76,8 @@ def main():
     # chef uses the installed duck recipes; append the netbsd target after their host defaults
     overrides = [f"+--target={cpu}-unknown-netbsd11.1", f"+--ld-path={linker}", f"+--sysroot={root}",
                  "+-Wno-unused-command-line-argument"]
+    if args.arch == "i386":
+        overrides.append("+-march=pentium4")
     if args.hosted:
         if not (root / "usr/lib/crt0.o").is_file() or not (root / "usr/include/g++").is_dir():
             parser.error("--hosted needs --sysroot with the NetBSD base and comp sets")
