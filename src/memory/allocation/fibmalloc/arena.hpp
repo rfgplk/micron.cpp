@@ -1647,8 +1647,14 @@ public:
   __maybe_drain() noexcept
   {
     if constexpr ( __default_multithread_safe )
-      if ( inbox.maybe_nonempty() || pending.get(micron::memory_order_relaxed) ) [[unlikely]]
-        __remote_drain();
+      if ( inbox.maybe_nonempty() || pending.get(micron::memory_order_relaxed) ) [[unlikely]] {
+        if constexpr ( __default_zero_on_free || __default_poison_on_free || __default_full_on_free ) {
+          // a bounded drain can leave the last block unscrubbed when the queue spills
+          __fib_gate::owner access{ __gate };
+          sync_remote();
+        } else
+          __remote_drain();
+      }
   }
 
 #if defined(ABCMALLOC_DOCTOR_HELP)
