@@ -24,6 +24,18 @@
 #include <micron/math/__gcc_math_syms.hpp>
 #include <micron/memory/cstring_c.hpp>
 
+// the assembler stubs share the release selected by the compiler target
+asm(".pushsection .note.tag,\"a\",%note\n"
+    ".p2align 2\n"
+    ".long 8, 4, 1\n"
+    ".asciz \"FreeBSD\"\n"
+#if __micron_freebsd_major < 15
+    ".long 1405000\n"
+#else
+    ".long 1502000\n"
+#endif
+    ".popsection\n");
+
 #if !defined(MICRON_MX_START)
 // call user declared main from out __micron_user_main
 // NOTE: we need to surpress Wodr because the compiler complains about multiple main definitions; we're okay though

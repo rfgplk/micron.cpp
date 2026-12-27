@@ -168,6 +168,9 @@ main()
     constexpr i64 offset = i64{ 1 } << 32;
     byte value = 0x73;
     sb::require_true(micron::posix::pwrite(fd, &value, 1, offset) == 1);
+    sb::require_true(micron::posix::lseek(fd, offset, micron::posix::seek_set) == offset);
+    sb::require_true(micron::posix::lseek(fd, -1, micron::posix::seek_cur) == offset - 1);
+    sb::require_true(micron::posix::lseek(fd, -1, micron::posix::seek_set) == -EINVAL);
     auto *page = micron::mmap(nullptr, micron::page_size, micron::prot_read, micron::map_private, fd, offset);
     sb::require_false(micron::mmap_failed(page));
     sb::require(*reinterpret_cast<byte *>(page), value);

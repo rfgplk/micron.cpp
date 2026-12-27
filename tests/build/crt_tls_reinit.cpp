@@ -13,7 +13,7 @@ thread_local volatile int sample = 45;
 extern "C" int
 main(int, char **, char **envp)
 {
-  constexpr uintptr_t top = 0x7fffffffe000;
+  constexpr uintptr_t top = sizeof(uintptr_t) == 4 ? 0x7fffe000u : 0x7fffffffe000ull;
   const micron::auxv_t test[] = { { micron::at_pagesz, 4096 }, { micron::at_usrstackbase, top }, {} };
   micron::__stack_init(test);
   const auto stack = micron::__micron_main_stack;

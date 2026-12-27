@@ -25,7 +25,7 @@ getcpu(u32 *cpu, u32 *node)
   if ( node ) {
     unsigned long domains = 0;
     int policy;
-    const long status = micron::syscall(SYS_cpuset_getdomain, 3, 3, r, sizeof(domains), &domains, &policy);
+    const long status = micron::syscall(SYS_cpuset_getdomain, 3, 3, static_cast<id_t>(r), sizeof(domains), &domains, &policy);
     if ( status < 0 || !domains ) return status < 0 ? static_cast<int>(status) : -2;
     *node = __builtin_ctzl(domains);
   }

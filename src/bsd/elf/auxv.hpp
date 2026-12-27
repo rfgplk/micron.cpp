@@ -29,7 +29,7 @@ struct auxv_t {
   long a_type;
   unsigned long a_val;
 };
-static_assert(sizeof(auxv_t) == 16 && __builtin_offsetof(auxv_t, a_val) == 8);
+static_assert(sizeof(auxv_t) == 2 * sizeof(long) && __builtin_offsetof(auxv_t, a_val) == sizeof(long));
 
 // generic / sysv-abi
 constexpr static const unsigned long at_null = 0;           // end of vector

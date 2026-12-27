@@ -38,7 +38,7 @@ struct thr_param {
   void *rtp;
   void *spare[3];
 };
-static_assert(sizeof(thr_param) == 104);
+static_assert(sizeof(thr_param) == 13 * sizeof(long));
 
 inline int
 thr_new(thr_param &param) noexcept

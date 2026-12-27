@@ -36,9 +36,3 @@ _start:
 	.size	_start, . - _start
 
 	.section .note.GNU-stack,"",@progbits
-
-	.section .note.tag,"a",%note
-	.p2align 2
-	.long 8, 4, 1
-	.asciz "FreeBSD"
-	.long 1502000

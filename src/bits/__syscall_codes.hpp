@@ -5,12 +5,16 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-// FreeBSD 15.2-RELEASE sys/syscall.h, shared by amd64 and arm64.
+#include "__arch.hpp"
 using __nr_t = long;
 
 inline constexpr __nr_t SYS_syscall = 0;
+#if __micron_freebsd_major >= 15
 inline constexpr __nr_t SYS__exit = 1;
 inline constexpr __nr_t SYS_exit = SYS__exit;
+#else
+inline constexpr __nr_t SYS_exit = 1;
+#endif
 inline constexpr __nr_t SYS_fork = 2;
 inline constexpr __nr_t SYS_read = 3;
 inline constexpr __nr_t SYS_write = 4;
@@ -64,13 +68,22 @@ inline constexpr __nr_t SYS_umask = 60;
 inline constexpr __nr_t SYS_chroot = 61;
 inline constexpr __nr_t SYS_msync = 65;
 inline constexpr __nr_t SYS_vfork = 66;
+#if __micron_freebsd_major < 15
+inline constexpr __nr_t SYS_sbrk = 69;
+inline constexpr __nr_t SYS_sstk = 70;
+#endif
 inline constexpr __nr_t SYS_freebsd11_vadvise = 72;
 inline constexpr __nr_t SYS_munmap = 73;
 inline constexpr __nr_t SYS_mprotect = 74;
 inline constexpr __nr_t SYS_madvise = 75;
 inline constexpr __nr_t SYS_mincore = 78;
+#if __micron_freebsd_major >= 15
 inline constexpr __nr_t SYS_freebsd14_getgroups = 79;
 inline constexpr __nr_t SYS_freebsd14_setgroups = 80;
+#else
+inline constexpr __nr_t SYS_getgroups = 79;
+inline constexpr __nr_t SYS_setgroups = 80;
+#endif
 inline constexpr __nr_t SYS_getpgrp = 81;
 inline constexpr __nr_t SYS_setpgid = 82;
 inline constexpr __nr_t SYS_setitimer = 83;
@@ -357,6 +370,9 @@ inline constexpr __nr_t SYS_renameat = 501;
 inline constexpr __nr_t SYS_symlinkat = 502;
 inline constexpr __nr_t SYS_unlinkat = 503;
 inline constexpr __nr_t SYS_posix_openpt = 504;
+#if __micron_freebsd_major < 15
+inline constexpr __nr_t SYS_gssd_syscall = 505;
+#endif
 inline constexpr __nr_t SYS_jail_get = 506;
 inline constexpr __nr_t SYS_jail_set = 507;
 inline constexpr __nr_t SYS_jail_remove = 508;
@@ -437,11 +453,16 @@ inline constexpr __nr_t SYS_timerfd_gettime = 586;
 inline constexpr __nr_t SYS_timerfd_settime = 587;
 inline constexpr __nr_t SYS_kcmp = 588;
 inline constexpr __nr_t SYS_getrlimitusage = 589;
+#if __micron_freebsd_major >= 15
 inline constexpr __nr_t SYS_fchroot = 590;
+#endif
 inline constexpr __nr_t SYS_setcred = 591;
+#if __micron_freebsd_major >= 15
 inline constexpr __nr_t SYS_exterrctl = 592;
+#endif
 inline constexpr __nr_t SYS_inotify_add_watch_at = 593;
 inline constexpr __nr_t SYS_inotify_rm_watch = 594;
+#if __micron_freebsd_major >= 15
 inline constexpr __nr_t SYS_getgroups = 595;
 inline constexpr __nr_t SYS_setgroups = 596;
 inline constexpr __nr_t SYS_jail_attach_jd = 597;
@@ -453,3 +474,6 @@ inline constexpr __nr_t SYS_pdopenpid = 603;
 inline constexpr __nr_t SYS_pddupfd = 604;
 inline constexpr __nr_t SYS_pdptrace = 605;
 inline constexpr __nr_t SYS_MAXSYSCALL = 606;
+#else
+inline constexpr __nr_t SYS_MAXSYSCALL = 595;
+#endif

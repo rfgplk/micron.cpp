@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #include "../../src/bsd/sys/spawn.hpp"
+#include "../../src/bsd/sys/system.hpp"
 #include "../../src/bsd/sys/poll.hpp"
 #include "../../src/io/os/volatile.hpp"
 
@@ -17,8 +18,8 @@ static_assert(mc::io::__impl::__copy_needs_buffer(-EXDEV));
 static_assert(mc::io::__impl::__copy_needs_buffer(-EOPNOTSUPP));
 static_assert(!mc::io::__impl::__copy_needs_buffer(-ENOTSOCK));
 static_assert(mc::clocks_per_sec == 128 && sizeof(mc::clock_t) == 4);
-static_assert(sizeof(px::sig_atomic_t) == 8 && sizeof(px::nfds_t) == 4 && alignof(px::cpu_set_t) == 8);
-static_assert(sizeof(px::id_t) == 8 && px::id_t(-1) < 0 && sizeof(px::key_t) == 8);
+static_assert(sizeof(px::sig_atomic_t) == sizeof(long) && sizeof(px::nfds_t) == 4 && alignof(px::cpu_set_t) == alignof(long));
+static_assert(sizeof(px::id_t) == 8 && px::id_t(-1) < 0 && sizeof(px::key_t) == sizeof(long));
 static_assert(px::rlim_t(-1) < 0 && px::rlim_saved_max == px::rlim_infinity && px::rlim_saved_cur == px::rlim_infinity);
 
 static_assert(px::makedev(0x12345678, 0xabcdef01) == 0x123456efabcd7801ULL);
@@ -57,6 +58,11 @@ main()
   px::utsname_t system{};
   if ( px::uname(system) || mc::strcmp(system.sysname, "FreeBSD") || !system.machine[0] ) return 25;
 
+  if ( mc::syscall(SYS_getgroups, 0, nullptr) < 0 ) return 35;
+  if ( px::renameat2(-1, "from", -1, "to", 0) != -EBADF ) return 36;
+#if __micron_freebsd_major < 15
+  if ( px::pidfd_open(px::getpid(), 0) != -EOPNOTSUPP || px::renameat2(-1, "from", -1, "to", 1) != -EOPNOTSUPP ) return 37;
+#endif
   px::stat_t st{};
   if ( px::stat("/etc/passwd", st) || px::is_virtual_file(st) || px::is_virtual_file("/etc/passwd") ) return 26;
   // procfs is optional on FreeBSD.
@@ -76,7 +82,7 @@ main()
   int index = 0;
   for ( usize i = 1; i < bytes / sizeof(usize); ++i )
     if ( sizes[i] == (1u << 21) ) index = static_cast<int>(i);
-  if ( !index ) {
+  if ( !index || sizeof(void *) == 4 ) {
     if ( large != -EOPNOTSUPP ) return 31;
   } else {
     px::shm_largepage_conf conf{};

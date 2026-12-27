@@ -77,33 +77,16 @@ test_names_coexist(void)
 static void
 test_widths(void)
 {
-  test_case("b.1: micron is time64 on every arch");
+  test_case("native time types agree in both include orders");
   {
-    static_assert(sizeof(micron::time_t) == 8, "micron::time_t must be 64-bit on every target");
-    static_assert(sizeof(micron::suseconds_t) == 8, "micron::suseconds_t must be 64-bit");
-    require(sizeof(micron::time_t), static_cast<usize>(8));
-  }
-  end_test_case();
-
-  test_case("b.2: FreeBSD libc's time_t is untouched -- we yielded the name, we did not poison its guard");
-  {
-    static_assert(sizeof(::time_t) == sizeof(long), "::time_t must still be FreeBSD libc's native type");
-    require(sizeof(::time_t), sizeof(long));
-#if __micron_arch_width_32
-    // the case that used to be a hard compile error
-    require_true(sizeof(::time_t) != sizeof(micron::time_t));
-#else
-    require_true(sizeof(::time_t) == sizeof(micron::time_t));
-#endif
-  }
-  end_test_case();
-
-  test_case("b.3: micron's timespec_t is time64 and is NOT FreeBSD libc's struct timespec");
-  {
+    static_assert(sizeof(::time_t) == sizeof(long));
+    static_assert(sizeof(micron::time_t) == sizeof(::time_t));
+    static_assert(sizeof(micron::suseconds_t) == sizeof(::suseconds_t));
+    static_assert(sizeof(micron::timespec_t) == sizeof(struct timespec));
+    static_assert(sizeof(micron::timeval_t) == sizeof(struct timeval));
     micron::timespec_t ts{};
-    ts.tv_sec = static_cast<decltype(ts.tv_sec)>(1);
-    static_assert(sizeof(ts.tv_sec) == 8, "micron timespec_t.tv_sec must be 64-bit");
-    require_true(ts.tv_sec == 1);
+    require(sizeof(ts.tv_sec), sizeof(::time_t));
+    require(sizeof(ts.tv_nsec), sizeof(long));
   }
   end_test_case();
 }

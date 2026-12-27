@@ -147,7 +147,7 @@ get_attrs(pid_t pid, sched_attr &mask, int options) -> i32
 inline auto
 set_affinity(pid_t pid, cpu_set_t &mask) -> i32
 {
-  return static_cast<i32>(micron::syscall(SYS_cpuset_setaffinity, 3, pid ? 9 : 1, pid ? pid : -1, sizeof(mask), &mask));
+  return sched_setaffinity(pid, sizeof(mask), mask);
 }
 
 inline auto
@@ -240,7 +240,13 @@ reboot(unsigned int cmd) -> i32
 inline auto
 pidfd_open(posix::pid_t pid, unsigned int flags) -> i32
 {
+#if __micron_freebsd_major >= 15
   return static_cast<i32>(micron::syscall(SYS_pdopenpid, pid, flags | 3 /* PD_DAEMON | PD_CLOEXEC */));
+#else
+  (void)pid;
+  (void)flags;
+  return -error::op_not_supported;
+#endif
 }
 
 inline auto

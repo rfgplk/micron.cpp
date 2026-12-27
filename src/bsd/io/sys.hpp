@@ -534,7 +534,11 @@ flock(fd_t fd, i32 op) -> i32
 inline posix::off64_t
 lseek(i32 fd, posix::off64_t offset, i32 whence)
 {
+#if defined(__micron_arch_x86)
+  return micron::__syscall_pair(SYS_lseek, fd, offset, whence);
+#else
   return micron::syscall(SYS_lseek, fd, offset, whence);
+#endif
 }
 
 inline posix::off64_t
@@ -681,13 +685,18 @@ renameat(fd_t oldfd, const char *__restrict oldpath, fd_t newfd, const char *__r
 inline i32
 renameat2(i32 oldfd, const char *__restrict oldpath, i32 newfd, const char *__restrict newpath, i32 flags)
 {
+  if ( !flags ) return renameat(oldfd, oldpath, newfd, newpath);
+#if __micron_freebsd_major >= 15
   return static_cast<i32>(micron::syscall(SYS_renameat2, oldfd, oldpath, newfd, newpath, flags));
+#else
+  return -error::op_not_supported;
+#endif
 }
 
 inline i32
 renameat2(fd_t oldfd, const char *__restrict oldpath, fd_t newfd, const char *__restrict newpath, i32 flags)
 {
-  return static_cast<i32>(micron::syscall(SYS_renameat2, oldfd.fd, oldpath, newfd.fd, newpath, flags));
+  return renameat2(oldfd.fd, oldpath, newfd.fd, newpath, flags);
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -848,7 +857,7 @@ inline max_t
 sendfile(i32 out_fd, i32 in_fd, posix::off64_t *offset, usize count)
 {
   if ( count == 0 ) return 0;
-  const auto pos = offset ? *offset : micron::syscall(SYS_lseek, in_fd, 0, seek_cur);
+  const auto pos = offset ? *offset : lseek(in_fd, 0, seek_cur);
   if ( pos < 0 ) return offset ? -error::invalid_arg : pos;
   stat_t dst{};
   if ( const int rc = posix::fstat(out_fd, dst) ) return rc;
@@ -863,14 +872,14 @@ sendfile(i32 out_fd, i32 in_fd, posix::off64_t *offset, usize count)
     const long wrote = micron::syscall(SYS_write, out_fd, buf, n);
     if ( wrote <= 0 ) return wrote;
     if ( offset ) *offset += wrote;
-    else micron::syscall(SYS_lseek, in_fd, wrote, seek_cur);
+    else lseek(in_fd, wrote, seek_cur);
     return wrote;
   }
   off64_t sent = 0;
   const long r = micron::syscall(SYS_sendfile, in_fd, out_fd, pos, count, nullptr, &sent, 0);
   if ( !sent && r < 0 ) return r;
   if ( offset ) *offset += sent;
-  else if ( sent ) micron::syscall(SYS_lseek, in_fd, sent, seek_cur);
+  else if ( sent ) lseek(in_fd, sent, seek_cur);
   return sent;
 }
 
@@ -977,7 +986,7 @@ __attr_list(long nr, T target, char *out, usize size)
     if ( needed < 0 ) return needed;
     if ( !needed ) continue;
     if ( needed > 65536 ) return -error::arguments_too_big;
-    char *tmp = reinterpret_cast<char *>(micron::syscall(SYS_mmap, nullptr, needed, 3, 0x1002, -1, 0));
+    char *tmp = reinterpret_cast<char *>(micron::syscall(SYS_mmap, nullptr, needed, 3, 0x1002, -1, 0LL));
     if ( micron::syscall_failed(reinterpret_cast<long>(tmp)) ) return reinterpret_cast<long>(tmp);
     const long n = micron::syscall(nr, target, ns, tmp, needed);
     const char *prefix = ns == 1 ? "user." : "system.";

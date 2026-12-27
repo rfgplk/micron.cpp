@@ -89,12 +89,18 @@ using __fsblkcnt64_t_type = __uquad_type;
 using __fsfilcnt_t_type = __uquad_type;
 using __fsfilcnt64_t_type = __uquad_type;
 using __id_t_type = __squad_type;
+#if defined(__micron_arch_x86)
+using __clock_t_type = unsigned long;
+using __time_t_type = __s32_type;
+using __suseconds_t_type = __s32_type;
+#else
 using __clock_t_type = __s32_type;
+using __time_t_type = __squad_type;
+using __suseconds_t_type = __squad_type;
+#endif
 using __clockid_t_type = __s32_type;
-using __time_t_type = __squad_type;      // time64
 using __timer_t_type = void *;
 using __useconds_t_type = __u32_type;
-using __suseconds_t_type = __squad_type;
 using __suseconds64_t_type = __squad_type;
 using __daddr_t_type = __squad_type;
 using __key_t_type = long;

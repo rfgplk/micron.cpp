@@ -34,10 +34,10 @@ sysctl_value(const char *name, T fallback = {}) noexcept
   usize size = sizeof(result);
   return sysctlbyname(name, &result, &size) == 0 ? result : fallback;
 }
-// LP64 kern.proc records. The leading size is part of the ABI.
+// the leading size is part of the kernel record
 struct kinfo_proc {
   int size;
-  byte __p0[68];
+  byte __p0[4 + 8 * sizeof(void *)];
   pid_t pid, ppid, pgid;
   int tpgid, sid;
   byte __p1[76];
@@ -45,11 +45,11 @@ struct kinfo_proc {
   gid_t rgid, svgid;
   byte __p2[4];
   gid_t groups[16];
-  u64 vm_size, rss, rss_limit, text, data, stack;
+  unsigned long vm_size, rss, rss_limit, text, data, stack;
   byte __p3[24];
   u64 runtime;
   timeval_t start;
-  byte __p4[36];
+  byte __p4[4 + 4 * sizeof(long)];
   char state, nice;
   byte __p5[4];
   char tdname[17];
@@ -61,9 +61,9 @@ struct kinfo_proc {
   int threads, tid;
   byte __p9[4];
   rusage_t usage, children;
-  byte __p10[192];
+  byte __p10[24 * sizeof(long)];
 };
-static_assert(sizeof(kinfo_proc) == 1088 && __builtin_offsetof(kinfo_proc, usage) == 608);
+static_assert(sizeof(kinfo_proc) == (sizeof(long) == 4 ? 768 : 1088) && __builtin_offsetof(kinfo_proc, usage) == (sizeof(long) == 4 ? 528 : 608));
 
 template<class Fn>
 inline long

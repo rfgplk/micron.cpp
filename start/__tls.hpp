@@ -31,7 +31,7 @@ inline constinit __tls_frame __micron_main_tls{};
 inline __attribute__((always_inline)) byte *
 __tls_mmap(usize bytes) noexcept
 {
-  const long ret = micron::syscall(SYS_mmap, 0UL, bytes, __tls_prot_rw, __tls_map_flags, __tls_mmap_fd, 0L);
+  const long ret = micron::syscall(SYS_mmap, 0UL, bytes, __tls_prot_rw, __tls_map_flags, __tls_mmap_fd, 0LL);
   if ( micron::syscall_failed(ret) ) return nullptr;
   return reinterpret_cast<byte *>(ret);
 }
@@ -50,7 +50,9 @@ __tls_init([[maybe_unused]] const auxv_t *auxv) noexcept
   if ( !frame.base ) micron::sys_exit(127);
   byte *tp = frame.tp;
 
-#if defined(__micron_arch_amd64)
+#if defined(__micron_arch_x86)
+  if ( micron::syscall_failed(micron::syscall(SYS_sysarch, 10, &tp)) ) micron::sys_exit(127);
+#elif defined(__micron_arch_amd64)
   byte *base = tp;
   if ( micron::syscall_failed(micron::syscall(SYS_sysarch, 129 /* AMD64_SET_FSBASE */, &base)) ) micron::sys_exit(127);
 #elif defined(__micron_arch_arm64)
@@ -77,7 +79,10 @@ __tls_destroy() noexcept
 {
 #if defined(__micron_freestanding)
   if ( !__micron_main_tls.base ) return;
-#if defined(__micron_arch_amd64)
+#if defined(__micron_arch_x86)
+  byte *base = nullptr;
+  if ( micron::syscall_failed(micron::syscall(SYS_sysarch, 10, &base)) ) return;
+#elif defined(__micron_arch_amd64)
   byte *base = nullptr;
   if ( micron::syscall_failed(micron::syscall(SYS_sysarch, 129 /* AMD64_SET_FSBASE */, &base)) ) return;
 #elif defined(__micron_arch_arm64)

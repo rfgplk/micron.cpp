@@ -79,7 +79,10 @@ memfd_create(const char *name, unsigned int flags)
   if ( !(flags & mfd_hugetlb) )
     return static_cast<int>(micron::syscall(SYS_shm_open2, 1 /* SHM_ANON */, oflags, 0, shm_grow_on_write | sealing, label));
 
-  // FreeBSD takes a page-size index. The same size can have a different index on each machine.
+  // i386 advertises superpages but cannot create large page shared memory
+#if defined(__micron_arch_x86)
+  return -error::op_not_supported;
+#else
   usize sizes[8]{}, bytes = sizeof(sizes);
   constexpr char key[] = "hw.pagesizes";
   const auto rc = micron::syscall(SYS___sysctlbyname, key, sizeof(key) - 1, sizes, &bytes, nullptr, 0);
@@ -99,6 +102,7 @@ memfd_create(const char *name, unsigned int flags)
   if ( result >= 0 ) return fd;
   micron::syscall(SYS_close, fd);
   return result;
+#endif
 }
 
 inline int

@@ -622,11 +622,13 @@ inline constexpr unsigned __micron_width = __wordsize;
 #error "micron: conflicting native kernel targets"
 #elif !defined(__FreeBSD__)
 #error "micron: this branch requires a FreeBSD target"
-#elif (!defined(__micron_arch_amd64) && !defined(__micron_arch_arm64)) || __SIZEOF_POINTER__ != 8 || __SIZEOF_LONG__ != 8
-#error "micron: FreeBSD requires LP64 amd64 or AArch64"
+#elif !((defined(__micron_arch_amd64) || defined(__micron_arch_arm64)) && __SIZEOF_POINTER__ == 8 && __SIZEOF_LONG__ == 8) \
+    && !(defined(__micron_arch_x86) && __SIZEOF_POINTER__ == 4 && __SIZEOF_LONG__ == 4)
+#error "micron: FreeBSD requires i386 or LP64 amd64 or AArch64"
 #else
 #define __micron_os_bsd 1
 #define __micron_os_freebsd 1
+#define __micron_freebsd_major __FreeBSD__
 #define __micron_os_posix 1
 #endif
 

@@ -18,7 +18,7 @@ namespace posix
 constexpr usize nr_open = 1024;
 
 constexpr usize ngroups_max = 1023;    /* supplemental group ids are available */
-constexpr usize arg_max = 524288;       /* # bytes of args + environ for exec() */
+constexpr usize arg_max = sizeof(long) == 4 ? 262144 : 524288;
 constexpr usize link_max = 127;         /* # links a file may have */
 constexpr usize max_canon = 255;        /* size of the canonical input queue */
 constexpr usize max_input = 255;        /* size of the type-ahead buffer */

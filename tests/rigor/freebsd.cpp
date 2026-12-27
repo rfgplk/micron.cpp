@@ -65,7 +65,7 @@ main()
   check(os::fstat(fd, st) == 0 && st.st_size > 8192);
   char expected[64]{};
   check(os::pread(fd, expected, sizeof(expected), 4096) == sizeof(expected));
-  long addr = mc::syscall(SYS_syscall, SYS_mmap, nullptr, 4096, mc::prot_read, mc::map_private, fd, 4096);
+  long addr = mc::syscall(SYS_syscall, SYS_mmap, nullptr, 4096, mc::prot_read, mc::map_private, fd, 4096LL);
   check(!mc::syscall_failed(addr));
   for ( usize i = 0; i < sizeof(expected); ++i ) check(reinterpret_cast<char *>(addr)[i] == expected[i]);
   check(mc::syscall(SYS_munmap, addr, 4096) == 0);
@@ -87,7 +87,7 @@ main()
   fd = os::open("/bin/sh", os::o_rdonly);
   check(fd >= 0);
   os::off64_t sent = 0;
-  check(mc::syscall(SYS_syscall, SYS_sendfile, fd, pair[1], 4096, sizeof(expected), nullptr, &sent, 0) == 0);
+  check(mc::syscall(SYS_syscall, SYS_sendfile, fd, pair[1], 4096LL, sizeof(expected), nullptr, &sent, 0) == 0);
   check(sent == sizeof(expected) && os::read(pair[0], buf, sizeof(expected)) == sent);
   for ( usize i = 0; i < sizeof(expected); ++i ) check(buf[i] == static_cast<byte>(expected[i]));
   check(os::close(fd) == 0);

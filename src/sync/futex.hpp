@@ -87,7 +87,7 @@ __futex_deadline(timespec_t &absolute, const timespec_t &relative) noexcept
   if ( carry ) absolute.tv_nsec -= 1'000'000'000;
   if ( __builtin_add_overflow(absolute.tv_sec, relative.tv_sec, &absolute.tv_sec)
        || __builtin_add_overflow(absolute.tv_sec, static_cast<int>(carry), &absolute.tv_sec) )
-    absolute = { 0x7fffffffffffffffLL, 999'999'999 };
+    absolute = { sizeof(posix::time_t) == 4 ? __INT32_MAX__ : __INT64_MAX__, 999'999'999 };
   return true;
 }
 

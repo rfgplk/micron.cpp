@@ -101,13 +101,24 @@ struct stat_t {
   gid_t st_gid;
   i32 __pad;
   u64 st_rdev;
+#if defined(__micron_arch_x86)
+  i32 st_atim_ext;
+  timespec_t st_atim;
+  i32 st_mtim_ext;
+  timespec_t st_mtim;
+  i32 st_ctim_ext;
+  timespec_t st_ctim;
+  i32 st_btim_ext;
+  timespec_t st_birthtim;
+#else
   timespec_t st_atim, st_mtim, st_ctim, st_birthtim;
+#endif
   i64 st_size, st_blocks;
   i32 st_blksize;
   u32 st_flags;
   u64 st_gen, st_filerev, st_spare[9];
 };
-static_assert(sizeof(stat_t) == 224 && __builtin_offsetof(stat_t, st_size) == 112);
+static_assert(sizeof(stat_t) == (sizeof(long) == 4 ? 208 : 224) && __builtin_offsetof(stat_t, st_size) == (sizeof(long) == 4 ? 96 : 112));
 using stat64_t = stat_t;
 #define st_atime st_atim.tv_sec
 #define st_mtime st_mtim.tv_sec

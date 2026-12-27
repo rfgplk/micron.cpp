@@ -20,5 +20,10 @@ int pthread_attr_setstack(pthread_attr_t *, void *, usize);
 int pthread_create(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
 [[noreturn]] void pthread_exit(void *);
 int pthread_join(pthread_t, void **);
+#if __micron_freebsd_major >= 15
 int pthread_tryjoin_np(pthread_t, void **);
+#else
+struct timespec;
+int pthread_timedjoin_np(pthread_t, void **, const struct timespec *);
+#endif
 }

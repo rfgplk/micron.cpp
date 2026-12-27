@@ -65,7 +65,7 @@ struct kevent_t {
   void *udata;
   u64 ext[4];
 };
-static_assert(sizeof(kevent_t) == 64);
+static_assert(sizeof(kevent_t) == (sizeof(void *) == 4 ? 56 : 64));
 
 inline constexpr i16 evfilt_read = -1;
 inline constexpr i16 evfilt_write = -2;
@@ -124,7 +124,7 @@ inline constexpr u32 note_exec = 0x20000000;
 inline constexpr u32 note_pdsigchld = 0x10000000;
 inline constexpr u32 note_signal = 0x08000000;
 inline constexpr u32 note_reap = 0x04000000;
-inline constexpr u32 note_pctrlmask = 0xfc000000;
+inline constexpr u32 note_pctrlmask = __micron_freebsd_major < 15 ? 0xec000000 : 0xfc000000;
 inline constexpr u32 note_pdatamask = 0x000fffff;
 inline constexpr u32 note_track = 0x00000001;
 inline constexpr u32 note_trackerr = 0x00000002;

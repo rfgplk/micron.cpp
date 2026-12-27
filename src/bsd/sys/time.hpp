@@ -36,7 +36,7 @@ constexpr static const i32 clock_realtime_coarse = 10;
 /* Monotonic system-wide clock, updated only on ticks.  */
 constexpr static const i32 clock_monotonic_coarse = 12;
 /* Monotonic system-wide clock that includes time spent in suspension.  */
-constexpr static const i32 clock_boottime = 4;
+constexpr static const i32 clock_boottime = __micron_freebsd_major < 15 ? 5 : 4;
 /* Like clock_realtime but in International Atomic Time.  */
 constexpr static const i32 clock_tai = 16;
 constexpr static const i32 timer_abstime = 1;
@@ -56,16 +56,15 @@ constexpr static const i32 sigev_thread = 2;    /* Deliver via thread function. 
 constexpr static const i32 sigev_thread_id = 4; /* Deliver to specific thread.     */
 
 struct timeval_t {
-  time64_t tv_sec;              /* Seconds.  */
-  posix::suseconds64_t tv_usec; /* Microseconds.  */
+  posix::time_t tv_sec;
+  posix::suseconds_t tv_usec;
 };
 
 struct timespec_t {
-  time64_t tv_sec; /* Seconds.  */
+  posix::time_t tv_sec;
   slong_t tv_nsec; /* Nanoseconds.  */
 };
 
-// guard against Y2038
 constexpr long __sys_clock_gettime = SYS_clock_gettime;
 constexpr long __sys_clock_settime = SYS_clock_settime;
 constexpr long __sys_clock_getres = SYS_clock_getres;
@@ -280,7 +279,7 @@ alarm(u32 seconds)
 inline i32
 clock_getcpuclockid(posix::pid_t pid, clockid_t &clc)
 {
-  const long r = micron::syscall(SYS_clock_getcpuclockid2, pid, 0, &clc);
+  const long r = micron::syscall(SYS_clock_getcpuclockid2, static_cast<posix::id_t>(pid), 0, &clc);
   return static_cast<i32>(-r);
 }
 
@@ -341,7 +340,7 @@ struct timex_t {
   int shift;
   long stabil, jitcnt, calcnt, errcnt, stbcnt;
 };
-static_assert(sizeof(timex_t) == 136);
+static_assert(sizeof(timex_t) == 17 * sizeof(long));
 
 inline i32
 adjtimex(timex_t &tx)

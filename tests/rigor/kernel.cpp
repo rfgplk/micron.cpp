@@ -23,10 +23,11 @@ main()
 {
   sb::test_case("kernel release agrees with kern.osreldate");
   const auto release = micron::posix::sysctl_value<int>("kern.osreldate");
-  sb::require_true(release >= 1502000);
+  sb::require_true(release >= 1405000);
   const auto version = kn::ver(release / 100000, (release / 1000) % 100);
+  sb::require_true(version >= kn::baseline);
   sb::require_true(kn::version() == ki::__bucket(version));
-  sb::require_true(kn::has(kn::baseline) && kn::since(15, 2));
+  sb::require_true(kn::has(kn::baseline) && kn::since(14, 5));
   sb::require_true(!kn::since(kn::version() + 1));
   sb::end_test_case();
   return 1;

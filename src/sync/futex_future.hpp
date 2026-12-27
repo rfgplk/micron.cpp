@@ -137,9 +137,10 @@ __futex_wait_for(atomic_token<u32> &ready, fduration_t ms)
   if ( ready.get(memory_order::acquire) ) return future_status::ready;
   if ( !(ms > 0) ) return future_status::timeout;
   // Bound the conversion to FreeBSD's signed nanosecond range.
-  if ( ms > 9.0e12 ) ms = 9.0e12;
-  const auto sec = static_cast<time64_t>(ms / 1000.0);
-  const auto nsec = static_cast<i64>((ms - static_cast<f64>(sec) * 1000.0) * 1.0e6);
+  constexpr f64 limit = sizeof(posix::time_t) == 4 ? 2147483647000.0 : 9.0e12;
+  if ( ms > limit ) ms = limit;
+  const auto sec = static_cast<posix::time_t>(ms / 1000.0);
+  const auto nsec = static_cast<slong_t>((ms - static_cast<f64>(sec) * 1000.0) * 1.0e6);
   timespec_t deadline{};
   if ( !micron::__futex_deadline(deadline, { sec, nsec }) ) return future_status::timeout;
   while ( !ready.get(memory_order::acquire) ) {

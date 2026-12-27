@@ -125,9 +125,9 @@ struct siginfo_t {
   int si_status;
   void *si_addr;
   sigval_t si_value;
-  long __reason[5];
+  long __reason[sizeof(long) == 4 ? 8 : 5];
 };
-static_assert(sizeof(siginfo_t) == 80);
+static_assert(sizeof(siginfo_t) == (sizeof(long) == 4 ? 64 : 80));
 
 struct sigaction_t {
   union {
@@ -138,7 +138,7 @@ struct sigaction_t {
   u32 sa_flags;
   posix::sigset_t sa_mask;
 };
-static_assert(sizeof(sigaction_t) == 32 && __builtin_offsetof(sigaction_t, sa_mask) == 12);
+static_assert(sizeof(sigaction_t) == (sizeof(void *) == 4 ? 24 : 32) && __builtin_offsetof(sigaction_t, sa_mask) == sizeof(void *) + 4);
 
 // start funcs
 

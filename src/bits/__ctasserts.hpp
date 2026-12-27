@@ -205,12 +205,20 @@ struct __ct_type_checker {
 
     static_assert(sizeof(__clock_t_type) == 4, "incorrect clock_t width");
     static_assert(sizeof(__clockid_t_type) == 4, "__clockid_t_type must be 4 bytes");
-    static_assert(sizeof(__time_t_type) == sizeof(__squad_type), "__time_t_type must be 64-bit (time64) == __squad_type");
+#if defined(__micron_arch_x86)
+    static_assert(sizeof(__time_t_type) == 4);
+#else
+    static_assert(sizeof(__time_t_type) == 8);
+#endif
 
     static_assert(sizeof(__timer_t_type) == sizeof(void *), "__timer_t_type must match void*");
 
     static_assert(sizeof(__useconds_t_type) == 4, "__useconds_t_type must be 4 bytes");
-    static_assert(sizeof(__suseconds_t_type) == sizeof(__squad_type), "__suseconds_t_type must be 64-bit (time64) == __squad_type");
+#if defined(__micron_arch_x86)
+    static_assert(sizeof(__suseconds_t_type) == 4);
+#else
+    static_assert(sizeof(__suseconds_t_type) == 8);
+#endif
     static_assert(sizeof(__suseconds64_t_type) == sizeof(__squad_type), "__suseconds64_t_type must match __squad_type");
 
     static_assert(sizeof(__daddr_t_type) == 8, "incorrect daddr_t width");

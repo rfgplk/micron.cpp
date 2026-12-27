@@ -47,12 +47,13 @@ class engine
     i64 offset;
     void *buf;
     usize count;
-    u64 spare[2];
+    int spare[2];
+    void *spare2;
     int opcode, priority;
     long kernel[3];
     sigevent_t event;
   };
-  static_assert(sizeof(aiocb) == 160 && __builtin_offsetof(aiocb, event) == 80);
+  static_assert(sizeof(aiocb) == (sizeof(long) == 4 ? 96 : 160) && __builtin_offsetof(aiocb, event) == (sizeof(long) == 4 ? 52 : 80));
 
   struct job {
     aiocb cb;

@@ -600,8 +600,12 @@ __link_try_join([[maybe_unused]] pid_t tid, [[maybe_unused]] long *ctid, [[maybe
   if ( !__link_valid(tid, pth) ) return 0;
 #if defined(__micron_freestanding)
   return micthread::try_join(ctid);
-#else
+#elif __micron_freebsd_major >= 15
   return pthread_tryjoin_np(reinterpret_cast<pthread_t>(pth), nullptr);
+#else
+  const timespec_t expired{};
+  const int result = pthread_timedjoin_np(reinterpret_cast<pthread_t>(pth), nullptr, reinterpret_cast<const ::timespec *>(&expired));
+  return result == error::timed_out ? error::busy : result;
 #endif
 }
 

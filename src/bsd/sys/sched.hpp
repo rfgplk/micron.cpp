@@ -54,14 +54,14 @@ inline int
 sched_setaffinity(pid_t pid, usize cpusetsize, const cpu_set_t &mask)
 {
   if ( cpusetsize > sizeof(mask) ) return -error::invalid_arg;
-  return static_cast<int>(micron::syscall(SYS_cpuset_setaffinity, 3, pid ? 9 : 1, pid ? pid : -1, cpusetsize, &mask));
+  return static_cast<int>(micron::syscall(SYS_cpuset_setaffinity, 3, pid ? 9 : 1, static_cast<id_t>(pid ? pid : -1), cpusetsize, &mask));
 }
 
 inline int
 sched_getaffinity(pid_t pid, usize cpusetsize, cpu_set_t &mask)
 {
   if ( cpusetsize > sizeof(mask) ) return -error::invalid_arg;
-  const int r = static_cast<int>(micron::syscall(SYS_cpuset_getaffinity, 3, pid ? 9 : 1, pid ? pid : -1, cpusetsize, &mask));
+  const int r = static_cast<int>(micron::syscall(SYS_cpuset_getaffinity, 3, pid ? 9 : 1, static_cast<id_t>(pid ? pid : -1), cpusetsize, &mask));
   if ( !r && cpusetsize < sizeof(mask) )
     __builtin_memset(reinterpret_cast<byte *>(&mask) + cpusetsize, 0, sizeof(mask) - cpusetsize);
   return r;

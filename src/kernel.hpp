@@ -28,7 +28,7 @@ ver(u32 maj, u32 min = 0, u32 patch = 0) noexcept
   return (maj << 16) | (min << 8) | patch;
 }
 
-inline constexpr u32 baseline = ver(15, 2);
+inline constexpr u32 baseline = __micron_freebsd_major < 15 ? ver(14, 5) : ver(15, 2);
 
 #if defined(MICRON_MIN_KERNEL_MAJOR)
 #if !defined(MICRON_MIN_KERNEL_MINOR)
@@ -41,7 +41,7 @@ inline constexpr u32 floor_version = ver(MICRON_MIN_KERNEL_MAJOR, MICRON_MIN_KER
 #else
 inline constexpr u32 floor_version = baseline;
 #endif
-static_assert(floor_version >= baseline, "MICRON_MIN_KERNEL_* below the 15.2 baseline is meaningless");
+static_assert(floor_version >= baseline, "MICRON_MIN_KERNEL_* is below the target baseline");
 
 namespace __impl
 {
@@ -66,7 +66,6 @@ __parse_release(const char *s) noexcept
   return ver(part[0], part[1], part[2]);
 }
 
-// pre-15.2 and parse failures
 constexpr u32
 __bucket(u32 v) noexcept
 {

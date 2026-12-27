@@ -185,7 +185,7 @@ recv(int fd, void *buf, u32 n, u32 flags = 0)
 inline auto
 renameat(int a, const char *src, int b, const char *dst, int flags = 0)
 {
-  return operation{ [=](int) { return micron::syscall(flags ? SYS_renameat2 : SYS_renameat, a, src, b, dst, flags); } };
+  return operation{ [=](int) { return posix::renameat2(a, src, b, dst, flags); } };
 }
 
 inline auto

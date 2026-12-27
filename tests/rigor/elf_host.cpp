@@ -72,8 +72,12 @@ main()
     using getpid_fn = int (*)();
     auto getpid = libc.sym_as<getpid_fn>("getpid");
     require_true(getpid != nullptr);
+#if __micron_freebsd_major >= 15
     micron::host_dso libsys("libsys.so.7");
     require_true(getpid == libsys.sym_as<getpid_fn>("getpid"));
+#else
+    require_true(reinterpret_cast<void *>(getpid) == micron::elf::host_resolve_sym("getpid"));
+#endif
     require_true(getpid() == micron::syscall(SYS_getpid));
   }
   end_test_case();

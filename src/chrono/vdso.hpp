@@ -18,7 +18,7 @@ namespace __impl
 // FreeBSD's AT_TIMEKEEP points at a versioned page of rotating timehands.
 // The two FAST clocks need no CPU-specific counter or frequency calibration.
 struct bintime {
-  i64 sec;
+  posix::time_t sec;
   u64 frac;
 };
 struct hands {
@@ -32,7 +32,7 @@ struct timekeep {
   u32 version, enabled, current;
   hands slots[4];
 };
-static_assert(sizeof(hands) == 88 && __builtin_offsetof(timekeep, slots) == 16);
+static_assert(sizeof(hands) == (sizeof(long) == 4 ? 80 : 88) && __builtin_offsetof(timekeep, slots) == (sizeof(long) == 4 ? 12 : 16));
 
 inline int
 fast(clockid_t id, timespec_t *ts) noexcept
@@ -54,7 +54,12 @@ fast(clockid_t id, timespec_t *ts) noexcept
         if ( !seq || seq != __atomic_load_n(&h.generation, __ATOMIC_RELAXED)
              || i != __atomic_load_n(&tk->current, __ATOMIC_RELAXED) ) continue;
         ts->tv_sec = now.sec;
+#if defined(__micron_arch_x86)
+        const u64 carry = (u64(static_cast<u32>(now.frac)) * 1000000000) >> 32;
+        ts->tv_nsec = static_cast<long>(((now.frac >> 32) * 1000000000 + carry) >> 32);
+#else
         ts->tv_nsec = static_cast<long>((static_cast<__uint128_t>(now.frac) * 1000000000) >> 64);
+#endif
         return 0;
       }
     }

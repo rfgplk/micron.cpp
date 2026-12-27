@@ -15,7 +15,7 @@ namespace px = micron::posix;
 int
 main()
 {
-  static_assert(sizeof(px::flock_t) == (alignof(i64) == 4 ? 24 : 32));
+  static_assert(sizeof(px::flock_t) == (alignof(i64) == 4 ? 28 : 32));
   const char *path = "bsd.accounts";
   px::auto_fd fd{ px::open(path, px::o_rdwr | px::o_create | px::o_excl, 0600) };
   if ( !fd ) return 6;
