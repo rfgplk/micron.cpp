@@ -31,6 +31,9 @@ def main():
         with tempfile.NamedTemporaryFile(dir=dest.parent) as temp:
             subprocess.run(["git", "cat-file", "blob", oid], cwd=ROOT, stdout=temp, check=True)
             source = Path(temp.name)
+            if name == "external/bbench/clock.hpp":
+                source.write_bytes(source.read_bytes().replace(b"if ( laps.empty() ) return -1.0f;",
+                                                               b"if ( laps.empty() ) return -1.0;"))
             source.chmod(int(mode, 8) & 0o777)
             dest.hardlink_to(source)
             print(f"Restored {name}")
