@@ -340,7 +340,7 @@ inline usize
 to_chars(char *buf, usize cap, f32 v, float_format fmt = float_format::shortest, i32 precision = -1)
 {
   if ( buf == nullptr ) return 0;
-  if ( fmt != float_format::shortest ) return to_chars(buf, cap, static_cast<f64>(v), fmt, precision);
+  if ( fmt != float_format::shortest ) return to_chars(buf, cap, __impl::__widen_f32(v), fmt, precision);
   if ( cap < 16u ) {
     char tmp[16];
     const usize n = __impl::__fpconv::f2s_buffered(v, tmp);
