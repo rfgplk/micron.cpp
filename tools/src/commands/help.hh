@@ -262,6 +262,8 @@ help(void)
   mc::set_color(mc::color::yellow);
   mc::console("ENVIRONMENT");
   mc::set_color(mc::color::reset);
+  mc::console("    MICRON_GXX        path to a native g++ for --gcc (use GCC 15 or newer for Micron)");
+  mc::console("    MICRON_GCC        path to a native gcc for C and assembly with --gcc");
   mc::console("    MICRON_START      fallback for --start: the micron crt directory, applied to every");
   mc::console("                      line of a run, so a batchfile needs no per-line flag. --start");
   mc::console("                      outranks it, and it stays inert on non-freestanding lines.");

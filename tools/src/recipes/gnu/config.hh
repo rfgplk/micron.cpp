@@ -385,6 +385,8 @@ finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_ty
   case __compilers::gnucc:
     if ( conf.arch != __native_arch ) mc::cerror("use --clang for NetBSD cross compilation");
     conf.compiler_path = conf.language == __languages::cpp ? __compiler_gpp : __compiler_gcc;
+    if ( const char *driver = mc::env_get(conf.language == __languages::cpp ? "MICRON_GXX" : "MICRON_GCC"); driver && *driver )
+      conf.compiler_path = string_type{ driver };
     if ( conf.language == __languages::c ) conf.standard = gcc::__standard_c11;
     break;
   case __compilers::clang:

@@ -31,6 +31,10 @@ For Duck on NetBSD install Clang and LLD from pkgsrc. The bootstrap uses
 Use -ke for the freestanding exception runtime. Hosted builds omit -k
 and -ke and link against the target runtime including libpthread.
 
+To use Duck with --gcc, set MICRON_GXX and MICRON_GCC to the paths of
+the GCC 15 or newer C++ and C drivers. The base GCC 12.5 on NetBSD 11.1
+lacks required C++23 features.
+
 Optional system installation uses scripts/install_local.py for headers
 under /usr/local/include and scripts/install_start.py for the CRT under
 /usr/local/libexec/micron. Duck honors --start first, then MICRON_START,

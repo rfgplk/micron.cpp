@@ -98,7 +98,7 @@ bin/duck batch duckfiles/freestanding.duck
 
 ###### GCC and Clang
 
-Duck has separate GCC and Clang flag profiles. Select GCC with `--gcc`. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers both architectures. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
+Duck has separate GCC and Clang flag profiles. For `--gcc`, set `MICRON_GXX` and `MICRON_GCC` to the paths of the GCC 15 or newer C++ and C drivers. The base GCC 12.5 lacks required C++23 features. The [Clang compile matrix](duckfiles/verify_compile_clang.duck) covers both architectures. GCC has separate native matrices for [amd64](duckfiles/verify_compile_gcc.duck) and [AArch64](duckfiles/verify_compile_gcc_arm64.duck).
 
 ###### x86 ISA levels
 
