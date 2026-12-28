@@ -83,7 +83,12 @@ public:
   void
   __set(U &&__v)
   {
-    ::new (static_cast<void *>(__builtin_addressof(__val))) T(micron::forward<U>(__v));
+    if ( __has ) {
+      __has = false;
+      __val.~T();
+    }
+    ::new (const_cast<void *>(static_cast<const volatile void *>(__builtin_addressof(__val)))) T(micron::forward<U>(__v));
+    __err = nullptr;
     __has = true;
   }
 
@@ -135,6 +140,7 @@ public:
   void
   __set() noexcept
   {
+    __err = nullptr;
   }
 
   void

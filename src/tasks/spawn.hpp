@@ -31,6 +31,7 @@ template<class I, class T>
 [[nodiscard]] auto
 fork_task(I *__ret, micron::task<T> &&__t)
 {
+  static_assert(__impl::__matches_slot<I, T>, "micron::fork_task: result destination must match the child task type");
   constexpr u8 __m = __impl::__is_eventual<I>::value ? __rm_eventual : __rm_lvalue;
   auto __make = [__tk = micron::move(__t)]() mutable -> micron::task<T> { return micron::move(__tk); };
   return __fork_awaitable<T, decltype(__make)>{ static_cast<void *>(__ret), __m, micron::move(__make) };
@@ -45,8 +46,21 @@ spawn_many(usize __n, Fn __fn)
   using T = __spawn_result_t<Fn>;
   if ( __n == 0 ) co_return micron::vector<T>{};
   micron::vector<T> __out(__n);      // n default-constructed slots; addresses stable (no realloc in the loop)
-  for ( usize __i = 0; __i < __n; ++__i ) co_await fork(__builtin_addressof(__out[__i]), __fn)(__i);
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+  bool __failed = false;
+  try {
+#endif
+    for ( usize __i = 0; __i < __n; ++__i ) co_await fork(__builtin_addressof(__out[__i]), __fn)(__i);
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+  } catch ( ... ) {
+    // NOTE: a throwing callable copy must not release slots still borrowed by earlier children
+    __failed = true;
+  }
+#endif
   co_await join;
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+  if ( __failed ) __raise_eventual("micron::spawn_many: copying a callable failed");
+#endif
   co_return __out;
 }
 
