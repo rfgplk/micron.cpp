@@ -11,6 +11,7 @@
 
 #include "../defs.hpp"
 #include "../except.hpp"
+#include "../new.hpp"
 #include "../type_traits.hpp"
 #include "../types.hpp"
 
@@ -23,6 +24,20 @@ public:
   struct promise_type {
     micron::remove_reference_t<T> *__value = nullptr;
     const char *__err = nullptr;
+
+    static constexpr auto __align = static_cast<std::align_val_t>(alignof(T) > 64 ? alignof(T) : 64);
+
+    static void *
+    operator new(usize __n)
+    {
+      return ::operator new(__n, __align);
+    }
+
+    static void
+    operator delete(void *__p, usize) noexcept
+    {
+      ::operator delete(__p, __align);
+    }
 
     generator
     get_return_object() noexcept
@@ -107,6 +122,7 @@ public:
     void
     __advance()
     {
+      if ( !__h || __h.done() ) return;
       __h.resume();
       if ( __h.done() ) {
         const char *__e = __h.promise().__err;
@@ -145,7 +161,7 @@ public:
       return *__h.promise().__value;
     }
 
-    T *
+    micron::remove_reference_t<T> *
     operator->() const noexcept
     {
       return __h.promise().__value;

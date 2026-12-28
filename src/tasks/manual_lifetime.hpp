@@ -38,7 +38,7 @@ public:
   T *
   construct(A &&...__a) noexcept(micron::is_nothrow_constructible_v<T, A...>)
   {
-    return ::new (static_cast<void *>(__builtin_addressof(__val))) T(micron::forward<A>(__a)...);
+    return ::new (const_cast<void *>(static_cast<const volatile void *>(__builtin_addressof(__val)))) T(micron::forward<A>(__a)...);
   }
 
   void
