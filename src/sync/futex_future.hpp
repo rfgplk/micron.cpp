@@ -120,6 +120,33 @@ public:
     return false;
   }
 
+  // NOTE: remove an abandoned suspension before its producer takes the callback chain
+  void
+  disarm(usize id, resume_fn fn) noexcept
+  {
+    usize old = lock();
+    if ( old == ready ) return;
+    usize *link = &old;
+    resume_fn *callback = &resume;
+    while ( *callback == drain ) {
+      auto *node = reinterpret_cast<extra *>(*link);
+      if ( node->id == id && node->fn == fn ) {
+        *link = node->next;
+        *callback = node->next_fn;
+        delete node;
+        token.store(old, memory_order::release);
+        return;
+      }
+      link = &node->next;
+      callback = &node->next_fn;
+    }
+    if ( *link == id && *callback == fn ) {
+      *link = 0;
+      *callback = nullptr;
+    }
+    token.store(old, memory_order::release);
+  }
+
   void
   wake() noexcept
   {
@@ -254,6 +281,12 @@ public:
     return waiters.arm(__tok, __res);
   }
 
+  void
+  __disarm_waiter(usize __tok, void (*__res)(usize)) noexcept
+  {
+    waiters.disarm(__tok, __res);
+  }
+
   T
   get()
   {
@@ -354,6 +387,12 @@ public:
   __arm_waiter(usize __tok, void (*__res)(usize)) noexcept
   {
     return waiters.arm(__tok, __res);
+  }
+
+  void
+  __disarm_waiter(usize __tok, void (*__res)(usize)) noexcept
+  {
+    waiters.disarm(__tok, __res);
   }
 
   void
