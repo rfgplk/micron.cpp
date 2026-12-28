@@ -136,28 +136,28 @@ static u32
 rounding()
 {
 #if defined(__micron_arch_arm64)
-  u64 word;
-  asm volatile("mrs %0, fpcr" : "=r"(word));
+  u64 control;
+  asm volatile("mrs %0, fpcr" : "=r"(control));
 #else
-  u32 word;
-  asm volatile("vmrs %0, fpscr" : "=r"(word));
+  u32 control;
+  asm volatile("vmrs %0, fpscr" : "=r"(control));
 #endif
-  return (word >> 22) & 3u;
+  return (control >> 22) & 3u;
 }
 
 static void
 set_rounding(u32 mode)
 {
 #if defined(__micron_arch_arm64)
-  u64 word;
-  asm volatile("mrs %0, fpcr" : "=r"(word));
-  word = (word & ~(3ull << 22)) | (mode << 22);
-  asm volatile("msr fpcr, %0" : : "r"(word));
+  u64 control;
+  asm volatile("mrs %0, fpcr" : "=r"(control));
+  control = (control & ~(3ull << 22)) | (mode << 22);
+  asm volatile("msr fpcr, %0" : : "r"(control));
 #else
-  u32 word;
-  asm volatile("vmrs %0, fpscr" : "=r"(word));
-  word = (word & ~(3u << 22)) | (mode << 22);
-  asm volatile("vmsr fpscr, %0" : : "r"(word));
+  u32 control;
+  asm volatile("vmrs %0, fpscr" : "=r"(control));
+  control = (control & ~(3u << 22)) | (mode << 22);
+  asm volatile("vmsr fpscr, %0" : : "r"(control));
 #endif
 }
 
