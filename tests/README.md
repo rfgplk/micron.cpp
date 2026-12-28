@@ -47,6 +47,7 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `thread_sync`, `thread_sync_cross` | Worker cancellation, arena shutdown, publication, waits and lifetime regressions. Native runs include ASan/UBSan and TSan. The cross suite runs i386 and both ARM targets with both thread backends. |
 | `coro` | All coroutine suites on amd64, i386, ARMv7 and AArch64. Extra amd64 runs exercise a small submission ring, staged submission and ring timers. |
 | `coro_checks` | Clang with the local CRT. Covers exception delivery with `-ke`, a four-slot deque, global signalling, timer shutdown, channels and waiter lifetimes. |
+| `coro_warnings` | Generate coroutine and executor objects with Duck `-w` using GCC and Clang on amd64, i386, ARMv7 and AArch64. Check the build log for compiler diagnostics. |
 | `algorithms`, `algorithm_cross`, `lz`, `fuzz_algo` | Eager and lazy ranges, sorting, selection and seeded comparisons against oracles. |
 | `fuzz` | Fixed-seed cases from `tests/fuzz/`. The aggregate generator needs GCC with C++26 reflection. |
 | `maps`, `vectors`, `strings`, `queues`, `hash` | Container and hashing suites. |
@@ -159,6 +160,7 @@ after changing the extension list.
 
 ## Coroutine checks
 
+Rebuild Duck with `sh scripts/bootstap_duck.sh` after a toolchain recipe change.
 Run `bin/duck batch duckfiles/coro_checks.duck` for the focused regressions. Use
 `bin/duck batch duckfiles/coro.duck` for the full matrix. Linux QEMU user mode can
 skip live ring cases. Check the test output for skips and run those binaries under
