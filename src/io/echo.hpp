@@ -801,7 +801,10 @@ format_one_sink(S &s, max_t &total, const char *spec_start, const char *spec_end
   }
   micron::format::__impl::fmt_spec spec = micron::format::__impl::parse_spec(spec_start, spec_end);
   using U = micron::remove_cvref_t<T>;
-  if constexpr ( requires(char *b, const U &v) { micron::format::formatter<U>::write(b, usize{}, v, spec); } ) {
+  if constexpr ( requires { micron::format::formatter<U>::__text(val, spec); } ) {
+    const auto text = micron::format::formatter<U>::__text(val, spec);
+    apply_padding_sink(s, total, text.ptr, text.len, spec);
+  } else if constexpr ( requires(char *b, const U &v) { micron::format::formatter<U>::write(b, usize{}, v, spec); } ) {
     // per formatter
     constexpr usize __bs = micron::format::__impl::__fmt_buf_for<micron::format::formatter<U>>();
     char buf[__bs];

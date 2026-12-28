@@ -201,3 +201,21 @@ by 512 dropped from 16653 to 483 instructions. Sparse substring counting
 used 13 percent more instructions while its median time fell slightly.
 Small timing differences such as heap removal misses and trimming varied
 with host load.
+
+String formatting
+-----------------
+
+The same batch builds ``bin/benches/string_format``. Its six cases
+take 256-byte views containing embedded zeros, tab stops and repeated
+two-byte separators. The prefix case removes one match, and the limited
+split takes two matches from the right. All cases include construction
+and destruction of the result. ``benches/results/string_format_baseline.csv``
+records the median of five filtered runs using the same counters and
+normalization as the editing driver. These are absolute measurements
+because the old formatter clipped long text and the new overloads had
+no equivalent calls in the incoming tree.
+
+.. code-block:: sh
+
+   taskset -c 6 bin/benches/string_format
+   taskset -c 6 perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u -- bin/benches/string_format rsplit_all
