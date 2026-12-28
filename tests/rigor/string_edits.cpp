@@ -154,6 +154,11 @@ check_edits()
 int
 main()
 {
+  sb::test_case("adjacent unequal bytes do not contribute to match counts");
+  const micron::sstring<9> text8("bcbcbcbc");
+  sb::require(text8.count('b'), usize{ 4 });
+  sb::require(text8.count("b"), usize{ 4 });
+  sb::end_test_case();
   check_masks();
   check_sets<char>();
   check_sets<unicode16>();
