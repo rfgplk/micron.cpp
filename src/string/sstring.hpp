@@ -20,10 +20,27 @@
 #include "../simd/intrin.hpp"
 #include "../simd/strings.hpp"
 
+#include "__compact.hpp"
 #include "unitypes.hpp"
 
 namespace micron
 {
+namespace __impl
+{
+template<typename T>
+inline void
+__repeat_string(T *data, usize filled, usize total)
+{
+  while ( filled < total ) {
+    const usize n = micron::min(filled, total - filled);
+    micron::memcpy(data + filled, data, n);
+    filled += n;
+  }
+  data[total] = T{};
+}
+
+}
+
 // string on the stack, inplace (sstring means stackstring), interally SIMD dispatched
 template<usize N, is_scalar_literal T = schar, bool Sf = true>
 struct alignas(N * sizeof(T) >= 32   ? 32
@@ -49,15 +66,11 @@ private:
   inline size_type
   __rfind_substr(const T *needle, size_type needle_len, size_type pos = npos) const noexcept
   {
-    if ( needle_len == 0 ) return (pos == npos || pos > length) ? length : pos;
+    if ( needle_len == 0 ) return micron::min(pos, length);
     if ( needle_len > length ) return npos;
-    size_type limit = (pos == npos || pos > length - needle_len) ? length - needle_len : pos;
-    for ( size_type i = limit + 1; i-- > 0; ) {
-      size_type j = 0;
-      while ( j < needle_len && memory[i + j] == needle[j] ) ++j;
-      if ( j == needle_len ) return i;
-    }
-    return npos;
+    const size_type end = micron::min(pos, length - needle_len) + needle_len;
+    const size_type found = micron::simd::find_last_substr_elem(memory, end, needle, needle_len);
+    return found == end ? npos : found;
   }
 
   inline sstring &
@@ -88,6 +101,36 @@ private:
     length = length - cnt + with_len;
     __nul_term();
     return *this;
+  }
+
+  inline sstring &
+  __replace_ranges(const T *needle, size_type n, const T *with, size_type k)
+  {
+    if ( k <= n ) return __impl::__compact_string(*this, needle, n, with, k);
+    size_type pos = 0;
+    while ( (pos = find_substr(needle, n, pos)) != npos ) {
+      __replace_impl(pos, n, with, k);
+      pos += k;
+    }
+    return *this;
+  }
+
+  [[gnu::noinline]] sstring &
+  __replace_from_self(const T *needle, size_type n, const T *with, size_type k)
+  {
+    sstring copy(*this);
+    if ( needle >= memory && needle < memory + length ) needle = copy.memory + (needle - memory);
+    if ( with >= memory && with < memory + length ) with = copy.memory + (with - memory);
+    return __replace_ranges(needle, n, with, k);
+  }
+
+  inline sstring &
+  __replace_all(const T *needle, size_type n, const T *with, size_type k)
+  {
+    if ( !n ) return *this;
+    if ( (k && with >= memory && with < memory + length) || (k > n && needle >= memory && needle < memory + length) )
+      return __replace_from_self(needle, n, with, k);
+    return __replace_ranges(needle, n, with, k);
   }
 
   inline __attribute__((always_inline)) bool
@@ -259,47 +302,8 @@ private:
   __simd_find_first_of_small(const T *p, size_type len, const T *chars, size_type pos) noexcept
   {
     static_assert(K >= 1 && K <= 8);
-    if constexpr ( sizeof(T) != 1 ) {
-      const size_type r = micron::simd::find_first_of_elem<T>(p, len, chars, K, pos);
-      return r == len ? npos : r;
-    }
-    size_type i = pos;
-#if defined(__micron_x86_avx2)
-    __m256i cv[K];
-    for ( size_type k = 0; k < K; ++k ) cv[k] = _mm256_set1_epi8(static_cast<char>(chars[k]));
-    for ( ; i + 32 <= len; i += 32 ) {
-      __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(p + i));
-      __m256i any = _mm256_cmpeq_epi8(v, cv[0]);
-      for ( size_type k = 1; k < K; ++k ) any = _mm256_or_si256(any, _mm256_cmpeq_epi8(v, cv[k]));
-      u32 m = static_cast<u32>(_mm256_movemask_epi8(any));
-      if ( m ) return i + static_cast<size_type>(__builtin_ctz(static_cast<unsigned int>(m)));
-    }
-#endif
-#if defined(__micron_x86_sse2)
-    __m128i cv128[K];
-    for ( size_type k = 0; k < K; ++k ) cv128[k] = _mm_set1_epi8(static_cast<char>(chars[k]));
-    for ( ; i + 16 <= len; i += 16 ) {
-      __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i *>(p + i));
-      __m128i any = _mm_cmpeq_epi8(v, cv128[0]);
-      for ( size_type k = 1; k < K; ++k ) any = _mm_or_si128(any, _mm_cmpeq_epi8(v, cv128[k]));
-      u32 m = static_cast<u32>(_mm_movemask_epi8(any));
-      if ( m ) return i + static_cast<size_type>(__builtin_ctz(static_cast<unsigned int>(m)));
-    }
-#elif defined(__micron_arm_neon)
-    micron::simd::__bits::uint8x16_t cv_n[K];
-    for ( size_type k = 0; k < K; ++k ) cv_n[k] = vdupq_n_u8(static_cast<u8>(chars[k]));
-    for ( ; i + 16 <= len; i += 16 ) {
-      auto v = vld1q_u8(reinterpret_cast<const u8 *>(p + i));
-      auto any = vceqq_u8(v, cv_n[0]);
-      for ( size_type k = 1; k < K; ++k ) any = vorrq_u8(any, vceqq_u8(v, cv_n[k]));
-      u32 m = micron::simd::__neon_movemask_u8(any);
-      if ( m ) return i + static_cast<size_type>(__builtin_ctz(static_cast<unsigned int>(m)));
-    }
-#endif
-    for ( ; i < len; ++i )
-      for ( size_type k = 0; k < K; ++k )
-        if ( p[i] == chars[k] ) return i;
-    return npos;
+    const size_type r = micron::simd::find_first_of_elem(p, len, chars, K, pos);
+    return r == len ? npos : r;
   }
 
   // simd routines
@@ -308,61 +312,8 @@ private:
   __simd_rfind_first_of_small(const T *p, size_type end, const T *chars) noexcept
   {
     static_assert(K >= 1 && K <= 8);
-    if constexpr ( sizeof(T) != 1 ) {
-      const size_type r = micron::simd::find_last_of_elem<T>(p, end, chars, K);
-      return r == end ? npos : r;
-    }
-    size_type i = end;
-#if defined(__micron_x86_avx2)
-    __m256i cv[K];
-    for ( size_type k = 0; k < K; ++k ) cv[k] = _mm256_set1_epi8(static_cast<char>(chars[k]));
-    while ( i >= 32 ) {
-      __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(p + i - 32));
-      __m256i any = _mm256_cmpeq_epi8(v, cv[0]);
-      for ( size_type k = 1; k < K; ++k ) any = _mm256_or_si256(any, _mm256_cmpeq_epi8(v, cv[k]));
-      u32 m = static_cast<u32>(_mm256_movemask_epi8(any));
-      if ( m ) {
-        const u32 hi = static_cast<u32>(31 - __builtin_clz(static_cast<unsigned int>(m)));
-        return (i - 32) + hi;
-      }
-      i -= 32;
-    }
-#endif
-#if defined(__micron_x86_sse2)
-    __m128i cv128[K];
-    for ( size_type k = 0; k < K; ++k ) cv128[k] = _mm_set1_epi8(static_cast<char>(chars[k]));
-    while ( i >= 16 ) {
-      __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i *>(p + i - 16));
-      __m128i any = _mm_cmpeq_epi8(v, cv128[0]);
-      for ( size_type k = 1; k < K; ++k ) any = _mm_or_si128(any, _mm_cmpeq_epi8(v, cv128[k]));
-      u32 m = static_cast<u32>(_mm_movemask_epi8(any)) & 0xFFFFu;
-      if ( m ) {
-        const u32 hi = static_cast<u32>(31 - __builtin_clz(static_cast<unsigned int>(m)));
-        return (i - 16) + hi;
-      }
-      i -= 16;
-    }
-#elif defined(__micron_arm_neon)
-    micron::simd::__bits::uint8x16_t cv_n[K];
-    for ( size_type k = 0; k < K; ++k ) cv_n[k] = vdupq_n_u8(static_cast<u8>(chars[k]));
-    while ( i >= 16 ) {
-      auto v = vld1q_u8(reinterpret_cast<const u8 *>(p + i - 16));
-      auto any = vceqq_u8(v, cv_n[0]);
-      for ( size_type k = 1; k < K; ++k ) any = vorrq_u8(any, vceqq_u8(v, cv_n[k]));
-      u32 m = micron::simd::__neon_movemask_u8(any);
-      if ( m ) {
-        const u32 hi = 31u - __builtin_clz(m & 0xFFFFu);
-        return (i - 16) + hi;
-      }
-      i -= 16;
-    }
-#endif
-    while ( i > 0 ) {
-      --i;
-      for ( size_type k = 0; k < K; ++k )
-        if ( p[i] == chars[k] ) return i;
-    }
-    return npos;
+    const size_type r = micron::simd::find_last_of_elem(p, end, chars, K);
+    return r == end ? npos : r;
   }
 
   [[gnu::always_inline]] static inline size_type
@@ -388,61 +339,37 @@ private:
     }
     size_type n = 0, pos = 0;
     const size_type limit = hlen - nlen + 1;
-#if defined(__micron_x86_avx2)
-    const __m256i first = _mm256_set1_epi8(static_cast<char>(needle[0]));
-    while ( pos + 32 <= limit ) {
-      __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(hay + pos));
-      u32 mask = static_cast<u32>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(v, first)));
-      while ( mask ) {
-        const u32 bit = static_cast<u32>(__builtin_ctz(static_cast<unsigned int>(mask)));
-        const size_type cand = pos + static_cast<size_type>(bit);
-        bool match
-            = (nlen == 1)
-              || (micron::memcmp<byte>(reinterpret_cast<const byte *>(hay + cand + 1), reinterpret_cast<const byte *>(needle + 1), nlen - 1)
-                  == 0);
-        if ( match ) {
-          ++n;
-          const size_type next = cand + nlen;
-          if ( next < pos + 32 ) {
-            mask &= ~static_cast<u32>((1u << (next - pos)) - 1u);
-          } else {
-            pos = next;
-            goto sstring_count_substr_next_avx;
+#if defined(__micron_scan_lanes) && !defined(__micron_simd_generic) && !defined(MICRON_NO_SIMD)
+    if constexpr ( sizeof(T) == 1 ) {
+      using mask_type = micron::simd::__lane_bits_t;
+      constexpr usize width = micron::simd::__lane_elems<T>;
+      constexpr usize step = sizeof(mask_type) == 8 ? 4 : 1;
+      const auto first = micron::simd::__lane_bcast(needle[0]);
+      const auto last = micron::simd::__lane_bcast(needle[nlen - 1]);
+      while ( pos < limit && limit - pos >= width ) {
+        const size_type start = pos;
+        pos += width;
+        auto hits = micron::simd::__lane_bits(micron::simd::__lane_cmpeq<T>(micron::simd::__lane_load(hay + start), first));
+        if ( !hits ) continue;
+        hits &= micron::simd::__lane_bits(micron::simd::__lane_cmpeq<T>(micron::simd::__lane_load(hay + start + nlen - 1), last));
+        while ( hits ) {
+          const size_type offset = micron::simd::__lane_lowest<T>(hits);
+          const size_type candidate = start + offset;
+          size_type skip = 1;
+          if ( nlen == 2
+               || micron::memcmp<byte>(reinterpret_cast<const byte *>(hay + candidate + 1), reinterpret_cast<const byte *>(needle + 1),
+                                       nlen - 2)
+                      == 0 ) {
+            ++n;
+            skip = nlen;
           }
-        } else {
-          mask &= mask - 1u;
+          if ( offset + skip >= width ) {
+            pos = candidate + skip;
+            break;
+          }
+          hits &= ~mask_type{ 0 } << ((offset + skip) * step);
         }
       }
-      pos += 32;
-    sstring_count_substr_next_avx:;
-    }
-#elif defined(__micron_arm_neon)
-    const micron::simd::__bits::uint8x16_t first = vdupq_n_u8(static_cast<u8>(needle[0]));
-    while ( pos + 16 <= limit ) {
-      auto v = vld1q_u8(reinterpret_cast<const u8 *>(hay + pos));
-      u32 mask = micron::simd::__neon_movemask_u8(vceqq_u8(v, first));
-      while ( mask ) {
-        const u32 bit = static_cast<u32>(__builtin_ctz(static_cast<unsigned int>(mask)));
-        const size_type cand = pos + bit;
-        bool match
-            = (nlen == 1)
-              || (micron::memcmp<byte>(reinterpret_cast<const byte *>(hay + cand + 1), reinterpret_cast<const byte *>(needle + 1), nlen - 1)
-                  == 0);
-        if ( match ) {
-          ++n;
-          const size_type next = cand + nlen;
-          if ( next < pos + 16 ) {
-            mask &= ~static_cast<u32>((1u << (next - pos)) - 1u);
-          } else {
-            pos = next;
-            goto sstring_count_substr_next_neon;
-          }
-        } else {
-          mask &= mask - 1u;
-        }
-      }
-      pos += 16;
-    sstring_count_substr_next_neon:;
     }
 #endif
     while ( pos < limit ) {
@@ -476,6 +403,68 @@ private:
   __charset_test(const byte (&bm)[32], u8 c) noexcept
   {
     return (bm[c >> 3] & static_cast<byte>(1u << (c & 7))) != 0;
+  }
+
+  template<bool Reverse, bool Negate>
+  inline size_type
+  __find_in_set(const T *chars, size_type k, size_type pos) const noexcept
+  {
+    if ( !length || (!Reverse && pos >= length) ) return npos;
+    const size_type end = Reverse && pos < length ? pos + 1 : length;
+    if ( !k ) return Negate ? (Reverse ? end - 1 : pos) : npos;
+    if constexpr ( !Negate ) {
+      if ( k == 1 ) {
+        if constexpr ( Reverse ) return __simd_rfind_byte(memory, end, chars[0]);
+        const size_type r = __simd_find_byte(memory + pos, length - pos, chars[0]);
+        return r == npos ? npos : pos + r;
+      }
+      auto small = [&]<size_type K>() {
+        if constexpr ( Reverse )
+          return __simd_rfind_first_of_small<K>(memory, end, chars);
+        else
+          return __simd_find_first_of_small<K>(memory, length, chars, pos);
+      };
+      switch ( k ) {
+      case 2:
+        return small.template operator()<2>();
+      case 3:
+        return small.template operator()<3>();
+      case 4:
+        return small.template operator()<4>();
+      case 5:
+        return small.template operator()<5>();
+      case 6:
+        return small.template operator()<6>();
+      case 7:
+        return small.template operator()<7>();
+      case 8:
+        return small.template operator()<8>();
+      }
+    }
+    if constexpr ( sizeof(T) == 1 ) {
+      if ( k > 8 ) {
+        byte bm[32];
+        __build_charset_bitmap(bm, chars, k);
+        if constexpr ( Reverse ) {
+          for ( size_type i = end; i-- > 0; )
+            if ( __charset_test(bm, static_cast<u8>(memory[i])) != Negate ) return i;
+        } else {
+          for ( size_type i = pos; i < length; ++i )
+            if ( __charset_test(bm, static_cast<u8>(memory[i])) != Negate ) return i;
+        }
+        return npos;
+      }
+    }
+    size_type r;
+    if constexpr ( Reverse && Negate )
+      r = micron::simd::find_last_not_of_elem(memory, end, chars, k);
+    else if constexpr ( Reverse )
+      r = micron::simd::find_last_of_elem(memory, end, chars, k);
+    else if constexpr ( Negate )
+      r = micron::simd::find_first_not_of_elem(memory, end, chars, k, pos);
+    else
+      r = micron::simd::find_first_of_elem(memory, end, chars, k, pos);
+    return r == end ? npos : r;
   }
 
 public:
@@ -889,47 +878,14 @@ public:
   find_first_of(const T *chars, size_type pos = 0) const
   {
     __safety_check<&sstring::__null_check, except::library_error>("micron::sstring find_first_of() null", static_cast<const void *>(chars));
-    if ( pos >= length ) return npos;
-    size_type k = micron::strlen(chars);
-    if ( k == 0 ) return npos;
-    if ( k == 1 )
-      return __simd_find_byte(memory + pos, length - pos, chars[0]) == npos ? npos
-                                                                            : pos + __simd_find_byte(memory + pos, length - pos, chars[0]);
-    if ( k <= 8 ) {
-      if ( k == 2 ) return __simd_find_first_of_small<2>(memory, length, chars, pos);
-      if ( k == 3 ) return __simd_find_first_of_small<3>(memory, length, chars, pos);
-      if ( k == 4 ) return __simd_find_first_of_small<4>(memory, length, chars, pos);
-      if ( k == 5 ) return __simd_find_first_of_small<5>(memory, length, chars, pos);
-      if ( k == 6 ) return __simd_find_first_of_small<6>(memory, length, chars, pos);
-      if ( k == 7 ) return __simd_find_first_of_small<7>(memory, length, chars, pos);
-      return __simd_find_first_of_small<8>(memory, length, chars, pos);
-    }
-    byte bm[32];
-    __build_charset_bitmap(bm, chars, k);
-    for ( size_type i = pos; i < length; ++i )
-      if ( __charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-    return npos;
+    return __find_in_set<false, false>(chars, micron::strlen(chars), pos);
   }
 
   template<size_type M>
   inline size_type
   find_first_of(const T (&chars)[M], size_type pos = 0) const
   {
-    constexpr size_type k = M - 1;
-    if constexpr ( k == 0 ) return npos;
-    if ( pos >= length ) return npos;
-    if constexpr ( k == 1 ) {
-      size_type r = __simd_find_byte(memory + pos, length - pos, chars[0]);
-      return r == npos ? npos : pos + r;
-    } else if constexpr ( k <= 8 ) {
-      return __simd_find_first_of_small<k>(memory, length, &chars[0], pos);
-    } else {
-      byte bm[32];
-      __build_charset_bitmap(bm, &chars[0], k);
-      for ( size_type i = pos; i < length; ++i )
-        if ( __charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-      return npos;
-    }
+    return __find_in_set<false, false>(chars, M - 1, pos);
   }
 
   template<size_type M, typename F, bool X = Sf>
@@ -937,90 +893,21 @@ public:
   inline size_type
   find_first_of(const sstring<M, F, X> &chars, size_type pos = 0) const
   {
-    if ( pos >= length || chars.length == 0 ) return npos;
-    const T *cp = reinterpret_cast<const T *>(chars.memory);
-    if ( chars.length == 1 ) {
-      size_type r = __simd_find_byte(memory + pos, length - pos, cp[0]);
-      return r == npos ? npos : pos + r;
-    }
-    if ( chars.length <= 8 ) {
-      switch ( chars.length ) {
-      case 2:
-        return __simd_find_first_of_small<2>(memory, length, cp, pos);
-      case 3:
-        return __simd_find_first_of_small<3>(memory, length, cp, pos);
-      case 4:
-        return __simd_find_first_of_small<4>(memory, length, cp, pos);
-      case 5:
-        return __simd_find_first_of_small<5>(memory, length, cp, pos);
-      case 6:
-        return __simd_find_first_of_small<6>(memory, length, cp, pos);
-      case 7:
-        return __simd_find_first_of_small<7>(memory, length, cp, pos);
-      case 8:
-        return __simd_find_first_of_small<8>(memory, length, cp, pos);
-      }
-    }
-    byte bm[32];
-    __build_charset_bitmap(bm, cp, chars.length);
-    for ( size_type i = pos; i < length; ++i )
-      if ( __charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-    return npos;
+    return __find_in_set<false, false>(reinterpret_cast<const T *>(chars.memory), chars.length, pos);
   }
 
   inline size_type
   find_last_of(const T *chars, size_type pos = npos) const
   {
     __safety_check<&sstring::__null_check, except::library_error>("micron::sstring find_last_of() null", static_cast<const void *>(chars));
-    if ( length == 0 ) return npos;
-    size_type k = micron::strlen(chars);
-    if ( k == 0 ) return npos;
-    size_type end = (pos == npos || pos >= length) ? length : pos + 1;
-    if ( k == 1 ) return __simd_rfind_byte(memory, end, chars[0]);
-    if ( k <= 8 ) {
-      switch ( k ) {
-      case 2:
-        return __simd_rfind_first_of_small<2>(memory, end, chars);
-      case 3:
-        return __simd_rfind_first_of_small<3>(memory, end, chars);
-      case 4:
-        return __simd_rfind_first_of_small<4>(memory, end, chars);
-      case 5:
-        return __simd_rfind_first_of_small<5>(memory, end, chars);
-      case 6:
-        return __simd_rfind_first_of_small<6>(memory, end, chars);
-      case 7:
-        return __simd_rfind_first_of_small<7>(memory, end, chars);
-      case 8:
-        return __simd_rfind_first_of_small<8>(memory, end, chars);
-      }
-    }
-    byte bm[32];
-    __build_charset_bitmap(bm, chars, k);
-    for ( size_type i = end; i-- > 0; )
-      if ( __charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-    return npos;
+    return __find_in_set<true, false>(chars, micron::strlen(chars), pos);
   }
 
   template<size_type M>
   inline size_type
   find_last_of(const T (&chars)[M], size_type pos = npos) const
   {
-    constexpr size_type k = M - 1;
-    if constexpr ( k == 0 ) return npos;
-    if ( length == 0 ) return npos;
-    size_type end = (pos == npos || pos >= length) ? length : pos + 1;
-    if constexpr ( k == 1 ) {
-      return __simd_rfind_byte(memory, end, chars[0]);
-    } else if constexpr ( k <= 8 ) {
-      return __simd_rfind_first_of_small<k>(memory, end, &chars[0]);
-    } else {
-      byte bm[32];
-      __build_charset_bitmap(bm, &chars[0], k);
-      for ( size_type i = end; i-- > 0; )
-        if ( __charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-      return npos;
-    }
+    return __find_in_set<true, false>(chars, M - 1, pos);
   }
 
   template<size_type M, typename F, bool X = Sf>
@@ -1028,33 +915,7 @@ public:
   inline size_type
   find_last_of(const sstring<M, F, X> &chars, size_type pos = npos) const
   {
-    if ( length == 0 || chars.length == 0 ) return npos;
-    size_type end = (pos == npos || pos >= length) ? length : pos + 1;
-    const T *cp = reinterpret_cast<const T *>(chars.memory);
-    if ( chars.length == 1 ) return __simd_rfind_byte(memory, end, static_cast<T>(cp[0]));
-    if ( chars.length <= 8 ) {
-      switch ( chars.length ) {
-      case 2:
-        return __simd_rfind_first_of_small<2>(memory, end, cp);
-      case 3:
-        return __simd_rfind_first_of_small<3>(memory, end, cp);
-      case 4:
-        return __simd_rfind_first_of_small<4>(memory, end, cp);
-      case 5:
-        return __simd_rfind_first_of_small<5>(memory, end, cp);
-      case 6:
-        return __simd_rfind_first_of_small<6>(memory, end, cp);
-      case 7:
-        return __simd_rfind_first_of_small<7>(memory, end, cp);
-      case 8:
-        return __simd_rfind_first_of_small<8>(memory, end, cp);
-      }
-    }
-    byte bm[32];
-    __build_charset_bitmap(bm, cp, chars.length);
-    for ( size_type i = end; i-- > 0; )
-      if ( __charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-    return npos;
+    return __find_in_set<true, false>(reinterpret_cast<const T *>(chars.memory), chars.length, pos);
   }
 
   inline size_type
@@ -1062,28 +923,14 @@ public:
   {
     __safety_check<&sstring::__null_check, except::library_error>("micron::sstring find_first_not_of() null",
                                                                   static_cast<const void *>(chars));
-    if ( pos >= length ) return npos;
-    size_type k = micron::strlen(chars);
-    if ( k == 0 ) return pos;
-    byte bm[32];
-    __build_charset_bitmap(bm, chars, k);
-    for ( size_type i = pos; i < length; ++i )
-      if ( !__charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-    return npos;
+    return __find_in_set<false, true>(chars, micron::strlen(chars), pos);
   }
 
   template<size_type M>
   inline size_type
   find_first_not_of(const T (&chars)[M], size_type pos = 0) const
   {
-    constexpr size_type k = M - 1;
-    if ( pos >= length ) return npos;
-    if constexpr ( k == 0 ) return pos;
-    byte bm[32];
-    __build_charset_bitmap(bm, &chars[0], k);
-    for ( size_type i = pos; i < length; ++i )
-      if ( !__charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-    return npos;
+    return __find_in_set<false, true>(chars, M - 1, pos);
   }
 
   template<size_type M, typename F, bool X = Sf>
@@ -1091,18 +938,7 @@ public:
   inline size_type
   find_first_not_of(const sstring<M, F, X> &chars, size_type pos = 0) const
   {
-    if ( pos >= length ) return npos;
-    if ( chars.length == 0 ) return pos;
-    if constexpr ( sizeof(T) != 1 ) {
-      const size_type r
-          = micron::simd::find_first_not_of_elem<T>(memory, length, reinterpret_cast<const T *>(chars.memory), chars.length, pos);
-      return r == length ? npos : r;
-    }
-    byte bm[32];
-    __build_charset_bitmap(bm, reinterpret_cast<const T *>(chars.memory), chars.length);
-    for ( size_type i = pos; i < length; ++i )
-      if ( !__charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-    return npos;
+    return __find_in_set<false, true>(reinterpret_cast<const T *>(chars.memory), chars.length, pos);
   }
 
   inline size_type
@@ -1110,30 +946,14 @@ public:
   {
     __safety_check<&sstring::__null_check, except::library_error>("micron::sstring find_last_not_of() null",
                                                                   static_cast<const void *>(chars));
-    if ( length == 0 ) return npos;
-    size_type k = micron::strlen(chars);
-    size_type end = (pos == npos || pos >= length) ? length : pos + 1;
-    if ( k == 0 ) return end - 1;
-    byte bm[32];
-    __build_charset_bitmap(bm, chars, k);
-    for ( size_type i = end; i-- > 0; )
-      if ( !__charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-    return npos;
+    return __find_in_set<true, true>(chars, micron::strlen(chars), pos);
   }
 
   template<size_type M>
   inline size_type
   find_last_not_of(const T (&chars)[M], size_type pos = npos) const
   {
-    constexpr size_type k = M - 1;
-    if ( length == 0 ) return npos;
-    size_type end = (pos == npos || pos >= length) ? length : pos + 1;
-    if constexpr ( k == 0 ) return end - 1;
-    byte bm[32];
-    __build_charset_bitmap(bm, &chars[0], k);
-    for ( size_type i = end; i-- > 0; )
-      if ( !__charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-    return npos;
+    return __find_in_set<true, true>(chars, M - 1, pos);
   }
 
   template<size_type M, typename F, bool X = Sf>
@@ -1141,18 +961,7 @@ public:
   inline size_type
   find_last_not_of(const sstring<M, F, X> &chars, size_type pos = npos) const
   {
-    if ( length == 0 ) return npos;
-    size_type end = (pos == npos || pos >= length) ? length : pos + 1;
-    if ( chars.length == 0 ) return end - 1;
-    if constexpr ( sizeof(T) != 1 ) {
-      const size_type r = micron::simd::find_last_not_of_elem<T>(memory, end, reinterpret_cast<const T *>(chars.memory), chars.length);
-      return r == end ? npos : r;
-    }
-    byte bm[32];
-    __build_charset_bitmap(bm, reinterpret_cast<const T *>(chars.memory), chars.length);
-    for ( size_type i = end; i-- > 0; )
-      if ( !__charset_test(bm, static_cast<u8>(memory[i])) ) return i;
-    return npos;
+    return __find_in_set<true, true>(reinterpret_cast<const T *>(chars.memory), chars.length, pos);
   }
 
   inline bool
@@ -1313,30 +1122,14 @@ public:
                                                                   static_cast<const void *>(needle));
     __safety_check<&sstring::__null_check, except::library_error>("micron::sstring replace_all() null replacement",
                                                                   static_cast<const void *>(with));
-    size_type needle_len = micron::strlen(needle);
-    size_type with_len = micron::strlen(with);
-    if ( needle_len == 0 ) return *this;
-    size_type pos = 0;
-    while ( (pos = find_substr(needle, needle_len, pos)) != npos ) {
-      __replace_impl(pos, needle_len, with, with_len);
-      pos += with_len;      // advance past replacement to avoid re-matching
-    }
-    return *this;
+    return __replace_all(needle, micron::strlen(needle), with, micron::strlen(with));
   }
 
   template<size_type M, size_type K>
   inline sstring &
   replace_all(const T (&needle)[M], const T (&with)[K])
   {
-    constexpr size_type needle_len = M - 1;
-    constexpr size_type with_len = K - 1;
-    if constexpr ( needle_len == 0 ) return *this;
-    size_type pos = 0;
-    while ( (pos = find_substr(&needle[0], needle_len, pos)) != npos ) {
-      __replace_impl(pos, needle_len, &with[0], with_len);
-      pos += with_len;
-    }
-    return *this;
+    return __replace_all(needle, M - 1, with, K - 1);
   }
 
   template<size_type M, size_type K, typename F, typename G, bool X = Sf, bool Y = Sf>
@@ -1344,13 +1137,7 @@ public:
   inline sstring &
   replace_all(const sstring<M, F, X> &needle, const sstring<K, G, Y> &with)
   {
-    if ( needle.empty() ) return *this;
-    size_type pos = 0;
-    while ( (pos = find_substr(reinterpret_cast<const T *>(needle.memory), needle.length, pos)) != npos ) {
-      __replace_impl(pos, needle.length, reinterpret_cast<const T *>(with.memory), with.length);
-      pos += with.length;
-    }
-    return *this;
+    return __replace_all(reinterpret_cast<const T *>(needle.memory), needle.length, reinterpret_cast<const T *>(with.memory), with.length);
   }
 
   inline int
@@ -1426,168 +1213,26 @@ public:
   inline sstring &
   to_lower()
   {
-    if constexpr ( sizeof(T) != 1 ) {
-      micron::simd::to_lower_elem<T>(&memory[0], length);
-      return *this;
-    }
-    size_type i = 0;
-#if defined(__micron_x86_avx2)
-    const __m256i vA = _mm256_set1_epi8('A');
-    const __m256i v26b = _mm256_set1_epi8(26 - 0x80);
-    const __m256i v80 = _mm256_set1_epi8(static_cast<char>(0x80));
-    const __m256i vSpace = _mm256_set1_epi8(0x20);
-    for ( ; i + 32 <= length; i += 32 ) {
-      __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(&memory[i]));
-      __m256i shifted = _mm256_sub_epi8(v, vA);
-      __m256i biased = _mm256_sub_epi8(shifted, v80);
-      __m256i mask = _mm256_cmpgt_epi8(v26b, biased);
-      __m256i delta = _mm256_and_si256(mask, vSpace);
-      _mm256_storeu_si256(reinterpret_cast<__m256i *>(&memory[i]), _mm256_or_si256(v, delta));
-    }
-#endif
-#if defined(__micron_x86_sse2)
-    const __m128i vA128 = _mm_set1_epi8('A');
-    const __m128i v26b128 = _mm_set1_epi8(26 - 0x80);
-    const __m128i v80_128 = _mm_set1_epi8(static_cast<char>(0x80));
-    const __m128i vSpace128 = _mm_set1_epi8(0x20);
-    for ( ; i + 16 <= length; i += 16 ) {
-      __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i *>(&memory[i]));
-      __m128i shifted = _mm_sub_epi8(v, vA128);
-      __m128i biased = _mm_sub_epi8(shifted, v80_128);
-      __m128i mask = _mm_cmpgt_epi8(v26b128, biased);
-      __m128i delta = _mm_and_si128(mask, vSpace128);
-      _mm_storeu_si128(reinterpret_cast<__m128i *>(&memory[i]), _mm_or_si128(v, delta));
-    }
-#elif defined(__micron_arm_neon)
-    const micron::simd::__bits::uint8x16_t vA_n = vdupq_n_u8('A');
-    const micron::simd::__bits::uint8x16_t v26_n = vdupq_n_u8(26);
-    const micron::simd::__bits::uint8x16_t vSpace_n = vdupq_n_u8(0x20);
-    for ( ; i + 16 <= length; i += 16 ) {
-      auto v = vld1q_u8(reinterpret_cast<const u8 *>(&memory[i]));
-      auto shifted = vsubq_u8(v, vA_n);
-      auto mask = vcgtq_u8(v26_n, shifted);      // unsigned: 26 > shifted ↔ shifted in [0,25]
-      auto delta = vandq_u8(mask, vSpace_n);
-      vst1q_u8(reinterpret_cast<u8 *>(&memory[i]), vorrq_u8(v, delta));
-    }
-#endif
-    for ( ; i < length; ++i )
-      if ( memory[i] >= static_cast<T>('A') && memory[i] <= static_cast<T>('Z') ) memory[i] += static_cast<T>('a' - 'A');
+    micron::simd::to_lower_elem(memory, length);
     return *this;
   }
 
   inline sstring &
   to_upper()
   {
-    if constexpr ( sizeof(T) != 1 ) {
-      micron::simd::to_upper_elem<T>(&memory[0], length);
-      return *this;
-    }
-    size_type i = 0;
-#if defined(__micron_x86_avx2)
-    const __m256i va = _mm256_set1_epi8('a');
-    const __m256i v26b = _mm256_set1_epi8(26 - 0x80);
-    const __m256i v80 = _mm256_set1_epi8(static_cast<char>(0x80));
-    const __m256i vSpace = _mm256_set1_epi8(0x20);
-    for ( ; i + 32 <= length; i += 32 ) {
-      __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(&memory[i]));
-      __m256i shifted = _mm256_sub_epi8(v, va);
-      __m256i biased = _mm256_sub_epi8(shifted, v80);
-      __m256i mask = _mm256_cmpgt_epi8(v26b, biased);
-      __m256i delta = _mm256_and_si256(mask, vSpace);
-      _mm256_storeu_si256(reinterpret_cast<__m256i *>(&memory[i]), _mm256_andnot_si256(delta, v));
-    }
-#endif
-#if defined(__micron_x86_sse2)
-    const __m128i va128 = _mm_set1_epi8('a');
-    const __m128i v26b128 = _mm_set1_epi8(26 - 0x80);
-    const __m128i v80_128 = _mm_set1_epi8(static_cast<char>(0x80));
-    const __m128i vSpace128 = _mm_set1_epi8(0x20);
-    for ( ; i + 16 <= length; i += 16 ) {
-      __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i *>(&memory[i]));
-      __m128i shifted = _mm_sub_epi8(v, va128);
-      __m128i biased = _mm_sub_epi8(shifted, v80_128);
-      __m128i mask = _mm_cmpgt_epi8(v26b128, biased);
-      __m128i delta = _mm_and_si128(mask, vSpace128);
-      _mm_storeu_si128(reinterpret_cast<__m128i *>(&memory[i]), _mm_andnot_si128(delta, v));
-    }
-#elif defined(__micron_arm_neon)
-    // has no native ANDNOT wrapper for u8 on arm32
-    const micron::simd::__bits::uint8x16_t va_n = vdupq_n_u8('a');
-    const micron::simd::__bits::uint8x16_t v26_n = vdupq_n_u8(26);
-    const micron::simd::__bits::uint8x16_t vSpace_n = vdupq_n_u8(0x20);
-    for ( ; i + 16 <= length; i += 16 ) {
-      auto v = vld1q_u8(reinterpret_cast<const u8 *>(&memory[i]));
-      auto shifted = vsubq_u8(v, va_n);
-      auto mask = vcgtq_u8(v26_n, shifted);
-      auto delta = vandq_u8(mask, vSpace_n);
-      vst1q_u8(reinterpret_cast<u8 *>(&memory[i]), veorq_u8(v, delta));
-    }
-#endif
-    for ( ; i < length; ++i )
-      if ( memory[i] >= static_cast<T>('a') && memory[i] <= static_cast<T>('z') ) memory[i] -= static_cast<T>('a' - 'A');
+    micron::simd::to_upper_elem(memory, length);
     return *this;
   }
 
   inline sstring &
   trim_left()
   {
-    if constexpr ( sizeof(T) != 1 ) {
-      size_type i = 0;
-      while ( i < length
-              && (memory[i] == static_cast<T>(' ') || memory[i] == static_cast<T>('\t') || memory[i] == static_cast<T>('\n')
-                  || memory[i] == static_cast<T>('\r')) )
-        ++i;
-      if ( i > 0 ) {
-        micron::memmove(&memory[0], &memory[i], length - i);
-        micron::typeset<T>(&memory[length - i], 0x0, i);
-        length -= i;
-      }
-      return *this;
-    }
-    static const T ws[4] = { static_cast<T>(' '), static_cast<T>('\t'), static_cast<T>('\n'), static_cast<T>('\r') };
-    size_type i = 0;
-#if defined(__micron_x86_avx2)
-    {
-      __m256i cv[4];
-      for ( int k = 0; k < 4; ++k ) cv[k] = _mm256_set1_epi8(static_cast<char>(ws[k]));
-      for ( ; i + 32 <= length; i += 32 ) {
-        __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(&memory[i]));
-        __m256i any = _mm256_or_si256(_mm256_or_si256(_mm256_cmpeq_epi8(v, cv[0]), _mm256_cmpeq_epi8(v, cv[1])),
-                                      _mm256_or_si256(_mm256_cmpeq_epi8(v, cv[2]), _mm256_cmpeq_epi8(v, cv[3])));
-        u32 m = static_cast<u32>(_mm256_movemask_epi8(any));
-        if ( m != 0xFFFFFFFFu ) {
-          i += static_cast<size_type>(__builtin_ctz(static_cast<unsigned int>(~m)));
-          goto sstring_trim_left_done;
-        }
-      }
-    }
-#elif defined(__micron_arm_neon)
-    {
-      micron::simd::__bits::uint8x16_t cv_n[4];
-      for ( int k = 0; k < 4; ++k ) cv_n[k] = vdupq_n_u8(static_cast<u8>(ws[k]));
-      for ( ; i + 16 <= length; i += 16 ) {
-        auto v = vld1q_u8(reinterpret_cast<const u8 *>(&memory[i]));
-        auto any = vorrq_u8(vorrq_u8(vceqq_u8(v, cv_n[0]), vceqq_u8(v, cv_n[1])), vorrq_u8(vceqq_u8(v, cv_n[2]), vceqq_u8(v, cv_n[3])));
-        u32 m = micron::simd::__neon_movemask_u8(any);
-        if ( m != 0xFFFFu ) {
-          i += static_cast<size_type>(__builtin_ctz(static_cast<unsigned int>(static_cast<u32>(~m) & 0xFFFFu)));
-          goto sstring_trim_left_done;
-        }
-      }
-    }
-#endif
-    while ( i < length
-            && (memory[i] == static_cast<T>(' ') || memory[i] == static_cast<T>('\t') || memory[i] == static_cast<T>('\n')
-                || memory[i] == static_cast<T>('\r')) )
-      ++i;
-#if defined(__micron_x86_avx2) || defined(__micron_arm_neon)
-  sstring_trim_left_done:
-#endif
-    if ( i > length ) i = length;
-    if ( i > 0 ) {
-      micron::memmove(&memory[0], &memory[i], length - i);
-      micron::typeset<T>(&memory[length - i], 0x0, i);
+    static constexpr T ws[4] = { ' ', '\t', '\n', '\r' };
+    const size_type i = micron::simd::find_first_not_of_elem(memory, length, ws, 4, 0);
+    if ( i ) {
+      micron::memmove(memory, memory + i, length - i);
       length -= i;
+      micron::typeset<T>(memory + length, T{}, i);
     }
     return *this;
   }
@@ -1595,62 +1240,12 @@ public:
   inline sstring &
   trim_right()
   {
-    if constexpr ( sizeof(T) != 1 ) {
-      size_type i = length;
-      while ( i > 0
-              && (memory[i - 1] == static_cast<T>(' ') || memory[i - 1] == static_cast<T>('\t') || memory[i - 1] == static_cast<T>('\n')
-                  || memory[i - 1] == static_cast<T>('\r')) )
-        --i;
-      if ( i < length ) {
-        micron::typeset<T>(&memory[i], 0x0, length - i);
-        length = i;
-      }
-      return *this;
-    }
-    static const T ws[4] = { static_cast<T>(' '), static_cast<T>('\t'), static_cast<T>('\n'), static_cast<T>('\r') };
-    size_type i = length;
-#if defined(__micron_x86_avx2)
-    {
-      __m256i cv[4];
-      for ( int k = 0; k < 4; ++k ) cv[k] = _mm256_set1_epi8(static_cast<char>(ws[k]));
-      while ( i >= 32 ) {
-        __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(&memory[i - 32]));
-        __m256i any = _mm256_or_si256(_mm256_or_si256(_mm256_cmpeq_epi8(v, cv[0]), _mm256_cmpeq_epi8(v, cv[1])),
-                                      _mm256_or_si256(_mm256_cmpeq_epi8(v, cv[2]), _mm256_cmpeq_epi8(v, cv[3])));
-        u32 m = static_cast<u32>(_mm256_movemask_epi8(any));
-        if ( m != 0xFFFFFFFFu ) {
-          i -= static_cast<size_type>(__builtin_clz(static_cast<unsigned int>(~m)));
-          goto sstring_trim_right_done;
-        }
-        i -= 32;
-      }
-    }
-#elif defined(__micron_arm_neon)
-    {
-      micron::simd::__bits::uint8x16_t cv_n[4];
-      for ( int k = 0; k < 4; ++k ) cv_n[k] = vdupq_n_u8(static_cast<u8>(ws[k]));
-      while ( i >= 16 ) {
-        auto v = vld1q_u8(reinterpret_cast<const u8 *>(&memory[i - 16]));
-        auto any = vorrq_u8(vorrq_u8(vceqq_u8(v, cv_n[0]), vceqq_u8(v, cv_n[1])), vorrq_u8(vceqq_u8(v, cv_n[2]), vceqq_u8(v, cv_n[3])));
-        u32 m = micron::simd::__neon_movemask_u8(any);
-        if ( m != 0xFFFFu ) {
-          i -= __builtin_clz((~m) & 0xFFFFu) - 16;
-          goto sstring_trim_right_done;
-        }
-        i -= 16;
-      }
-    }
-#endif
-    while ( i > 0
-            && (memory[i - 1] == static_cast<T>(' ') || memory[i - 1] == static_cast<T>('\t') || memory[i - 1] == static_cast<T>('\n')
-                || memory[i - 1] == static_cast<T>('\r')) )
-      --i;
-#if defined(__micron_x86_avx2) || defined(__micron_arm_neon)
-  sstring_trim_right_done:
-#endif
-    if ( i < length ) {
-      micron::typeset<T>(&memory[i], 0x0, length - i);
-      length = i;
+    static constexpr T ws[4] = { ' ', '\t', '\n', '\r' };
+    const size_type last = micron::simd::find_last_not_of_elem(memory, length, ws, 4);
+    const size_type keep = last == length ? 0 : last + 1;
+    if ( keep < length ) {
+      micron::typeset<T>(memory + keep, T{}, length - keep);
+      length = keep;
     }
     return *this;
   }
@@ -1664,39 +1259,7 @@ public:
   inline sstring &
   reverse()
   {
-    if ( length <= 1 ) return *this;
-    if constexpr ( sizeof(T) != 1 ) {
-      micron::simd::reverse_elem<T>(&memory[0], length);
-      return *this;
-    }
-    size_type lo = 0, hi = length;
-#if defined(__micron_x86_ssse3) || defined(__micron_x86_avx2)
-    const __m128i rev = _mm_setr_epi8(15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0);
-    while ( hi >= lo + 32 ) {
-      __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(&memory[lo]));
-      __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(&memory[hi - 16]));
-      _mm_storeu_si128(reinterpret_cast<__m128i *>(&memory[lo]), _mm_shuffle_epi8(b, rev));
-      _mm_storeu_si128(reinterpret_cast<__m128i *>(&memory[hi - 16]), _mm_shuffle_epi8(a, rev));
-      lo += 16;
-      hi -= 16;
-    }
-#elif defined(__micron_arm_neon)
-    while ( hi >= lo + 32 ) {
-      auto a = vld1q_u8(reinterpret_cast<const u8 *>(&memory[lo]));
-      auto b = vld1q_u8(reinterpret_cast<const u8 *>(&memory[hi - 16]));
-      auto a_rev = vextq_u8(vrev64q_u8(a), vrev64q_u8(a), 8);
-      auto b_rev = vextq_u8(vrev64q_u8(b), vrev64q_u8(b), 8);
-      vst1q_u8(reinterpret_cast<u8 *>(&memory[lo]), b_rev);
-      vst1q_u8(reinterpret_cast<u8 *>(&memory[hi - 16]), a_rev);
-      lo += 16;
-      hi -= 16;
-    }
-#endif
-    while ( lo + 1 < hi ) {
-      T t = memory[lo];
-      memory[lo++] = memory[--hi];
-      memory[hi] = t;
-    }
+    micron::simd::reverse_elem(memory, length);
     return *this;
   }
 
@@ -1755,15 +1318,21 @@ public:
       return *this;
     }
     if ( n == 1 || length == 0 ) return *this;
-    size_type orig = length;
-    for ( size_type i = 1; i < n; ++i ) {
-      if constexpr ( Sf ) {
-        if ( length + orig >= N ) exc<except::library_error>("micron::sstring repeat() result exceeds capacity");
-      }
-      micron::memcpy(&memory[length], &memory[0], orig);
-      length += orig;
-      __nul_term();
+    if ( n == 2 ) {
+      if constexpr ( Sf )
+        if ( length > (N - 1) / 2 ) exc<except::library_error>("micron::sstring repeat() result exceeds capacity");
+      micron::__memcpy_32(memory + length, memory, length * sizeof(T));
+      length += length;
+      memory[length] = T{};
+      return *this;
     }
+    size_type total;
+    const bool overflow = __builtin_mul_overflow(length, n, &total);
+    if constexpr ( Sf ) {
+      if ( overflow || total >= N ) exc<except::library_error>("micron::sstring repeat() result exceeds capacity");
+    }
+    __impl::__repeat_string(memory, length, total);
+    length = total;
     return *this;
   }
 
@@ -1938,7 +1507,7 @@ public:
     size_type needle_len = micron::strlen(needle);
     if ( needle_len == 0 ) return *this;
 
-    size_type pos = find_substr(reinterpret_cast<const T *>(needle), needle_len);
+    size_type pos = __impl::__string_find(*this, needle, needle_len);
     if ( pos == npos ) return *this;
 
     micron::memmove(&memory[pos], &memory[pos + needle_len], length - (pos + needle_len));
@@ -1985,32 +1554,14 @@ public:
     __safety_check<&sstring::__null_check, except::library_error>("micron::sstring remove_all() null needle",
                                                                   static_cast<const void *>(needle));
 
-    size_type needle_len = micron::strlen(needle);
-    if ( needle_len == 0 ) return *this;
-
-    size_type pos = 0;
-    while ( (pos = find_substr(reinterpret_cast<const T *>(needle), needle_len, pos)) != npos ) {
-      micron::memmove(&memory[pos], &memory[pos + needle_len], length - (pos + needle_len));
-      micron::typeset<T>(&memory[length - needle_len], 0x0, needle_len);
-      length -= needle_len;
-    }
-    return *this;
+    return __impl::__compact_string(*this, needle, micron::strlen(needle));
   }
 
   template<size_type M>
   inline sstring &
   remove_all(const T (&needle)[M])
   {
-    constexpr size_type needle_len = M - 1;
-    if constexpr ( needle_len == 0 ) return *this;
-
-    size_type pos = 0;
-    while ( (pos = find_substr(&needle[0], needle_len, pos)) != npos ) {
-      micron::memmove(&memory[pos], &memory[pos + needle_len], length - (pos + needle_len));
-      micron::typeset<T>(&memory[length - needle_len], 0x0, needle_len);
-      length -= needle_len;
-    }
-    return *this;
+    return __impl::__compact_string(*this, needle, M - 1);
   }
 
   template<size_type M, typename F, bool X = Sf>
@@ -2018,15 +1569,7 @@ public:
   inline sstring &
   remove_all(const sstring<M, F, X> &needle)
   {
-    if ( needle.empty() ) return *this;
-
-    size_type pos = 0;
-    while ( (pos = find_substr(needle.memory, needle.length, pos)) != npos ) {
-      micron::memmove(&memory[pos], &memory[pos + needle.length], length - (pos + needle.length));
-      micron::typeset<T>(&memory[length - needle.length], 0x0, needle.length);
-      length -= needle.length;
-    }
-    return *this;
+    return __impl::__compact_string(*this, reinterpret_cast<const T *>(needle.memory), needle.length);
   }
 
   template<typename I, typename F = T>
@@ -2467,7 +2010,10 @@ public:
   operator*(I n) const
   {
     sstring out;
-    for ( I k = 0; k < n; ++k ) out.append(*this);
+    if ( n > 0 ) {
+      out.append(*this);
+      out *= n;
+    }
     return out;
   };
 
@@ -2476,14 +2022,11 @@ public:
   inline sstring &
   operator*=(I n)
   {
-    if ( n < 1 ) {
-      clear();
-      return *this;
+    if constexpr ( Sf && sizeof(I) > sizeof(size_type) ) {
+      if ( length && n > 0 && static_cast<micron::make_unsigned_t<I>>(n) > npos )
+        exc<except::library_error>("micron::sstring repeat() result exceeds capacity");
     }
-    if ( n == 1 ) return *this;
-    sstring snap(*this);
-    for ( I k = 1; k < n; ++k ) append(snap);
-    return *this;
+    return repeat(n < 1 ? 0 : static_cast<size_type>(n));
   };
 
   template<typename R>
@@ -2660,14 +2203,17 @@ public:
   inline bool
   operator==(const S &str) const
   {
-    return __lexcmp(memory, length, str.c_str(), str.size()) == 0;
+    using F = typename S::value_type;
+    if constexpr ( sizeof(F) != sizeof(T) )
+      return length == micron::string_len(str) && __impl::__equal_units(memory, reinterpret_cast<const F *>(str.c_str()), length);
+    return __lexcmp(memory, length, reinterpret_cast<const T *>(str.c_str()), micron::string_len(str)) == 0;
   }
 
   template<is_string S>
   inline bool
   operator!=(const S &str) const
   {
-    return __lexcmp(memory, length, str.c_str(), str.size()) != 0;
+    return !operator==(str);
   }
 
   inline bool
