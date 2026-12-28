@@ -25,12 +25,12 @@ msleep(long ms)
   (void)micron::nanosleep(ts);
 }
 
-static long
+static i64
 self_cpu_ticks()
 {
   micron::timespec_t ts{};
   if ( micron::clock_gettime(micron::clock_process_cputime_id, ts) < 0 ) return -1;
-  return ts.tv_sec * 100 + ts.tv_nsec / 10000000;
+  return static_cast<i64>(ts.tv_sec) * 100 + ts.tv_nsec / 10000000;
 }
 
 static micron::task<i32>
@@ -188,9 +188,9 @@ main()
       co_return static_cast<i32>(r);
     }(idle_pfd[0]));
     msleep(100);      // let it park
-    const long t0 = self_cpu_ticks();
+    const i64 t0 = self_cpu_ticks();
     msleep(2000);
-    const long t1 = self_cpu_ticks();
+    const i64 t1 = self_cpu_ticks();
     // A spinning worker would use ~200 centiseconds here. Allow 6% of
     // one core for scheduler wakeups and cancellation checks.
     sb::print("idle 2s cpu ticks: ", t1 - t0, " (gate < 12)");
