@@ -188,6 +188,19 @@ so read the test log even on a passing run. Rebuild Duck after updating the chec
 Its graded sanitizer runs set the diagnostic exit code to 97 to avoid confusing a
 sanitizer failure with the success sentinel.
 
+## Coroutine frame checks
+
+Rebuild all translation units together after updating the coroutine headers.
+The task promise and synchronization objects contain state shared by multiple
+workers. Their layouts can change between revisions.
+
+`t_tasks_results` checks the addresses of aligned parameters and local objects
+before and after suspension, including generator yields. Keep alignment on the
+type of a value that survives suspension. GCC 16.2 can lose declaration-only
+alignment on a local byte array when it assigns offsets in a coroutine frame.
+For example, use `struct alignas(256) buffer { unsigned char bytes[256]; };`
+and declare a local `buffer`. The allocator cannot move a field within a frame.
+
 ## Placing tests
 
 * Use `smoke/` for short checks with a concrete assertion and `fuzz/` for fixed-seed randomized
