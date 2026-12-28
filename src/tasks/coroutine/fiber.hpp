@@ -50,7 +50,7 @@ struct alignas(64) fiber {
   fiber *parent = nullptr;               // cactus spine link
   void (*entry)(fiber *) = nullptr;      // user entry, invoked by __micron_fiber_enter
   void *arg = nullptr;                   // user arg
-  void *coro = nullptr;                  // std::coroutine_handle<>::address() (M3); void* to avoid <coroutine> here
+  void *coro = nullptr;                  // NOTE: active continuation loop on a dispatch fiber
   micron::atomic_token<u32> state{ static_cast<u32>(fiber_state::fresh) };
   micron::atomic_token<u32> refs{ 1 };
   i32 owner_worker = -1;           // micthread::self() of the allocating worker (cross-worker free routing)
