@@ -130,7 +130,25 @@ main()
   return 1;
 }
 
-#elif defined(__micron_arm_fp)
+#elif defined(__micron_arm_fp) || defined(__micron_arch_riscv64)
+
+#if defined(__micron_arch_riscv64)
+
+static u32
+rounding()
+{
+  u32 mode;
+  asm volatile("frrm %0" : "=r"(mode));
+  return mode;
+}
+
+static void
+set_rounding(u32 mode)
+{
+  asm volatile("fsrm %0" : : "r"(mode));
+}
+
+#else
 
 static u32
 rounding()
@@ -161,11 +179,13 @@ set_rounding(u32 mode)
 #endif
 }
 
+#endif
+
 int
 main()
 {
   sb::check_callback([]() { ++FAILS; });
-  sb::test_case("arm rounding modes survive nested transfers and segment reuse");
+  sb::test_case("rounding modes survive nested transfers and segment reuse");
   const u32 original = rounding();
   for ( u32 m = 0; m < 4; ++m ) {
     set_rounding(m);
@@ -201,7 +221,7 @@ int
 main()
 {
 
-  sb::skip("no x86 or arm floating point control register");
+  sb::skip("no supported floating point control register");
   return 1;
 }
 
