@@ -88,15 +88,11 @@ template<class T> struct __task_promise: coro::__frame_base {
   std::coroutine_handle<>
   __on_final() noexcept
   {
-    if ( this->__parent != nullptr ) {
-      if ( __state == 2 ) {      // a failed child
-        if ( __ret_mode == coro::__rm_eventual && __ret != nullptr )
-          static_cast<coro::eventual<T> *>(__ret)->__set_error(__err);                          // explicit-read path raises with this
-        if ( this->__parent->__first_err == nullptr ) this->__parent->__first_err = __err;      // first-child-error-wins (surfaced at join)
-      }
-      if ( __cont ) return __cont;      // inline-fork fallback
-      return coro::__child_complete(this);
+    if ( __state == 2 ) [[unlikely]] {
+      if ( __ret_mode == coro::__rm_eventual && __ret ) static_cast<coro::eventual<T> *>(__ret)->__set_error(__err);
+      if ( this->__parent ) this->__parent->__record_error(__err);
     }
+    if ( this->__parent && !__cont ) return coro::__child_complete(this);
     return __cont ? __cont : std::noop_coroutine();
   }
 
@@ -180,14 +176,11 @@ template<> struct __task_promise<void>: coro::__frame_base {
   std::coroutine_handle<>
   __on_final() noexcept
   {
-    if ( this->__parent != nullptr ) {
-      if ( __state == 2 ) {      // a failed child
-        if ( __ret_mode == coro::__rm_eventual && __ret != nullptr ) static_cast<coro::eventual<void> *>(__ret)->__set_error(__err);
-        if ( this->__parent->__first_err == nullptr ) this->__parent->__first_err = __err;
-      }
-      if ( __cont ) return __cont;      // inline-fork fallback
-      return coro::__child_complete(this);
+    if ( __state == 2 ) [[unlikely]] {
+      if ( __ret_mode == coro::__rm_eventual && __ret ) static_cast<coro::eventual<void> *>(__ret)->__set_error(__err);
+      if ( this->__parent ) this->__parent->__record_error(__err);
     }
+    if ( this->__parent && !__cont ) return coro::__child_complete(this);
     return __cont ? __cont : std::noop_coroutine();
   }
 
