@@ -69,6 +69,25 @@ semaphore_handoff()
   sb::require(!large.try_acquire());
 }
 
+void
+concurrent_credits()
+{
+  constexpr i64 n = 8192;
+  coro::async_semaphore sem(-3);
+  micron::auto_thread<> first([&]() {
+    for ( i64 i = 0; i < n; ++i ) sem.release(2);
+  });
+  micron::auto_thread<> second([&]() {
+    for ( i64 i = 0; i < n; ++i ) sem.release(3);
+  });
+  i64 acquired = 0;
+  for ( i64 i = 0; i < n; ++i ) acquired += sem.try_acquire_many(7);
+  first.join();
+  second.join();
+  acquired += sem.try_acquire_many(5 * n);
+  sb::require(acquired == 5 * n - 3 && !sem.try_acquire());
+}
+
 template<class Channel>
 task<bool>
 reservation(Channel *ch)
@@ -178,6 +197,10 @@ main()
 {
   sb::test_case("release and abort between ready and waiter registration");
   semaphore_handoff();
+  sb::end_test_case();
+
+  sb::test_case("concurrent semaphore releases preserve each permit");
+  concurrent_credits();
   sb::end_test_case();
 
   sb::test_case("close from an element constructor cannot precede a later publication");
