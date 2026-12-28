@@ -91,7 +91,7 @@ using __seg_pool_t = micron::static_mpmc<fiber *, __seg_pool_cap>;
 
 inline __seg_pool_t __seg_pool[__seg_class_count]{};
 
-[[gnu::always_inline]] inline void
+[[noreturn, gnu::always_inline]] inline void
 __exit_stack(fiber *f) noexcept
 {
 #if defined(__micron_sanitize_asan)
@@ -115,7 +115,7 @@ __park(fiber *f) noexcept
 #endif
 }
 
-inline void
+[[noreturn]] inline void
 __micron_fiber_enter(void *p) noexcept
 {
   fiber *f = static_cast<fiber *>(p);
