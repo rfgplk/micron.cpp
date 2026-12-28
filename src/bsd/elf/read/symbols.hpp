@@ -30,7 +30,7 @@ struct symbol_row {
   u8 bind = 0;
   u8 type = 0;
   u8 visibility = 0;
-  u16 shndx = 0;
+  u32 shndx = 0;
   bool defined = false;
   sym_table_kind table = sym_table_kind::static_symtab;
 };
@@ -69,14 +69,20 @@ walk_one_table(const image &img, const section_row *symtab_sec, const micron::ve
 {
   if ( symtab_sec == nullptr || img.src == nullptr ) return;
   const u64 entsize = img.is64() ? sizeof(sym_t) : sizeof(sym32_t);
-  if ( symtab_sec->size < entsize ) return;
-  const u64 count = clamp_records(img, symtab_sec->offset, entsize, symtab_sec->size / entsize);
-
-  const section_row *strtab_sec = symtab_sec->link < secs.size() ? &secs[symtab_sec->link] : nullptr;
-
+  const u64 count = record_count(img, *symtab_sec, entsize);
+  if ( !count ) return;
+  const auto *strtab_sec = linked_strtab(secs, *symtab_sec);
+  const section_row *indices = nullptr;
+  for ( const auto &s : secs ) {
+    if ( s.type == sht_symtab_shndx && s.link < secs.size() && &secs[s.link] == symtab_sec ) {
+      indices = &s;
+      break;
+    }
+  }
+  const u64 nindices = indices ? record_count(img, *indices, sizeof(word)) : 0;
   out.reserve(out.size() + static_cast<usize>(count));
   for ( u64 i = 0; i < count; i++ ) {
-    const u64 off = symtab_sec->offset + i * entsize;
+    const u64 off = symtab_sec->offset + i * symtab_sec->entsize;
     const span_t raw = img.at(off, entsize);
     if ( raw.len < entsize ) break;
 
@@ -84,10 +90,15 @@ walk_one_table(const image &img, const section_row *symtab_sec, const micron::ve
     row.table = kind;
     u64 name_off = 0;
     read_one_symbol(img, raw.ptr, row, name_off);
-    if ( strtab_sec != nullptr && name_off != 0 ) {
-      const u64 lim = strtab_sec->size > name_off ? strtab_sec->size - name_off : 0;
-      row.name = read_cstr_at(*img.src, strtab_sec->offset + name_off, lim);
+    if ( row.shndx == shn_xindex ) {
+      row.shndx = shn_undef;
+      if ( i < nindices ) {
+        const auto index = img.at(indices->offset + i * indices->entsize, sizeof(word));
+        if ( index.len == sizeof(word) ) row.shndx = rd<word>(index.ptr, 0, img.hdr.data);
+      }
+      row.defined = row.shndx != shn_undef;
     }
+    if ( strtab_sec && name_off ) row.name = table_string(*img.src, strtab_sec->offset, strtab_sec->size, name_off);
     out.push_back(micron::move(row));
   }
 }

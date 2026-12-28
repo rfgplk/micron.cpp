@@ -125,13 +125,27 @@ gnu_lookup(const dyn_info<C> &d, const char *name) noexcept
   return nullptr;
 }
 
+template<fmt_class C, class Match>
+inline const typename elf_traits<C>::sym *
+__linear_lookup(const dyn_info<C> &d, const char *name, Match match) noexcept
+{
+  if ( !d.symtabsz || !d.symtab || !d.strtab ) return nullptr;
+  for ( word i = 1; i < d.symcount; ++i ) {
+    const auto &s = d.symtab[i];
+    if ( s.shndx != shn_undef && elf_st_bind(s.info) != stb_local && s.name < d.strsz && __streq(d.strtab + s.name, name) && match(i) )
+      return &s;
+  }
+  return nullptr;
+}
+
 // modern gnu hash preferred
 template<fmt_class C>
 inline const typename elf_traits<C>::sym *
 lookup_sym(const dyn_info<C> &d, const char *name) noexcept
 {
   if ( const auto *s = gnu_lookup(d, name) ) return s;
-  return sysv_lookup(d, name);
+  if ( d.hash || d.gnu_hash ) return sysv_lookup(d, name);
+  return __linear_lookup(d, name, [](word) { return true; });
 }
 
 template<fmt_class C>
@@ -232,6 +246,12 @@ count_dynsyms(const dyn_info<C> &d) noexcept
   if ( !d.symtab ) return 0;      // no table to index; every consumer bails on the null pointer
 
   const xword bound = __dynsym_upper_bound(d);
+  constexpr auto size = sizeof(typename elf_traits<C>::sym);
+  if ( d.syment && d.syment != size ) return 0;
+  if ( d.symtabsz ) {
+    const auto n = d.symtabsz / size;
+    return !(d.symtabsz % size) && n <= max_dynsyms && (!bound || n <= bound) ? n : 0;
+  }
 
   if ( d.hash ) {
     const xword n = static_cast<xword>(d.hash[1]);

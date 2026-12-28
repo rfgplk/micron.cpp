@@ -36,6 +36,19 @@ struct section_row {
 namespace __impl
 {
 
+inline const section_row *
+linked_strtab(const micron::vector<section_row> &secs, const section_row &s)
+{
+  return s.link && s.link < secs.size() && secs[s.link].type == sht_strtab ? &secs[s.link] : nullptr;
+}
+
+inline u64
+record_count(const image &img, const section_row &s, u64 width) noexcept
+{
+  if ( !img.ok() || !width || s.entsize < width ) return 0;
+  return clamp_records(img, s.offset, s.entsize, s.size / s.entsize);
+}
+
 inline bool
 read_one_section(const image &img, u64 idx, u32 &name_off, section_row &row)
 {
@@ -79,7 +92,7 @@ walk_sections(const image &img)
   micron::vector<section_row> out{};
   if ( !img.ok() || img.hdr.shoff == 0 ) return out;
 
-  if ( img.hdr.shentsize == 0 ) return out;
+  if ( img.hdr.shentsize < (img.is64() ? sizeof(shdr_t) : sizeof(shdr32_t)) ) return out;
 
   u64 shnum = img.hdr.shnum;
   u64 shstrndx = img.hdr.shstrndx;
@@ -87,10 +100,9 @@ walk_sections(const image &img)
   if ( shnum == 0 || shstrndx == shn_xindex ) {
     section_row sec0{};
     u32 noff0 = 0;
-    if ( __impl::read_one_section(img, 0, noff0, sec0) ) {
-      if ( shnum == 0 ) shnum = sec0.size;
-      if ( shstrndx == shn_xindex ) shstrndx = sec0.link;
-    }
+    if ( !__impl::read_one_section(img, 0, noff0, sec0) || sec0.type != sht_null ) return out;
+    if ( shnum == 0 ) shnum = sec0.size;
+    if ( shstrndx == shn_xindex ) shstrndx = sec0.link;
   }
   shnum = clamp_records(img, img.hdr.shoff, img.hdr.shentsize, shnum);
   if ( shnum == 0 ) return out;
@@ -107,14 +119,10 @@ walk_sections(const image &img)
     out.push_back(micron::move(row));
   }
 
-  if ( shstrndx < out.size() && img.src ) {
-    const u64 strtab_off = out[static_cast<usize>(shstrndx)].offset;
-    const u64 strtab_size = out[static_cast<usize>(shstrndx)].size;
-    for ( usize i = 0; i < out.size(); i++ ) {
-      const u32 noff = name_offs[i];
-      const u64 lim = strtab_size > noff ? strtab_size - noff : 0;
-      out[i].name = read_cstr_at(*img.src, strtab_off + noff, lim);
-    }
+  if ( shstrndx && shstrndx < out.size() && out[shstrndx].type == sht_strtab ) {
+    const auto &strings = out[shstrndx];
+    for ( usize i = 0; i < out.size(); i++ )
+      if ( name_offs[i] ) out[i].name = table_string(*img.src, strings.offset, strings.size, name_offs[i]);
   }
   return out;
 }

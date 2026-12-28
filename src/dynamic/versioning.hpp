@@ -154,7 +154,8 @@ inline const nsym_t *
 lookup_versioned(const dyn_info_t &d, const char *name, const char *want) noexcept
 {
   if ( const nsym_t *s = gnu_lookup_versioned(d, name, want) ) return s;
-  return sysv_lookup_versioned(d, name, want);
+  if ( d.hash || d.gnu_hash ) return sysv_lookup_versioned(d, name, want);
+  return __linear_lookup(d, name, [&](word i) { return version_matches(d, i, want); });
 }
 
 };      // namespace dl

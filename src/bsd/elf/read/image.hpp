@@ -155,6 +155,10 @@ open_image(const source &src) noexcept
     hdr.shstrndx = rd<u16>(raw.ptr, __builtin_offsetof(ehdr32_t, shstrndx), data);
   }
 
+  if ( hdr.version != ev_current ) return res{ "unsupported elf version" };
+  if ( hdr.ehsize < (cls == fmt_class::elf64 ? sizeof(ehdr_t) : sizeof(ehdr32_t)) || hdr.ehsize > src.size() )
+    return res{ "bad elf header size" };
+
   image img{};
   img.src = &src;
   img.hdr = hdr;

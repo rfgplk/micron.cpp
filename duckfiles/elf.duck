@@ -8,11 +8,13 @@
 test tests/rigor/elf_basic.cpp --timeout 60 -i . -i src -i tests -o bin/elf/x64
 test tests/rigor/elf_high_level.cpp --timeout 60 -i . -i src -i tests -o bin/elf/x64
 test tests/rigor/elf_host.cpp --timeout 60 -i . -i src -i tests -o bin/elf/x64
+test tests/rigor/elf_abi.cpp --timeout 60 -i . -i src -i tests -o bin/elf/x64
 test tests/rigor/elf_read32.cpp --timeout 60 -i . -i src -i tests -o bin/elf/x64
 test tests/rigor/tls_template.cpp --timeout 60 -i . -i src -i tests -o bin/elf/x64
 test tests/rigor/dl_dynamic.cpp --timeout 60 -i . -i src -i tests -o bin/elf/x64
 test tests/rigor/dl_secure.cpp --timeout 60 -i . -i src -i tests -o bin/elf/x64
 
+test tests/rigor/elf_abi.cpp --arm64 -s --timeout 120 -i . -i src -i tests -o bin/elf/arm64
 test tests/rigor/elf_read32.cpp --arm64 -s --timeout 120 -i . -i src -i tests -o bin/elf/arm64
 test tests/rigor/elf_basic.cpp --arm64 -s --timeout 120 -i . -i src -i tests -o bin/elf/arm64
 test tests/rigor/elf_host.cpp --arm64 -s --timeout 120 -i . -i src -i tests -o bin/elf/arm64

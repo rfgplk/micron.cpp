@@ -17,6 +17,7 @@
 #include "../sysctl.hpp"
 #include "../sys/fcntl.hpp"
 
+#include "address.hpp"
 #include "bits.hpp"
 #include "consts.hpp"
 #include "hash.hpp"
@@ -166,6 +167,9 @@ __build_host_dyn(host_module_t &m)
     case dt_versym:
       if ( __host_in_span(m, at, sizeof(half)) ) m.dyn.versym = reinterpret_cast<const half *>(at);
       break;
+    case dt_symtabsz:
+      m.dyn.symtabsz = d->un.val;
+      break;
     case dt_syment:
       m.dyn.syment = d->un.val;
       break;
@@ -190,7 +194,7 @@ __build_host_dyn(host_module_t &m)
     }
   }
   m.dyn.symcount = count_dynsyms(m.dyn);
-  m.valid = m.dyn.symtab && (m.dyn.hash || m.dyn.gnu_hash);
+  m.valid = m.dyn.symcount && (m.dyn.hash || m.dyn.gnu_hash || m.dyn.symtabsz);
 }
 
 inline void
@@ -261,6 +265,7 @@ host_find(const char *name)
 inline void *
 host_symbol(const host_module_t &m, const char *name)
 {
+  if ( !name ) return nullptr;
   const auto *s = lookup_sym(m.dyn, name);
   if ( !s || s->shndx == shn_undef ) return nullptr;
   // an auxiliary provider can supply the actual implementation
@@ -273,12 +278,7 @@ host_symbol(const host_module_t &m, const char *name)
       }
     }
   }
-  auto *addr = reinterpret_cast<void *>(static_cast<uptr>(provider->bias) + static_cast<uptr>(s->value));
-  if ( elf_st_type(s->info) == stt_gnu_ifunc ) {
-    using resolver = void *(*)();
-    return reinterpret_cast<resolver>(addr)();
-  }
-  return addr;
+  return reinterpret_cast<void *>(__symbol_value(provider->bias, *s, true));
 }
 
 inline void *
