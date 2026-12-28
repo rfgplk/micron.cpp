@@ -108,28 +108,39 @@ template<class T> struct __task_promise: coro::__frame_base {
     return {};
   }
 
+  template<class U>
+  static void
+  __deliver(void *__dst, u8 __mode, U &&__v)
+  {
+    if ( __mode == coro::__rm_eventual ) {
+      static_cast<coro::eventual<T> *>(__dst)->__set(micron::forward<U>(__v));
+    } else if ( __mode == coro::__rm_lvalue ) {
+      if constexpr ( micron::is_assignable_v<T &, U &&> )
+        *static_cast<T *>(__dst) = micron::forward<U>(__v);
+      else if constexpr ( micron::is_move_assignable_v<T> )
+        *static_cast<T *>(__dst) = T(micron::forward<U>(__v));
+      else
+        __builtin_trap();
+    }
+  }
+
   template<class U = T>
   void
-  return_value(U &&__v) noexcept(micron::is_nothrow_constructible_v<T, U &&>)
+  return_value(U &&__v) noexcept(micron::is_nothrow_constructible_v<T, U &&>
+                                 && (micron::is_assignable_v<T &, U &&> ? micron::is_nothrow_assignable_v<T &, U &&>
+                                                                        : micron::is_nothrow_move_assignable_v<T>))
   {
-    if ( __ret_mode == coro::__rm_eventual ) {
-      static_cast<coro::eventual<T> *>(__ret)->__set(micron::forward<U>(__v));      // construct into the eventual
-    } else if ( __ret_mode == coro::__rm_lvalue ) {
-      if constexpr ( requires(T &__d, U &&__s) { __d = micron::forward<U>(__s); } )
-        *static_cast<T *>(__ret) = micron::forward<U>(__v);      // assign into the caller lvalue
-      else
-        __builtin_trap();      // raw-lvalue fork binding requires an assignable T; use eventual<T>
-    } else if ( __ret_mode == coro::__rm_discard ) {
-      (void)micron::forward<U>(__v);      // evaluate, drop
-    } else {
-      __val.construct(micron::forward<U>(__v));      // unbound: into the slot
-    }
+    if ( __ret_mode == coro::__rm_unbound )
+      __val.construct(micron::forward<U>(__v));
+    else
+      __deliver(__ret, __ret_mode, micron::forward<U>(__v));
     __state = 1;
   }
 
   void
   unhandled_exception() noexcept
   {
+    if ( __state == 1 && __ret_mode == coro::__rm_unbound ) __val.destroy();
     __state = 2;
 #if !defined(__micron_freestanding) || defined(__micron_eh)
     __err = "micron::task: unhandled exception";
@@ -141,7 +152,7 @@ template<class T> struct __task_promise: coro::__frame_base {
   static void *
   operator new(usize __n) noexcept
   {
-    return micron::fiber::__frame_alloc(__n);
+    return micron::fiber::__frame_alloc_aligned(__n, alignof(T));
   }
 
   static void
@@ -155,7 +166,7 @@ template<class T> struct __task_promise: coro::__frame_base {
   T
   __take()
   {
-    if ( __state == 2 ) [[unlikely]]
+    if ( __state != 1 || __ret_mode != coro::__rm_unbound ) [[unlikely]]
       __task_impl::__raise_broken(__err);
     return micron::move(__val).get();
   }
@@ -199,6 +210,7 @@ template<> struct __task_promise<void>: coro::__frame_base {
   void
   return_void() noexcept
   {
+    if ( __ret_mode == coro::__rm_eventual ) static_cast<coro::eventual<void> *>(__ret)->__set();
     __state = 1;
   }
 
