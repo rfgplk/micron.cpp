@@ -59,6 +59,7 @@ inline constexpr u8 __io_ud_cancel = 0x02;       // async_cancel companion cqe; 
 inline constexpr u8 __io_ud_ltimer = 0x03;       // link_timeout companion cqe; dropped
 inline constexpr u8 __io_ud_mop = 0x04;          // payload = __io_mop* (multishot recv; many cqes per op)
 inline constexpr u8 __io_ud_wop = 0x05;          // payload = __io_wop* (one staged sqe of a wave)
+inline constexpr u8 __io_ud_sleep = 0x06;
 inline constexpr u8 __io_ud_reclaim = 0xfe;      // always ignored
 
 [[gnu::always_inline]] inline constexpr u64
@@ -597,7 +598,8 @@ __io_submit_own(__wring &__wr, const micron::uring::sqe &__q, u64 __ud) noexcept
   __s->user_data = __ud;
   __wr.__r.advance_sq();
 #if defined(MICRON_CORO_STAGED_SUBMIT)
-  if ( __io_ud_tag(__ud) == __io_ud_op && ++__wr.__staged < __io_stage_max ) {
+  const u8 __tag = __io_ud_tag(__ud);
+  if ( (__tag == __io_ud_op || __tag == __io_ud_sleep) && ++__wr.__staged < __io_stage_max ) {
 #if defined(MICRON_CORO_STATS)
     __wr.__stat.submits.fetch_add(1, micron::memory_order_relaxed);
 #endif
@@ -793,7 +795,7 @@ __io_sync_cancel_ud(i32 __ring_fd, u64 __ud) noexcept
 }
 
 inline void
-__io_abandon(__io_op &__op) noexcept
+__io_abandon(__io_op &__op, u8 __tag = __io_ud_op) noexcept
 {
   if ( __op.__st.get(micron::memory_order_relaxed) != __io_st_suspended ) return;
   u32 __exp = __io_st_suspended;
@@ -802,18 +804,18 @@ __io_abandon(__io_op &__op) noexcept
   __wring &__wr = *__op.__ring;
   const bool __own = __io_own_ring() == &__wr;
   if ( __own ) __io_flush_staged(__wr);
-  const u64 __ud = micron::uring::__ptr64(&__op);
+  const u64 __ud = __io_ud_make(__tag, micron::uring::__ptr64(&__op));
   for ( u32 __spin = 0; __op.__st.get(micron::memory_order_acquire) != __io_st_done_early; ++__spin ) {
     if ( (__spin & 1023u) == 0 ) {
       const long __rc = __io_sync_cancel_ud(__wr.__r.fd, __ud);
       if ( (__rc == -22 || __rc == -95) && (__own || &__wr == &__io_fb) ) {
         micron::uring::sqe __q;
         micron::uring::prep_cancel(&__q, __ud);
-        const u64 __tag = __io_ud_make(__io_ud_cancel, 0);
+        const u64 __cancel = __io_ud_make(__io_ud_cancel, 0);
         if ( __own )
-          (void)__io_submit_own(__wr, __q, __tag);
+          (void)__io_submit_own(__wr, __q, __cancel);
         else
-          (void)__io_submit_fb(__q, __tag);
+          (void)__io_submit_fb(__q, __cancel);
       }
     }
     if ( __io_cq_acquire(__wr) ) {
