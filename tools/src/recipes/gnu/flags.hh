@@ -1,6 +1,6 @@
 #pragma once
 
-#include "types.hpp"
+#include <micron/types.hpp>
 
 #include "../../impl.hh"
 

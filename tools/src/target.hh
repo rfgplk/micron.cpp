@@ -1,7 +1,7 @@
 #pragma once
-#include "string/sstring.hpp"
+#include <micron/string/sstring.hpp>
 
-#include "linux/std.hpp"
+#include <micron/linux/std.hpp>
 
 using string_type = mc::sstring<4096>;
 

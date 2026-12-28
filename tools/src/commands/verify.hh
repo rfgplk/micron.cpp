@@ -1,11 +1,11 @@
 #pragma once
 // dfgdf
-#include "io/stdio.hpp"
+#include <micron/io/stdio.hpp>
 
-#include "linux/std.hpp"
-#include "std.hpp"
+#include <micron/linux/std.hpp>
+#include <micron/std.hpp>
 
-#include "vector/vector.hpp"
+#include <micron/vector/vector.hpp>
 
 #include "../impl.hh"
 

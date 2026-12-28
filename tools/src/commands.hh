@@ -10,7 +10,7 @@
 
 #include "splat.hh"
 
-#include "../../src/io/io.hpp"
+#include <micron/io/io.hpp>
 
 enum class __modes : i32 { build, batch, link, compile, debug, emulate, run, make, test, doctor, recipes, __end };
 
@@ -67,8 +67,8 @@ splat_dispatch(__modes mode, int argc, char **argv)
   case __modes::build:
   case __modes::test: {
     const int fi = (argc > 2 and mc::strcmp(argv[2], "parallel") == 0) ? 3 : 2;
-    if ( argc <= fi ) mc::cerror("splat requires at least one source");
-    for ( auto &conf : parse_argv_build(argc - fi, argv + fi) ) {
+    if ( argc <= fi ) duck::error("splat requires at least one source");
+    for ( auto &conf : parse_argv_build(argc - fi, argv + fi, mode == __modes::test) ) {
       emit_build(conf);
       // test compiles each target and then runs it; splat shows both, in that order
       if ( mode == __modes::test ) emit(run_command(conf));
@@ -78,7 +78,7 @@ splat_dispatch(__modes mode, int argc, char **argv)
   case __modes::compile:
   case __modes::link: {
     const int fi = (argc > 2 and mc::strcmp(argv[2], "parallel") == 0) ? 3 : 2;
-    if ( argc <= fi ) mc::cerror("splat requires at least one source");
+    if ( argc <= fi ) duck::error("splat requires at least one source");
     for ( auto &conf : parse_argv_build(argc - fi, argv + fi) ) emit_build(conf);
     break;
   }
@@ -115,26 +115,35 @@ splat_dispatch(__modes mode, int argc, char **argv)
     break;
   }
   case __modes::__end: {
-    mc::cerror("Invalid command argument provided");
+    duck::error("Invalid command argument provided");
   }
   };
   return 0;
 }
 
+struct command_frame {
+  const command_frame *parent;
+  u32 depth;
+  mc::posix::stat_t file{};
+  bool batch{};
+};
+
 template<typename T = void>
 inline int
-parse_main(int argc, char **argv)
+parse_main(int argc, char **argv, const command_frame *parent = nullptr)
   requires(recipes::__using_gnu)
 {
   using namespace recipes::gnu;
+  command_frame frame{ parent, parent ? parent->depth + 1 : 1 };
+  if ( frame.depth > 32 ) duck::error("duck command nesting exceeds 32 levels");
   if ( argc >= 2 and argv[1] != nullptr and mc::strcmp(argv[1], "splat") == 0 ) {
-    if ( argc < 3 ) mc::cerror("splat must be followed by a duck command line, ie duck splat build src/main.cpp");
+    if ( argc < 3 ) duck::error("splat must be followed by a duck command line, ie duck splat build src/main.cpp");
     const bool __was_splatting = splat::__active;
     splat::__active = true;
     mc::vector<char *> __argv;
     __argv.push_back(argv[0]);
     for ( int i = 2; i < argc; ++i ) __argv.push_back(argv[i]);
-    const int r = parse_main(static_cast<int>(__argv.size()), __argv.data());
+    const int r = parse_main(static_cast<int>(__argv.size()), __argv.data(), &frame);
     splat::__active = __was_splatting;
     return r;
   }
@@ -145,7 +154,7 @@ parse_main(int argc, char **argv)
     char batch_lit[] = "batch";
     __argv.push_back(batch_lit);
     for ( int i = 1; i < argc; ++i ) __argv.push_back(argv[i]);
-    return parse_main(static_cast<int>(__argv.size()), __argv.data());
+    return parse_main(static_cast<int>(__argv.size()), __argv.data(), &frame);
   }
   if ( argc < 3 ) [[unlikely]] {
     if ( argc == 2 )
@@ -154,7 +163,7 @@ parse_main(int argc, char **argv)
         help();
         return 0;
       }
-    mc::cerror("Invalid command arguments provided");
+    duck::error("Invalid command arguments provided");
   }
   auto mode = match(argv);
   // splat: emit what we would have run then stop
@@ -162,7 +171,7 @@ parse_main(int argc, char **argv)
   switch ( mode ) {
   case __modes::build: {
     if ( argc > 2 and mc::strcmp(argv[2], "parallel") == 0 ) {
-      if ( argc < 4 ) mc::cerror("build parallel requires at least one source");
+      if ( argc < 4 ) duck::error("build parallel requires at least one source");
       auto confs = parse_argv_build(argc - 3, argv + 3);
       return build_parallel(confs);
     }
@@ -179,8 +188,12 @@ parse_main(int argc, char **argv)
       parallel = true;
       fi = 3;
     }
-    if ( parallel ? argc <= fi : argc != fi + 1 ) mc::cerror("Must provide a path to a valid batchfile");
-    if ( !mc::posix::exists(argv[fi]) ) mc::cerror("File doesn't exist");
+    if ( parallel ? argc <= fi : argc != fi + 1 ) duck::error("Must provide a path to a valid batchfile");
+    if ( mc::posix::stat(argv[fi], frame.file) < 0 ) duck::error("cannot stat batch file ", argv[fi]);
+    frame.batch = true;
+    for ( auto *outer = parent; outer; outer = outer->parent )
+      if ( outer->batch && outer->file.st_dev == frame.file.st_dev && outer->file.st_ino == frame.file.st_ino )
+        duck::error("recursive batch file ", argv[fi]);
     // there is nothing to pool when we only print
     if ( splat::active() ) parallel = false;
     mc::string batchfile;
@@ -221,7 +234,7 @@ parse_main(int argc, char **argv)
 
       for ( auto &tok : tokens ) __argv.push_back(tok.begin());
 
-      if ( int r = parse_main(static_cast<int>(__argv.size()), __argv.data()); r != 0 ) rc = r;
+      if ( int r = parse_main(static_cast<int>(__argv.size()), __argv.data(), &frame); r != 0 ) rc = r;
     }
 
     if ( parallel ) {
@@ -232,7 +245,7 @@ parse_main(int argc, char **argv)
         mc::vector<char *> __argv;
         __argv.push_back(nullptr);
         for ( auto &tok : tokens ) __argv.push_back(tok.begin());
-        if ( int r = parse_main(static_cast<int>(__argv.size()), __argv.data()); r != 0 ) rc = r;
+        if ( int r = parse_main(static_cast<int>(__argv.size()), __argv.data(), &frame); r != 0 ) rc = r;
       }
     }
 
@@ -240,13 +253,14 @@ parse_main(int argc, char **argv)
   }
   case __modes::compile: {
     const int fi = (argc > 2 and mc::strcmp(argv[2], "parallel") == 0) ? 3 : 2;
-    if ( argc <= fi ) mc::cerror("compile requires at least one source");
+    if ( argc <= fi ) duck::error("compile requires at least one source");
     auto confs = parse_argv_build(argc - fi, argv + fi);
+    if ( parallel_dispatch ) return build_parallel(confs);
     mc::vector<mc::status_t> stats;
     stats.reserve(confs.size());
     for ( auto &conf : confs ) stats.push_back(build<mc::exec_continue>(conf));
     // reap before exiting: don't orphan compilers, and surface their failures
-    for ( auto &s : stats ) recipes::gnu::collect(s);
+    for ( auto &s : stats ) s = recipes::gnu::collect(s);
     int failed = 0;
     for ( usize i = 0; i < confs.size(); i++ )
       if ( int r = recipes::gnu::verdict_of(stats[i].status); r != 0 ) {
@@ -257,12 +271,13 @@ parse_main(int argc, char **argv)
   }
   case __modes::link: {
     const int fi = (argc > 2 and mc::strcmp(argv[2], "parallel") == 0) ? 3 : 2;
-    if ( argc <= fi ) mc::cerror("link requires at least one source");
+    if ( argc <= fi ) duck::error("link requires at least one source");
     auto confs = parse_argv_build(argc - fi, argv + fi);
+    if ( parallel_dispatch ) return build_parallel(confs);
     mc::vector<mc::status_t> stats;
     stats.reserve(confs.size());
     for ( auto &conf : confs ) stats.push_back(build<mc::exec_continue>(conf));
-    for ( auto &s : stats ) recipes::gnu::collect(s);
+    for ( auto &s : stats ) s = recipes::gnu::collect(s);
     int failed = 0;
     for ( usize i = 0; i < confs.size(); i++ )
       if ( int r = recipes::gnu::verdict_of(stats[i].status); r != 0 ) {
@@ -295,11 +310,11 @@ parse_main(int argc, char **argv)
   }
   case __modes::test: {
     if ( argc > 2 and mc::strcmp(argv[2], "parallel") == 0 ) {
-      if ( argc < 4 ) mc::cerror("test parallel requires at least one source");
-      auto confs = parse_argv_build(argc - 3, argv + 3);
+      if ( argc < 4 ) duck::error("test parallel requires at least one source");
+      auto confs = parse_argv_build(argc - 3, argv + 3, true);
       return cicd_test_parallel(confs);
     }
-    auto confs = parse_argv_build(argc - 2, argv + 2);
+    auto confs = parse_argv_build(argc - 2, argv + 2, true);
     return cicd_test(confs);
   }
   case __modes::doctor: {
@@ -313,7 +328,7 @@ parse_main(int argc, char **argv)
     break;
   }
   case __modes::__end: {
-    mc::cerror("Invalid command argument provided");
+    duck::error("Invalid command argument provided");
   }
   };
   return 0;

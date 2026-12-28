@@ -1,32 +1,28 @@
-//  Copyright (c) 2024- David Lucius Severus
-//
-//  Distributed under the Boost Software License, Version 1.0.
-//  See accompanying file LICENSE_1_0.txt or copy at
-//  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "linux/process/wait.hpp"
+#include <micron/linux/process/wait.hpp>
 
 namespace recipes::gnu
 {
-
 inline constexpr int
 verdict_of(int status)
 {
-  if ( mc::wifsignaled(status) ) return 128 + mc::wtermsig(status);
-  return mc::wifexited(status) ? mc::wexitstatus(status) : 127;
+  if ( mc::wifsignaled(status) )
+    return 128 + mc::wtermsig(status);
+  return mc::wifexited(status) ? mc::wexitstatus(status) : 1;
 }
 
 inline constexpr int
-verdict_of(const mc::status_t &child)
+verdict_of(const mc::status_t &s)
 {
-  return verdict_of(child.status);
+  return verdict_of(s.status);
 }
 
-inline void
-collect(mc::status_t &child)
+inline mc::status_t
+collect(mc::status_t s)
 {
-  if ( child.pid <= 0 || mc::waitpid(child) != child.pid ) child.status = mc::w_exitcode(127, 0);
+  if ( s.pid <= 0 || mc::waitpid(s) != s.pid )
+    s.status = mc::w_exitcode(1, 0);
+  return s;
 }
-
 }

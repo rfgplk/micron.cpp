@@ -1,13 +1,13 @@
 #pragma once
 
-#include "linux/process/exec.hpp"
+#include <micron/linux/process/exec.hpp>
 
-#include "chrono.hpp"
+#include <micron/chrono.hpp>
 
-#include "io/console.hpp"
+#include <micron/io/console.hpp>
 
-#include "linux/std.hpp"
-#include "std.hpp"
+#include <micron/linux/std.hpp>
+#include <micron/std.hpp>
 
 #include "../recipes/gnu/config.hh"
 
@@ -19,25 +19,25 @@ __attribute__((noreturn)) void
 build_and_run(const recipes::gnu::config_t &conf)
   requires(recipes::__using_gnu)
 {
-  mc::set_color(mc::color::blue);
+  duck::tint(mc::color::blue);
   mc::consoled("Building ");
-  mc::set_color(mc::color::green);
+  duck::tint(mc::color::green);
   mc::consoled(conf.target);
-  mc::set_color(mc::color::blue);
+  duck::tint(mc::color::blue);
   mc::consoled(" into ");
-  mc::set_color(mc::color::green);
+  duck::tint(mc::color::green);
   mc::console(conf.target_out);
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   auto start = mc::now();
   int r = 0;
   {
     auto command = recipes::gnu::batch(conf);
     mc::console("with command: ", command);
-    mc::set_color(mc::color::reset);
+    duck::tint(mc::color::reset);
     r = recipes::gnu::verdict_of(recipes::gnu::execute_batch<mc::exec_wait>(conf, command));
   };
   auto end = mc::now();
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   if ( end - start > 1000 )
     mc::console("Compilation took: ", (end - start) / 1000, " seconds");
   else
@@ -47,13 +47,13 @@ build_and_run(const recipes::gnu::config_t &conf)
 
   if ( r != 0 ) {
     mc::console("Compilation failed with error code: ", r);
-    mc::set_color(mc::color::reset);
+    duck::tint(mc::color::reset);
     mc::proc_exit(r);
   }
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("Running: ", conf.target_out);
   if ( conf.arch == recipes::gnu::__arch::wasm32 ) {
-    if ( !recipes::gnu::target_runnable(conf) ) mc::cerror("missing WASM runner: ", recipes::gnu::__missing_for(conf));
+    if ( !recipes::gnu::target_runnable(conf) ) duck::error("missing WASM runner: ", recipes::gnu::__missing_for(conf));
     const auto result = recipes::gnu::run_target_timed(conf);
     mc::proc_exit(recipes::gnu::verdict_of(result.status));
   }

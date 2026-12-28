@@ -86,6 +86,20 @@ echo "duck: $duck"
 echo
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+echo "[opencl]"
+same "host loader alias" "$(compile_line build t.cpp -cl)" "$(compile_line build --opencl t.cpp)"
+same "host loader deduplication" "$(compile_line build t.cpp -cl)" "$(compile_line build t.cpp --lib OpenCL --opencl)"
+want "host standard" "$(compile_line build --cl-std CL2.0 t.cpp --std c++23)" "-std=c++23" "-DCL_TARGET_OPENCL_VERSION=200" "-lOpenCL"
+wantnot "no loader for objects" "$(compile_line build t.cpp --obj --opencl)" "-lOpenCL"
+kernel=$(compile_line build step.cl --def X=2 -i inc1)
+want "kernel defaults" "$kernel" "/usr/bin/clang " "-x cl" "-target spir64" "-cl-std=CL1.2" "-O3" "-emit-llvm" "-c " "-DX=2" "-Iinc1" "-o bin/step.bc"
+wantnot "precise freestanding kernel" "$kernel" "-lOpenCL" "-march" "-m64" "-lpthread" "-flto" "-ffast-math" "-cl-fast-relaxed-math"
+want "kernel assembly" "$(compile_line build --cl-std CL3.0 step.cl --asm -Ofast)" "-cl-std=CL3.0" "-cl-fast-relaxed-math" "-S " "-o bin/step.ll"
+want "preprocessed kernel" "$(compile_line build step.cl --pp)" "-E " "-o bin/step.i"
+must_fail "invalid standard" build step.cl --cl-std CL4.0
+must_fail "kernel compiler" build step.cl --gcc
+must_fail "kernel cannot run alone" run step.cl
+
 echo "[order independence]"
 after=$(compile_line  build t.cpp -i inc1 -i inc2 -o out)
 before=$(compile_line build -i inc1 -i inc2 -o out t.cpp)
