@@ -103,6 +103,8 @@ public:
         __old = __exp;
         continue;
       }
+      if ( __old == __not_locked ) [[unlikely]]
+        __builtin_trap();
       __lock_awaiter *__head = reinterpret_cast<__lock_awaiter *>(__old);
       usize __after = (__head->__next == nullptr) ? __locked_no_waiters : reinterpret_cast<usize>(__head->__next);
       if ( __state.compare_exchange_weak(__old, __after, memory_order_acq_rel, memory_order_acquire) ) {
@@ -231,13 +233,10 @@ public:
     bool
     await_ready() noexcept
     {
-      if ( __s->__aborted.get(memory_order_acquire) ) return true;
-
-      if ( __s->__count.fetch_sub(1, memory_order_acq_rel) > 0 ) {
-        __has_permit = true;
-        return true;
-      }
-      return false;
+      if ( (__has_permit = __s->try_acquire()) ) return true;
+      if ( !__s->__aborted.get(memory_order_acquire) ) return false;
+      __has_permit = __s->try_acquire();
+      return true;
     }
 
     template<class P>
@@ -246,6 +245,11 @@ public:
     {
       __frame = &__h.promise();
       __s->__lock();
+      // NOTE: a release or abort may have beaten waiter registration
+      if ( (__has_permit = __s->try_acquire()) || __s->__aborted.get(memory_order_relaxed) ) {
+        __s->__unlock();
+        return false;
+      }
       __next = __s->__whead;
       __s->__whead = this;
       __s->__unlock();
@@ -268,67 +272,103 @@ public:
   bool
   try_acquire() noexcept
   {
-    if ( __aborted.get(memory_order_acquire) ) return false;
-    i64 __old = __count.get(memory_order_acquire);
-    while ( __old > 0 ) {
-      if ( __count.compare_exchange_weak(__old, __old - 1, memory_order_acq_rel, memory_order_acquire) ) return true;
-    }
-    return false;
+    return try_acquire_many(1) != 0;
   }
 
   i64
   try_acquire_many(i64 __n) noexcept
   {
-    if ( __n <= 0 || __aborted.get(memory_order_acquire) ) return 0;
+    if ( __n <= 0 ) return 0;
     i64 __old = __count.get(memory_order_acquire);
-    for ( ;; ) {
-      if ( __old <= 0 ) return 0;
+    while ( __old > 0 ) {
       const i64 __take = (__old < __n) ? __old : __n;
       if ( __count.compare_exchange_weak(__old, __old - __take, memory_order_acq_rel, memory_order_acquire) ) return __take;
     }
+    return 0;
   }
 
   void
   abort() noexcept
   {
-    __aborted.store(1, memory_order_release);
+    __seal(false);
+  }
 
-    for ( ;; ) {
-      i64 __c = __count.get(memory_order_acquire);
-      if ( __c >= 256 ) break;
-      __post(1, false);
-    }
+  // NOTE: a closing channel keeps permits for items already published
+  void
+  __seal(bool __drain) noexcept
+  {
+    __lock();
+    if ( !__drain ) __count.store(0, memory_order_release);
+    __aborted.store(1, memory_order_release);
+    __acq_awaiter *__list = __whead;
+    __whead = nullptr;
+    __unlock();
+    __resume(__list, false);
+  }
+
+  bool
+  __sealed() const noexcept
+  {
+    return __aborted.get(memory_order_acquire) != 0;
   }
 
   void
   release(i64 __n = 1) noexcept
+  {
+    __post(__n, false);
+  }
+
+  void
+  __refund(i64 __n) noexcept
   {
     __post(__n, true);
   }
 
 private:
   void
-  __post(i64 __n, bool __with_permit) noexcept
+  __post(i64 __n, bool __refund_reserved) noexcept
   {
-    for ( i64 __i = 0; __i < __n; ++__i ) {
-      i64 __old = __count.fetch_add(1, memory_order_acq_rel);
-      if ( __old < 0 ) {
+    if ( __n <= 0 ) return;
+    __lock();
+    if ( !__refund_reserved && __aborted.get(memory_order_relaxed) ) {
+      __unlock();
+      return;
+    }
 
-        __acq_awaiter *__w = nullptr;
-        for ( ;; ) {
-          __lock();
-          if ( __whead != nullptr ) {
-            __w = __whead;
-            __whead = __w->__next;
-            __unlock();
-            break;
-          }
-          __unlock();
-          __cpu_pause();
-        }
-        __w->__has_permit = __with_permit;
-        __resume_waiter(__w->__frame);
+    const i64 __initial = __count.get(memory_order_relaxed);
+    if ( __initial < 0 ) {
+      const i64 __sum = __initial + __n;
+      __count.store(__sum < 0 ? __sum : 0, memory_order_release);
+      __n = __sum > 0 ? __sum : 0;
+    }
+
+    __acq_awaiter *__list = __whead;
+    __acq_awaiter **__tail = &__list;
+    while ( __n > 0 && *__tail ) {
+      __tail = &(*__tail)->__next;
+      --__n;
+    }
+    __whead = *__tail;
+    *__tail = nullptr;
+    if ( __n > 0 ) {
+      constexpr i64 __max_count = 0x7fffffffffffffffLL;
+      i64 __old = __count.get(memory_order_relaxed);
+      while ( !__count.compare_exchange_weak(__old, __old > __max_count - __n ? __max_count : __old + __n, memory_order_release,
+                                             memory_order_relaxed) ) {
       }
+    }
+    __unlock();
+    __resume(__list, true);
+  }
+
+  static void
+  __resume(__acq_awaiter *__list, bool __granted) noexcept
+  {
+    while ( __list != nullptr ) {
+      __acq_awaiter *__next = __list->__next;
+      __list->__has_permit = __granted;
+      __resume_waiter(__list->__frame);
+      __list = __next;
     }
   }
 };
