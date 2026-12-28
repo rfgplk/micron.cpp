@@ -40,3 +40,7 @@ test tests/rigor/thread_pool.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i 
 test tests/rigor/thread_pool.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --asan --ubsan -o bin/thread_sync/clang/x86/asan
 test tests/rigor/thread_arena_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --asan --ubsan -o bin/thread_sync/clang/x86/asan
 test tests/rigor/thread_arena_invariants.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --tsan -o bin/thread_sync/clang/x86/tsan
+test tests/coro/t_engine_inbox.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --tsan -o bin/thread_sync/clang/x86/tsan
+test tests/coro/t_executor.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --tsan -o bin/thread_sync/clang/x86/tsan
+test tests/coro/t_tasks_channels.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --tsan -o bin/thread_sync/clang/x86/tsan
+test tests/coro/t_tasks_wait.cpp --clang --x86 --std c++23 --no-lto -O2 -i . -i src -i tests --timeout 240 --tsan -o bin/thread_sync/clang/x86/tsan
