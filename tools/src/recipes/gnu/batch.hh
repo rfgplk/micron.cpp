@@ -252,6 +252,7 @@ __flags_bin_type(const config_t &conf, bool linking)
 inline string_type
 __flags_libs_static(const config_t &conf, bool linking)
 {
+  if ( conf.freestanding and __is_clang(conf) ) return {};
   return (conf.static_binary and linking) ? make_flags(gcc::linker_flags::flags::static_libgcc, gcc::linker_flags::flags::static_libstdc_pp)
                                           : "";
 }
