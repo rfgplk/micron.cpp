@@ -80,7 +80,7 @@ wave_slot_close(i32 __rid, i32 __slot) noexcept
   if ( __r == nullptr ) return false;
   if ( __slot < 0 || static_cast<u32>(__slot) >= __io_file_slots ) return false;
   const i32 __none = -1;
-  return __r->__r.register_files_update(static_cast<u32>(__slot), &__none, 1) >= 0;
+  return __r->__r.register_files_update(static_cast<u32>(__slot), &__none, 1) == 1;
 }
 
 struct [[nodiscard]] __wave_awaitable {
@@ -93,10 +93,8 @@ struct [[nodiscard]] __wave_awaitable {
   bool
   await_ready() noexcept
   {
-    if ( __k == 0 ) {
-      __err = 0;
-      return true;
-    }
+    __err = 0;
+    if ( __k == 0 ) return true;
     if ( __io.any_live.get(micron::memory_order_acquire) == 0 ) {
       __err = -38;      // no ring on this system
       return true;
@@ -108,17 +106,14 @@ struct [[nodiscard]] __wave_awaitable {
   bool
   await_suspend(std::coroutine_handle<P> __h) noexcept
   {
-    __frame_base *__f = &__h.promise();
-    __wv->__f = __f;
-    __wv->__fin.store(0, micron::memory_order_relaxed);
-    __wv->__st.store(__io_st_submitted, micron::memory_order_relaxed);
-    __wv->__left.store(__k, micron::memory_order_release);
-
     __wring *__r = __io_own_ring();
     if ( __r == nullptr ) [[unlikely]] {
       __err = -38;
       return false;
     }
+    __wv->__f = &__h.promise();
+    __wv->__fin.store(0, micron::memory_order_relaxed);
+    __wv->__st.store(__io_st_submitted, micron::memory_order_relaxed);
     for ( u32 __i = 0; __i < __k; ++__i ) {
       if ( micron::uring::__ptr64(&__nodes[__i]) >> __io_ud_tag_shift != 0 ) [[unlikely]]
         __builtin_trap();
@@ -127,6 +122,7 @@ struct [[nodiscard]] __wave_awaitable {
       __q[__i].user_data = __io_ud_make(__io_ud_wop, micron::uring::__ptr64(&__nodes[__i]));
     }
 
+    __wv->__left.store(__k, micron::memory_order_release);
     __r->__pending.fetch_add(1, micron::memory_order_acq_rel);
     if ( !__io_submit_own_n(*__r, __q, __k) ) [[unlikely]] {
       __r->__pending.sub_fetch(1, micron::memory_order_acq_rel);
@@ -146,6 +142,7 @@ struct [[nodiscard]] __wave_awaitable {
     u32 __exp = __io_st_submitted;
     if ( __wv->__st.compare_exchange_strong(__exp, __io_st_suspended, micron::memory_order_acq_rel, micron::memory_order_acquire) )
       return true;
+    while ( __wv->__left.get(micron::memory_order_acquire) != 0 ) micron::cpu_pause<1>();
     __r->__pending.sub_fetch(1, micron::memory_order_acq_rel);
     return false;
   }
@@ -168,11 +165,9 @@ __wave_abandon(__io_wave &__wv) noexcept
 __wave_settle(__io_wave &__wv) noexcept
 {
   if ( __wv.__st.get(micron::memory_order_acquire) != __io_st_resumed ) return true;
+  // IMPORTANT: the resumed frame still owns references to storage inside the wave
   for ( u64 __i = 0; __wv.__fin.get(micron::memory_order_acquire) == 0; ++__i ) {
-    if ( __i >= (1ull << 24) ) {
-      __io_wave_stranded.fetch_add(1, micron::memory_order_acq_rel);
-      return false;
-    }
+    if ( __i == (1ull << 24) ) __io_wave_stranded.fetch_add(1, micron::memory_order_acq_rel);
     if ( (__i & 1023u) == 1023u )
       micron::yield();
     else
@@ -195,6 +190,7 @@ __wave_drain_cancel(__io_wave &__wv, __io_wop *__nodes, u32 __k, i32 __rid) noex
     if ( __io_cq_acquire(*__r) ) {
       micron::uring::cqe __c{};
       while ( __r->__r.peek_cqe(&__c) ) __global_engine->__dispatch_cqe(*__r, __c);
+      __io_flush_overflow(*__r);
       __io_unlock(__r->__cq_lk);
       continue;
     }
