@@ -6,6 +6,7 @@
 #pragma once
 
 
+#include "../../bsd/sys/fcntl.hpp"
 #include "../../bsd/sys/poll.hpp"
 #include "../../atomic/atomic.hpp"
 
@@ -42,6 +43,8 @@ struct __io_wait {
   posix::pollfd event;
 
   __io_wait(int fd, i16 mask) : event{ fd, mask, 0 } { __io_pending.fetch_add(1, memory_order_acq_rel); }
+  __io_wait(const __io_wait &) = delete;
+  __io_wait &operator=(const __io_wait &) = delete;
   ~__io_wait() { __io_pending.sub_fetch(1, memory_order_acq_rel); }
 
   i32 ready() noexcept
@@ -57,11 +60,12 @@ struct __io_wait {
     if ( __timer_queue < 0 ) return false;
     posix::kevent_t changes[2]{};
     int n = 0;
-    for ( int mask : { posix::poll_in, posix::poll_out } ) {
+    constexpr int masks[] = { posix::poll_in | posix::poll_read_normal, posix::poll_out };
+    for ( int mask : masks ) {
       if ( !(event.events & mask) ) continue;
       auto &ev = changes[n++];
       ev.ident = event.fd;
-      ev.filter = mask == posix::poll_in ? posix::evfilt_read : posix::evfilt_write;
+      ev.filter = mask == posix::poll_out ? posix::evfilt_write : posix::evfilt_read;
       ev.flags = posix::ev_add | posix::ev_oneshot;
     }
     return n && posix::kevent(__timer_queue, changes, n, nullptr, 0) == 0;
@@ -71,7 +75,7 @@ struct __io_wait {
   {
     for ( int i = 0; i < count; ++i ) {
       if ( events[i].ident != static_cast<uintptr_t>(event.fd) ) continue;
-      if ( events[i].filter == posix::evfilt_read && (event.events & posix::poll_in) ) return true;
+      if ( events[i].filter == posix::evfilt_read && (event.events & (posix::poll_in | posix::poll_read_normal)) ) return true;
       if ( events[i].filter == posix::evfilt_write && (event.events & posix::poll_out) ) return true;
     }
     return false;

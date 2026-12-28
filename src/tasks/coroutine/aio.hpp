@@ -43,9 +43,14 @@ template<class Fn> struct [[nodiscard]] operation {
         co_return -error::operation_canceled;
       const int events = waiter.ready();
       if ( events < 0 && events != -error::interrupted ) co_return events;
-      if ( events > 0 ) co_return fn(events);
+      if ( events > 0 ) {
+        // NOTE: another reader or writer may have consumed the readiness notification
+        const auto result = fn(events);
+        if ( result != -error::would_block && result != -error::interrupted ) co_return result;
+      }
       const u64 elapsed = __now() - start;
       if ( elapsed >= limit ) co_return -error::timed_out;
+      if ( __global_engine == nullptr ) co_return -error::would_block;
       // Readiness wakes immediately. Bound the interval between cancellation
       // checks even when the descriptor remains silent or closes elsewhere.
       const u64 interval = token ? 20000000 : 100000000;
@@ -76,8 +81,15 @@ operator|(operation<Fn> op, timeout t)
 }
 
 struct iovec { void *base; usize len; };
+static_assert(sizeof(iovec) == 2 * sizeof(void *) && __builtin_offsetof(iovec, len) == sizeof(void *));
 
-inline auto poll(int fd, u32 mask) { return operation{ [](int e) { return e; }, fd, static_cast<i16>(mask) }; }
+inline auto
+poll(int fd, u32 mask)
+{
+  // NOTE: even an empty mask must wait for an error or hangup
+  return operation{ [](int e) { return e; }, fd, static_cast<i16>(mask | posix::poll_error | posix::poll_hangup) };
+}
+
 inline auto nop() { return operation{ [](int) { return 0; } }; }
 
 inline auto
@@ -170,16 +182,22 @@ shutdown(int fd, int how)
   return operation{ [=](int) { return micron::syscall(SYS_shutdown, fd, how); } };
 }
 
+inline constexpr u32 __msg_dontwait = 0x0080u;
+inline constexpr u32 __msg_waitall = 0x0040u;
+
 inline auto
 send(int fd, const void *buf, u32 n, u32 flags = 0)
 {
-  return operation{ [=](int) { return micron::syscall(SYS_sendto, fd, buf, n, flags, nullptr, 0); }, fd, static_cast<i16>(posix::poll_out) };
+  return operation{ [=](int) { return micron::syscall(SYS_sendto, fd, buf, n, flags | __msg_dontwait, nullptr, 0); }, fd,
+                    static_cast<i16>((flags & __msg_dontwait) ? 0 : posix::poll_out) };
 }
 
 inline auto
 recv(int fd, void *buf, u32 n, u32 flags = 0)
 {
-  return operation{ [=](int) { return micron::syscall(SYS_recvfrom, fd, buf, n, flags, nullptr, nullptr); }, fd, static_cast<i16>(posix::poll_in) };
+  const u32 mode = (flags & __msg_waitall) ? flags : flags | __msg_dontwait;
+  return operation{ [=](int) { return micron::syscall(SYS_recvfrom, fd, buf, n, mode, nullptr, nullptr); }, fd,
+                    static_cast<i16>((flags & __msg_dontwait) ? 0 : posix::poll_in) };
 }
 
 inline auto
