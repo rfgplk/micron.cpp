@@ -81,6 +81,20 @@ offengine_probe(micron::atomic_token<u32> *flag)
   flag->store(r == 0 ? 1u : 2u, micron::memory_order_release);
 }
 
+static micron::task<void>
+offengine_read(i32 fd, micron::atomic_token<u32> &flag)
+{
+  u32 value = 0;
+  const i32 n = co_await coro::io::read(fd, &value, sizeof(value));
+  flag.store(n == static_cast<i32>(sizeof(value)) && value == 31 ? 1u : 2u, micron::memory_order_release);
+}
+
+static micron::task<void>
+short_sleep()
+{
+  co_await coro::sleep_for_ms(30);
+}
+
 int
 main()
 {
@@ -218,13 +232,56 @@ main()
   }
   sb::end_test_case();
 
+  sb::test_case("an idle watcher resumes polling for an off engine read");
+  {
+    int owner[2], other[2];
+    sb::require(micron::syscall(SYS_pipe2, owner, 0) == 0 && micron::syscall(SYS_pipe2, other, 0) == 0);
+    coro::start_coroutine_runtime(2);
+    auto parked = coro::schedule(read_u32(owner[0], 31));
+    bool covered = false;
+    for ( u32 i = 0; i < 4000; ++i ) {
+      if ( coro::io_pending() == 1
+           && (!coro::__io.futex_ok.get(micron::memory_order_acquire)
+               || coro::__io.sleeping_watcher.get(micron::memory_order_acquire) >= 0) ) {
+        covered = true;
+        break;
+      }
+      msleep(1);
+    }
+    sb::check(covered && coro::io_pending() == 1);
+    micron::atomic_token<u32> flag{ 0 };
+    auto reader = offengine_read(other[0], flag);
+    reader.handle().resume();
+    sb::check(coro::__io_fb.__pending.get(micron::memory_order_acquire) == 1);
+    bool polling = false;
+    for ( u32 i = 0; i < 4000; ++i ) {
+      if ( coro::__io.watcher.get(micron::memory_order_acquire) >= 0
+           && coro::__io.sleeping_watcher.get(micron::memory_order_acquire) < 0 ) {
+        polling = true;
+        break;
+      }
+      msleep(1);
+    }
+    sb::check(polling);
+    u32 value = 31;
+    sb::require(micron::syscall(SYS_write, other[1], &value, sizeof(value)) == static_cast<long>(sizeof(value)));
+    for ( u32 i = 0; i < 4000 && !flag.get(micron::memory_order_acquire); ++i ) msleep(1);
+    sb::check(flag.get(micron::memory_order_acquire) == 1 && coro::io_pending() == 1);
+    sb::require(micron::syscall(SYS_write, owner[1], &value, sizeof(value)) == static_cast<long>(sizeof(value)));
+    sb::check(parked.get() == 0);
+    coro::stop_coroutine_runtime();
+    sb::check(reader.done() && coro::io_pending() == 0);
+    for ( int fd : { owner[0], owner[1], other[0], other[1] } ) micron::syscall(SYS_close, fd);
+  }
+  sb::end_test_case();
+
   sb::test_case("sleep_for rides the submitter's ring");
   {
     coro::start_coroutine_runtime(1);
     coro::__io_stats_reset();
     micron::timespec_t t0{}, t1{};
     micron::clock_gettime(micron::clock_monotonic, t0);
-    coro::sync_wait([]() -> micron::task<void> { co_await coro::sleep_for_ms(30); }());
+    coro::sync_wait(short_sleep());
     micron::clock_gettime(micron::clock_monotonic, t1);
     const i64 dt_ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
     sb::check(dt_ms >= 25 && dt_ms < 1000);
