@@ -1,20 +1,20 @@
 #pragma once
 
-#include "control.hpp"
-#include "linux/process/exec.hpp"
-#include "linux/process/fork.hpp"
-#include "linux/process/process.hpp"
-#include "linux/process/signals.hpp"
-#include "std.hpp"
+#include <micron/control.hpp>
+#include <micron/linux/process/exec.hpp>
+#include <micron/linux/process/fork.hpp>
+#include <micron/linux/process/process.hpp>
+#include <micron/linux/process/signals.hpp>
+#include <micron/std.hpp>
 
-#include "chrono.hpp"
+#include <micron/chrono.hpp>
 
-#include "io/console.hpp"
-#include "io/filesystem.hpp"
-#include "string/format.hpp"
-#include "string/sstring.hpp"
+#include <micron/io/console.hpp>
+#include <micron/io/filesystem.hpp>
+#include <micron/string/format.hpp>
+#include <micron/string/sstring.hpp>
 
-#include "linux/std.hpp"
+#include <micron/linux/std.hpp>
 
 #include "../clang/flags.hh"
 #include "flags.hh"
@@ -128,6 +128,11 @@ inline string_type
 __clang_cross_flags(const config_t &conf, bool linking)
 {
   if ( !__is_clang(conf) or conf.arch == __arch::x86 ) return {};
+#if defined(__micron_arch_arm64)
+  if ( conf.arch == __arch::arm64 ) return {};
+#endif
+  if ( conf.arch == __arch::riscv64 )
+    return linking ? "--target=riscv64-linux-gnu -fuse-ld=lld -Xlinker --mllvm=-mattr=+m,+a,+f,+d,+c" : "--target=riscv64-linux-gnu";
   const string_type &target = conf.arch == __arch::arm ? __clang_target_arm : __clang_target_arm64;
   const string_type &toolchain = conf.arch == __arch::arm ? __clang_toolchain_arm : __clang_toolchain_arm64;
   const string_type &sysroot = conf.arch == __arch::arm ? __clang_sysroot_arm : __clang_sysroot_arm64;
@@ -156,8 +161,8 @@ compose(const config_t &conf, bool linking)
   const bool fs = conf.freestanding;
   const bool sanitized = conf.asan or conf.ubsan or conf.tsan or conf.lsan;
 
-  if ( conf.asan and conf.tsan ) mc::cerror("--asan and --tsan are mutually exclusive");
-  if ( fs and (conf.tsan or conf.lsan) ) mc::cerror("--tsan/--lsan need a hosted runtime; not valid under -k");
+  if ( conf.asan and conf.tsan ) duck::error("--asan and --tsan are mutually exclusive");
+  if ( fs and (conf.tsan or conf.lsan) ) duck::error("--tsan/--lsan need a hosted runtime; not valid under -k");
   if ( conf.asan ) __compose_flags(c.sanitize, gcc::profiling_flags::flags::sanitize_address, gcc::opt_flags::flags::no_omit_frame_pointer);
   if ( conf.ubsan ) __compose_flags(c.sanitize, gcc::profiling_flags::flags::sanitize_undefined);
   if ( conf.tsan ) __compose_flags(c.sanitize, gcc::profiling_flags::flags::sanitize_thread, gcc::opt_flags::flags::no_omit_frame_pointer);
@@ -204,8 +209,8 @@ compose(const config_t &conf, bool linking)
   if ( conf.unroll ) __compose_flags(c.extensions, gcc::opt_flags::flags::unroll_loops);
   // --fp. asan/tsan already inject this above; don't emit it twice
   if ( conf.frame_pointer and !conf.asan and !conf.tsan ) __compose_flags(c.extensions, gcc::opt_flags::flags::no_omit_frame_pointer);
-  if ( conf.pgo_gen and conf.pgo_use ) mc::cerror("--pgo-gen and --pgo-use are mutually exclusive");
-  if ( (conf.pgo_gen or conf.pgo_use) and fs ) mc::cerror("PGO needs a hosted runtime; not valid under -k");
+  if ( conf.pgo_gen and conf.pgo_use ) duck::error("--pgo-gen and --pgo-use are mutually exclusive");
+  if ( (conf.pgo_gen or conf.pgo_use) and fs ) duck::error("PGO needs a hosted runtime; not valid under -k");
   if ( conf.pgo_gen ) __compose_flags(c.extensions, gcc::profiling_flags::flags::profile_generate);
   if ( conf.pgo_use ) {
     __compose_flags(c.extensions, gcc::opt_flags::flags::profile_use);
@@ -220,7 +225,7 @@ compose(const config_t &conf, bool linking)
 
   // links
   if ( linking ) {
-    if ( (conf.pie or conf.static_pie) and conf.static_binary ) mc::cerror("--pie/--static-pie conflicts with -s (static)");
+    if ( (conf.pie or conf.static_pie) and conf.static_binary ) duck::error("--pie/--static-pie conflicts with -s (static)");
     if ( conf.static_pie ) {
       __compose_flags(c.link_tail, gcc::linker_flags::flags::static_pie);
       // under -k the image has no _start
@@ -265,6 +270,7 @@ inline string_type
 __flags_libs_static(const config_t &conf, bool linking)
 {
   if ( conf.freestanding and __is_clang(conf) ) return {};
+  if ( conf.arch == __arch::riscv64 ) return {};
   return (conf.static_binary and linking) ? make_flags(gcc::linker_flags::flags::static_libgcc, gcc::linker_flags::flags::static_libstdc_pp)
                                           : "";
 }
@@ -295,7 +301,7 @@ __flags_freestanding(const config_t &conf, bool linking)
   if ( !conf.freestanding ) return r;
   // Clang gives main ordinary C++ linkage under -ffreestanding. Keep its hosted
   // main ABI while reproducing freestanding semantics explicitly.
-  if ( __is_clang(conf) ) {
+  if ( __is_clang(conf) and conf.arch != __arch::riscv64 ) {
     __compose_add(r, clang_flags::hosted_main);
     __compose_add(r, clang_flags::no_builtin);
     __compose_add(r, clang_flags::micron_freestanding);
@@ -339,6 +345,7 @@ __start_stub_name(const config_t &conf)
     return (conf.width == 32) ? "mx/cont_i386.s" : "mx/cont.s";
   }
   if ( conf.arch == __arch::arm ) return conf.direct ? "direct_arm32.s" : "start_arm32.s";
+  if ( conf.arch == __arch::riscv64 ) return conf.direct ? "direct_riscv64.s" : "start_riscv64.s";
   if ( conf.arch == __arch::arm64 ) return conf.direct ? "direct_arm64.s" : "start_arm64.s";
   // width-aware _start: a -32 freestanding link must use the i386 crt, not the amd64 one
   return (conf.width == 32) ? (conf.direct ? "direct_i386.s" : "start_i386.s") : (conf.direct ? "direct.s" : "start.s");
@@ -350,7 +357,7 @@ __start_append(string_type &dst, const config_t &conf, const char *file)
   string_type p = conf.start_dir;      // already slash-terminated by finalize_and_infer
   p += file;
   if ( !mc::posix::exists(p.c_str()) )
-    mc::cerror("freestanding link needs '", p, "' - install the micron crt with 'scripts/install_start.py <dir>', ",
+    duck::error("freestanding link needs '", p, "' - install the micron crt with 'scripts/install_start.py <dir>', ",
                "then point duck at it with --start <dir> or MICRON_START");
   if ( !dst.empty() ) dst += ' ';
   dst += p;
@@ -366,6 +373,7 @@ __startup_objs(const config_t &conf, bool linking)
   __start_append(r, conf, __start_stub_name(conf));
   if ( conf.cont ) return r;
   __start_append(r, conf, "start.cpp");
+  if ( __is_clang(conf) and conf.arch == __arch::riscv64 ) __start_append(r, conf, "main_riscv64.ld");
   if ( conf.freestanding_eh ) __start_append(r, conf, "eh_runtime.cpp");
   return r;
 }
@@ -395,13 +403,13 @@ __flags_freestanding_post(const config_t &conf)
                           : make_flags(gcc::w_flags::flags::Wno_odr, gcc::w_flags::flags::Wno_lto_type_mismatch);
 }
 
-// -fdiagnostics-* for C++ always
 inline string_type
 __flags_extensions_supple(const config_t &conf)
 {
   string_type r;
+  if ( !duck::color ) __compose_add(r, "-fdiagnostics-color=never");
   if ( __is_cpp_standard(conf.standard) ) {
-    __compose_flags(r, gcc::diagnostic_flags::flags::diagnostics_color_always);
+    if ( duck::color ) __compose_flags(r, gcc::diagnostic_flags::flags::diagnostics_color_always);
     if ( !__is_clang(conf) ) __compose_flags(r, gcc::w_flags::flags::fconcepts_diagnostics_depth_two);
   }
   if ( conf.doctor ) {
@@ -613,10 +621,13 @@ batch_cmp_armv7(const config_t &conf)
 };
 
 string_type
-batch_cmp_aarch64(const config_t &conf)
+batch_cmp_cross64(const config_t &conf)
 {
   string_type main_flags = __main_opt_flags(conf);
-  __compose_flags(main_flags, gcc::arm_flags::flags::march_armv8_a);
+  if ( conf.arch == __arch::riscv64 )
+    __compose_add(main_flags, "-march=rv64gc -mabi=lp64d -fno-pie");
+  else
+    __compose_flags(main_flags, gcc::arm_flags::flags::march_armv8_a);
   const char *comp_type = __flags_comp_type(conf);
   // -c/-S/-E never reach the linker: link inputs and link flags must stay out of those commands
   const bool linking = (conf.compile_type == __comp_type::linked);
@@ -687,6 +698,8 @@ batch_gas(const config_t &conf)
     main_flags = (conf.width == 64) ? make_flags(gcc::x86_flags::flags::m64) : make_flags(gcc::x86_flags::flags::m32);
   else if ( conf.arch == __arch::arm )
     main_flags = make_flags(gcc::arm_flags::flags::march_armv7_a, gcc::arm_flags::flags::mfpu_neon, gcc::arm_flags::flags::mfloat_abi_hard);
+  else if ( conf.arch == __arch::riscv64 )
+    main_flags = "-march=rv64gc -mabi=lp64d -fno-pie";
   else if ( conf.arch == __arch::arm64 )
     main_flags = make_flags(gcc::arm_flags::flags::march_armv8_a);
   const char *comp_type = (conf.compile_type == __comp_type::object)         ? get_string_flag(gcc::driver_flags::flags::compile_only)
@@ -775,27 +788,52 @@ batch_prerequisite(const config_t &conf)
   return batch_cmp_wasm(runtime);
 }
 
+inline mc::status_t (*compiler_dispatch)(const config_t &, const string_type &, bool) = nullptr;
+
 template<bool Wait = mc::exec_wait>
 inline mc::status_t
 execute_batch(const config_t &conf, string_type &command)
 {
+  if ( compiler_dispatch ) return compiler_dispatch(conf, command, Wait);
   auto prerequisite = batch_prerequisite(conf);
-  if ( prerequisite.empty() ) return mc::execute<Wait>(conf.compiler_path, command);
+  auto spawn = [&](string_type &cmd) { return mc::execute<mc::exec_continue>(conf.compiler_path, cmd); };
+  if ( prerequisite.empty() ) {
+    auto child = spawn(command);
+    if constexpr ( Wait ) return collect(child);
+    return child;
+  }
   mc::console("with runtime command: ", prerequisite);
   mc::status_t status{};
   status.pid = mc::fork();
   if ( status.pid == 0 ) {
-    const int first = verdict_of(mc::execute<mc::exec_wait>(conf.compiler_path, prerequisite));
+    const int first = verdict_of(collect(spawn(prerequisite)));
     if ( first ) mc::proc_exit(first);
-    mc::proc_exit(verdict_of(mc::execute<mc::exec_wait>(conf.compiler_path, command)));
+    mc::proc_exit(verdict_of(collect(spawn(command))));
   }
-  if constexpr ( Wait ) collect(status);
+  if constexpr ( Wait ) return collect(status);
   return status;
+}
+
+inline string_type
+batch_opencl(const config_t &conf)
+{
+  string_type flags{ "-x cl -target spir64-unknown-unknown" };
+  __compose_add(flags, conf.standard.c_str());
+  __compose_add(flags, __opt_flags(conf).c_str());
+  if ( conf.compile_type != __comp_type::preprocessed ) __compose_add(flags, "-emit-llvm");
+  if ( conf.cl_relaxed ) __compose_add(flags, "-cl-fast-relaxed-math");
+  if ( conf.mode == __opt_modes::debug ) __compose_add(flags, "-g");
+  if ( conf.warnings ) __compose_add(flags, "-Wall -Wextra -Wpedantic");
+  if ( conf.unroll ) __compose_add(flags, "-funroll-loops");
+  if ( conf.doctor ) __compose_add(flags, "-ftime-report");
+  return make_command(conf.compiler_path, flags, __flags_comp_type(conf), __flags_defines(conf), __flags_includes(conf), conf.target, "-o",
+                      conf.target_out);
 }
 
 inline __attribute__((always_inline)) string_type
 batch(const config_t &conf)
 {
+  if ( conf.language == __languages::opencl ) return batch_opencl(conf);
   if ( conf.arch == __arch::wasm32 )
     return batch_cmp_wasm(conf);
   else if ( conf.language == __languages::lasm or conf.compiler == __compilers::nasm )
@@ -807,8 +845,8 @@ batch(const config_t &conf)
       return batch_cmp(conf);
     else if ( conf.arch == __arch::arm )
       return batch_cmp_armv7(conf);
-    else if ( conf.arch == __arch::arm64 )
-      return batch_cmp_aarch64(conf);
+    else if ( conf.arch == __arch::arm64 or conf.arch == __arch::riscv64 )
+      return batch_cmp_cross64(conf);
   }
   __builtin_trap();
 }

@@ -1,0 +1,2 @@
+build benches/mixed_i8.cpp -i . --std c++23 --isa v3 -O3 --no-lto -o bin/mixed_i8/bench
+build benches/mixed_i8.cpp -i . --std c++23 --isa v3 -O3 --no-lto --def MICRON_NO_SIMD=1 -o bin/mixed_i8/control

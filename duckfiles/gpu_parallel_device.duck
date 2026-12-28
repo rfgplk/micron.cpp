@@ -1,0 +1,9 @@
+test tests/rigor/gpu_sets.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_parallel/clang --timeout 180 -f
+test tests/rigor/gpu_sets.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_parallel/sanitized --timeout 180 -f
+test tests/rigor/gpu_select.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_parallel/clang --timeout 180 -f
+test tests/rigor/gpu_select.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_parallel/sanitized --timeout 180 -f
+test tests/rigor/gpu_permutation.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_parallel/clang --timeout 180 -f
+test tests/rigor/gpu_permutation.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_parallel/sanitized --timeout 180 -f
+test tests/rigor/gpu_sets.cpp -k --start ./start --def MICRON_USE_LOADER_TLS=1 -i . --std c++23 --opencl -O2 --no-lto -o bin/gpu_parallel/freestanding --timeout 180 -f
+test tests/rigor/gpu_select.cpp -k --start ./start --def MICRON_USE_LOADER_TLS=1 -i . --std c++23 --opencl -O2 --no-lto -o bin/gpu_parallel/freestanding --timeout 180 -f
+test tests/rigor/gpu_permutation.cpp -k --start ./start --def MICRON_USE_LOADER_TLS=1 -i . --std c++23 --opencl -O2 --no-lto -o bin/gpu_parallel/freestanding --timeout 180 -f

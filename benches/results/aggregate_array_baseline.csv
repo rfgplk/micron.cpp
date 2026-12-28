@@ -1,0 +1,5 @@
+operation,elements,element_bytes,cycles_per_element,ipc,branch_miss_pct
+iterate-sum [i],64,4,2.33,2.18,1.54
+copy-ctor,64,4,1.98,0.05,0.00
+iterate-sum [i],1024,4,1.85,2.70,0.10
+copy-ctor,1024,4,0.30,0.02,0.10

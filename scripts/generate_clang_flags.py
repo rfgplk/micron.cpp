@@ -13,7 +13,8 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "tools/src/recipes/clang/all_flags.hh"
+DUCK = ROOT / ("srcs/bin/duck" if (ROOT / "srcs/bin/duck").is_dir() else "tools/src")
+DEFAULT_OUTPUT = DUCK / "recipes/clang/all_flags.hh"
 OPTION_RE = re.compile(r"^  (-\S+)")
 DOC_URL = "https://releases.llvm.org/22.1.0/tools/clang/docs/ClangCommandLineReference.html"
 

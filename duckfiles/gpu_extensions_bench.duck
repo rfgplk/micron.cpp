@@ -1,0 +1,15 @@
+build benches/gpu_level3_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_spd_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_products_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_fft_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_activation_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_tensors_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_batched_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_mixed_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_statistics_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_samples_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_splines_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_reduce_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_scans_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_ordered_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_sorts_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
