@@ -167,7 +167,10 @@ entry_nested(fb::fiber *outer)
         sb::check(self->state.get() == static_cast<u32>(fb::fiber_state::running));
       },
       nullptr);
-  sb::require(inner != nullptr);
+  if ( !inner ) {
+    sb::require(false);
+    return;
+  }
   fb::resume(inner);
   sb::check(fb::current() == outer && inner->state.get() == static_cast<u32>(fb::fiber_state::suspended));
   fb::resume(inner);
