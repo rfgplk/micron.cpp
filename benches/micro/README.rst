@@ -170,7 +170,7 @@ sample size and isolate its counters. Choose an available core.
 
 .. code-block:: sh
 
-   bin/duck batch duckfiles/string_bench.duck
+   chef batch --wait duckfiles/string_bench.duck
    taskset -c 6 bin/benches/strings
    taskset -c 6 perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u -- bin/benches/strings heap_remove_dense
    objdump -drC -Mintel bin/benches/strings
