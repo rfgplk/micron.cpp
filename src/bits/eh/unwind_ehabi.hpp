@@ -81,16 +81,8 @@ constexpr u32 PT_ARM_EXIDX = 0x70000001;
 struct exidx_state {
   const u32 *table = nullptr;      // sorted array of {prel31 fn, data} pairs
   usize count = 0;
-  bool initialized = false;
   bool valid = false;
 };
-
-inline exidx_state &
-__exidx_state() noexcept
-{
-  static exidx_state s;
-  return s;
-}
 
 // decode a 31-bit place-relative (prel31) offset at *p into an absolute address
 inline usize
@@ -100,39 +92,49 @@ prel31(const u32 *p) noexcept
   return reinterpret_cast<usize>(p) + static_cast<usize>(off);
 }
 
-inline void
-register_exidx() noexcept
+inline exidx_state
+__read_exidx() noexcept
 {
-  exidx_state &s = __exidx_state();
-  if ( s.initialized ) return;
-  s.initialized = true;
-
-  const elf_ehdr *eh = reinterpret_cast<const elf_ehdr *>(__ehdr_start);
-  const byte *phbase = __ehdr_start + eh->e_phoff;
+  exidx_state s;
+  const elf_ehdr eh = read_unaligned<elf_ehdr>(__ehdr_start);
+  const byte *phbase = __ehdr_start + eh.e_phoff;
   usize bias = 0;
-  for ( u16 i = 0; i < eh->e_phnum; ++i ) {
-    const elf_phdr *ph = reinterpret_cast<const elf_phdr *>(phbase + static_cast<usize>(i) * eh->e_phentsize);
-    if ( ph->p_type == 6 /*PT_PHDR*/ ) {
-      bias = reinterpret_cast<usize>(phbase) - static_cast<usize>(ph->p_vaddr);
+  for ( u16 i = 0; i < eh.e_phnum; ++i ) {
+    const elf_phdr ph = read_unaligned<elf_phdr>(phbase + static_cast<usize>(i) * eh.e_phentsize);
+    if ( ph.p_type == 6 /*PT_PHDR*/ ) {
+      bias = reinterpret_cast<usize>(phbase) - static_cast<usize>(ph.p_vaddr);
       break;
     }
   }
-  for ( u16 i = 0; i < eh->e_phnum; ++i ) {
-    const elf_phdr *ph = reinterpret_cast<const elf_phdr *>(phbase + static_cast<usize>(i) * eh->e_phentsize);
-    if ( ph->p_type == PT_ARM_EXIDX ) {
-      s.table = reinterpret_cast<const u32 *>(static_cast<usize>(ph->p_vaddr) + bias);
-      s.count = static_cast<usize>(ph->p_memsz) / 8;      // 8 bytes per entry
+  for ( u16 i = 0; i < eh.e_phnum; ++i ) {
+    const elf_phdr ph = read_unaligned<elf_phdr>(phbase + static_cast<usize>(i) * eh.e_phentsize);
+    if ( ph.p_type == PT_ARM_EXIDX ) {
+      s.table = reinterpret_cast<const u32 *>(static_cast<usize>(ph.p_vaddr) + bias);
+      s.count = static_cast<usize>(ph.p_memsz) / 8;
       s.valid = true;
-      return;
+      break;
     }
   }
+  return s;
+}
+
+inline const exidx_state &
+__exidx_state() noexcept
+{
+  static const exidx_state s = __read_exidx();
+  return s;
+}
+
+inline void
+register_exidx() noexcept
+{
+  (void)__exidx_state();
 }
 
 inline const u32 *
 find_exidx(usize pc) noexcept
 {
-  exidx_state &s = __exidx_state();
-  if ( !s.initialized ) register_exidx();
+  const exidx_state &s = __exidx_state();
   if ( !s.valid || s.count == 0 ) return nullptr;
 
   usize lo = 0, hi = s.count;
