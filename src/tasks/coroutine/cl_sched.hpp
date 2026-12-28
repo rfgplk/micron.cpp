@@ -64,6 +64,7 @@ struct engine {
   micron::atomic_token<u32> stopping{ 0 };
   micron::atomic_token<u32> cancel_io{ 0 };
   micron::atomic_token<u32> pending_timers{ 0 };      // num of frames in the timer
+  micron::atomic_token<u32> __sync_waiters{ 0 };
   u32 n = 0;
   micron::__thread_pointer<micron::auto_thread<>> threads[__cl_max_workers];
 
@@ -502,15 +503,23 @@ __cut_timers(engine *e) noexcept
   // NOTE: only plain detached roots with no outstanding children own their entire suspension
   __timer_lock();
   __timer_node *owned = nullptr;
-  while ( __timer_head ) {
-    auto *node = __timer_head;
-    __timer_head = node->__next;
+  // NOTE: a synchronous call on a worker may still depend on a timer anywhere in its task graph
+  const bool waiting = e->__sync_waiters.get(micron::memory_order_acquire) != 0;
+  u32 remaining = 0;
+  for ( auto **p = &__timer_head; *p; ) {
+    auto *node = *p;
+    if ( !node->__root && waiting ) {
+      ++remaining;
+      p = &node->__next;
+      continue;
+    }
+    *p = node->__next;
     if ( node->__root ) {
       node->__next = owned;
       owned = node;
     }
   }
-  e->pending_timers.store(0, micron::memory_order_release);
+  e->pending_timers.store(remaining, micron::memory_order_release);
   __timer_unlock();
   // NOTE: breaking a promise may submit more work
   while ( owned ) {
@@ -774,8 +783,9 @@ __run_bridge(__sync_bridge<T> bridge)
     micron::exc<except::memory_error>("micron::sync_wait: bridge allocation failed");
   auto &promise = bridge.__h.promise();
   auto &done = promise.__done;
-  __global_engine->submit(&promise);
   if ( worker *w = current_worker() ) {
+    __global_engine->__sync_waiters.fetch_add(1, micron::memory_order_release);
+    __global_engine->submit(&promise);
     // NOTE: a nested wait must leave the outer dispatch stack alive and keep draining work
     auto *outer = w->hot;
     w->hot = nullptr;
@@ -788,7 +798,9 @@ __run_bridge(__sync_bridge<T> bridge)
     }
     engine::__retire_hot(w);
     w->hot = outer;
+    __global_engine->__sync_waiters.sub_fetch(1, micron::memory_order_release);
   } else {
+    __global_engine->submit(&promise);
     for ( u32 i = 0; i < 800 && done.get(micron::memory_order_acquire) == 0; ++i ) __cpu_pause();
     u32 expected = 0;
     if ( done.compare_exchange_strong(expected, 1u, micron::memory_order_acq_rel, micron::memory_order_acquire) ) {
