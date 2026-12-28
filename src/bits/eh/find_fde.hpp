@@ -115,45 +115,33 @@ struct eh_frame_state {
   usize hdr_base = 0;
   usize text_base = 0;
   usize data_base = 0;
-  bool initialized = false;
   bool valid = false;
 };
 
-inline eh_frame_state &
-__eh_state() noexcept
+inline eh_frame_state
+__read_eh_frame() noexcept
 {
-  static eh_frame_state s;
-  return s;
-}
-
-inline void
-register_eh_frame() noexcept
-{
-  eh_frame_state &s = __eh_state();
-  if ( s.initialized ) return;
-  s.initialized = true;
-
-  const elf_ehdr *eh = reinterpret_cast<const elf_ehdr *>(__ehdr_start);
-  const byte *phbase = __ehdr_start + eh->e_phoff;
+  eh_frame_state s;
+  const elf_ehdr eh = read_unaligned<elf_ehdr>(__ehdr_start);
+  const byte *phbase = __ehdr_start + eh.e_phoff;
 
   usize bias = 0;
-  for ( u16 i = 0; i < eh->e_phnum; ++i ) {
-    const elf_phdr *ph = reinterpret_cast<const elf_phdr *>(phbase + static_cast<usize>(i) * eh->e_phentsize);
-    if ( ph->p_type == PT_PHDR ) {
-      bias = reinterpret_cast<usize>(phbase) - static_cast<usize>(ph->p_vaddr);
+  for ( u16 i = 0; i < eh.e_phnum; ++i ) {
+    const elf_phdr ph = read_unaligned<elf_phdr>(phbase + static_cast<usize>(i) * eh.e_phentsize);
+    if ( ph.p_type == PT_PHDR ) {
+      bias = reinterpret_cast<usize>(phbase) - static_cast<usize>(ph.p_vaddr);
       break;
     }
   }
 
-  const elf_phdr *eh_frame_ph = nullptr;
-  for ( u16 i = 0; i < eh->e_phnum; ++i ) {
-    const elf_phdr *ph = reinterpret_cast<const elf_phdr *>(phbase + static_cast<usize>(i) * eh->e_phentsize);
-    if ( ph->p_type == PT_GNU_EH_FRAME ) eh_frame_ph = ph;
-    if ( ph->p_type == PT_LOAD && (ph->p_flags & 0x1 /*X*/) && s.text_base == 0 ) s.text_base = static_cast<usize>(ph->p_vaddr) + bias;
+  const byte *hdr = nullptr;
+  for ( u16 i = 0; i < eh.e_phnum; ++i ) {
+    const elf_phdr ph = read_unaligned<elf_phdr>(phbase + static_cast<usize>(i) * eh.e_phentsize);
+    if ( ph.p_type == PT_GNU_EH_FRAME ) hdr = reinterpret_cast<const byte *>(static_cast<usize>(ph.p_vaddr) + bias);
+    if ( ph.p_type == PT_LOAD && (ph.p_flags & 0x1 /*X*/) && s.text_base == 0 ) s.text_base = static_cast<usize>(ph.p_vaddr) + bias;
   }
-  if ( !eh_frame_ph ) return;
+  if ( !hdr ) return s;
 
-  const byte *hdr = reinterpret_cast<const byte *>(static_cast<usize>(eh_frame_ph->p_vaddr) + bias);
   s.eh_frame_hdr = hdr;
   s.hdr_base = reinterpret_cast<usize>(hdr);
   s.data_base = bias;
@@ -163,13 +151,13 @@ register_eh_frame() noexcept
   const u8 eh_frame_ptr_enc = *p++;
   const u8 fde_count_enc = *p++;
   const u8 table_enc = *p++;
-  if ( version != 1 ) return;
+  if ( version != 1 ) return s;
 
   decode_ctx ctx{ 0, s.text_base, s.hdr_base, 0 };
   (void)read_encoded(eh_frame_ptr_enc, p, ctx);
   const usize count = read_encoded(fde_count_enc, p, ctx);
 
-  if ( fde_count_enc == DW_EH_PE_omit || count == 0 ) return;
+  if ( fde_count_enc == DW_EH_PE_omit || count == 0 ) return s;
 
   s.search_table = p;
   s.fde_count = count;
@@ -180,6 +168,20 @@ register_eh_frame() noexcept
   __dbg_kv("[ehframe] count=", s.fde_count);
   __dbg_kv("[ehframe] table_enc=", s.table_enc);
   __dbg_kv("[ehframe] text_base=", s.text_base);
+  return s;
+}
+
+inline const eh_frame_state &
+__eh_state() noexcept
+{
+  static const eh_frame_state s = __read_eh_frame();
+  return s;
+}
+
+inline void
+register_eh_frame() noexcept
+{
+  (void)__eh_state();
 }
 
 inline bool
@@ -302,8 +304,7 @@ parse_fde(const byte *fde_record, const eh_frame_state &s, fde_info &out) noexce
 inline bool
 find_fde(usize pc, fde_info &out) noexcept
 {
-  eh_frame_state &s = __eh_state();
-  if ( !s.initialized ) register_eh_frame();
+  const eh_frame_state &s = __eh_state();
   if ( !s.valid ) return false;
 
   const usize entry_field_sz = encoded_size(s.table_enc);
