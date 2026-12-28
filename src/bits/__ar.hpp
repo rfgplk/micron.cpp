@@ -565,10 +565,16 @@ struct __fiber_ctx {
   u64 x[12];      // 0x00  x19..x30 ; x[10]=x29(fp) x[11]=x30(lr/resume) ; x[0]=x19 arg, x[1]=x20 fn (make_context)
   u64 sp;         // 0x60
   u64 d[8];       // 0x68  d8..d15 (callee-saved low 64 bits, AAPCS64)
+#if defined(MICRON_FIBER_FPENV) && defined(__micron_arm_fp)
+  u64 fpcr;
+#endif
 };
 
 static_assert(__builtin_offsetof(__fiber_ctx, sp) == 0x60, "arm64 __fiber_ctx sp offset");
 static_assert(__builtin_offsetof(__fiber_ctx, d) == 0x68, "arm64 __fiber_ctx d offset");
+#if defined(MICRON_FIBER_FPENV) && defined(__micron_arm_fp)
+static_assert(__builtin_offsetof(__fiber_ctx, fpcr) == 0xa8);
+#endif
 
 // aarch64 GCC IGNORES __attribute__((naked)); emit both routines as top-level asm (see clone.hpp:99)
 extern "C" void __micron_swap_context(__fiber_ctx *from, __fiber_ctx *to) noexcept;
@@ -591,10 +597,18 @@ asm(".text\n\t"
     "stp x29, x30, [x0, #0x50]\n\t"      // fp, lr (lr = resume pc)
     "mov x2, sp\n\t"
     "str x2, [x0, #0x60]\n\t"
+#if defined(__micron_arm_fp)
     "stp d8, d9,   [x0, #0x68]\n\t"
     "stp d10, d11, [x0, #0x78]\n\t"
     "stp d12, d13, [x0, #0x88]\n\t"
     "stp d14, d15, [x0, #0x98]\n\t"
+#if defined(MICRON_FIBER_FPENV)
+    "mrs x2, fpcr\n\t"
+    "str x2, [x0, #0xa8]\n\t"
+    "ldr x2, [x1, #0xa8]\n\t"
+    "msr fpcr, x2\n\t"
+#endif
+#endif
     "ldp x19, x20, [x1, #0x00]\n\t"      // restore *to
     "ldp x21, x22, [x1, #0x10]\n\t"
     "ldp x23, x24, [x1, #0x20]\n\t"
@@ -603,10 +617,12 @@ asm(".text\n\t"
     "ldp x29, x30, [x1, #0x50]\n\t"
     "ldr x2, [x1, #0x60]\n\t"
     "mov sp, x2\n\t"
+#if defined(__micron_arm_fp)
     "ldp d8, d9,   [x1, #0x68]\n\t"
     "ldp d10, d11, [x1, #0x78]\n\t"
     "ldp d12, d13, [x1, #0x88]\n\t"
     "ldp d14, d15, [x1, #0x98]\n\t"
+#endif
     "ret\n\t");      // branch to x30 (resume pc)
 
 asm(".text\n\t"
@@ -632,6 +648,9 @@ make_context(__fiber_ctx *ctx, void *stack_top, void (*fn)(void *), void *arg) n
   ctx->x[11] = reinterpret_cast<u64>(&__micron_fiber_trampoline);      // x30 = entry
   ctx->x[0] = reinterpret_cast<u64>(arg);                              // x19
   ctx->x[1] = reinterpret_cast<u64>(fn);                               // x20
+#if defined(MICRON_FIBER_FPENV) && defined(__micron_arm_fp)
+  asm volatile("mrs %0, fpcr" : "=r"(ctx->fpcr));
+#endif
 }
 
 #elif defined(__micron_arch_arm32)
@@ -641,12 +660,19 @@ struct __fiber_ctx {
   u32 sp;        // 0x20
   u32 lr;        // 0x24  resume pc
   u64 d[8];      // 0x28  d8..d15 (guarded by __ARM_FP)
+#if defined(MICRON_FIBER_FPENV) && defined(__micron_arm_fp)
+  u32 fpscr;
+#endif
 };
 
 static_assert(__builtin_offsetof(__fiber_ctx, sp) == 0x20, "arm32 __fiber_ctx sp offset");
 static_assert(__builtin_offsetof(__fiber_ctx, lr) == 0x24, "arm32 __fiber_ctx lr offset");
 static_assert(__builtin_offsetof(__fiber_ctx, d) == 0x28, "arm32 __fiber_ctx d offset");
+#if defined(MICRON_FIBER_FPENV) && defined(__micron_arm_fp)
+static_assert(__builtin_offsetof(__fiber_ctx, fpscr) == 0x68);
+#else
 static_assert(sizeof(__fiber_ctx) == 0x68, "arm32 __fiber_ctx size");
+#endif
 
 [[maybe_unused]] static __attribute__((naked, noinline)) __micron_no_ssp void
 __micron_swap_context(__fiber_ctx *, __fiber_ctx *) noexcept
@@ -660,6 +686,13 @@ __micron_swap_context(__fiber_ctx *, __fiber_ctx *) noexcept
                "vstm r2, {d8-d15}\n\t"      // callee-saved VFP regs
                "add r2, r1, #0x28\n\t"
                "vldm r2, {d8-d15}\n\t"
+#if defined(MICRON_FIBER_FPENV)
+               "vmrs r2, fpscr\n\t"
+               "bic r2, r2, #0x9f\n\t"
+               "str r2, [r0, #0x68]\n\t"
+               "ldr r2, [r1, #0x68]\n\t"
+               "vmsr fpscr, r2\n\t"
+#endif
 #endif
                "ldr sp, [r1, #0x20]\n\t"
                "ldr lr, [r1, #0x24]\n\t"
@@ -687,6 +720,11 @@ make_context(__fiber_ctx *ctx, void *stack_top, void (*fn)(void *), void *arg) n
   ctx->lr = reinterpret_cast<u32>(&__micron_fiber_trampoline);
   ctx->r[0] = reinterpret_cast<u32>(arg);      // r4
   ctx->r[1] = reinterpret_cast<u32>(fn);       // r5
+#if defined(MICRON_FIBER_FPENV) && defined(__micron_arm_fp)
+  u32 fpscr;
+  asm volatile("vmrs %0, fpscr" : "=r"(fpscr));
+  ctx->fpscr = fpscr & ~0x9fu;
+#endif
 }
 
 #endif
