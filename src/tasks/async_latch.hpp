@@ -24,11 +24,11 @@ namespace coro
 
 class async_latch
 {
-  micron::atomic_token<i64> __count;
-  waiter_list __waiters;
+  i64 __count;
+  mutable waiter_list __waiters;
 
 public:
-  explicit async_latch(i64 __n) noexcept : __count(__n) { }
+  explicit async_latch(i64 __n) noexcept : __count(__n > 0 ? __n : 0) { }
 
   async_latch(const async_latch &) = delete;
   async_latch &operator=(const async_latch &) = delete;
@@ -36,14 +36,17 @@ public:
   [[nodiscard]] bool
   try_wait() const noexcept
   {
-    return __count.get(memory_order_acquire) <= 0;
+    return __waiters.__under_lock([this](waiter_node *) { return __count == 0; });
   }
 
   void
   count_down(i64 __n = 1) noexcept
   {
-    const i64 __old = __count.fetch_sub(__n, memory_order_acq_rel);
-    if ( __old > 0 && __old - __n <= 0 ) __wake_all(__waiters.swap_all());
+    if ( __n <= 0 ) return;
+    __wake_all(__waiters.swap_all_under([this, __n]() {
+      __count = __n < __count ? __count - __n : 0;
+      return __count == 0;
+    }));
   }
 
   struct [[nodiscard]] __wait_awaiter {
@@ -53,7 +56,7 @@ public:
     bool
     await_ready() const noexcept
     {
-      return __l->__count.get(memory_order_acquire) <= 0;
+      return __l->try_wait();
     }
 
     template<class P>
@@ -62,7 +65,7 @@ public:
     {
       __node.__frame = &__h.promise();
 
-      return __l->__waiters.push_unless(&__node, [__lp = __l]() { return __lp->__count.get(memory_order_acquire) <= 0; });
+      return __l->__waiters.push_unless(&__node, [__lp = __l]() { return __lp->__count == 0; });
     }
 
     void
