@@ -5,6 +5,10 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #include "../../src/tasks/tasks.hpp"
+#if defined(__micron_eh)
+#include "../../src/sync/latch.hpp"
+#include "../../src/thread/thread_types/auto_thread.hpp"
+#endif
 #include "../snowball/snowball.hpp"
 
 namespace coro = micron::coro;
@@ -77,6 +81,37 @@ join_orders()
   coro::__join_resume(parent);
 }
 
+#if defined(__micron_eh) && !defined(__micron_eh_single_threaded)
+[[noreturn, gnu::noinline]] void
+throw_value(int value)
+{
+  throw value;
+}
+
+void
+first_throws()
+{
+  micron::latch start(4);
+  int caught[4]{};
+  auto worker = [&](int i) {
+    start.count_down();
+    start.wait();
+    try {
+      throw_value(i + 1);
+    } catch ( int value ) {
+      caught[i] = value;
+    }
+  };
+  {
+    micron::auto_thread<> first(worker, 0);
+    micron::auto_thread<> second(worker, 1);
+    micron::auto_thread<> third(worker, 2);
+    worker(3);
+  }
+  for ( int i = 0; i < 4; ++i ) sb::require(caught[i] == i + 1);
+}
+#endif
+
 #if !defined(__micron_freestanding) || defined(__micron_eh)
 task<int>
 missing()
@@ -129,6 +164,12 @@ failures()
 int
 main()
 {
+#if defined(__micron_eh) && !defined(__micron_eh_single_threaded)
+  sb::test_case("simultaneous first throws find their handlers on every thread");
+  first_throws();
+  sb::end_test_case();
+#endif
+
   sb::test_case("fork retains one aligned callable until join");
   owned_callable();
   sb::end_test_case();
