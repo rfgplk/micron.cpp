@@ -68,28 +68,37 @@ inline constexpr bool __matches_slot
     = micron::is_same_v<I, __no_slot> || micron::is_same_v<I, eventual<T>> || (micron::is_same_v<I, T> && !micron::is_void_v<T>);
 
 // NOTE: coroutine call operators can borrow their closure until the child frame is destroyed
-template<class Maker>
-task<Maker>
-__hold(Maker __make)
-{
-  co_return __make;
-}
+template<class Maker> struct __owner: __fork_owner {
+  Maker __make;
+
+  explicit __owner(Maker &&__m) : __make(micron::move(__m))
+  {
+    __drop = [](__fork_owner *__p) noexcept { delete static_cast<__owner *>(__p); };
+  }
+
+  static void *
+  operator new(usize __n) noexcept
+  {
+    return micron::fiber::__frame_alloc_aligned(__n, alignof(__owner));
+  }
+
+  static void
+  operator delete(void *__p, usize __n) noexcept
+  {
+    micron::fiber::__frame_free(__p, __n);
+  }
+};
 
 template<class T, bool Keep, class Maker>
 task<T>
 __make_child(__frame_base *__par, Maker &__make)
 {
   if constexpr ( Keep ) {
-    auto __holder = __hold(micron::move(__make));
-    if ( !__holder.valid() ) return {};
-    __holder.handle().resume();
-    auto &__owner = __holder.handle().promise();
-    if ( __owner.__state != 1 ) return {};
-    task<T> __child = __owner.__val.get()();
-    __owner.__sibling = __par->__child_head;
-    __par->__child_head = &__owner;
-    (void)__holder.release();
-    return __child;
+    auto *__hold = new __owner<Maker>(micron::move(__make));
+    if ( !__hold ) return {};
+    __hold->__sibling = __par->__child_head;
+    __par->__child_head = __hold;
+    return __hold->__make();
   } else {
     return __make();
   }
