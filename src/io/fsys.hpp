@@ -124,7 +124,8 @@ __read_whole(io::file &f, T &target)
   constexpr usize terminator = is_string<T> ? 1 : 0;
   constexpr bool growable = requires(T &t, usize n) { t.reserve(n); t.set_size(n); };
   if ( st.st_size < 0 || static_cast<u64>(st.st_size) > ~usize{} - terminator * width ) return -error::file_too_big;
-  if ( st.st_size % width ) return -error::invalid_arg;
+  const usize bytes = static_cast<usize>(st.st_size);
+  if ( bytes % width ) return -error::invalid_arg;
 
   const auto store = [&](usize count) {
     if constexpr ( requires { target.set_size(count); } ) target.set_size(count);
@@ -135,12 +136,11 @@ __read_whole(io::file &f, T &target)
     if constexpr ( requires { target.max_size(); } ) return count + terminator <= target.max_size();
     else return count <= target.size();
   };
-  if ( st.st_size ) {
-    const usize bytes = static_cast<usize>(st.st_size);
+  if ( bytes ) {
     if ( !prepare(bytes / width) ) return -error::file_too_big;
     const max_t got = posix::read_all(f.fd(), target.data(), bytes);
     store(got > 0 ? static_cast<usize>(got) / width : 0);
-    if ( got > 0 && got % width ) return -error::io_error;
+    if ( got > 0 && static_cast<usize>(got) % width ) return -error::io_error;
     return got;
   }
 
