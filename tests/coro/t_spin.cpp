@@ -253,7 +253,7 @@ main()
 #if !defined(__micron_freestanding) || defined(__micron_eh)
   sb::test_case("exception in fn surfaces on the jumper as library_error");
   {
-    auto r = coro::spin([]() -> int { throw 7; });
+    auto r = coro::spin([] [[noreturn]] () -> int { throw 7; });
     bool raised = false;
     try {
       (void)r.jump();
