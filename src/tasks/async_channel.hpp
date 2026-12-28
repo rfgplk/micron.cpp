@@ -12,6 +12,7 @@
 #include "../queue/crossbeam.hpp"
 #include "../types.hpp"
 
+#include "__channel.hpp"
 #include "async_sync.hpp"
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -32,7 +33,57 @@ template<class T, usize Cap = 256> class async_channel
   micron::crossbeam<T, Cap> __ring;
   micron::coro::async_semaphore __space{ static_cast<i64>(Cap) };      // free slots (<= ring capacity)
   micron::coro::async_semaphore __items{ 0 };                          // available items
-  micron::atomic_token<u32> __closed{ 0 };
+  __channel_writers __writers;
+
+  static i64
+  __request(usize __n) noexcept
+  {
+    return static_cast<i64>(__n < Cap ? __n : Cap);
+  }
+
+  template<class Source>
+  bool
+  __publish(i64 __count, Source __source)
+  {
+    if ( !__writers.enter() ) return false;
+    i64 __done = 0;
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+    try {
+#endif
+      for ( ; __done < __count; ++__done )
+        while ( !__ring.push(__source(__done)) ) __cpu_pause();
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+    } catch ( ... ) {
+      // NOTE: a failed construction consumes a ring position until a reader skips it
+      close();
+      __items.release(__done);
+      if ( __writers.leave() ) __items.__seal(true);
+      throw;
+    }
+#endif
+    __items.release(__done);
+    if ( __writers.leave() ) __items.__seal(true);
+    return true;
+  }
+
+  void
+  __consume(T *__dst, i64 __count)
+  {
+    i64 __done = 0;
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+    try {
+#endif
+      for ( ; __done < __count; ++__done )
+        while ( !__ring.pop(__dst[__done]) ) __cpu_pause();
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+    } catch ( ... ) {
+      __space.release(__done + 1);
+      __items.__refund(__count - __done - 1);
+      throw;
+    }
+#endif
+    __space.release(__count);
+  }
 
 public:
   async_channel() = default;
@@ -42,29 +93,17 @@ public:
   micron::task<bool>
   push(T __v)
   {
-    co_await __space.acquire();
-    if ( __closed.get(memory_order_acquire) ) co_return false;
-    while ( !__ring.push(micron::move(__v)) ) __cpu_pause();      // holds a space permit -> succeeds
-    __items.release();
-    co_return true;
+    if ( !(co_await __space.acquire()) ) co_return false;
+    co_return __publish(1, [&__v](i64) -> T && { return micron::move(__v); });
   }
 
   micron::task<chan_pull<T>>
   pull()
   {
-    const bool __got = co_await __items.acquire();
     T __v{};
-    if ( __got ) {
-      while ( !__ring.pop(__v) ) __cpu_pause();      // permit held -> an item is guaranteed (may be mid-publish)
-      __space.release();
-      co_return chan_pull<T>{ true, micron::move(__v) };
-    }
-    // aborted/closed: no permit
-    if ( __ring.pop(__v) ) {
-      __space.release();
-      co_return chan_pull<T>{ true, micron::move(__v) };
-    }
-    co_return chan_pull<T>{ false, T{} };      // empty -> closed & drained
+    if ( !(co_await __items.acquire()) ) co_return chan_pull<T>{ false, T{} };
+    __consume(__builtin_addressof(__v), 1);
+    co_return chan_pull<T>{ true, micron::move(__v) };
   }
 
   micron::task<usize>
@@ -72,21 +111,13 @@ public:
   {
     usize __done = 0;
     while ( __done < __n ) {
-      if ( __closed.get(memory_order_acquire) ) break;
-      const i64 __got = __space.try_acquire_many(static_cast<i64>(__n - __done));
-      if ( __got > 0 ) {
-        for ( i64 __k = 0; __k < __got; ++__k ) {
-          while ( !__ring.push(__src[__done]) ) __cpu_pause();
-          ++__done;
-        }
-        __items.release(__got);
-      } else {
-        co_await __space.acquire();      // backpressure: block for one permit
-        if ( __closed.get(memory_order_acquire) ) break;
-        while ( !__ring.push(__src[__done]) ) __cpu_pause();
-        ++__done;
-        __items.release(1);
+      i64 __got = __space.try_acquire_many(__request(__n - __done));
+      if ( !__got ) {
+        if ( !(co_await __space.acquire()) ) break;
+        __got = 1;
       }
+      if ( !__publish(__got, [__p = __src + __done](i64 __i) -> const T & { return __p[__i]; }) ) break;
+      __done += static_cast<usize>(__got);
     }
     co_return __done;
   }
@@ -96,76 +127,47 @@ public:
   {
     usize __done = 0;
     while ( __done < __n ) {
-      const i64 __got = __items.try_acquire_many(static_cast<i64>(__n - __done));
-      if ( __got > 0 ) {
-        for ( i64 __k = 0; __k < __got; ++__k ) {
-          T __v{};
-          while ( !__ring.pop(__v) ) __cpu_pause();
-          __dst[__done] = micron::move(__v);
-          ++__done;
-        }
-        __space.release(__got);
-      } else {
-        const bool __got_one = co_await __items.acquire();      // block for one item (or wake on close)
-        T __v{};
-        if ( __got_one ) {
-          while ( !__ring.pop(__v) ) __cpu_pause();      // permit held -> an item is guaranteed
-          __dst[__done] = micron::move(__v);
-          ++__done;
-          __space.release(1);
-        } else if ( __ring.pop(__v) ) {      // closed: drain any still-buffered item
-          __dst[__done] = micron::move(__v);
-          ++__done;
-          __space.release(1);
-        } else {
-          break;      // closed & drained
-        }
+      i64 __got = __items.try_acquire_many(__request(__n - __done));
+      if ( !__got ) {
+        if ( !(co_await __items.acquire()) ) break;
+        __got = 1;
       }
+      __consume(__dst + __done, __got);
+      __done += static_cast<usize>(__got);
     }
     co_return __done;
   }
 
-  // non-blocking enqueue
   bool
   post(T __v) noexcept
   {
-    if ( __closed.get(memory_order_acquire) || !__space.try_acquire() ) return false;
-    while ( !__ring.push(micron::move(__v)) ) __cpu_pause();
-    __items.release();
-    return true;
+    if ( !__space.try_acquire() ) return false;
+    return __publish(1, [&__v](i64) -> T && { return micron::move(__v); });
   }
 
-  // non-blocking dequeue
   chan_status
   try_pull(T &__out) noexcept
   {
-    if ( __items.try_acquire() ) {
-      while ( !__ring.pop(__out) ) __cpu_pause();      // permit held -> an item is guaranteed
-      __space.release();
-      return chan_status::ok;
+    if ( !__items.try_acquire() ) {
+      if ( !__items.__sealed() ) return chan_status::empty;
+      if ( !__items.try_acquire() ) return chan_status::closed;
     }
-    if ( __closed.get(memory_order_acquire) ) {
-      if ( __ring.pop(__out) ) {
-        __space.release();
-        return chan_status::ok;
-      }
-      return chan_status::closed;
-    }
-    return chan_status::empty;
+    __consume(__builtin_addressof(__out), 1);
+    return chan_status::ok;
   }
 
   void
   close() noexcept
   {
-    __closed.store(1, memory_order_release);
-    __items.abort();
+    const bool __done = __writers.close();
     __space.abort();
+    if ( __done ) __items.__seal(true);
   }
 
   bool
   is_closed() const noexcept
   {
-    return __closed.get(memory_order_acquire) != 0;
+    return __writers.is_closed();
   }
 };
 
