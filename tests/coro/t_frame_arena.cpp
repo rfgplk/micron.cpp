@@ -130,6 +130,52 @@ entry_alignment(fb::fiber *)
   fb::__frame_free(a, 97);
 }
 
+static void
+entry_bounds(fb::fiber *f)
+{
+  constexpr usize max = ~usize{ 0 };
+  sb::check(fb::__frame_alloc(max) == nullptr);
+  sb::check(fb::__frame_alloc(max - fb::__frame_hdr) == nullptr);
+  sb::check(fb::__frame_alloc_aligned(1, 0) == nullptr);
+  sb::check(fb::__frame_alloc_aligned(1, 127) == nullptr);
+  if ( f ) f->frame_sp += 16;
+  byte *const top = f ? f->frame_sp : nullptr;
+  for ( usize align = 64; align <= 4096; align *= 2 ) {
+    void *p = fb::__frame_alloc_aligned(99, align);
+    sb::require(p && reinterpret_cast<usize>(p) % align == 0);
+    if ( f ) sb::check(f->refs.get() == 2);
+    fb::__frame_free(p, 99);
+    if ( f ) sb::check(f->frame_sp == top && f->refs.get() == 1);
+  }
+  if ( f ) {
+    f->frame_sp = f->region.frame_limit - fb::__frame_hdr;
+    void *p = fb::__frame_alloc(1);
+    sb::require(p != nullptr);
+    sb::check(f->refs.get() == 1 && f->frame_sp == f->region.frame_limit - fb::__frame_hdr);
+    fb::__frame_free(p, 1);
+  }
+}
+
+static void
+entry_nested(fb::fiber *outer)
+{
+  auto *inner = fb::create_fiber(
+      [](fb::fiber *self) {
+        sb::check(fb::current() == self);
+        fb::suspend_to_scheduler();
+        sb::check(fb::current() == self);
+        sb::check(self->state.get() == static_cast<u32>(fb::fiber_state::running));
+      },
+      nullptr);
+  sb::require(inner != nullptr);
+  fb::resume(inner);
+  sb::check(fb::current() == outer && inner->state.get() == static_cast<u32>(fb::fiber_state::suspended));
+  fb::resume(inner);
+  sb::check(fb::current() == outer && inner->state.get() == static_cast<u32>(fb::fiber_state::done));
+  fb::resume(inner);
+  fb::destroy_fiber(inner);
+}
+
 int
 main()
 {
@@ -138,6 +184,17 @@ main()
   sb::test_case("heap and fiber frames preserve 64-byte alignment");
   entry_alignment(nullptr);
   run(entry_alignment);
+  sb::end_test_case();
+
+  sb::test_case("frame limits reject wraparound and aligned frees restore padding");
+  entry_bounds(nullptr);
+  run(entry_bounds);
+  sb::end_test_case();
+
+  sb::test_case("nested raw fibers preserve both scheduler return points");
+  sb::check(fb::create_fiber(nullptr, nullptr) == nullptr);
+  run(entry_nested);
+  sb::check(fb::current() == nullptr);
   sb::end_test_case();
 
   sb::test_case("frame arena: out-of-order free does not rewind over a live frame");

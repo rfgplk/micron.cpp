@@ -111,8 +111,12 @@ __carve_region(__region &out, u32 cls) noexcept
     return false;
   }
   __region_geometry(out, run, total, stack_bytes, cls, false);
-  (void)micron::mprotect(micron::ptr_cast<addr_t *>(out.run), page, micron::prot_none);
-  (void)micron::mprotect(micron::ptr_cast<addr_t *>(out.mid_guard), page, micron::prot_none);
+  if ( micron::mprotect(micron::ptr_cast<addr_t *>(out.run), page, micron::prot_none) != 0
+       || micron::mprotect(micron::ptr_cast<addr_t *>(out.mid_guard), page, micron::prot_none) != 0 ) {
+    micron::try_unmap(run, total);
+    out = __region{};
+    return false;
+  }
   return true;
 }
 
