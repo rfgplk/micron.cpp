@@ -11,6 +11,7 @@
 #include "../type_traits.hpp"
 #include "../types.hpp"
 #include "string.hpp"
+#include "string_view.hpp"
 
 #include "../maps/hopscotch.hpp"
 #include "../tuple.hpp"
@@ -198,6 +199,76 @@ struct fmt_spec {
   char type = '\0';      // d, x, X, o, b, f, e, s, p
   bool alt = false;      // '#' flag
 };
+
+template<typename T> inline constexpr bool __char_view = false;
+template<is_string S> inline constexpr bool __char_view<string_view<S>> = micron::same_as<typename S::value_type, char>;
+
+struct __text_span {
+  const char *ptr;
+  usize len;
+
+  [[nodiscard]] __text_span
+  limited(const fmt_spec &spec) const noexcept
+  {
+    return { ptr, spec.has_prec && spec.prec < len ? spec.prec : len };
+  }
+
+  usize
+  copy(char *out, usize capacity) const
+  {
+    const usize n = len < capacity ? len : capacity;
+    if ( n ) micron::bytecpy(out, ptr, n);
+    return n;
+  }
+};
+
+template<typename T>
+concept __c_text = same_as<micron::decay_t<T>, const char *> || same_as<micron::decay_t<T>, char *>;
+
+template<typename T>
+concept __text_source = __c_text<T> || __char_view<T> || (has_cstr<T> && requires(const T &t) {
+                          requires same_as<typename T::value_type, char>;
+                          { t.size() } -> micron::convertible_to<usize>;
+                          { t.c_str() } -> micron::same_as<const char *>;
+                        });
+
+template<typename A, typename B>
+concept __mixed_text
+    = __text_source<A> && __text_source<B> && !(__c_text<A> && __c_text<B>) && !(is_string<A> && (same_as<A, B> || __c_text<B>));
+
+template<__text_source T>
+inline __text_span
+__as_text(const T &s)
+{
+  if constexpr ( __char_view<T> )
+    return { s.data(), s.size() };
+  else if constexpr ( micron::is_array_v<T> )
+    return { s, micron::strnlen(s, sizeof(T)) };
+  else if constexpr ( __c_text<T> )
+    return { s, s ? micron::strlen(s) : 0 };
+  else
+    return { s.c_str(), micron::string_len(s) };
+}
+
+inline bool
+__has_affix(__text_span text, __text_span part, bool suffix)
+{
+  if ( !part.len ) return true;
+  if ( part.len > text.len ) return false;
+  return micron::memcmp<char>(text.ptr + (suffix ? text.len - part.len : 0), part.ptr, part.len) == 0;
+}
+
+inline hstring<schar>
+__without_affix(__text_span text, __text_span part, bool suffix)
+{
+  if ( part.len && __has_affix(text, part, suffix) ) {
+    if ( !suffix ) text.ptr += part.len;
+    text.len -= part.len;
+  }
+  hstring<schar> out(allocation_add_or_throw(text.len, 1));
+  out.append(text.ptr, text.len);
+  return out;
+}
 
 constexpr u32 __fmt_spec_max = 1u << 24;
 
@@ -1215,6 +1286,36 @@ starts_with(const char (&data)[N], const char (&fnd)[M])
   return strncmp(data, fnd, fnd_len) == 0;
 }
 
+template<typename A, typename B>
+  requires __impl::__mixed_text<A, B>
+inline bool
+starts_with(const A &data, const B &prefix)
+{
+  return __impl::__has_affix(__impl::__as_text(data), __impl::__as_text(prefix), false);
+}
+
+template<typename A, typename B>
+  requires __impl::__mixed_text<A, B>
+inline bool
+ends_with(const A &data, const B &suffix)
+{
+  return __impl::__has_affix(__impl::__as_text(data), __impl::__as_text(suffix), true);
+}
+
+template<__impl::__text_source A, __impl::__text_source B>
+inline hstring<schar>
+remove_prefix(const A &data, const B &prefix)
+{
+  return __impl::__without_affix(__impl::__as_text(data), __impl::__as_text(prefix), false);
+}
+
+template<__impl::__text_source A, __impl::__text_source B>
+inline hstring<schar>
+remove_suffix(const A &data, const B &suffix)
+{
+  return __impl::__without_affix(__impl::__as_text(data), __impl::__as_text(suffix), true);
+}
+
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // concat
 
@@ -1534,6 +1635,16 @@ fast_find(const T &data, const T &fnd) -> typename T::const_iterator
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // contains
+
+template<typename A, typename B>
+  requires __impl::__mixed_text<A, B>
+inline bool
+contains(const A &data, const B &needle)
+{
+  const auto text = __impl::__as_text(data);
+  const auto part = __impl::__as_text(needle);
+  return part.len && micron::memmem(text.ptr, text.len, part.ptr, part.len) != nullptr;
+}
 
 template<is_string T>
 auto
@@ -3132,41 +3243,42 @@ template<> struct formatter<c32>: __wide_char_formatter<c32> { };
 template<> struct formatter<wchar_t>: __wide_char_formatter<wchar_t> { };
 
 template<> struct formatter<const char *> {
+  static inline __impl::__text_span
+  __text(const char *val, const __impl::fmt_spec &spec)
+  {
+    if ( !val ) return { "(null)", 6 };
+    return { val, spec.has_prec ? micron::strnlen(val, spec.prec) : micron::strlen(val) };
+  }
+
   static inline usize
   write(char *buf, usize buf_sz, const char *val, const __impl::fmt_spec &spec)
   {
-    if ( val == nullptr ) {
-      if ( buf_sz < 6 ) return 0;
-      buf[0] = '(';
-      buf[1] = 'n';
-      buf[2] = 'u';
-      buf[3] = 'l';
-      buf[4] = 'l';
-      buf[5] = ')';
-      return 6;
-    }
-    usize len = micron::strlen(val);
-    if ( spec.has_prec && spec.prec < len ) len = spec.prec;
-    if ( len > buf_sz ) len = buf_sz;
-    micron::bytecpy(buf, val, len);
-    return len;
+    if ( !val && buf_sz < 6 ) return 0;
+    return __text(val, spec).copy(buf, buf_sz);
   }
 };
 
-// was missing this
 template<usize N> struct formatter<char[N]> {
+  static inline __impl::__text_span
+  __text(const char (&val)[N], const __impl::fmt_spec &spec)
+  {
+    return __impl::__text_span{ val, N - 1 }.limited(spec);
+  }
+
   static inline usize
   write(char *buf, usize buf_sz, const char (&val)[N], const __impl::fmt_spec &spec)
   {
-    usize len = N - 1;
-    if ( spec.has_prec && spec.prec < len ) len = spec.prec;
-    if ( len > buf_sz ) len = buf_sz;
-    micron::bytecpy(buf, val, len);
-    return len;
+    return __text(val, spec).copy(buf, buf_sz);
   }
 };
 
 template<> struct formatter<char *> {
+  static inline __impl::__text_span
+  __text(const char *val, const __impl::fmt_spec &spec)
+  {
+    return formatter<const char *>::__text(val, spec);
+  }
+
   static inline usize
   write(char *buf, usize buf_sz, char *val, const __impl::fmt_spec &spec)
   {
@@ -3175,15 +3287,16 @@ template<> struct formatter<char *> {
 };
 
 template<typename T> struct formatter<T, micron::enable_if_t<micron::is_string_v<T>>> {
+  static inline __impl::__text_span
+  __text(const T &val, const __impl::fmt_spec &spec)
+  {
+    return __impl::__text_span{ val.c_str(), micron::string_len(val) }.limited(spec);
+  }
+
   static inline usize
   write(char *buf, usize buf_sz, const T &val, const __impl::fmt_spec &spec)
   {
-    // string_len, not size(): fixed_string models is_string but its size() is the CAPACITY
-    usize len = micron::string_len(val);
-    if ( spec.has_prec && spec.prec < len ) len = spec.prec;
-    if ( len > buf_sz ) len = buf_sz;
-    micron::bytecpy(buf, val.begin(), len);
-    return len;
+    return __text(val, spec).copy(buf, buf_sz);
   }
 };
 
@@ -3206,7 +3319,10 @@ inline void
 fmt_element(hstring<schar> &out, const E &e, const fmt_spec &spec)
 {
   using U = micron::remove_cvref_t<E>;
-  if constexpr ( requires(char *b, const U &v) { formatter<U>::write(b, usize{}, v, spec); } ) {
+  if constexpr ( requires { formatter<U>::__text(e, spec); } ) {
+    const auto text = formatter<U>::__text(e, spec);
+    apply_padding(out, text.ptr, text.len, spec);
+  } else if constexpr ( requires(char *b, const U &v) { formatter<U>::write(b, usize{}, v, spec); } ) {
     constexpr usize __bs = __fmt_buf_for<formatter<U>>();
     char buf[__bs];
     usize n = formatter<U>::write(buf, __bs, e, spec);
@@ -3270,6 +3386,13 @@ template<> struct formatter<micron::settle_note> {
 };
 
 template<typename T> struct formatter<T, micron::enable_if_t<micron::__print::printable<T> && !micron::is_string_v<T>>> {
+  static inline __impl::__text_span
+  __text(const T &val, const __impl::fmt_spec &spec)
+    requires(__impl::__char_view<T>)
+  {
+    return __impl::__text_span{ val.data(), val.size() }.limited(spec);
+  }
+
   static inline void
   write_str(hstring<schar> &out, const T &val, const __impl::fmt_spec &spec)
   {
@@ -3297,28 +3420,34 @@ template<typename T>
 inline hstring<schar>
 format_value(const T &val)
 {
-  constexpr usize bsz = __impl::__fmt_buf_for<formatter<T>>();
-  char buf[bsz];
-  __impl::fmt_spec spec{};
-  usize n = formatter<T>::write(buf, bsz, val, spec);
-  return hstring<schar>(buf, buf + n);
+  hstring<schar> out;
+  __impl::fmt_element(out, val, {});
+  return out;
 }
 
 //%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// join (definitions, uses format_value)
+// NOTE: format directly into the result to avoid a temporary per element
+namespace __impl
+{
+template<typename Container, typename T>
+inline void
+__join(hstring<schar> &out, const Container &items, const T *delimiter, usize len)
+{
+  bool first = true;
+  for ( auto itr = items.begin(); itr != items.end(); ++itr ) {
+    if ( !first && len ) out.append(delimiter, len);
+    fmt_element(out, *itr, {});
+    first = false;
+  }
+}
+}
 
 template<typename Container>
 hstring<schar>
 join(const Container &items, const char *delimiter)
 {
   hstring<schar> result;
-  usize delim_len = micron::strlen(delimiter);
-  bool first = true;
-  for ( auto itr = items.begin(); itr != items.end(); ++itr ) {
-    if ( !first ) result.append(delimiter, delim_len);
-    result += format_value(*itr);
-    first = false;
-  }
+  __impl::__join(result, items, delimiter, micron::strlen(delimiter));
   return result;
 }
 
@@ -3328,7 +3457,7 @@ join(const Container &items, const char *delimiter, const char *prefix, const ch
 {
   hstring<schar> result;
   result += prefix;
-  result += join(items, delimiter);
+  __impl::__join(result, items, delimiter, micron::strlen(delimiter));
   result += suffix;
   return result;
 }
@@ -3338,12 +3467,18 @@ hstring<schar>
 join(const Container &items, const Delim &delimiter)
 {
   hstring<schar> result;
-  bool first = true;
-  for ( auto itr = items.begin(); itr != items.end(); ++itr ) {
-    if ( !first ) result += delimiter;
-    result += format_value(*itr);
-    first = false;
-  }
+  const auto *p = reinterpret_cast<const typename Delim::value_type *>(delimiter.c_str());
+  __impl::__join(result, items, p, micron::string_len(delimiter));
+  return result;
+}
+
+template<typename Container, is_string S>
+  requires same_as<typename S::value_type, char>
+hstring<schar>
+join(const Container &items, const string_view<S> &delimiter)
+{
+  hstring<schar> result;
+  __impl::__join(result, items, delimiter.data(), delimiter.size());
   return result;
 }
 
@@ -3384,11 +3519,8 @@ format_one(hstring<schar> &out, const char *spec_start, const char *spec_end, us
   }
   fmt_spec spec = parse_spec(spec_start, spec_end);
   using U = micron::remove_cvref_t<T>;
-  if constexpr ( requires(char *b, const U &v) { formatter<U>::write(b, usize{}, v, spec); } ) {
-    constexpr usize bsz = __fmt_buf_for<formatter<U>>();
-    char buf[bsz];
-    usize n = formatter<U>::write(buf, bsz, val, spec);
-    apply_padding(out, buf, n, spec);
+  if constexpr ( requires { formatter<U>::__text(val, spec); } || requires(char *b) { formatter<U>::write(b, usize{}, val, spec); } ) {
+    fmt_element(out, val, spec);
   } else if constexpr ( requires(hstring<schar> &o, const U &v) { formatter<U>::write_str(o, v, spec); } ) {
     // containers/maps/pairs stream into the output; the spec applies per element
     hstring<schar> tmp;
@@ -3888,6 +4020,38 @@ zfill(const T &str, usize width)
   return result;
 }
 
+template<__impl::__text_source S>
+hstring<schar>
+expandtabs(const S &text, i64 tabsize = 8)
+{
+  const auto input = __impl::__as_text(text);
+  hstring<schar> out(allocation_add_or_throw(input.len, 1));
+  static constexpr char stops[3] = { '\t', '\n', '\r' };
+  usize column = 0, start = 0, pos = 0;
+  while ( pos < input.len ) {
+    const usize left = input.len - pos;
+    const usize run = micron::simd::find_first_of_elem(input.ptr + pos, left, stops, 3, 0);
+    if ( run >= left ) break;
+    const usize i = pos + run;
+    column += run;
+    pos = i + 1;
+    if ( input.ptr[i] != '\t' ) {
+      column = 0;
+      continue;
+    }
+    out.append(input.ptr + start, i - start);
+    start = i + 1;
+    if ( tabsize <= 0 ) continue;
+    if ( static_cast<u64>(tabsize) > npos ) exc<except::length_error>("micron::format expandtabs() width overflow");
+    const usize width = static_cast<usize>(tabsize);
+    const usize spaces = width - column % width;
+    out.resize(allocation_add_or_throw(out.size(), spaces), ' ');
+    column += spaces;
+  }
+  if ( start < input.len ) out.append(input.ptr + start, input.len - start);
+  return out;
+}
+
 template<is_string T>
 micron::fvector<T>
 split_to(const T &data, const char *sep, i64 maxsplit = -1)
@@ -3981,6 +4145,46 @@ rsplit_to(const T &data, char sep, i64 maxsplit = -1)
     parts[i] = micron::move(parts[j]);
     parts[j] = micron::move(tmp);
   }
+  return parts;
+}
+
+template<__impl::__text_source S, __impl::__text_source Sep>
+auto
+rsplit_to(const S &data, const Sep &sep, i64 maxsplit = -1)
+{
+  const auto text = __impl::__as_text(data);
+  const auto delim = __impl::__as_text(sep);
+  if ( !delim.len ) exc<except::library_error>("micron::format rsplit_to() empty separator");
+
+  // NOTE: keep the source type when it can own a field in a vector
+  constexpr bool preserve = is_string<S> && micron::is_regular_object<S>
+      && (requires { { data.substr(usize{}, usize{}) } -> same_as<S>; } || requires { S(text.ptr, usize{}); });
+  using part = micron::conditional_t<preserve, S, hstring<schar>>;
+  micron::fvector<part> parts;
+  if ( !text.len ) return parts;
+  auto push = [&](usize pos, usize n) {
+    if constexpr ( !preserve ) {
+      part item(allocation_add_or_throw(n, 1));
+      item.append(text.ptr + pos, n);
+      parts.inline_push_back(micron::move(item));
+    } else if constexpr ( requires {
+                            { data.substr(pos, n) } -> same_as<S>;
+                          } ) {
+      parts.inline_push_back(data.substr(pos, n));
+    } else {
+      parts.inline_push_back(part(text.ptr + pos, n));
+    }
+  };
+
+  usize end = text.len;
+  while ( end >= delim.len && (maxsplit < 0 || parts.size() < static_cast<u64>(maxsplit)) ) {
+    const usize pos = micron::simd::find_last_substr_elem(text.ptr, end, delim.ptr, delim.len);
+    if ( pos == end ) break;
+    push(pos + delim.len, end - pos - delim.len);
+    end = pos;
+  }
+  push(0, end);
+  for ( usize i = 0, j = parts.size() - 1; i < j; ++i, --j ) micron::swap(parts[i], parts[j]);
   return parts;
 }
 
