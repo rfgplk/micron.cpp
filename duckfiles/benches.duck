@@ -4,3 +4,4 @@ build benches/sort_keys.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -
 build benches/math_mat4_simd_bench.cpp --perf --fp --no-ssp --no-lto -i . -i src -i tests -i external -o bin/benches
 batch duckfiles/math_review.duck
 build benches/simd_bench.cpp -k --start ./start -i . -i src -i tests --perf --fp --no-ssp --no-lto --gcc -o bin/benches/simd/gcc
+build benches/object_read.cpp -k --start ./start --std c++23 --perf --fp --no-ssp --no-lto -i . -o bin/benches

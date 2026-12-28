@@ -13,7 +13,7 @@ compile-time interface to the target environment.
 </div>
 
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
-![Version](https://img.shields.io/badge/version-1.11.3.0-green)
+![Version](https://img.shields.io/badge/version-1.12.0.0-green)
 ![C++23+](https://img.shields.io/badge/C%2B%2B-23%2B-blue.svg)
 [![Boost License](https://img.shields.io/badge/License-Boost_1_0-lightblue.svg)](LICENSE_1_0.txt)
 
