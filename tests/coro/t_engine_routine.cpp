@@ -69,6 +69,25 @@ main()
   }
   sb::end_test_case();
 
+  sb::test_case("discarded stacks recycle without resuming the suspended body");
+  {
+    int calls = 0;
+    for ( int i = 0; i < 128; ++i ) {
+      auto r = coro::spin<int>([&] {
+        int slots[257]{};
+        slots[i] = i;
+        coro::yield(slots[i]);
+        ++calls;
+        coro::yield(slots[i] + 1);
+      });
+      sb::check(*r.jump() == i);
+      if ( i & 1 ) sb::check(*r.jump() == i + 1);
+      r.dismiss();
+      sb::check(calls == (i + 1) / 2);
+    }
+  }
+  sb::end_test_case();
+
   sb::test_case("a const routine can borrow both mutable and const values");
   {
     auto r = coro::spin<const int>([] {

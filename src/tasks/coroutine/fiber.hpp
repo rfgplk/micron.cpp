@@ -34,6 +34,12 @@ namespace micron
 namespace fiber
 {
 
+#if defined(__micron_sanitize_asan)
+extern "C" void __sanitizer_start_switch_fiber(void **, const void *, usize);
+extern "C" void __sanitizer_finish_switch_fiber(void *, const void **, usize *);
+extern "C" void __asan_unpoison_memory_region(const volatile void *, usize);
+#endif
+
 enum class fiber_state : u32 { fresh = 0, running, suspended, done };
 
 struct alignas(64) fiber {
@@ -50,6 +56,11 @@ struct alignas(64) fiber {
   i32 owner_worker = -1;           // micthread::self() of the allocating worker (cross-worker free routing)
   bool escaped = false;            // an exception escaped entry(); the engine (cl_sched __run) fails fast on it
   fiber *free_next = nullptr;      // per-worker recycle free-list link
+#if defined(__micron_sanitize_asan)
+  const void *__host_base = nullptr;
+  usize __host_size = 0;
+  bool __discard = false;
+#endif
 };
 
 // host-worker TLS
@@ -80,10 +91,37 @@ using __seg_pool_t = micron::static_mpmc<fiber *, __seg_pool_cap>;
 
 inline __seg_pool_t __seg_pool[__seg_class_count]{};
 
+[[gnu::always_inline]] inline void
+__exit_stack(fiber *f) noexcept
+{
+#if defined(__micron_sanitize_asan)
+  __sanitizer_start_switch_fiber(nullptr, f->__host_base, f->__host_size);
+#endif
+  ar::__micron_swap_context(&f->ctx, f->link);
+  __builtin_unreachable();
+}
+
+[[gnu::always_inline]] inline void
+__park(fiber *f) noexcept
+{
+#if defined(__micron_sanitize_asan)
+  void *fake = nullptr;
+  __sanitizer_start_switch_fiber(&fake, f->__host_base, f->__host_size);
+#endif
+  ar::__micron_swap_context(&f->ctx, f->link);
+#if defined(__micron_sanitize_asan)
+  __sanitizer_finish_switch_fiber(fake, &f->__host_base, &f->__host_size);
+  if ( f->__discard ) __exit_stack(f);
+#endif
+}
+
 inline void
 __micron_fiber_enter(void *p) noexcept
 {
   fiber *f = static_cast<fiber *>(p);
+#if defined(__micron_sanitize_asan)
+  __sanitizer_finish_switch_fiber(nullptr, &f->__host_base, &f->__host_size);
+#endif
   f->state.store(static_cast<u32>(fiber_state::running), micron::memory_order_relaxed);
 #if !defined(__micron_freestanding) || defined(__micron_eh)
   try {
@@ -95,8 +133,7 @@ __micron_fiber_enter(void *p) noexcept
   f->entry(f);
 #endif
   f->state.store(static_cast<u32>(fiber_state::done), micron::memory_order_release);
-  ar::__micron_swap_context(&f->ctx, f->link);      // final park back to the scheduler; never resumed
-  __builtin_unreachable();
+  __exit_stack(f);
 }
 
 // create a fiber that will run entry(fcb) on a fresh (or recycled) guard-paged stack segment.
@@ -157,8 +194,15 @@ resume(fiber *f, ar::__fiber_ctx *host = &__worker_sched_ctx) noexcept
   if ( prev && host == &__worker_sched_ctx ) host = &prev->ctx;
   f->link = host;
   __current_fiber = f;
-  ar::__micron_swap_context(host, &f->ctx);      // -> trampoline (fresh) or the saved resume point
-  __current_fiber = prev;                        // control returned to the host
+#if defined(__micron_sanitize_asan)
+  void *fake = nullptr;
+  __sanitizer_start_switch_fiber(&fake, f->region.stack_base, static_cast<usize>(reinterpret_cast<byte *>(f) - f->region.stack_base));
+#endif
+  ar::__micron_swap_context(host, &f->ctx);
+#if defined(__micron_sanitize_asan)
+  __sanitizer_finish_switch_fiber(fake, nullptr, nullptr);
+#endif
+  __current_fiber = prev;
 }
 
 [[gnu::always_inline]] inline void
@@ -166,7 +210,7 @@ suspend_to_scheduler() noexcept
 {
   fiber *f = __current_fiber;
   f->state.store(static_cast<u32>(fiber_state::suspended), micron::memory_order_release);
-  ar::__micron_swap_context(&f->ctx, f->link);
+  __park(f);
 }
 
 // the currently-running fiber on this worker (nullptr if none).
@@ -272,6 +316,15 @@ inline void
 destroy_fiber(fiber *f) noexcept
 {
   if ( f == nullptr ) return;
+#if defined(__micron_sanitize_asan)
+  if ( f->state.get(micron::memory_order_relaxed) == static_cast<u32>(fiber_state::suspended) ) {
+    // NOTE: release the saved fake stack from the parked context without running user code
+    f->__discard = true;
+    resume(f);
+    f->__discard = false;
+    __asan_unpoison_memory_region(f->region.stack_base, static_cast<usize>(reinterpret_cast<byte *>(f) - f->region.stack_base));
+  }
+#endif
   __drop_ref(f);
 }
 
