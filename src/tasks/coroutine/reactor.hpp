@@ -697,18 +697,19 @@ inline bool
 __io_submit_own_n(__wring &__wr, const micron::uring::sqe *__q, u32 __k) noexcept
 {
   if ( __k == 0 ) return true;
-  for ( u32 __i = 0; __i < __k; ++__i ) {
-    if ( __wr.__r.peek_sqe(__i) == nullptr ) [[unlikely]] {
+  if ( __wr.__r.sq_space_left() < __k ) [[unlikely]] {
 #if defined(MICRON_CORO_STATS)
-      __wr.__stat.sqe_full_flushes.fetch_add(1, micron::memory_order_relaxed);
+    __wr.__stat.sqe_full_flushes.fetch_add(1, micron::memory_order_relaxed);
 #endif
-      (void)__io_enter(__wr);
-      for ( u32 __j = 0; __j < __k; ++__j )
-        if ( __wr.__r.peek_sqe(__j) == nullptr ) return false;
-      break;
-    }
+    (void)__io_enter(__wr);
+    if ( __wr.__r.sq_space_left() < __k ) return false;
   }
-  for ( u32 __i = 0; __i < __k; ++__i ) *__wr.__r.peek_sqe(__i) = __q[__i];
+  for ( u32 __i = 0; __i < __k; ++__i ) {
+    auto *__s = __wr.__r.peek_sqe(__i);
+    if ( !__s ) [[unlikely]]
+      return false;
+    *__s = __q[__i];
+  }
   __wr.__r.advance_sq(__k);
   if ( !__io_enter(__wr, __k) ) return false;
 #if defined(MICRON_CORO_STATS)
