@@ -22,7 +22,7 @@ namespace coro
 [[nodiscard]] inline micron::task<file>
 open_file(io::path_t p, modes m = modes::read, open_opts opts = {})
 {
-  i32 fd = co_await micron::coro::io::openat(posix::at_fdcwd, p.c_str(), compose_open_flags(m, opts), opts.perms);
+  i32 fd = co_await micron::coro::io::openat(posix::at_fdcwd, p.c_str(), static_cast<u32>(compose_open_flags(m, opts)), opts.perms);
 
   const bool ap = (m == modes::append || m == modes::appendread);
   const bool chk = (m != modes::append && m != modes::create && m != modes::readwritecreate);
