@@ -10,7 +10,7 @@
 #include "../concepts.hpp"
 #include "../types.hpp"
 
-#if defined(__micron_compiler_clang) && defined(__micron_arch_arm32)
+#if defined(__micron_compiler_clang) && (defined(__micron_arch_arm32) || defined(__micron_arch_wasm_any))
 #define __micron_math_precise_begin __micron_pragma_(clang fp reciprocal(off))
 #define __micron_math_precise_end
 #elif defined(__micron_compiler_clang)
