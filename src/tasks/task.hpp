@@ -184,6 +184,9 @@ template<class T> struct __task_promise: coro::__frame_base {
     __state = 1;
   }
 
+#if defined(__micron_freestanding) && !defined(__micron_eh)
+  [[noreturn]]
+#endif
   void
   unhandled_exception() noexcept
   {
@@ -203,7 +206,6 @@ template<class T> struct __task_promise: coro::__frame_base {
   }
 
   template<class... Args>
-    requires(coro::__frame_alignment<Args...>() > micron::fiber::__frame_align)
   static void *
   operator new(usize __n, Args &...) noexcept
   {
@@ -269,6 +271,9 @@ template<> struct __task_promise<void>: coro::__frame_base {
     __state = 1;
   }
 
+#if defined(__micron_freestanding) && !defined(__micron_eh)
+  [[noreturn]]
+#endif
   void
   unhandled_exception() noexcept
   {
@@ -287,7 +292,6 @@ template<> struct __task_promise<void>: coro::__frame_base {
   }
 
   template<class... Args>
-    requires(coro::__frame_alignment<Args...>() > micron::fiber::__frame_align)
   static void *
   operator new(usize __n, Args &...) noexcept
   {

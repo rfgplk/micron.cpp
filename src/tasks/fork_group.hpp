@@ -78,9 +78,9 @@ class fork_group
       __group_bridge
       get_return_object() noexcept
       {
-        auto __h = std::coroutine_handle<promise_type>::from_promise(*this);
-        this->__self = __h;
-        return { __h };
+        auto __handle = std::coroutine_handle<promise_type>::from_promise(*this);
+        this->__self = __handle;
+        return { __handle };
       }
 
       std::suspend_always
@@ -91,13 +91,13 @@ class fork_group
 
       struct __final_awaiter: std::suspend_always {
         void
-        await_suspend(std::coroutine_handle<promise_type> __h) const noexcept
+        await_suspend(std::coroutine_handle<promise_type> __handle) const noexcept
         {
-          fork_group *__group = __h.promise().__owner;
-          const bool __error = __h.promise().__error;
+          fork_group *__group = __handle.promise().__owner;
+          const bool __child_error = __handle.promise().__error;
           // NOTE: release the task callable and its arguments before waking joiners
-          __h.destroy();
-          __group->__finish(__error);
+          __handle.destroy();
+          __group->__finish(__child_error);
         }
       };
 

@@ -913,9 +913,9 @@ template<class T> struct __sync_bridge {
     __sync_bridge
     get_return_object() noexcept
     {
-      auto __h = std::coroutine_handle<promise_type>::from_promise(*this);
-      this->__self = __h;
-      return __sync_bridge{ __h };
+      auto __handle = std::coroutine_handle<promise_type>::from_promise(*this);
+      this->__self = __handle;
+      return __sync_bridge{ __handle };
     }
 
     std::suspend_always
@@ -935,9 +935,9 @@ template<class T> struct __sync_bridge {
         }
 
         void
-        await_suspend(std::coroutine_handle<promise_type> __h) const noexcept
+        await_suspend(std::coroutine_handle<promise_type> __handle) const noexcept
         {
-          auto &__d = __h.promise().__done;
+          auto &__d = __handle.promise().__done;
           // NOTE: a spinning waiter may destroy the bridge as soon as it sees completion
           u32 __expected = 0;
           if ( __d.compare_exchange_strong(__expected, 3u, micron::memory_order_release, micron::memory_order_relaxed) ) return;
@@ -1162,9 +1162,9 @@ template<class T> struct __detached_bridge {
     __detached_bridge
     get_return_object() noexcept
     {
-      auto __h = std::coroutine_handle<promise_type>::from_promise(*this);
-      this->__self = __h;
-      return __detached_bridge{ __h };
+      auto __handle = std::coroutine_handle<promise_type>::from_promise(*this);
+      this->__self = __handle;
+      return __detached_bridge{ __handle };
     }
 
     std::suspend_always
@@ -1184,7 +1184,7 @@ template<class T> struct __detached_bridge {
     {
     }
 
-    void
+    [[noreturn]] void
     unhandled_exception() noexcept
     {
       __builtin_trap();
