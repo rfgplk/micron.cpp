@@ -156,6 +156,30 @@ The generated bindings use the local registry restored by `scripts/provision_ext
 Run `python3 tools/vk_xml_gen/gen_vk.py` and format its eight output files with `clang-format`
 after changing the extension list.
 
+## String checks
+
+The [string suite](../duckfiles/strings.duck) includes four focused checks.
+Use `chef batch --wait duckfiles/strings.duck` on a shared build host.
+
+| Test | What it checks |
+|---|---|
+| [Storage](rigor/string_invariants.cpp) | A moving allocator forces relocation during self-append and full-buffer writes. Checked heap strings keep all the written elements and grow for the terminator. |
+| [Edits](rigor/string_edits.cpp) | Scalar reference loops check searches, transforms and nonoverlapping edits. Dense removal covers all 65,536 masks of a 16-byte block. |
+| [Formatting](rigor/string_fields.cpp) | Strings and byte views retain all their bytes, including embedded zeros. Precision and bounded output buffers still limit the result. |
+| [Mixed text](rigor/string_porcelain.cpp) | Fixed seeds exercise right splits and tab expansion against independent byte loops. The suite also checks which argument types the overloads accept. |
+
+`fast_clear()` resets only the length. Callers that need a zeroed buffer must clear it themselves.
+
+The byte-oriented helpers in `micron::format` follow Python's `bytes` conventions for
+removing one exact prefix or suffix and expanding tabs. For example, `remove_prefix("ababX", "ab")`
+returns `"abX"`. Tab stops default to eight columns and restart at CR or LF.
+`rsplit_to("a::b::", "::", 1)` keeps the trailing empty field and returns `["a::b", ""]`.
+The separator must be nonempty. For empty input Micron keeps its existing empty result,
+where Python's explicit-separator split produces one empty field.
+
+See the [string benchmarks](../benches/micro/README.rst#string-editing-and-search) for the
+input distributions, counter commands and timing baselines.
+
 ## Reading the result
 
 Duck returns zero when its batch succeeds. For a test *binary*, 1 means pass, 6 means a
