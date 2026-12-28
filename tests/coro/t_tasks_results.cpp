@@ -40,6 +40,59 @@ references(int *p)
   co_yield *p;
 }
 
+struct alignas(256) payload {
+  int n;
+};
+
+[[gnu::noinline]] usize
+observed_address(const void *p)
+{
+  volatile usize address = reinterpret_cast<usize>(p);
+  return address;
+}
+
+[[gnu::noinline]] task<usize>
+parameter(payload v)
+{
+  co_await std::suspend_always();
+  co_return observed_address(&v);
+}
+
+[[gnu::noinline]] task<void>
+local(usize *addresses)
+{
+  payload v{};
+  addresses[0] = observed_address(&v);
+  co_await std::suspend_always();
+  addresses[1] = observed_address(&v);
+}
+
+[[gnu::noinline]] micron::generator<usize>
+generate(payload v)
+{
+  co_yield observed_address(&v);
+}
+
+void
+frame_alignment()
+{
+  auto parameter_task = parameter(payload{});
+  parameter_task.handle().resume();
+  parameter_task.handle().resume();
+  sb::require(parameter_task.done() && parameter_task.result() % alignof(payload) == 0);
+
+  usize addresses[2]{};
+  auto local_task = local(addresses);
+  local_task.handle().resume();
+  local_task.handle().resume();
+  sb::require(local_task.done() && addresses[0] == addresses[1]);
+  sb::require(addresses[0] && addresses[0] % alignof(payload) == 0);
+
+  auto sequence = generate(payload{});
+  auto it = sequence.begin();
+  sb::require(it != sequence.end() && *it % alignof(payload) == 0);
+}
+
 void
 alignment_and_iteration()
 {
@@ -244,6 +297,7 @@ main()
 {
   sb::test_case("overaligned results and exhausted generators");
   alignment_and_iteration();
+  frame_alignment();
   sb::end_test_case();
 
   coro::start_coroutine_runtime(1);
