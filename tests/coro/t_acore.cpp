@@ -60,7 +60,7 @@ proc_virtual(void)
 {
   auto r = co_await cio::read_file<micron::string>(micron::io::path_t("/proc/self/status"));
   if ( !r.is_first() ) co_return -1100;
-  micron::string s = micron::move(r);
+  const auto &s = r.cast<micron::string>();
   if ( s.size() == 0 ) co_return -1101;
   // must contain "Pid:"
   bool found = false;
