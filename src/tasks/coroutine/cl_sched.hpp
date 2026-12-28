@@ -10,6 +10,7 @@
 #include "../../__special/coroutine"
 
 #include "../../atomic/atomic.hpp"
+#include "../../atomic/flag.hpp"
 #include "../../queue/crossbeam.hpp"
 #include "../../sync/futex.hpp"
 #include "../../sync/futex_future.hpp"
@@ -64,9 +65,46 @@ struct engine {
   u32 n = 0;
   micron::__thread_pointer<micron::auto_thread<>> threads[__cl_max_workers];
 
+  __frame_base *__spill_head = nullptr;
+  __frame_base *__spill_tail = nullptr;
+  micron::atomic_flag __spill_lock;
+  micron::atomic_token<u32> __spill_count{ 0 };
+
   ~engine() { delete[] workers; }
 
   engine() noexcept = default;
+
+  // NOTE: a worker filling its own inbox cannot wait for a consumer
+  void
+  __spill(__frame_base *fb) noexcept
+  {
+    fb->__io_next = nullptr;
+    __spill_lock.ttas(micron::memory_order_acquire, micron::memory_order_relaxed);
+    if ( __spill_tail )
+      __spill_tail->__io_next = fb;
+    else
+      __spill_head = fb;
+    __spill_tail = fb;
+    __spill_count.fetch_add(1, micron::memory_order_release);
+    __spill_lock.clear(micron::memory_order_release);
+  }
+
+  __frame_base *
+  __pop_inbox() noexcept
+  {
+    __frame_base *fb = nullptr;
+    if ( inbox.pop(fb) || !__spill_count.get(micron::memory_order_acquire) ) return fb;
+    __spill_lock.ttas(micron::memory_order_acquire, micron::memory_order_relaxed);
+    fb = __spill_head;
+    if ( fb ) {
+      __spill_head = fb->__io_next;
+      if ( !__spill_head ) __spill_tail = nullptr;
+      fb->__io_next = nullptr;
+      __spill_count.fetch_sub(1, micron::memory_order_release);
+    }
+    __spill_lock.clear(micron::memory_order_release);
+    return fb;
+  }
 
   // retire a worker's hot fiber
   static void
@@ -173,7 +211,7 @@ struct engine {
   {
     __frame_base *cont = nullptr;
     if ( (++w->tick & 63u) == 0u ) {      // periodic inbox-first so roots aren't starved by deep local work
-      if ( inbox.pop(cont) && cont != nullptr ) return cont;
+      if ( (cont = __pop_inbox()) != nullptr ) return cont;
     }
     cont = w->deque.pop_bottom();
     if ( cont != nullptr ) {
@@ -186,7 +224,7 @@ struct engine {
       cont->__ovf_next = nullptr;
       return cont;
     }
-    if ( inbox.pop(cont) && cont != nullptr ) return cont;
+    if ( (cont = __pop_inbox()) != nullptr ) return cont;
     cont = __steal(w, seed);
     if ( cont != nullptr ) __count_take(cont);
     return cont;
@@ -260,7 +298,8 @@ struct engine {
   void
   submit(__frame_base *fb) noexcept
   {
-    while ( !inbox.push(fb) ) micron::yield();      // inbox full
+    if ( __spill_count.get(micron::memory_order_acquire) || !inbox.push(fb) ) [[unlikely]]
+      __spill(fb);
 #if defined(MICRON_CORO_GLOBAL_SIGNAL)
     __cl_signal.fetch_add(1, micron::memory_order_seq_cst);
     if ( __cl_sleepers.get(micron::memory_order_seq_cst) != 0 ) micron::wake_futex(__cl_signal.ptr(), 1);
@@ -509,7 +548,7 @@ stop_coroutine_runtime() noexcept
           continue;
         }
       }
-      bool __q = e->inbox.empty() && (__tm == 0 || __tm_cut);
+      bool __q = e->inbox.empty() && !e->__spill_count.get(micron::memory_order_acquire) && (__tm == 0 || __tm_cut);
       for ( u32 __i = 0; __q && __i < e->n; ++__i )
         if ( e->workers[__i].active.get(micron::memory_order_acquire) != 0 || !e->workers[__i].deque.empty()
              || e->workers[__i].ovf != nullptr )
@@ -940,21 +979,10 @@ struct __reschedule_fair_awaitable {
   bool
   await_suspend(std::coroutine_handle<P> __h) noexcept
   {
-    worker *__w = current_worker();
     __frame_base *__f = &__h.promise();      // safe to publish
     __f->__pushed_kind = __frame_base::__kind_plain;
-    if ( __global_engine != nullptr && __global_engine->inbox.push(__f) ) {
-      // same wake pairing as engine::submit
-#if defined(MICRON_CORO_GLOBAL_SIGNAL)
-      __cl_signal.fetch_add(1, micron::memory_order_seq_cst);
-      if ( __cl_sleepers.get(micron::memory_order_seq_cst) != 0 ) micron::wake_futex(__cl_signal.ptr(), 1);
-#else
-      __cl_wake_one<true>();
-#endif
-      return true;
-    }
-    if ( __w != nullptr && __w->deque.push_bottom(__f) ) {      // fall back to the LIFO route
-      __notify_work();
+    if ( __global_engine ) {
+      __global_engine->submit(__f);
       return true;
     }
     return false;
