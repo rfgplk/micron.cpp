@@ -36,6 +36,14 @@ one(ur::ring &r)
   return c;
 }
 
+static ur::sqe *
+checked_sqe(ur::ring &r)
+{
+  ur::sqe *s = r.get_sqe();
+  if ( s == nullptr ) sb::error("expected space in the submission queue");
+  return s;
+}
+
 int
 main()
 {
@@ -70,7 +78,7 @@ main()
       long rr = r.register_buffers(&iov, 1);
       if ( rr == 0 ) {
         for ( usize i = 0; i < 4096; i++ ) slab[i] = static_cast<byte>('A' + (i % 26));
-        ur::sqe *s = r.get_sqe();
+        ur::sqe *s = checked_sqe(r);
         ur::prep_write_fixed(s, fd, slab, 4096, 0, 0);
         s->user_data = 1;
         r.advance_sq();
@@ -85,7 +93,7 @@ main()
         sb::check(ok);
 
         for ( usize i = 4096; i < 8192; i++ ) slab[i] = 0;
-        ur::sqe *s2 = r.get_sqe();
+        ur::sqe *s2 = checked_sqe(r);
         ur::prep_read_fixed(s2, fd, slab + 4096, 4096, 0, 0);
         s2->user_data = 2;
         r.advance_sq();
@@ -120,7 +128,7 @@ main()
       sb::check(rf == 0);
       if ( rf == 0 ) {
         char buf[64] = {};
-        ur::sqe *s = r.get_sqe();
+        ur::sqe *s = checked_sqe(r);
         ur::prep_read(s, 0 /*slot 0*/, buf, sizeof(msg) - 1, 0);
         ur::sqe_set_fixed_file(s);
         s->user_data = 7;
@@ -154,18 +162,18 @@ main()
       sb::check(rs == 0);
       if ( rs == 0 ) {
         char buf[64] = {};
-        ur::sqe *s0 = r.get_sqe();
+        ur::sqe *s0 = checked_sqe(r);
         ur::prep_openat_direct(s0, px::at_fdcwd, path, px::o_rdonly, 0, 0 /*slot 0*/);
         s0->flags |= ur::sqe_io_link;
         s0->user_data = 10;
         r.advance_sq();
-        ur::sqe *s1 = r.get_sqe();
+        ur::sqe *s1 = checked_sqe(r);
         ur::prep_read(s1, 0, buf, sizeof(msg) - 1, 0);
         ur::sqe_set_fixed_file(s1);
         s1->flags |= ur::sqe_io_link;
         s1->user_data = 11;
         r.advance_sq();
-        ur::sqe *s2 = r.get_sqe();
+        ur::sqe *s2 = checked_sqe(r);
         ur::prep_close_direct(s2, 0);
         s2->user_data = 12;
         r.advance_sq();
@@ -217,7 +225,7 @@ main()
       px::close(fd);
 
       px::statx_t sx{};
-      ur::sqe *s = r.get_sqe();
+      ur::sqe *s = checked_sqe(r);
       ur::prep_statx(s, px::at_fdcwd, path, 0, px::statx_size, &sx);
       s->user_data = 20;
       r.advance_sq();
@@ -238,21 +246,21 @@ main()
       (void)px::unlinkat(px::at_fdcwd, a, px::at_removedir);
       (void)px::unlinkat(px::at_fdcwd, b, px::at_removedir);
 
-      ur::sqe *s = r.get_sqe();
+      ur::sqe *s = checked_sqe(r);
       ur::prep_mkdirat(s, px::at_fdcwd, a, 0755);
       s->user_data = 30;
       r.advance_sq();
       ur::cqe c = one(r);
       sb::check(c.user_data == 30 && c.res == 0);
 
-      ur::sqe *s2 = r.get_sqe();
+      ur::sqe *s2 = checked_sqe(r);
       ur::prep_renameat(s2, px::at_fdcwd, a, px::at_fdcwd, b);
       s2->user_data = 31;
       r.advance_sq();
       ur::cqe c2 = one(r);
       sb::check(c2.user_data == 31 && c2.res == 0);
 
-      ur::sqe *s3 = r.get_sqe();
+      ur::sqe *s3 = checked_sqe(r);
       ur::prep_unlinkat(s3, px::at_fdcwd, b, px::at_removedir);
       s3->user_data = 32;
       r.advance_sq();
@@ -272,7 +280,7 @@ main()
       mkpath(path, "/alloc.bin");
       i32 fd = static_cast<i32>(px::openat(px::at_fdcwd, path, px::o_rdwr | px::o_create | px::o_trunc, px::mode_file));
       sb::require(fd >= 0);
-      ur::sqe *s = r.get_sqe();
+      ur::sqe *s = checked_sqe(r);
       ur::prep_fallocate(s, fd, 0, 0, 65536);
       s->user_data = 40;
       r.advance_sq();
@@ -293,7 +301,7 @@ main()
       int rr = r.register_ring_fd();
       sb::check(rr == 0);
       if ( rr == 0 ) {
-        ur::sqe *s = r.get_sqe();
+        ur::sqe *s = checked_sqe(r);
         ur::prep_nop(s);
         s->user_data = 50;
         r.advance_sq();
@@ -313,7 +321,7 @@ main()
     int rc = rb.init_best(8, want);
     sb::check(rc == 0);
     if ( rc == 0 ) {
-      ur::sqe *s = rb.get_sqe();
+      ur::sqe *s = checked_sqe(rb);
       ur::prep_nop(s);
       s->user_data = 60;
       rb.advance_sq();
@@ -339,8 +347,7 @@ main()
         sb::check((rm.setup_flags & ur::setup_sqe_mixed) != 0);
         sb::check(rm.__sqes_len == static_cast<usize>(rm.__sq_entries) * sizeof(ur::sqe));
 
-        ur::sqe *s = rm.get_sqe();
-        sb::require(s != nullptr);
+        ur::sqe *s = checked_sqe(rm);
         ur::prep_nop(s);
         s->user_data = 0x64;
         rm.advance_sq();
@@ -382,8 +389,7 @@ main()
           sb::check(rz.sqes != nullptr);
           sb::check(rz.__sqes_len == static_cast<usize>(rz.__sq_entries) * sizeof(ur::sqe));
 
-          ur::sqe *s = rz.get_sqe();
-          sb::require(s != nullptr);
+          ur::sqe *s = checked_sqe(rz);
           ur::prep_nop(s);
           s->user_data = 0x5150;
           rz.advance_sq();
