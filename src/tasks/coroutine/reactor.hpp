@@ -887,6 +887,10 @@ __io_fixed_reg(__wring &__wr) noexcept
   if ( __r0 == 1 ) return true;
   if ( __r0 == 2 ) return false;
   __io_lock(__wr.__sq_lk);
+  if ( __wr.__live.get(micron::memory_order_acquire) == 0 ) [[unlikely]] {
+    __io_unlock(__wr.__sq_lk);
+    return false;
+  }
   const u32 __r1 = __wr.__bufs_reg.get(micron::memory_order_acquire);
   if ( __r1 != 0 ) [[unlikely]] {      // another thread finished while we waited
     __io_unlock(__wr.__sq_lk);
@@ -962,13 +966,15 @@ __io_slot_release(__wring &__wr, i32 __slot) noexcept
 [[nodiscard]] inline i32
 acquire_fixed() noexcept
 {
-  if ( !__io_fixed_ensure() ) return -1;
   for ( ;; ) {
     u32 __m = __io_fixed.__map.get(micron::memory_order_acquire);
     if ( __m == (1u << __io_fixed_slots) - 1u ) return -1;      // exhausted
     const u32 __i = static_cast<u32>(__builtin_ctz(~__m));
-    if ( __io_fixed.__map.compare_exchange_weak(__m, __m | (1u << __i), micron::memory_order_acq_rel, micron::memory_order_acquire) )
-      return static_cast<i32>(__i);
+    if ( __io_fixed.__map.compare_exchange_weak(__m, __m | (1u << __i), micron::memory_order_acq_rel, micron::memory_order_acquire) ) {
+      if ( __io_fixed_ensure() ) return static_cast<i32>(__i);
+      __io_fixed.__map.fetch_and(~(1u << __i), micron::memory_order_acq_rel);
+      return -1;
+    }
   }
 }
 
@@ -982,7 +988,7 @@ release_fixed(i32 __slot) noexcept
 [[nodiscard]] inline byte *
 fixed_ptr(i32 __slot) noexcept
 {
-  if ( __slot < 0 || static_cast<u32>(__slot) >= __io_fixed_slots || __io_fixed.__base == nullptr ) return nullptr;
+  if ( __slot < 0 || static_cast<u32>(__slot) >= __io_fixed_slots || !__io_fixed.__ready.get(micron::memory_order_acquire) ) return nullptr;
   return __io_fixed.__base + static_cast<usize>(__slot) * __io_fixed_sz;
 }
 
@@ -996,10 +1002,15 @@ inline void
 __io_fixed_shutdown() noexcept
 {
   if ( __io_fixed.__ready.get(micron::memory_order_acquire) == 0 ) return;
+  // NOTE: external owners can hold slots across a runtime restart
+  u32 __empty = 0;
+  if ( !__io_fixed.__map.compare_exchange_strong(__empty, (1u << __io_fixed_slots) - 1u, micron::memory_order_acq_rel,
+                                                micron::memory_order_acquire) )
+    return;
   __io_fixed.__ready.store(0, micron::memory_order_release);
   micron::munmap(micron::ptr_cast<addr_t *>(__io_fixed.__base), __io_fixed_slots * __io_fixed_sz);
   __io_fixed.__base = nullptr;
-  __io_fixed.__map.store(0, micron::memory_order_relaxed);
+  __io_fixed.__map.store(0, micron::memory_order_release);
 }
 
 inline u64
