@@ -40,3 +40,60 @@ Optional system installation uses scripts/install_local.py for headers
 under /usr/local/include and scripts/install_start.py for the CRT under
 /usr/local/libexec/micron. Duck honors --start first, then MICRON_START,
 then the installed location.
+
+GPU/OpenCL
+----------
+
+OpenCL is optional. Micron supplies its own OpenCL declarations.
+You can build the bindings without a vendor SDK. To run kernels, install
+the loader and a driver with a compiler for OpenCL C 1.2 or newer.
+Run the package commands as root if you do not use sudo.
+
+With pkgin configured, install Clang, LLD and the loader from pkgsrc.
+
+    sudo pkgin install clang lld ocl-icd
+
+For a CPU test install PoCL.
+
+    sudo pkgin install pocl
+
+For GPU execution install a native NetBSD OpenCL implementation for the
+device. With the default pkgsrc prefix the loader reads registrations
+from /usr/pkg/etc/OpenCL/vendors/. Duck searches /usr/pkg/lib for
+libOpenCL. Check the adapter name and GPU flag in the test output.
+
+From the repository root, rebuild Duck and run the device checks.
+
+    python3 scripts/provision_externals.py
+    sh scripts/bootstap_duck.sh
+    bin/duck batch duckfiles/opencl_device.duck
+
+The device test accepts a CPU or GPU. To require a GPU, run
+
+    bin/duck batch duckfiles/opencl_gpu.duck
+
+Save the example in README.md as gpu_add.cpp. Build it with Duck or
+invoke the compiler directly.
+
+    bin/duck build gpu_add.cpp -i . --std c++23 --opencl -O2 --no-lto -o bin
+    ./bin/gpu_add
+
+    /usr/pkg/bin/clang++ -std=c++23 -O2 -I. gpu_add.cpp -L/usr/pkg/lib \
+        -Wl,-rpath,/usr/pkg/lib -lOpenCL -pthread -lgcc_s -o gpu_add
+    ./gpu_add
+
+Both commands should print the device name and 11 12 13 14. The example
+selects a GPU. On a CPU-only machine remove info.adapter.gpu && from
+the selection condition and rebuild.
+
+NetBSD 11.1 amd64 was tested with PoCL on a CPU. No AMD, Intel or
+NVIDIA GPU was tested on NetBSD.
+
+Use the hosted startup for driver code. Duck also supports dynamic
+-k and -ke links with --opencl. It exports environ and __progname,
+loads pthread before the driver and preserves the runtime linker's
+main-thread TLS.
+
+Keep OpenCL calls on the main thread in this mode. Do not combine this
+mode with MICRON_ENABLE_ATTACH. Static freestanding builds retain their
+own TLS. See tests/README.md for the loader and startup tests.

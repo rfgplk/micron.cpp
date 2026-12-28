@@ -97,6 +97,72 @@ bin/duck build examples/array.cpp --std c++23 -k -s --start ./start -i . -i src
 bin/duck batch duckfiles/freestanding.duck
 ```
 
+###### GPU/OpenCL
+
+Include [`<micron/opencl.hpp>`](src/opencl.hpp) for device access or [`<micron/parallel/gpu/elementwise.hpp>`](src/parallel/gpu/elementwise.hpp) for elementwise operations.
+You need an OpenCL 1.2 or newer device with an OpenCL C compiler. The program links to `libOpenCL` (the loader). The loader finds the installed drivers, and the selected driver compiles the kernels at run time.
+
+1. Install Clang, LLD and the OpenCL loader from pkgsrc. Run the `pkgin` commands as root if you do not use `sudo`. With `pkgin` configured, run
+
+   ```sh
+   sudo pkgin install clang lld ocl-icd
+   ```
+
+   Install a native NetBSD OpenCL driver for the GPU. With the default pkgsrc prefix, the loader reads driver registrations from `/usr/pkg/etc/OpenCL/vendors/`. To test on a CPU, run `sudo pkgin install pocl`.
+
+2. From the repository root, build Duck and run the device test. Duck searches `/usr/pkg/lib` for the loader. Check the adapter name and the number of hardware GPUs in the test output. A CPU alone is enough for the device test.
+
+   ```sh
+   python3 scripts/provision_externals.py
+   sh scripts/bootstap_duck.sh
+   bin/duck batch duckfiles/opencl_device.duck
+   ```
+
+   Run `bin/duck batch duckfiles/opencl_gpu.duck` to require a device reported as a GPU.
+
+3. Save the following as `gpu_add.cpp` in the repository root. It selects the first available GPU with a compiler, copies four integers to it, adds 10 to each and reads the result back.
+
+   ```cpp
+   #include <micron/io/console.hpp>
+   #include <micron/parallel/gpu/elementwise.hpp>
+
+   namespace cl = micron::cl;
+   namespace gpu = micron::parallel::gpu;
+
+   int main()
+   {
+     cl::device_info info{};
+     u32 index = 0;
+     for (;; ++index) {
+       if (cl::query_device(index, info)) return 1;
+       if (info.adapter.gpu && info.available && info.compiler && info.supports_1_2()) break;
+     }
+     cl::device dev;
+     if (dev.open(index)) return 2;
+     gpu::plan<u32> plan(dev);
+     gpu::buffer<u32> data;
+     u32 values[] = {1, 2, 3, 4};
+     if (data.allocate(dev, 4) || data.write(dev, values, 4)) return 3;
+     if (gpu::add(plan, data, 4, 10u) || data.read(dev, values, 4)) return 4;
+     micron::console(info.adapter.name.data(), " ", values[0], " ", values[1],
+                     " ", values[2], " ", values[3]);
+     return 0;
+   }
+   ```
+
+4. Build and run the program. The `--opencl` flag links the loader.
+
+   ```sh
+   bin/duck build gpu_add.cpp -i . --std c++23 --opencl -O2 --no-lto -o bin
+   ./bin/gpu_add
+   ```
+
+   The program prints the device name followed by `11 12 13 14`. Exit code 1 means device selection failed. On a CPU-only machine, remove `info.adapter.gpu &&` from the selection condition and rebuild.
+
+**Tested on NetBSD.** NetBSD 11.1 amd64 ran the OpenCL suites on a CPU using PoCL. The loader and TLS checks also ran on i386. No AMD, Intel or NVIDIA GPU was tested on NetBSD. A GPU needs a native NetBSD OpenCL driver that exposes it to the loader.
+
+See [INSTALL](INSTALL) for the compiler command without Duck and [the OpenCL tests](tests/README.md#opencl-compute) for more examples.
+
 ###### Compiler Support
 
 Micron supports only GCC and Clang (LLVM). Its C++23 headers use GNU-style inline assembly, atomic builtins and compiler type traits. The estimated minimum versions are **GCC 15** and **Clang 21**.
@@ -230,6 +296,7 @@ All headers live under `src/` and may be included directly. Each top-level modul
 - **`gfx/`** -- fundamental graphics layer
 - **`gfx/gl`** -- openGL graphics stack
 - **[`gfx/vk`](src/gfx/vk.hpp)** covers Vulkan graphics, compute and optional ray queries.
+- **[`opencl.hpp`](src/opencl.hpp)** provides device queries, programs, buffers and queues for [GPU/OpenCL](#gpuopencl).
 
 ###### Memory
 - **`memory/`** -- allocation, addressing, lifetime, and pointer machinery; the home of micron's memory stack
