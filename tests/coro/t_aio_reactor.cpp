@@ -28,7 +28,7 @@ static void
 msleep(long ms)
 {
   micron::timespec_t ts{ ms / 1000, (ms % 1000) * 1000000l };
-  micron::syscall(SYS___nanosleep50, &ts, nullptr);
+  (void)micron::nanosleep(ts);
 }
 
 static micron::task<i32>
@@ -184,18 +184,13 @@ main()
   {
     coro::start_coroutine_runtime(2);
     micron::atomic_token<u32> flag{ 0 };
-    {
-      micron::task<void> t = offengine_probe(&flag);
-      t.handle().resume();      // main thread: current_worker()==nullptr
-      u32 spins = 0;
-      while ( flag.get(micron::memory_order_acquire) == 0 && spins < 4000 ) {
-        msleep(1);
-        ++spins;
-      }
-      sb::check(flag.get(micron::memory_order_acquire) == 1u);
-    }
+    micron::task<void> t = offengine_probe(&flag);
+    t.handle().resume();
+    for ( u32 i = 0; i < 4000 && !flag.get(micron::memory_order_acquire); ++i ) msleep(1);
+    sb::check(flag.get(micron::memory_order_acquire) == 1u);
     sb::check(coro::io_pending() == 0);
     coro::stop_coroutine_runtime();
+    sb::check(t.done());
   }
   sb::end_test_case();
 
