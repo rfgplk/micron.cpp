@@ -171,6 +171,9 @@ compose(const config_t &conf, bool linking)
                                   : gcc::profiling_flags::flags::stack_protector_strong;
   if ( fs ) {
     if ( cpp and !__is_clang(conf) ) c.extensions = make_flags(gcc::cpp_flags::flags::ext_numeric_literals);
+  } else if ( __is_clang(conf) and conf.arch == __arch::arm ) {
+    // NOTE: clang has no stack clash probing for armv7
+    c.extensions = make_flags(__ssp, gcc::profiling_flags::flags::strict_overflow);
   } else if ( __is_clang(conf) )
     c.extensions = make_flags(__ssp, gcc::profiling_flags::flags::stack_clash_protection, gcc::profiling_flags::flags::strict_overflow);
   else
