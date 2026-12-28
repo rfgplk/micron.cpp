@@ -10,6 +10,7 @@
 #include "../../__special/coroutine"
 
 #include "../../atomic/atomic.hpp"
+#include "../../atomic/flag.hpp"
 #include "../../queue/crossbeam.hpp"
 #include "../../sync/futex.hpp"
 #include "../../sync/futex_future.hpp"
@@ -65,16 +66,47 @@ struct engine {
   micron::atomic_token<u32> pending_timers{ 0 };      // num of frames in the timer
   u32 n = 0;
   micron::__thread_pointer<micron::auto_thread<>> threads[__cl_max_workers];
-#if defined(MICRON_CORO_URING)
-  // unbounded spillover
-  __frame_base *__io_ovf = nullptr;
-  micron::atomic_token<u32> __io_ovf_lk{ 0 };
-  micron::atomic_token<u32> __io_ovf_n{ 0 };      // lock-free empty probe for the hot __find path
-#endif
+
+  __frame_base *__spill_head = nullptr;
+  __frame_base *__spill_tail = nullptr;
+  micron::atomic_flag __spill_lock;
+  micron::atomic_token<u32> __spill_count{ 0 };
 
   ~engine() { delete[] workers; }
 
   engine() noexcept = default;
+
+  // NOTE: a worker filling its own inbox cannot wait for a consumer
+  void
+  __spill(__frame_base *fb) noexcept
+  {
+    fb->__io_next = nullptr;
+    __spill_lock.ttas(micron::memory_order_acquire, micron::memory_order_relaxed);
+    if ( __spill_tail )
+      __spill_tail->__io_next = fb;
+    else
+      __spill_head = fb;
+    __spill_tail = fb;
+    __spill_count.fetch_add(1, micron::memory_order_release);
+    __spill_lock.clear(micron::memory_order_release);
+  }
+
+  __frame_base *
+  __pop_inbox() noexcept
+  {
+    __frame_base *fb = nullptr;
+    if ( inbox.pop(fb) || !__spill_count.get(micron::memory_order_acquire) ) return fb;
+    __spill_lock.ttas(micron::memory_order_acquire, micron::memory_order_relaxed);
+    fb = __spill_head;
+    if ( fb ) {
+      __spill_head = fb->__io_next;
+      if ( !__spill_head ) __spill_tail = nullptr;
+      fb->__io_next = nullptr;
+      __spill_count.fetch_sub(1, micron::memory_order_release);
+    }
+    __spill_lock.clear(micron::memory_order_release);
+    return fb;
+  }
 
   // retire a worker's hot fiber
   static void
@@ -181,7 +213,7 @@ struct engine {
   {
     __frame_base *cont = nullptr;
     if ( (++w->tick & 63u) == 0u ) {      // periodic inbox-first so roots aren't starved by deep local work
-      if ( inbox.pop(cont) && cont != nullptr ) return cont;
+      if ( (cont = __pop_inbox()) != nullptr ) return cont;
     }
     cont = w->deque.pop_bottom();
     if ( cont != nullptr ) {
@@ -194,15 +226,11 @@ struct engine {
       cont->__ovf_next = nullptr;
       return cont;
     }
-    if ( inbox.pop(cont) && cont != nullptr ) return cont;
+    if ( (cont = __pop_inbox()) != nullptr ) return cont;
 #if defined(MICRON_CORO_URING)
-    cont = __io_ovf_pop();      // completions the inbox had no room for
-    if ( cont != nullptr ) return cont;
     if ( __io.any_live.get(micron::memory_order_acquire) != 0 ) {
       if ( __drain_io(w, seed) ) {
-        if ( inbox.pop(cont) && cont != nullptr ) return cont;
-        cont = __io_ovf_pop();
-        if ( cont != nullptr ) return cont;
+        if ( (cont = __pop_inbox()) != nullptr ) return cont;
       }
     }
 #endif
@@ -308,7 +336,8 @@ struct engine {
   void
   submit(__frame_base *fb) noexcept
   {
-    while ( !inbox.push(fb) ) micron::yield();      // inbox full
+    if ( __spill_count.get(micron::memory_order_acquire) || !inbox.push(fb) ) [[unlikely]]
+      __spill(fb);
 #if defined(MICRON_CORO_GLOBAL_SIGNAL)
     __cl_signal.fetch_add(1, micron::memory_order_seq_cst);
     if ( __cl_sleepers.get(micron::memory_order_seq_cst) != 0 ) micron::wake_futex(__cl_signal.ptr(), 1);
@@ -318,41 +347,6 @@ struct engine {
   }
 
 #if defined(MICRON_CORO_URING)
-  // non blocking submit for completions
-  void
-  __submit_io(__frame_base *fb) noexcept
-  {
-    if ( !inbox.push(fb) ) [[unlikely]] {
-      __io_lock(__io_ovf_lk);
-      fb->__io_next = __io_ovf;
-      __io_ovf = fb;
-      __io_ovf_n.fetch_add(1, micron::memory_order_acq_rel);
-      __io_unlock(__io_ovf_lk);
-    }
-    if ( __cl_sleeper_mask.get(micron::memory_order_relaxed) != 0 ) __cl_wake_one<true>();
-  }
-
-  __frame_base *
-  __io_ovf_pop() noexcept
-  {
-    if ( __io_ovf_n.get(micron::memory_order_acquire) == 0 ) return nullptr;
-    __io_lock(__io_ovf_lk);
-    __frame_base *fb = __io_ovf;
-    if ( fb != nullptr ) {
-      __io_ovf = fb->__io_next;
-      fb->__io_next = nullptr;
-      __io_ovf_n.sub_fetch(1, micron::memory_order_acq_rel);
-    }
-    __io_unlock(__io_ovf_lk);
-    return fb;
-  }
-
-  [[nodiscard]] bool
-  __io_ovf_empty() const noexcept
-  {
-    return __io_ovf_n.get(micron::memory_order_acquire) == 0;
-  }
-
   // cqe popping is serialized per ring
   void
   __dispatch_cqe(__wring &__wr, const micron::uring::cqe &__c) noexcept
@@ -364,7 +358,7 @@ struct engine {
       return;
     }
     if ( __tag == __io_ud_mop || __tag == __io_ud_wop ) {
-      __io_dispatch_multi(__wr, __c, [this](__frame_base *__f) { __submit_io(__f); });
+      __io_dispatch_multi(__wr, __c, [this](__frame_base *__f) { submit(__f); });
       return;
     }
     if ( __tag != __io_ud_op ) return;      // cancel / ltimer / reclaim
@@ -375,7 +369,7 @@ struct engine {
     __wr.__pending.sub_fetch(1, micron::memory_order_acq_rel);
     __exp = __io_st_suspended;
     if ( __op->__st.compare_exchange_strong(__exp, __io_st_resumed, micron::memory_order_acq_rel, micron::memory_order_acquire) )
-      __submit_io(__op->__f);
+      submit(__op->__f);
     else
       __op->__st.store(__io_st_done_early, micron::memory_order_release);
   }
@@ -686,10 +680,7 @@ stop_coroutine_runtime() noexcept
           continue;
         }
       }
-      bool __q = e->inbox.empty() && (__tm == 0 || __tm_cut);
-#if defined(MICRON_CORO_URING)
-      if ( __q && !e->__io_ovf_empty() ) __q = false;
-#endif
+      bool __q = e->inbox.empty() && !e->__spill_count.get(micron::memory_order_acquire) && (__tm == 0 || __tm_cut);
       for ( u32 __i = 0; __q && __i < e->n; ++__i )
         if ( e->workers[__i].active.get(micron::memory_order_acquire) != 0 || !e->workers[__i].deque.empty()
              || e->workers[__i].ovf != nullptr )
@@ -1161,8 +1152,8 @@ struct __reschedule_fair_awaitable {
   bool
   await_suspend(std::coroutine_handle<P> __h) noexcept
   {
-    worker *__w = current_worker();
 #if defined(MICRON_CORO_URING)
+    worker *__w = current_worker();
     if ( __w != nullptr && __global_engine != nullptr && __io.any_live.get(micron::memory_order_acquire) != 0 ) {
       u32 __seed = __w->id * 2654435761u + 1u;
       (void)__global_engine->__drain_io(__w, __seed);
@@ -1170,18 +1161,8 @@ struct __reschedule_fair_awaitable {
 #endif
     __frame_base *__f = &__h.promise();      // safe to publish
     __f->__pushed_kind = __frame_base::__kind_plain;
-    if ( __global_engine != nullptr && __global_engine->inbox.push(__f) ) {
-      // same wake pairing as engine::submit
-#if defined(MICRON_CORO_GLOBAL_SIGNAL)
-      __cl_signal.fetch_add(1, micron::memory_order_seq_cst);
-      if ( __cl_sleepers.get(micron::memory_order_seq_cst) != 0 ) micron::wake_futex(__cl_signal.ptr(), 1);
-#else
-      __cl_wake_one<true>();
-#endif
-      return true;
-    }
-    if ( __w != nullptr && __w->deque.push_bottom(__f) ) {      // fall back to the LIFO route
-      __notify_work();
+    if ( __global_engine ) {
+      __global_engine->submit(__f);
       return true;
     }
     return false;
