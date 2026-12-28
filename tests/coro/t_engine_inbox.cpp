@@ -39,12 +39,14 @@ main()
   sb::end_test_case();
 
   sb::test_case("shutdown drains every submission exactly once");
-  for ( u32 workers : { 1u, 2u, 4u } ) {
-    for ( auto &n : calls ) n.store(0);
-    coro::start_coroutine_runtime(workers);
-    for ( u32 i = 0; i < 4; ++i ) coro::detach(fill());
-    coro::stop_coroutine_runtime();
-    for ( auto &n : calls ) sb::check(n.get() == 4);
+  for ( u32 pass = 0; pass < 8; ++pass ) {
+    for ( u32 workers : { 1u, 2u, 4u } ) {
+      for ( auto &n : calls ) n.store(0);
+      coro::start_coroutine_runtime(workers);
+      for ( u32 i = 0; i < 4; ++i ) coro::detach(fill());
+      coro::stop_coroutine_runtime();
+      for ( auto &n : calls ) sb::check(n.get() == 4);
+    }
   }
   sb::end_test_case();
   sb::require(errors == 0);
