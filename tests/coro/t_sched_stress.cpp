@@ -47,7 +47,7 @@ fork_resched_join(u64 ms)
   co_await coro::fork(coro::discard, sleepy_child)(ms);
   co_await coro::reschedule();
   co_await coro::join;
-  co_return 1;
+  co_return u64{ 1 };
 }
 
 int
