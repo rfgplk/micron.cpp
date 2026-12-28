@@ -17,8 +17,6 @@
 //   * float formatting: deterministic known values, structural validity, and
 //     fixed-notation round-trip within tolerance.
 //
-// No STL (the old unistring.cpp pulled in <climits>/<cstring>; this one does not).
-//
 // Build: `duck build tests/rigor/rigor_unistring.cpp`; run `bin/rigor_unistring`.
 
 #include "../../src/print.hpp"

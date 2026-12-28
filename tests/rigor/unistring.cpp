@@ -6,12 +6,21 @@
 
 #include "../../src/string/unistring.hpp"
 #include "../../src/print.hpp"
+#include "../../src/numerics.hpp"
 #include "../../src/std.hpp"
 
 #include "../snowball/snowball.hpp"
 
-#include <climits>
-#include <cstring>
+template<typename Str>
+static bool
+matches(const Str &s, const char *expected, bool prefix = false)
+{
+  const char *actual = s.c_str();
+  usize i = 0;
+  for ( ; expected[i]; ++i )
+    if ( i >= s.size() || actual[i] != expected[i] ) return false;
+  return prefix || (i == s.size() && actual[i] == 0);
+}
 
 int
 main(void)
@@ -81,42 +90,42 @@ main(void)
   sb::test_case("constexpr_int_to_string - zero");
   {
     auto s = micron::constexpr_int_to_string<int>(0);
-    sb::require(std::strcmp(s.c_str(), "0") == 0);
+    sb::require(matches(s, "0"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_int_to_string - positive");
   {
     auto s = micron::constexpr_int_to_string<int>(12345);
-    sb::require(std::strcmp(s.c_str(), "12345") == 0);
+    sb::require(matches(s, "12345"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_int_to_string - negative");
   {
     auto s = micron::constexpr_int_to_string<int>(-9876);
-    sb::require(std::strcmp(s.c_str(), "-9876") == 0);
+    sb::require(matches(s, "-9876"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_int_to_string - INT_MAX");
   {
-    auto s = micron::constexpr_int_to_string<int>(INT_MAX);
-    sb::require(std::strcmp(s.c_str(), "2147483647") == 0);
+    auto s = micron::constexpr_int_to_string<int>(micron::numeric_limits<int>::max());
+    sb::require(matches(s, "2147483647"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_int_to_string - INT_MIN");
   {
-    auto s = micron::constexpr_int_to_string<int>(INT_MIN);
-    sb::require(std::strcmp(s.c_str(), "-2147483648") == 0);
+    auto s = micron::constexpr_int_to_string<int>(micron::numeric_limits<int>::min());
+    sb::require(matches(s, "-2147483648"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_int_to_string - u64 large value");
   {
     auto s = micron::constexpr_int_to_string<u64>(18446744073709551615ULL);
-    sb::require(std::strcmp(s.c_str(), "18446744073709551615") == 0);
+    sb::require(matches(s, "18446744073709551615"));
   }
   sb::end_test_case();
 
@@ -125,35 +134,35 @@ main(void)
   sb::test_case("constexpr_hex - zero");
   {
     auto s = micron::constexpr_hex<int>(0);
-    sb::require(std::strcmp(s.c_str(), "0") == 0);
+    sb::require(matches(s, "0"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_hex - 255 lowercase");
   {
     auto s = micron::constexpr_hex<int>(255);
-    sb::require(std::strcmp(s.c_str(), "ff") == 0);
+    sb::require(matches(s, "ff"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_hex - 255 uppercase");
   {
     auto s = micron::constexpr_hex<int>(255, true);
-    sb::require(std::strcmp(s.c_str(), "FF") == 0);
+    sb::require(matches(s, "FF"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_hex - 0xDEAD");
   {
     auto s = micron::constexpr_hex<u32>(0xDEAD, true);
-    sb::require(std::strcmp(s.c_str(), "DEAD") == 0);
+    sb::require(matches(s, "DEAD"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_hex - u64 max");
   {
     auto s = micron::constexpr_hex<u64>(0xFFFFFFFFFFFFFFFFULL, false);
-    sb::require(std::strcmp(s.c_str(), "ffffffffffffffff") == 0);
+    sb::require(matches(s, "ffffffffffffffff"));
   }
   sb::end_test_case();
 
@@ -162,28 +171,28 @@ main(void)
   sb::test_case("constexpr_bin - zero");
   {
     auto s = micron::constexpr_bin<int>(0);
-    sb::require(std::strcmp(s.c_str(), "0") == 0);
+    sb::require(matches(s, "0"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_bin - 1");
   {
     auto s = micron::constexpr_bin<int>(1);
-    sb::require(std::strcmp(s.c_str(), "1") == 0);
+    sb::require(matches(s, "1"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_bin - 5 (101)");
   {
     auto s = micron::constexpr_bin<int>(5);
-    sb::require(std::strcmp(s.c_str(), "101") == 0);
+    sb::require(matches(s, "101"));
   }
   sb::end_test_case();
 
   sb::test_case("constexpr_bin - 255 (8 ones)");
   {
     auto s = micron::constexpr_bin<u8>(255);
-    sb::require(std::strcmp(s.c_str(), "11111111") == 0);
+    sb::require(matches(s, "11111111"));
   }
   sb::end_test_case();
 
@@ -329,14 +338,14 @@ main(void)
 
   sb::test_case("to_string<int> - INT_MAX");
   {
-    auto s = micron::to_string<int>(INT_MAX);
+    auto s = micron::to_string<int>(micron::numeric_limits<int>::max());
     sb::require(s == "2147483647");
   }
   sb::end_test_case();
 
   sb::test_case("to_string<int> - INT_MIN");
   {
-    auto s = micron::to_string<int>(INT_MIN);
+    auto s = micron::to_string<int>(micron::numeric_limits<int>::min());
     sb::require(s == "-2147483648");
   }
   sb::end_test_case();
@@ -398,35 +407,35 @@ main(void)
   sb::test_case("to_string_stack<int> - zero");
   {
     auto s = micron::to_string_stack<int>(0);
-    sb::require(std::strcmp(s.c_str(), "0") == 0);
+    sb::require(matches(s, "0"));
   }
   sb::end_test_case();
 
   sb::test_case("to_string_stack<int> - positive");
   {
     auto s = micron::to_string_stack<int>(12345);
-    sb::require(std::strcmp(s.c_str(), "12345") == 0);
+    sb::require(matches(s, "12345"));
   }
   sb::end_test_case();
 
   sb::test_case("to_string_stack<int> - negative");
   {
     auto s = micron::to_string_stack<int>(-42);
-    sb::require(std::strcmp(s.c_str(), "-42") == 0);
+    sb::require(matches(s, "-42"));
   }
   sb::end_test_case();
 
   sb::test_case("to_string_stack<u64> - large value");
   {
     auto s = micron::to_string_stack<u64>(9999999999ULL);
-    sb::require(std::strcmp(s.c_str(), "9999999999") == 0);
+    sb::require(matches(s, "9999999999"));
   }
   sb::end_test_case();
 
   sb::test_case("to_string_stack - c-string");
   {
     auto s = micron::to_string_stack<32, char>("test");
-    sb::require(std::strcmp(s.c_str(), "test") == 0);
+    sb::require(matches(s, "test"));
   }
   sb::end_test_case();
 
@@ -518,14 +527,14 @@ main(void)
   sb::test_case("to_fixed_stack - 1.0 prec 2: '1.00'");
   {
     auto s = micron::to_fixed_stack(1.0, 2u);
-    sb::require(std::strncmp(s.c_str(), "1.00", 4) == 0);
+    sb::require(matches(s, "1.00", true));
   }
   sb::end_test_case();
 
   sb::test_case("to_fixed_stack - 3.14159 prec 2: '3.14'");
   {
     auto s = micron::to_fixed_stack(3.14159, 2u);
-    sb::require(std::strncmp(s.c_str(), "3.14", 4) == 0);
+    sb::require(matches(s, "3.14", true));
   }
   sb::end_test_case();
 
@@ -539,7 +548,7 @@ main(void)
   sb::test_case("to_fixed_stack - zero prec 4: '0.0000'");
   {
     auto s = micron::to_fixed_stack(0.0, 4u);
-    sb::require(std::strncmp(s.c_str(), "0.0000", 6) == 0);
+    sb::require(matches(s, "0.0000", true));
   }
   sb::end_test_case();
 
@@ -600,35 +609,35 @@ main(void)
   sb::test_case("to_hex_stack - 0");
   {
     auto s = micron::to_hex_stack<u32>(0);
-    sb::require(std::strcmp(s.c_str(), "0") == 0);
+    sb::require(matches(s, "0"));
   }
   sb::end_test_case();
 
   sb::test_case("to_hex_stack - 255 lowercase");
   {
     auto s = micron::to_hex_stack<u32>(255u);
-    sb::require(std::strcmp(s.c_str(), "ff") == 0);
+    sb::require(matches(s, "ff"));
   }
   sb::end_test_case();
 
   sb::test_case("to_hex_stack - 255 uppercase");
   {
     auto s = micron::to_hex_stack<u32>(255u, true);
-    sb::require(std::strcmp(s.c_str(), "FF") == 0);
+    sb::require(matches(s, "FF"));
   }
   sb::end_test_case();
 
   sb::test_case("to_hex_stack - 0xDEADBEEF");
   {
     auto s = micron::to_hex_stack<u32>(0xDEADBEEFu, true);
-    sb::require(std::strcmp(s.c_str(), "DEADBEEF") == 0);
+    sb::require(matches(s, "DEADBEEF"));
   }
   sb::end_test_case();
 
   sb::test_case("to_hex_stack - u64 0xCAFEBABE");
   {
     auto s = micron::to_hex_stack<u64>(0xCAFEBABEULL, false);
-    sb::require(std::strcmp(s.c_str(), "cafebabe") == 0);
+    sb::require(matches(s, "cafebabe"));
   }
   sb::end_test_case();
 
@@ -637,21 +646,21 @@ main(void)
   sb::test_case("to_oct_stack - 0");
   {
     auto s = micron::to_oct_stack<u32>(0);
-    sb::require(std::strcmp(s.c_str(), "0") == 0);
+    sb::require(matches(s, "0"));
   }
   sb::end_test_case();
 
   sb::test_case("to_oct_stack - 8 -> '10'");
   {
     auto s = micron::to_oct_stack<u32>(8u);
-    sb::require(std::strcmp(s.c_str(), "10") == 0);
+    sb::require(matches(s, "10"));
   }
   sb::end_test_case();
 
   sb::test_case("to_oct_stack - 255 -> '377'");
   {
     auto s = micron::to_oct_stack<u32>(255u);
-    sb::require(std::strcmp(s.c_str(), "377") == 0);
+    sb::require(matches(s, "377"));
   }
   sb::end_test_case();
 
@@ -660,28 +669,28 @@ main(void)
   sb::test_case("to_bin_stack - 0");
   {
     auto s = micron::to_bin_stack<u32>(0);
-    sb::require(std::strcmp(s.c_str(), "0") == 0);
+    sb::require(matches(s, "0"));
   }
   sb::end_test_case();
 
   sb::test_case("to_bin_stack - 1");
   {
     auto s = micron::to_bin_stack<u32>(1u);
-    sb::require(std::strcmp(s.c_str(), "1") == 0);
+    sb::require(matches(s, "1"));
   }
   sb::end_test_case();
 
   sb::test_case("to_bin_stack - 10 -> '1010'");
   {
     auto s = micron::to_bin_stack<u32>(10u);
-    sb::require(std::strcmp(s.c_str(), "1010") == 0);
+    sb::require(matches(s, "1010"));
   }
   sb::end_test_case();
 
   sb::test_case("to_bin_stack - 255 -> '11111111'");
   {
     auto s = micron::to_bin_stack<u8>(255u);
-    sb::require(std::strcmp(s.c_str(), "11111111") == 0);
+    sb::require(matches(s, "11111111"));
   }
   sb::end_test_case();
 
@@ -690,21 +699,21 @@ main(void)
   sb::test_case("to_hex_fixed_stack - 0xff with 4 digits: '00ff'");
   {
     auto s = micron::to_hex_fixed_stack<u32, 8>(0xFF, 4, false);
-    sb::require(std::strcmp(s.c_str(), "00ff") == 0);
+    sb::require(matches(s, "00ff"));
   }
   sb::end_test_case();
 
   sb::test_case("to_hex_fixed_stack - 0xff with 8 digits uppercase: '000000FF'");
   {
     auto s = micron::to_hex_fixed_stack<u32, 12>(0xFF, 8, true);
-    sb::require(std::strcmp(s.c_str(), "000000FF") == 0);
+    sb::require(matches(s, "000000FF"));
   }
   sb::end_test_case();
 
   sb::test_case("to_hex_fixed_stack - 0 with 4 digits: '0000'");
   {
     auto s = micron::to_hex_fixed_stack<u32, 8>(0, 4);
-    sb::require(std::strcmp(s.c_str(), "0000") == 0);
+    sb::require(matches(s, "0000"));
   }
   sb::end_test_case();
 
@@ -713,14 +722,14 @@ main(void)
   sb::test_case("to_bin_fixed_stack - 5 with 8 digits: '00000101'");
   {
     auto s = micron::to_bin_fixed_stack<u8, 12>(5, 8);
-    sb::require(std::strcmp(s.c_str(), "00000101") == 0);
+    sb::require(matches(s, "00000101"));
   }
   sb::end_test_case();
 
   sb::test_case("to_bin_fixed_stack - 0 with 4 digits: '0000'");
   {
     auto s = micron::to_bin_fixed_stack<u8, 8>(0, 4);
-    sb::require(std::strcmp(s.c_str(), "0000") == 0);
+    sb::require(matches(s, "0000"));
   }
   sb::end_test_case();
 
@@ -729,21 +738,21 @@ main(void)
   sb::test_case("int_to_string_padded_stack - 5 padded to width 4: '0005'");
   {
     auto s = micron::int_to_string_padded_stack<int, 24>(5, 4);
-    sb::require(std::strcmp(s.c_str(), "0005") == 0);
+    sb::require(matches(s, "0005"));
   }
   sb::end_test_case();
 
   sb::test_case("int_to_string_padded_stack - 1234 padded to width 4: '1234' (no pad)");
   {
     auto s = micron::int_to_string_padded_stack<int, 24>(1234, 4);
-    sb::require(std::strcmp(s.c_str(), "1234") == 0);
+    sb::require(matches(s, "1234"));
   }
   sb::end_test_case();
 
   sb::test_case("int_to_string_padded_stack - 99 padded to width 6: '000099'");
   {
     auto s = micron::int_to_string_padded_stack<int, 24>(99, 6);
-    sb::require(std::strcmp(s.c_str(), "000099") == 0);
+    sb::require(matches(s, "000099"));
   }
   sb::end_test_case();
 
@@ -757,7 +766,7 @@ main(void)
   sb::test_case("int_to_string_padded_stack - width 0: no padding, just digits");
   {
     auto s = micron::int_to_string_padded_stack<int, 24>(42, 0);
-    sb::require(std::strcmp(s.c_str(), "42") == 0);
+    sb::require(matches(s, "42"));
   }
   sb::end_test_case();
 
@@ -766,28 +775,28 @@ main(void)
   sb::test_case("int_to_string_base_stack - base 10 matches to_string");
   {
     auto s = micron::int_to_string_base_stack<int>(12345, 10);
-    sb::require(std::strcmp(s.c_str(), "12345") == 0);
+    sb::require(matches(s, "12345"));
   }
   sb::end_test_case();
 
   sb::test_case("int_to_string_base_stack - base 16 matches to_hex");
   {
     auto s = micron::int_to_string_base_stack<u32>(255, 16, false);
-    sb::require(std::strcmp(s.c_str(), "ff") == 0);
+    sb::require(matches(s, "ff"));
   }
   sb::end_test_case();
 
   sb::test_case("int_to_string_base_stack - base 2 matches to_bin");
   {
     auto s = micron::int_to_string_base_stack<u32>(10, 2);
-    sb::require(std::strcmp(s.c_str(), "1010") == 0);
+    sb::require(matches(s, "1010"));
   }
   sb::end_test_case();
 
   sb::test_case("int_to_string_base_stack - negative base 10");
   {
     auto s = micron::int_to_string_base_stack<int>(-1, 10);
-    sb::require(std::strcmp(s.c_str(), "-1") == 0);
+    sb::require(matches(s, "-1"));
   }
   sb::end_test_case();
 
@@ -803,7 +812,7 @@ main(void)
   sb::test_case("bytes_to_string_stack - same as to_string_stack<int>");
   {
     auto s = micron::bytes_to_string_stack<int>(256);
-    sb::require(std::strcmp(s.c_str(), "256") == 0);
+    sb::require(matches(s, "256"));
   }
   sb::end_test_case();
 
@@ -811,10 +820,10 @@ main(void)
 
   sb::test_case("round-trip - to_string vs to_string_stack agree for int");
   {
-    for ( int v : { 0, 1, -1, 100, -100, INT_MAX, INT_MIN } ) {
+    for ( int v : { 0, 1, -1, 100, -100, micron::numeric_limits<int>::max(), micron::numeric_limits<int>::min() } ) {
       auto hs = micron::to_string<int>(v);
       auto ss = micron::to_string_stack<int>(v);
-      sb::require(std::strcmp(hs.c_str(), ss.c_str()) == 0);
+      sb::require(matches(hs, ss.c_str()));
     }
   }
   sb::end_test_case();
@@ -824,7 +833,7 @@ main(void)
     for ( u32 v : { 0u, 1u, 255u, 0xDEADu, 0xFFFFFFFFu } ) {
       auto h1 = micron::to_hex_stack<u32>(v, false);
       auto h2 = micron::uint_to_string_base_stack<u32>(v, 16, false);
-      sb::require(std::strcmp(h1.c_str(), h2.c_str()) == 0);
+      sb::require(matches(h1, h2.c_str()));
     }
   }
   sb::end_test_case();
@@ -834,7 +843,7 @@ main(void)
     for ( u32 v : { 0u, 1u, 5u, 255u } ) {
       auto b1 = micron::to_bin_stack<u32>(v);
       auto b2 = micron::uint_to_string_base_stack<u32>(v, 2, false);
-      sb::require(std::strcmp(b1.c_str(), b2.c_str()) == 0);
+      sb::require(matches(b1, b2.c_str()));
     }
   }
   sb::end_test_case();
@@ -843,7 +852,7 @@ main(void)
   {
     auto c = micron::constexpr_hex<u32>(0xABCDu, true);
     auto r = micron::to_hex_stack<u32>(0xABCDu, true);
-    sb::require(std::strcmp(c.c_str(), r.c_str()) == 0);
+    sb::require(matches(c, r.c_str()));
   }
   sb::end_test_case();
 
