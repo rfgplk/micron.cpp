@@ -72,6 +72,7 @@ struct __sleep_op: __io_op {
 struct engine {
   worker *workers = nullptr;
   micron::crossbeam<__frame_base *, 256> inbox;      // externally submitted roots
+  // NOTE: zero running one stopped two waiting for a stable view of the queues
   micron::atomic_token<u32> stopping{ 0 };
   micron::atomic_token<u32> pending_timers{ 0 };      // num of frames in the timer
   u32 n = 0;
@@ -138,7 +139,7 @@ struct engine {
       f = micron::fiber::create_fiber(&__cl_hot_entry, nullptr, static_cast<usize>(small_stack_size));
       while ( f == nullptr ) [[unlikely]] {
         // stack/VA reservation is exhausted
-        if ( stopping.get(micron::memory_order_acquire) ) return;
+        if ( stopping.get(micron::memory_order_acquire) == 1u ) return;
         micron::yield();
         f = micron::fiber::create_fiber(&__cl_hot_entry, nullptr, static_cast<usize>(small_stack_size));
       }
@@ -267,7 +268,13 @@ struct engine {
     }
     // active covers the interval where a continuation left the inbox/deque but is still running here
     for ( ;; ) {
-      if ( stopping.get(micron::memory_order_acquire) ) break;
+      if ( const u32 phase = stopping.get(micron::memory_order_acquire) ) [[unlikely]] {
+        if ( phase == 1u ) break;
+        w->active.store(phase, micron::memory_order_release);
+        micron::wait_futex(stopping.ptr(), phase);
+        w->active.store(0, micron::memory_order_release);
+        continue;
+      }
       w->active.store(1, micron::memory_order_release);
       __frame_base *cont = __find(w, seed);
       if ( cont == nullptr ) cont = __search(w, seed);      // bounded pre-park spin (capped searchers)
@@ -294,7 +301,7 @@ struct engine {
 #else
         __cl_sleeper_mask.fetch_and(~__bit, micron::memory_order_acq_rel);
 #endif
-        if ( !stopping.get(micron::memory_order_acquire) ) __run(w, cont);
+        __run(w, cont);
         continue;
       }
       w->active.store(0, micron::memory_order_release);
@@ -559,7 +566,7 @@ __timer_main() noexcept
   for ( ;; ) {
     engine *__e = __global_engine;
     const u32 __ep = __timer_epoch.get(micron::memory_order_acquire);
-    if ( __e == nullptr || __e->stopping.get(micron::memory_order_acquire) ) break;
+    if ( __e == nullptr || __e->stopping.get(micron::memory_order_acquire) == 1u ) break;
     timespec_t __now{};
     micron::clock_gettime(micron::clock_monotonic, __now);
     __timer_node *__fired = nullptr;
@@ -715,6 +722,46 @@ start_coroutine_runtime(u32 nworkers = 0) noexcept
   __engine_state.store(2u, micron::memory_order_release);
 }
 
+// NOTE: a completion can move between an inbox and a worker while the caller scans them
+// NOTE: confirm the final empty queues only after all dispatchers are between activations
+inline bool
+__stop_if_idle(engine *e) noexcept
+{
+  e->stopping.store(2, micron::memory_order_release);
+#if defined(MICRON_CORO_GLOBAL_SIGNAL)
+  __cl_signal.fetch_add(1, micron::memory_order_release);
+  micron::wake_futex(__cl_signal.ptr(), static_cast<int>(e->n));
+#else
+  for ( u32 i = 0; i < e->n; ++i ) {
+    __cl_park[i].epoch.fetch_add(1, micron::memory_order_release);
+    micron::wake_futex(__cl_park[i].epoch.ptr(), 1);
+  }
+#endif
+  u32 parked = 0;
+  for ( u32 retry = 0; retry < 128; ++retry ) {
+    while ( parked < e->n && e->workers[parked].active.get(micron::memory_order_acquire) == 2u ) ++parked;
+    if ( parked == e->n ) break;
+    if ( retry < 16 ) {
+      micron::yield();
+    } else {
+      timespec_t nap{ 0, 100000 };
+      (void)micron::nanosleep(nap);
+    }
+  }
+  bool idle = parked == e->n;
+  for ( u32 i = 0; idle && i < e->n; ++i ) idle = e->workers[i].deque.empty() && e->workers[i].ovf == nullptr;
+#if defined(MICRON_CORO_URING)
+  if ( idle && __io_pending_total() ) idle = false;
+#endif
+  __timer_lock();
+  idle = idle && e->pending_timers.get(micron::memory_order_acquire) == 0 && e->inbox.empty()
+         && !e->__spill_count.get(micron::memory_order_acquire);
+  e->stopping.store(idle ? 1u : 0u, micron::memory_order_release);
+  __timer_unlock();
+  micron::wake_futex(e->stopping.ptr(), static_cast<int>(e->n));
+  return idle;
+}
+
 inline void
 stop_coroutine_runtime() noexcept
 {
@@ -755,9 +802,7 @@ stop_coroutine_runtime() noexcept
       }
       bool __q = e->inbox.empty() && !e->__spill_count.get(micron::memory_order_acquire);
       for ( u32 __i = 0; __q && __i < e->n; ++__i )
-        if ( e->workers[__i].active.get(micron::memory_order_acquire) != 0 || !e->workers[__i].deque.empty()
-             || e->workers[__i].ovf != nullptr )
-          __q = false;
+        if ( e->workers[__i].active.get(micron::memory_order_acquire) != 0 ) __q = false;
 #if defined(MICRON_CORO_URING)
       if ( __q ) {
         const u64 __pend = __io_pending_total();
@@ -793,15 +838,14 @@ stop_coroutine_runtime() noexcept
         __armed = false;
       }
 #endif
-      if ( __q )
-        ++__quiet;
-      else
+      if ( !__q )
+        __quiet = 0;
+      else if ( ++__quiet == 4 && !__stop_if_idle(e) )
         __quiet = 0;
       micron::yield();
     }
   }
 
-  e->stopping.store(1, micron::memory_order_release);
   if ( __timer_state.get(micron::memory_order_acquire) != 0u ) {
     __timer_notify();
     __timer_thread.reset();
@@ -811,15 +855,6 @@ stop_coroutine_runtime() noexcept
   __timer_head = nullptr;
   __timer_unlock();
   e->pending_timers.store(0, micron::memory_order_release);
-#if defined(MICRON_CORO_GLOBAL_SIGNAL)
-  __cl_signal.fetch_add(1, micron::memory_order_release);
-  micron::wake_futex(__cl_signal.ptr(), static_cast<int>(e->n));
-#else
-  for ( u32 i = 0; i < e->n; ++i ) {
-    __cl_park[i].epoch.fetch_add(1, micron::memory_order_release);
-    micron::wake_futex(__cl_park[i].epoch.ptr(), 1);
-  }
-#endif
   for ( u32 i = 0; i < e->n; ++i ) e->threads[i].reset();
   micron::fiber::drain_seg_pool();      // segments parked by crossworker finalize
 #if defined(MICRON_CORO_URING)
