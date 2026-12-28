@@ -94,6 +94,41 @@ exercise(cl::device &dev)
   require_true(snapshot.upload(p, cubic) == cl::invalid_value);
   sp::nearest_1d<T> empty;
   require_true(snapshot.upload(p, empty) == cl::invalid_value);
+  constexpr T high = T(sizeof(T) == 4 ? 0x1p127 : 0x1p1023);
+  T wide[] = { -high, high }, q[] = { -high, 0, high }, u[] = { -high, -high, high, high };
+  auto extreme = sp::make_linear<T>({ wide, 2 }, { wide, 2 });
+  extreme.mode = sp::extrap::linear_continue;
+  auto basis = sp::make_bspline_from_ctrl<T>({ u, 4 }, { wide, 2 }, 1);
+  check(a.write(dev, q, 3));
+  auto edges = [&](auto &s) {
+    check(snapshot.upload(p, s));
+    check(sg::evaluate(p, snapshot, a, b, 3));
+    check(b.read(dev, result.data(), 3));
+    for ( usize i = 0; i < 3; ++i ) require_true(result[i] == q[i]);
+  };
+  edges(extreme);
+  edges(basis);
+  constexpr T h = T(sizeof(T) == 4 ? 0x1p-42 : 0x1p-340);
+  T abscissae[] = { 0, h }, ordinates[] = { 0, 1 }, points[] = { -h, 0, h / 2 };
+  auto steep = sp::make_cubic<T>({ abscissae, 2 }, { ordinates, 2 }, sp::bc_kind::clamped);
+  steep.seg[0].data[1] = 0;
+  steep.seg[0].data[2] = 3 / h / h;
+  steep.seg[0].data[3] = -2 / h / h / h;
+  steep.mode = sp::extrap::linear_continue;
+  check(snapshot.upload(p, steep));
+  check(a.write(dev, points, 3));
+  check(sg::derivative(p, snapshot, a, b, 3, 1));
+  check(b.read(dev, result.data(), 3));
+  require_true(!result[0] && !result[1] && result[2] == T(1.5) / h);
+  check(sg::derivative(p, snapshot, a, b, 3, 2));
+  check(b.read(dev, result.data(), 3));
+  require_true(result[1] == 6 / h / h && !result[2]);
+  check(sg::evaluate(p, snapshot, a, b, 3));
+  check(b.read(dev, result.data(), 3));
+  require_true(!result[0] && !result[1] && result[2] == T(0.5));
+  sg::buffer<T> ro;
+  check(ro.allocate(dev, 3, cl::buffer_access::read_only));
+  require_true(sg::evaluate(p, snapshot, a, ro, 3) == cl::invalid_operation);
   sb::end_test_case();
 }
 

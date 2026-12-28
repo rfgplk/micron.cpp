@@ -106,6 +106,44 @@ sweep(cl::device &dev)
   before = dev.stats();
   check(sg::spmv(p, x, in, out, 0, 1));
   require_true(dev.stats().allocations == before.allocations && dev.stats().dispatches == before.dispatches);
+  constexpr usize columns = 257;
+  constexpr T big = T(sizeof(T) == 4 ? 0x1p25 : 0x1p54);
+  check(dev.fill(in.storage(), T(1), columns * 4 * sizeof(T)));
+  for ( usize rows : { 1, 2 } ) {
+    sp::csc<T> ordered(rows, columns);
+    for ( usize j = 0; j < columns; ++j ) {
+      if ( j % 128 == 0 ) {
+        for ( usize i = 0; i < rows; ++i ) {
+          ordered.inner.push_back(i);
+          ordered.values.push_back(j == 0 ? big : j == 128 ? T(1) : -big);
+        }
+        if ( rows == 2 && j == 256 ) {
+          ordered.inner.push_back(1);
+          ordered.values.push_back(T(7));
+        }
+      }
+      ordered.outer[j + 1] = ordered.nnz();
+    }
+    for ( usize repeat = 0; repeat < 4; ++repeat ) {
+      check(x.upload(p, ordered));
+      check(sg::spmv(p, x, in, out));
+      check(out.read(dev, dst.data(), rows));
+      require_true(!dst[0] && (rows == 1 || dst[1] == T(7)));
+      auto warm = dev.stats();
+      check(sg::spmm(p, x, sg::view(in, columns, 4), sg::view(out, rows, 4)));
+      require_true(dev.stats().allocations == warm.allocations && dev.stats().dispatches == warm.dispatches + 1);
+      check(out.read(dev, dst.data(), rows * 4));
+      for ( usize j = 0; j < 4; ++j ) require_true(!dst[j] && (rows == 1 || dst[4 + j] == T(7)));
+    }
+  }
+  gpu::buffer<T> ro, wo;
+  check(ro.allocate(dev, cap, cl::buffer_access::read_only));
+  check(wo.allocate(dev, cap, cl::buffer_access::write_only));
+  check(sg::spmv(p, x, in, wo));
+  require_true(sg::spmv(p, x, wo, out) == cl::invalid_operation);
+  require_true(sg::spmv(p, x, in, ro) == cl::invalid_operation);
+  require_true(sg::spmv(p, x, in, wo, 1, 1) == cl::invalid_operation);
+  require_true(sg::spmm(p, x, sg::view(in, columns, 4), sg::view(wo, 2, 4), 1, 2) == cl::invalid_operation);
   z.reset();
   require_true(z.download(p, got) == cl::invalid_context);
 }

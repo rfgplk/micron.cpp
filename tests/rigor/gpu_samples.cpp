@@ -76,6 +76,35 @@ exercise(cl::device &dev)
   T result{};
   require_true(quad::cum_simpson(p, a, b, c, cap + 1) == cl::invalid_value);
   require_true(quad::trapezoid(p, b, cap + 1, dx, result) == cl::invalid_value);
+  constexpr T high = T(sizeof(T) == 4 ? 0x1p127 : 0x1p1023);
+  constexpr T span = T(sizeof(T) == 4 ? 0x1p70 : 0x1p600);
+  for ( T step : { T(0.5), T(-0.5) } ) {
+    check(dev.fill(b.storage(), high, 3 * sizeof(T)));
+    check(quad::trapezoid(p, b, 2, step, result));
+    require_true(result == step * high);
+    check(quad::cum_trapezoid(p, b, c, 2, step));
+    check(c.read(dev, values.data(), 2));
+    require_true(values[1] == result);
+    check(quad::simpson(p, b, 3, step, result));
+    require_true(result == step * high * 2);
+    check(quad::cum_simpson(p, b, c, 3, step));
+    check(c.read(dev, values.data(), 3));
+    require_true(values[1] == step * high && values[2] == result);
+  }
+  for ( T h : { span, -span, 1 / span, -1 / span } ) {
+    T nodes[] = { 0, h, 2 * h };
+    check(a.write(dev, nodes, 3));
+    check(dev.fill(b.storage(), T(1), 3 * sizeof(T)));
+    check(quad::simpson(p, a, b, 3, result));
+    check(quad::cum_simpson(p, a, b, c, 3));
+    check(c.read(dev, values.data(), 3));
+    require_true(result == 2 * h && values[2] == result && values[1] == h);
+  }
+  gpu::buffer<T> ro, wo;
+  check(ro.allocate(dev, 3, cl::buffer_access::read_only));
+  check(wo.allocate(dev, 3, cl::buffer_access::write_only));
+  require_true(quad::cum_trapezoid(p, b, ro, 3, dx) == cl::invalid_operation);
+  require_true(quad::simpson(p, a, wo, 3, result) == cl::invalid_operation);
   sb::end_test_case();
 }
 

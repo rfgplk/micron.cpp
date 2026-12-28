@@ -70,6 +70,14 @@ sweep(cl::device &dev)
   run([&](auto &v, auto &w) { return a::gpu::softplus(p, v, w, n); }, [](T v, usize) { return micron::math::softplus(v); });
   run([&](auto &v, auto &w) { return a::gpu::bias_gelu(p, v, b, w, n / cols, cols); },
       [&](T v, usize i) { return a::gelu(v + host[i % cols]); });
+  gpu::buffer<T> ro, wo;
+  check(ro.allocate(dev, 1, cl::buffer_access::read_only));
+  check(wo.allocate(dev, 1, cl::buffer_access::write_only));
+  check(ro.write(dev, host.data(), 1));
+  check(a::gpu::relu(p, ro, wo, 1));
+  require_true(a::gpu::relu(p, wo, y, 1) == cl::invalid_operation);
+  require_true(a::gpu::gelu(p, ro, 1) == cl::invalid_operation);
+  require_true(a::gpu::bias_gelu(p, x, wo, y, 1, 1) == cl::invalid_operation);
   require_true(a::gpu::gelu(p, x, n + 2) == cl::invalid_value);
   require_true(a::gpu::bias_gelu(p, x, y, y, 1, 1) == cl::copy_overlap);
   require_true(a::gpu::bias_gelu(p, x, b, y, 1, cols + 1) == cl::invalid_value);

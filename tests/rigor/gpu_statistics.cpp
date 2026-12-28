@@ -74,7 +74,9 @@ sweep(cl::device &dev)
     for ( usize bins : sizes ) {
       check(s::gpu::histogram(p, x, n, -10, 10, out, bins));
       check(out.read(dev, counts.data(), bins));
-      micron::math::histogram(u.data(), n, T(-10), T(10), expected.data(), bins);
+      for ( usize j = 0; j < bins; ++j ) expected[j] = 0;
+      for ( usize j = 0; j < n; ++j )
+        if ( u[j] >= -10 && u[j] < 10 ) ++expected[usize((u[j] + 10) * 8) * bins / 160];
       for ( usize j = 0; j < bins; ++j ) require_true(counts[j] == expected[j]);
     }
   }
@@ -105,6 +107,22 @@ sweep(cl::device &dev)
   check(x.write(dev, balanced, 5));
   check(s::gpu::central_moments(p, x, 5, r));
   require_true(r.third == T(-6) / large / large / large);
+  constexpr T step = sizeof(T) == 4 ? T(0x1p-18) : T(0x1p-47);
+  T edge[] = { T(53) - step, 53, T(53) + step, 100, -1 };
+  check(x.write(dev, edge, 5));
+  check(s::gpu::histogram(p, x, 5, 0, 100, out, 100));
+  check(out.read(dev, counts.data(), 100));
+  for ( usize j = 0; j < 100; ++j ) require_true(counts[j] == (j == 52 ? 1u : j == 53 ? 2u : 0u));
+  constexpr T high = micron::numeric_limits<T>::max();
+  T extreme[] = { -high, -1, 0, 1, high };
+  check(x.write(dev, extreme, 5));
+  check(s::gpu::histogram(p, x, 5, -high, high, out, 2));
+  check(out.read(dev, counts.data(), 2));
+  require_true(counts[0] == 2 && counts[1] == 2);
+  gpu::buffer<T> unreadable;
+  check(unreadable.allocate(dev, 1, cl::buffer_access::write_only));
+  require_true(s::gpu::histogram(p, unreadable, 1, 0, 1, out, 1) == cl::invalid_operation);
+  require_true(s::gpu::central_moments(p, unreadable, 1, r) == cl::invalid_operation);
   T bad[] = { T(0), T(__builtin_inf()), T(__builtin_nan("")) };
   check(y.write(dev, bad, 3));
   check(s::gpu::central_moments(p, y, 3, r));

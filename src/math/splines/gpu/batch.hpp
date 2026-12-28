@@ -21,10 +21,22 @@ using compute::gpu::real;
 namespace __batch
 {
 inline constexpr char source[] = R"(
+inline T fraction(T x, T lo, T hi) {
+  T den=hi-lo;
+  if (isfinite(den)) return (x-lo)/den;
+  return (x*(T)0.5-lo*(T)0.5)/(hi*(T)0.5-lo*(T)0.5);
+}
+inline T blend(T x, T lo, T hi, T a, T b) {
+  if (x==lo || hi<=lo) return a;
+  if (x==hi) return b;
+  T t=fraction(x,lo,hi);
+  if (signbit(a)!=signbit(b)) return fma(t,b,((T)1-t)*a);
+  return fma(t,b-a,a);
+}
 inline uint segment(global const T *xs, T x, uint lo, uint hi) {
   // NOTE: validate the interpolated interval before falling back on irregular grids
-  T fraction = (x-xs[lo]) / (xs[hi]-xs[lo]);
-  uint j = lo + min(hi-lo-1, convert_uint_sat_rtz(fraction*(T)(hi-lo)));
+  T ratio = fraction(x,xs[lo],xs[hi]);
+  uint j = lo + min(hi-lo-1, convert_uint_sat_rtz(ratio*(T)(hi-lo)));
   if (xs[j]<=x && x<xs[j+1]) return j;
   while (hi-lo>1) {
     uint mid = lo + ((hi-lo)>>1);
@@ -41,13 +53,12 @@ kernel void mc_interpolate(global const T *xs, global const T *ys, global const 
   T x = q[i];
   if (x<=xs[0] || x>=xs[n-1]) {
     uint j = x<=xs[0] ? 0 : n-1, k = j ? n-2 : 0;
-    T slope = (ys[k+1]-ys[k]) / (xs[k+1]-xs[k]);
-    out[i] = mode==2 ? (T)0 : linear && mode==1 ? fma(slope,x-xs[j],ys[j]) : ys[j];
+    out[i] = mode==2 ? (T)0 : linear && mode==1 ? blend(x,xs[k],xs[k+1],ys[k],ys[k+1]) : ys[j];
     return;
   }
   uint j = segment(xs,x,0,n-1);
   T t = x-xs[j], y = ys[j], z = ys[j+1];
-  out[i] = linear ? fma(t/(xs[j+1]-xs[j]),z-y,y) : t<xs[j+1]-x ? y : z;
+  out[i] = linear ? blend(x,xs[j],xs[j+1],y,z) : t<xs[j+1]-x ? y : z;
 }
 
 kernel void mc_cubic(global const T *xs, global const T4 *coeffs, global const T *q, global T *out,
@@ -63,18 +74,15 @@ kernel void mc_cubic(global const T *xs, global const T4 *coeffs, global const T
   uint j = segment(xs,x,0,n-1);
   T z = x<left ? left : x>right ? right : x, t = z-xs[j];
   T4 v = coeffs[j];
-  T slope = fma(fma(3*v.w,t,2*v.z),t,v.y);
+  // NOTE: apply the displacement before multiplying large cubic coefficients
+  T slope = t==0 ? v.y : fma(fma((T)3,v.w*t,2*v.z),t,v.y);
+  if (t!=0 && !isfinite(slope)) slope = fma((T)3,(v.w*t)*t,fma((T)2,v.z*t,v.y));
   if (order==0) {
     T value = fma(fma(fma(v.w,t,v.z),t,v.y),t,v.x);
     out[i] = mode==1 && x!=z ? fma(slope,x-z,value) : value;
   } else if (order==1) out[i] = slope;
-  else if (order==2) out[i] = fma(6*v.w,t,2*v.z);
+  else if (order==2) out[i] = 2*fma((T)3,v.w*t,v.z);
   else out[i] = order==3 ? 6*v.w : 0;
-}
-
-inline T blend(T x, T lo, T hi, T a, T b) {
-  T den = hi-lo;
-  return fma(den>0 ? (x-lo)/den : (T)0,b-a,a);
 }
 
 kernel void mc_deboor(global const T *u, global const T *ctrl, global const T *q, global T *out,
@@ -193,7 +201,8 @@ public:
   {
     if ( !n ) return 0;
     if ( !__n || (order && __kind != kind::cubic) ) return cl::invalid_operation;
-    if ( i32 e = p.check(n, x, out) ) return e;
+    if ( i32 e = p.read(n, x) ) return e;
+    if ( i32 e = p.write(n, out) ) return e;
     const auto count = static_cast<u32>(n);
     if ( __kind == kind::basis )
       return p.template launch<__batch::source>("mc_deboor", n, __knots, __coeffs, x.storage(), out.storage(), __n, count, __mode);

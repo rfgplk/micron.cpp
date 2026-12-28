@@ -171,6 +171,16 @@ invalid(cl::device &dev)
   const auto dispatches = dev.stats().dispatches;
   check(sg::spmv(p, matrix, x, y, 0, 1));
   require_true(dev.stats().dispatches == dispatches);
+  gpu::buffer<float> ro, wo;
+  check(ro.allocate(dev, 3, cl::buffer_access::read_only));
+  check(wo.allocate(dev, 3, cl::buffer_access::write_only));
+  check(sg::spmv(p, matrix, x, wo));
+  require_true(sg::spmv(p, matrix, wo, y) == cl::invalid_operation);
+  require_true(sg::spmv(p, matrix, x, ro) == cl::invalid_operation);
+  require_true(sg::spmv(p, matrix, x, wo, 1, -1) == cl::invalid_operation);
+  check(sg::spmv(p, matrix, wo, ro, 0, 1));
+  check(sg::spmv(p, matrix, wo, wo, 0, 0));
+  require_true(sg::spmm(p, matrix, sg::view(x, 3, 1), sg::view(wo, 3, 1), 1, -1) == cl::invalid_operation);
   cl::device other;
   open_device(other);
   gpu::plan<float> other_plan(other);

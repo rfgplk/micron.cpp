@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../../../parallel/gpu/scan.hpp"
+#include "../../../parallel/gpu/sorts.hpp"
 #include "../../matrix/gpu/view.hpp"
 #include "../csr.hpp"
 
@@ -243,8 +243,9 @@ template<real T, usize W>
 [[nodiscard]] i32
 spmv(plan<T, W> &p, const device_csr<T> &a, const buffer<T> &x, buffer<T> &y, __value_t<T> alpha = T(1), __value_t<T> beta = T(0)) noexcept
 {
-  if ( i32 e = p.check(a.cols(), x) ) return e;
-  if ( i32 e = p.check(a.rows(), y) ) return e;
+  const bool multiply = a.nnz() && alpha;
+  if ( i32 e = multiply ? p.read(a.cols(), x) : p.check(a.cols(), x) ) return e;
+  if ( i32 e = !multiply && beta == T(1) ? p.check(a.rows(), y) : beta ? p.update(a.rows(), y) : p.write(a.rows(), y) ) return e;
   return a.__apply(p, x, y, 1, 1, 1, alpha, beta);
 }
 
@@ -253,28 +254,36 @@ template<real T, usize W>
 spmm(plan<T, W> &p, const device_csr<T> &a, view<T> x, view<T> y, __value_t<T> alpha = T(1), __value_t<T> beta = T(0)) noexcept
 {
   if ( x.rows != a.cols() || y.rows != a.rows() || x.cols != y.cols ) return cl::invalid_value;
-  if ( i32 e = x.check(p) ) return e;
-  if ( i32 e = y.check(p) ) return e;
+  const bool multiply = a.nnz() && alpha;
+  if ( i32 e = multiply ? x.read(p) : x.check(p) ) return e;
+  if ( i32 e = !multiply && beta == T(1) ? y.check(p) : beta ? y.update(p) : y.write(p) ) return e;
   return a.__apply(p, x.data, y.data, x.cols, x.ld, y.ld, alpha, beta);
 }
 
 namespace __csc
 {
 inline constexpr char source[] = R"(
-kernel void mc_counts_rows(global const uint *rows, global uint *counts, uint nnz) {
+kernel void mc_counts_rows(global const uint *rows, global uint *counts, global uint *keys, global uint *order, uint nnz) {
   uint i=get_global_id(0);
-  if(i<nnz) atomic_inc(counts+rows[i]);
+  if(i>=nnz) return;
+  uint r=rows[i];
+  atomic_inc(counts+r);
+  keys[i]=r;
+  order[i]=i;
 }
 
-kernel void mc_transpose(global const uint *ap,global const uint *ai,global const T *av,
-                         global uint *cursor,global uint *indices,global T *values,uint cols) {
-  uint j=get_global_id(0);
-  if(j>=cols) return;
-  for(uint i=ap[j];i<ap[j+1];++i) {
-    uint dst=atomic_inc(cursor+ai[i]);
-    indices[dst]=j;
-    values[dst]=av[i];
+// NOTE: stable row sorting retains source column and duplicate order
+kernel void mc_transpose(global const uint *ap,global const T *av,global uint *indices,global T *values,uint cols,uint nnz) {
+  uint i=get_global_id(0);
+  if(i>=nnz) return;
+  uint src=indices[i], lo=0, hi=cols;
+  while (lo+1<hi) {
+    uint mid=lo+(hi-lo)/2;
+    if (ap[mid]<=src) lo=mid;
+    else hi=mid;
   }
+  indices[i]=lo;
+  values[i]=av[src];
 }
 
 // NOTE: a bit per occupied row counts duplicates once without floating point atomics
@@ -458,12 +467,19 @@ private:
       if ( i32 e = __csc::reserve(p, rows() + 1) ) return e;
       const auto &s = p.scratch();
       if ( i32 e = dev.fill(s, u32(0), (rows() + 1) * sizeof(u32)) ) return e;
-      if ( i32 e = p.template launch<__csc::source>("mc_counts_rows", nnz(), a.__inner.storage(), s, u32(nnz())) ) return e;
+      buffer<u32> keys;
+      if ( i32 e = keys.allocate(dev, nnz()) ) return e;
+      if ( i32 e = p.template launch<__csc::source>("mc_counts_rows", nnz(), a.__inner.storage(), s, keys.storage(), b.__inner.storage(),
+                                                    u32(nnz())) )
+        return e;
       using namespace parallel::gpu::__scan;
       if ( i32 e = __level<true>(p, s, b.__outer.storage(), s, u32(rows() + 1), 0, u32(rows() + 1), 0u, __mode::exclusive) ) return e;
-      if ( i32 e = dev.copy(b.__outer.storage(), s, rows() * sizeof(u32)) ) return e;
-      if ( i32 e = p.template launch<__csc::source>("mc_transpose", cols(), a.__outer.storage(), a.__inner.storage(), a.__values.storage(),
-                                                    s, b.__inner.storage(), b.__values.storage(), u32(cols())) )
+      if ( rows() > 1 && nnz() > 1 ) {
+        plan<u32, W> order(dev);
+        if ( i32 e = parallel::gpu::radix_by_key(order, keys, b.__inner, nnz()) ) return e;
+      }
+      if ( i32 e = p.template launch<__csc::source>("mc_transpose", nnz(), a.__outer.storage(), a.__values.storage(), b.__inner.storage(),
+                                                    b.__values.storage(), u32(cols()), u32(nnz())) )
         return e;
     }
     b.__ctx = a.__ctx;
@@ -544,8 +560,9 @@ template<real T, usize W>
 [[nodiscard]] i32
 spmv(plan<T, W> &p, const device_csc<T> &a, const buffer<T> &x, buffer<T> &y, __value_t<T> alpha = T(1), __value_t<T> beta = {}) noexcept
 {
-  if ( i32 e = p.check(a.cols(), x) ) return e;
-  if ( i32 e = p.check(a.rows(), y) ) return e;
+  const bool multiply = a.nnz() && alpha;
+  if ( i32 e = multiply ? p.read(a.cols(), x) : p.check(a.cols(), x) ) return e;
+  if ( i32 e = !multiply && beta == T(1) ? p.check(a.rows(), y) : beta ? p.update(a.rows(), y) : p.write(a.rows(), y) ) return e;
   return a.__apply(p, x, y, 1, 1, 1, alpha, beta);
 }
 
@@ -554,8 +571,9 @@ template<real T, usize W>
 spmm(plan<T, W> &p, const device_csc<T> &a, view<T> x, view<T> y, __value_t<T> alpha = T(1), __value_t<T> beta = {}) noexcept
 {
   if ( x.rows != a.cols() || y.rows != a.rows() || x.cols != y.cols ) return cl::invalid_value;
-  if ( i32 e = x.check(p) ) return e;
-  if ( i32 e = y.check(p) ) return e;
+  const bool multiply = a.nnz() && alpha;
+  if ( i32 e = multiply ? x.read(p) : x.check(p) ) return e;
+  if ( i32 e = !multiply && beta == T(1) ? y.check(p) : beta ? y.update(p) : y.write(p) ) return e;
   return a.__apply(p, x.data, y.data, x.cols, x.ld, y.ld, alpha, beta);
 }
 }      // namespace micron::math::sparse::gpu

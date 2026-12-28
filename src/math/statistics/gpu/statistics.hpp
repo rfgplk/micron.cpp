@@ -119,7 +119,7 @@ template<bool Paired, real T, usize W>
 [[nodiscard]] i32
 evaluate(plan<T, W> &p, const buffer<T> &x, const buffer<T> &y, usize n, T (&result)[12]) noexcept
 {
-  if ( i32 e = p.check(n, x, y) ) return e;
+  if ( i32 e = p.read(n, x, y) ) return e;
   if ( !n ) return 0;
   const usize blocks = (n + 4 * W - 1) / (4 * W);
   const u32 groups = blocks > 256 ? 256 : u32(blocks);
@@ -141,6 +141,59 @@ evaluate(plan<T, W> &p, const buffer<T> &x, const buffer<T> &y, usize n, T (&res
 
 // NOTE: each bin fits in a uint since input counts are bounded by max_count
 inline constexpr char histogram_source[] = R"(
+#if MC_FLOAT
+#if MC_BITS == 32
+#define MC_EPS 0x1p-23f
+#define MC_FRAC 23
+#define mc_bits(x) ((ulong)as_uint(x))
+#else
+#define MC_EPS 0x1p-52
+#define MC_FRAC 52
+#define mc_bits(x) as_ulong(x)
+#endif
+inline uint mc_power(ulong x) {
+  return (uint)((x&((1UL<<(MC_BITS-1))-1))>>MC_FRAC);
+}
+// NOTE: keep the full weighted significand and forty additional alignment bits
+inline ulong2 mc_weight(ulong bits, uint weight, uint exponent, uint subtract) {
+  uint power=mc_power(bits), d=exponent-max(1u,power);
+  ulong m=(bits&((1UL<<MC_FRAC)-1)) | ((ulong)(power!=0)<<MC_FRAC);
+  ulong product=m*weight, hi=(mul_hi(m,(ulong)weight)<<40)|(product>>24), lo=product<<40;
+  if ((bits>>(MC_BITS-1))!=subtract) { hi=~hi+(lo==0); lo=-lo; }
+  if (!d) return (ulong2)(lo,hi);
+  if (d<64) return (ulong2)((lo>>d)|(hi<<(64-d)),as_ulong(as_long(hi)>>d));
+  return (ulong2)(as_ulong(as_long(hi)>>min(d-64,63u)),as_ulong(as_long(hi)>>63));
+}
+inline ulong2 mc_sum(ulong2 x, ulong2 y) {
+  ulong2 z=x+y;
+  z.y+=z.x<x.x;
+  return z;
+}
+// NOTE: compare bins times sample against the exact weighted boundary
+inline int mc_at_least(T x, T lo, T hi, uint bins, uint k) {
+  ulong a=mc_bits(x), b=mc_bits(lo), c=mc_bits(hi);
+  uint e=max(max(mc_power(a),1u),max(mc_power(b),mc_power(c)));
+  ulong2 v=mc_sum(mc_weight(a,bins,e,0),mc_weight(b,bins-k,e,1));
+  return as_long(mc_sum(v,mc_weight(c,k,e,1)).y)>=0;
+}
+inline uint mc_bin(T x, T lo, T hi, uint bins, T pos) {
+  T error=(T)(16*MC_EPS)*bins;
+  if (error<(T)0.5 && isfinite(pos)) {
+    T boundary=rint(pos);
+    if (fabs(pos-boundary)>error) return (uint)pos;
+    uint k=(uint)boundary;
+    if (!k || k>=bins) return k ? bins-1 : 0;
+    return k-!mc_at_least(x,lo,hi,bins,k);
+  }
+  uint l=0, h=bins;
+  while (l+1<h) {
+    uint k=l+(h-l)/2;
+    if (mc_at_least(x,lo,hi,bins,k)) l=k;
+    else h=k;
+  }
+  return l;
+}
+#endif
 kernel void mc_histogram(global const T *x, uint n, global uint *c, uint bins, T lo, T hi) {
   uint t=get_local_id(0);
   local uint block[1024];
@@ -158,7 +211,7 @@ kernel void mc_histogram(global const T *x, uint n, global uint *c, uint bins, T
 #if MC_FLOAT
     if (!(v>=lo && v<hi)) continue;
     T pos=((scale*v-start)/width)*bins;
-    uint j=pos<bins ? (uint)pos : bins-1;
+    uint j=mc_bin(v,lo,hi,bins,pos);
 #else
     if ((ulong)v>=bins) continue;
     uint j=(uint)v;
@@ -181,8 +234,8 @@ template<element T, usize W>
 [[nodiscard]] i32
 count(plan<T, W> &p, const buffer<T> &x, usize n, buffer<u64> &out, usize bins, T lo, T hi) noexcept
 {
-  if ( i32 e = p.check(n, x) ) return e;
-  if ( i32 e = p.check(bins, out) ) return e;
+  if ( i32 e = p.read(n, x) ) return e;
+  if ( i32 e = p.write(bins, out) ) return e;
   if ( !bins ) return 0;
   if constexpr ( is_same_v<T, u64> )
     if ( &x == &out ) return cl::copy_overlap;

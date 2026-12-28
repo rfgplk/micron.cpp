@@ -33,16 +33,24 @@ inline uint mc_index(uint i, uint4 shape) {
 }
 kernel void mc_dense(global const T *x, global const T *y, global T *z, uint n, uint op) {
   uint i=get_global_id(0);
-  if(i>=n) return;
+  if (i>=n) return;
   T u=x[i], v=y[i];
   z[i]=op==0 ? u+v : op==1 ? u-v : op==2 ? u*v : u/v;
 }
 
-kernel void mc_arithmetic(global const T *x, global const T *y, global T *z, uint4 a, uint4 b, uint4 c, uint n, uint op) {
-  uint i = get_global_id(0);
-  if (i >= n) return;
-  T u = x[mc_index(i,a)], v = y[mc_index(i,b)];
-  z[mc_index(i,c)] = op == 0 ? u+v : op == 1 ? u-v : op == 2 ? u*v : u/v;
+kernel void mc_dense_grid(global const T *x, global const T *y, global T *z, uint op, uint first, uint end) {
+  for (uint i=first+get_global_id(0); i<end; i+=get_global_size(0)) {
+    T u=x[i], v=y[i];
+    z[i]=op==0 ? u+v : op==1 ? u-v : op==2 ? u*v : u/v;
+  }
+}
+
+kernel void mc_arithmetic(global const T *x, global const T *y, global T *z, uint4 a, uint4 b, uint4 c,
+                          uint op, uint first, uint end) {
+  for (uint i=first+get_global_id(0); i<end; i+=get_global_size(0)) {
+    T u=x[mc_index(i,a)], v=y[mc_index(i,b)];
+    z[mc_index(i,c)]=op==0 ? u+v : op==1 ? u-v : op==2 ? u*v : u/v;
+  }
 }
 
 inline T mc_reduce(local T *s, T x, uint t, int largest) {
@@ -57,36 +65,111 @@ inline T mc_reduce(local T *s, T x, uint t, int largest) {
   return result;
 }
 
-// NOTE: combine long ranges by rescaling each partial sum to the global maximum
-kernel void mc_partition_sum(global const T *x, global T *stats, uint n, uint final) {
-  uint g=get_group_id(0), t=get_local_id(0), i=get_global_id(0), stride=get_global_size(0);
+inline int mc_shift(T magnitude) {
+#if MC_BITS == 32
+  int e=as_uint(magnitude)>>23;
+  if (e>0 && e<255) return 127-e;
+#else
+  int e=as_ulong(magnitude)>>52;
+  if (e>0 && e<2047) return 1023-e;
+#endif
+  return magnitude>0 && isfinite(magnitude) ? -ilogb(magnitude) : 0;
+}
+// NOTE: zero selects ldexp when the exact scale or its reciprocal would be subnormal
+inline T mc_factor(int shift) {
+#if MC_BITS == 32
+  return shift>=-126 && shift<=126 ? as_float((uint)(shift+127)<<23) : (T)0;
+#else
+  return shift>=-1022 && shift<=1022 ? as_double((ulong)(shift+1023)<<52) : (T)0;
+#endif
+}
+inline T mc_rescale(T x, int shift, T factor) {
+  return factor!=0 ? x*factor : ldexp(x,shift);
+}
+inline T mc_mean(T sum, uint n, T magnitude, int shift) {
+  T mean=sum/n;
+  if (!isfinite(mean)) return mean;
+  T bound=mc_rescale(magnitude,shift,mc_factor(shift));
+  return mc_rescale(clamp(mean,-bound,bound),-shift,mc_factor(-shift));
+}
+inline void mc_accumulate(T term, T *sum, T *err) {
+  T d=term-*err, next=*sum+d;
+  *err=(next-*sum)-d;
+  *sum=next;
+}
+inline T mc_delta(T x, T peak) {
+  return x==peak && peak!=MC_MIN ? (T)0 : x==MC_MIN ? MC_MIN : x-peak;
+}
+inline T mc_scale(T v, uint mode, uint n, T eps) {
+  if (mode==3) return v==0 ? (T)0 : (T)1/v;
+  if (mode==4) return v==0 ? (T)0 : log(v);
+  return v==0 && eps==0 ? (T)0 : rsqrt(v/n+eps);
+}
+
+// NOTE: each pass reduces at most sixty four items per lane
+// NOTE: layout holds the group offset and partitions per row followed by input width and phase
+kernel void mc_partition(global const T *x, global T *data, global T *stats, global T *out, uint4 a,
+                         uint4 layout, uint src, uint dst, uint mode, T eps) {
+  uint g=layout.x+get_group_id(0), parts=layout.y, width=layout.z, phase=layout.w;
+  uint r=g/parts, start=(g%parts)*(64*W), end=min(width,start+64*W), t=get_local_id(0);
+  uint i=mc_index(r*a.y,a);
+  int raw=width==a.y, largest=!phase && mode!=0, scaled=mode==2 || mode==5;
+  global const T *values=raw ? x+i : data+src+r*width;
+  stats+=4*r;
   local T s[W];
-  T peak=MC_MIN;
-  for (uint j=i; j<n; j+=stride) peak=fmax(peak,final ? x[2*j] : x[j]);
-  peak=mc_reduce(s,peak,t,1);
-  T sum=0;
-  if (peak!=MC_MIN) {
-    for (uint j=i; j<n; j+=stride) {
-      T weight=final ? x[2*j+1] : (T)1;
-      T v=final ? x[2*j] : x[j];
-      sum+=weight*exp(v-peak);
+  T sum=largest && !scaled ? MC_MIN : (T)0, error=0;
+  for (uint base=start; base<end; base+=W) {
+    uint j=base+t;
+    if (j<end) {
+      T v=values[j];
+      if (largest) sum=fmax(sum,scaled ? fabs(v) : v);
+      else if (!phase) sum+=v;
+      else {
+        if (raw) {
+          if (scaled) {
+            v=ldexp(v,(int)stats[0]);
+            if (mode==5) v-=stats[1];
+            if (phase==2) { v-=stats[2]; v*=v; }
+          } else v=exp(mc_delta(v,stats[0]));
+        }
+        if (mode==2 && !isfinite(stats[1])) sum+=v;
+        else mc_accumulate(v,&sum,&error);
+      }
     }
   }
-  sum=mc_reduce(s,sum,t,0);
-  if (!t) {
-    stats[2*g]=peak;
-    stats[2*g+1]=final ? (T)1/sum : sum;
-  }
+  sum=mc_reduce(s,sum,t,largest);
+  if (t) return;
+  if (parts>1) data[dst+g]=sum;
+  else if (mode<2) out[r]=mode==1 && isnan(x[i]) ? x[i] : sum;
+  else if (!phase) {
+    if (scaled) {
+      int shift=mc_shift(fmax(sum,sqrt(eps)));
+      stats[0]=(T)shift;
+      stats[1]=mode==5 ? ldexp(x[i],shift) : sum;
+    } else stats[0]=sum;
+  } else if (mode==2) out[r]=mc_mean(sum,a.y,stats[1],(int)stats[0]);
+  else if (mode!=5) stats[1]=mc_scale(sum,mode,a.y,0);
+  else if (phase==1) stats[2]=sum/a.y;
+  else stats[3]=mc_scale(sum,mode,a.y,ldexp(eps,2*(int)stats[0]));
 }
-kernel void mc_probability(global const T *x, global T *y, global const T *stats, uint n) {
-  uint i=get_global_id(0);
-  if (i<n) y[i]=exp(x[i]-stats[0])*stats[1];
+
+kernel void mc_normalize(global const T *x, global T *y, global const T *stats, uint4 a, uint4 b,
+                         uint mode, uint first, uint end) {
+  for (uint i=first+get_global_id(0); i<end; i+=get_global_size(0)) {
+    global const T *s=stats+4*(i/a.y);
+    T v=x[mc_index(i,a)];
+    if (mode==5) v=((ldexp(v,(int)s[0])-s[1])-s[2])*s[3];
+    else {
+      T d=mc_delta(v,s[0]);
+      v=mode==3 ? exp(d)*s[1] : d-s[1];
+    }
+    y[mc_index(i,b)]=v;
+  }
 }
 
 // NOTE: keep short rows in registers and avoid workgroup barriers
-kernel void mc_short(global const T *x, global T *z, uint4 a, uint4 b, uint rows, uint mode, T eps) {
-  uint r=get_global_id(0), n=a.y;
-  if (r>=rows) return;
+inline void mc_short_row(global const T *x, global T *z, uint4 a, uint4 b, uint mode, T eps, uint r) {
+  uint n=a.y;
   uint i=(r/a.x)*a.w+(r%a.x)*a.z, o=(r/a.x)*b.w+(r%a.x)*b.z;
   int largest=mode==1 || mode==3 || mode==4;
   T u=largest ? MC_MIN : (T)0, v=0, magnitude=0;
@@ -94,72 +177,91 @@ kernel void mc_short(global const T *x, global T *z, uint4 a, uint4 b, uint rows
   #pragma unroll
   for (uint j=0;j<16;++j) if(j<n) {
     values[j]=x[i+j];
-    if (mode==5) magnitude=fmax(magnitude,fabs(values[j]));
+    if (mode==2 || mode==5) magnitude=fmax(magnitude,fabs(values[j]));
     else u=largest ? fmax(u,values[j]) : u+values[j];
   }
-  if(mode<3) { z[r]=mode==2 ? u/n : u; return; }
-  if(mode==5) {
-    magnitude=fmax(magnitude,sqrt(eps));
-    if (magnitude==0) magnitude=1;
-    T origin=values[0]/magnitude;
+  if(mode<2) { z[r]=mode==1 && isnan(values[0]) ? values[0] : u; return; }
+  if(mode==2 || mode==5) {
+    int shift=mc_shift(fmax(magnitude,sqrt(eps)));
+    T factor=mc_factor(shift);
+    T origin=mode==5 ? mc_rescale(values[0],shift,factor) : (T)0;
     #pragma unroll
-    for (uint j=0;j<16;++j) if(j<n) { values[j]=values[j]/magnitude-origin; u+=values[j]; }
+    for (uint j=0;j<16;++j) if(j<n) { values[j]=mc_rescale(values[j],shift,factor)-origin; u+=values[j]; }
+    if (mode==2) { z[r]=mc_mean(u,n,magnitude,shift); return; }
     u/=n;
-    eps=(eps/magnitude)/magnitude;
+    eps=mc_rescale(eps,2*shift,mc_factor(2*shift));
   }
   #pragma unroll
   for (uint j=0;j<16;++j) if(j<n) {
-    T d=values[j]-u;
+    T d=largest ? mc_delta(values[j],u) : values[j]-u;
     T term=largest ? exp(d) : d*d;
     values[j]=mode==3 ? term : d;
     v+=term;
   }
-  T scale=mode==3 ? (T)1/v : mode==4 ? log(v) : rsqrt(v/n+eps);
-  if (mode==5 && v==0 && isinf(scale)) scale=0;
+  T scale=mc_scale(v,mode,n,eps);
   #pragma unroll
   for (uint j=0;j<16;++j) if(j<n) z[o+j]=mode==4 ? values[j]-scale : values[j]*scale;
 }
 
-kernel void mc_rows(global const T *x, global T *z, uint4 a, uint4 b, uint rows, uint mode, T eps) {
-  uint r=get_group_id(0), t=get_local_id(0), n=a.y;
+kernel void mc_short(global const T *x, global T *z, uint4 a, uint4 b, uint mode, T eps, uint first, uint end) {
+  for (uint r=first+get_global_id(0); r<end; r+=get_global_size(0)) mc_short_row(x,z,a,b,mode,eps,r);
+}
+kernel void mc_rows(global const T *x, global T *z, uint4 a, uint4 b, uint first, uint mode, T eps) {
+  uint r=first+get_group_id(0), t=get_local_id(0), n=a.y;
   local T s[W], ss[W];
-  for (; r < rows; r+=get_num_groups(0)) {
-    uint i=(r/a.x)*a.w+(r%a.x)*a.z, o=(r/a.x)*b.w+(r%a.x)*b.z;
-    int largest=mode==1 || mode==3 || mode==4;
-    T u=largest ? MC_MIN : (T)0;
-    for (uint j=t;j<n;j+=W) {
-      T z=x[i+j];
-      u=mode==5 ? fmax(u,fabs(z)) : largest ? fmax(u,z) : u+z;
-    }
-    u=mc_reduce(s,u,t,largest || mode==5);
-    if (mode<3) {
-      if (!t) z[r]=mode==2 ? u/n : u;
-      continue;
-    }
-    // NOTE: keep both the mean and squared differences in range for finite rows
-    T magnitude=1, origin=0;
+  uint i=(r/a.x)*a.w+(r%a.x)*a.z, o=(r/a.x)*b.w+(r%a.x)*b.z;
+  int scaled=mode==2 || mode==5;
+  T u=mode && !scaled ? MC_MIN : (T)0;
+  for (uint base=0;base<n;base+=W) {
+    uint j=base+t;
+    if (j>=n) break;
+    T value=x[i+j];
+    u=scaled ? fmax(u,fabs(value)) : mode ? fmax(u,value) : u+value;
+  }
+  u=mc_reduce(s,u,t,mode!=0);
+  if (mode<2) {
+    if (!t) z[r]=mode==1 && isnan(x[i]) ? x[i] : u;
+    return;
+  }
+  // NOTE: power of two scaling preserves differences between adjacent values
+  int shift=0;
+  T origin=0, factor=1;
+  if (scaled) {
+    shift=mc_shift(fmax(u,sqrt(eps)));
+    factor=mc_factor(shift);
     if (mode==5) {
-      magnitude=fmax(u,sqrt(eps));
-      if (magnitude==0) magnitude=1;
-      origin=x[i]/magnitude;
-      T sum=0;
-      for(uint j=t;j<n;j+=W) sum+=x[i+j]/magnitude-origin;
-      u=mc_reduce(s,sum,t,0)/n;
+      origin=mc_rescale(x[i],shift,factor);
+      barrier(CLK_GLOBAL_MEM_FENCE);
     }
-    T v=0;
-    for (uint j=t;j<n;j+=W) {
-      T d=(x[i+j]/magnitude-origin)-u;
-      v+=largest ? exp(d) : d*d;
-    }
-    v=mc_reduce(ss,v,t,0);
-    T scale=mode==3 ? (T)1/v : mode==4 ? log(v) : rsqrt(v/n+(eps/magnitude)/magnitude);
-    if (mode==5 && v==0 && isinf(scale)) scale=0;
+    T sum=0, error=0;
     for (uint base=0;base<n;base+=W) {
       uint j=base+t;
       if (j>=n) break;
-      T d=(x[i+j]/magnitude-origin)-u;
-      z[o+j]=mode==3 ? exp(d)*scale : mode==4 ? d-scale : d*scale;
+      T d=mc_rescale(x[i+j],shift,factor)-origin;
+      if (isfinite(u)) mc_accumulate(d,&sum,&error);
+      else sum+=d;
     }
+    sum=mc_reduce(s,sum,t,0);
+    if (mode==2) {
+      if (!t) z[r]=mc_mean(sum,n,u,shift);
+      return;
+    }
+    u=sum/n;
+  }
+  T v=0, error=0;
+  for (uint base=0;base<n;base+=W) {
+    uint j=base+t;
+    if (j>=n) break;
+    T d=scaled ? (mc_rescale(x[i+j],shift,factor)-origin)-u : mc_delta(x[i+j],u);
+    mc_accumulate(scaled ? d*d : exp(d),&v,&error);
+  }
+  v=mc_reduce(ss,v,t,0);
+  T scale=mc_scale(v,mode,n,mc_rescale(eps,2*shift,mc_factor(2*shift)));
+  for (uint base=0;base<n;base+=W) {
+    uint j=base+t;
+    if (j>=n) break;
+    T d=scaled ? (mc_rescale(x[i+j],shift,factor)-origin)-u : mc_delta(x[i+j],u);
+    z[o+j]=mode==3 ? exp(d)*scale : mode==4 ? d-scale : d*scale;
   }
 }
 )";
@@ -186,29 +288,76 @@ compatible(batch_view<T> a, batch_view<T> b) noexcept
   return &a.data == &b.data && (a.ld != b.ld || a.stride != b.stride) ? cl::copy_overlap : 0;
 }
 
+inline constexpr usize max_groups = 16384, max_elements = 1u << 24;
+
+template<real T, usize W, class... Args>
+[[nodiscard]] i32
+map(plan<T, W> &p, const char *entry, usize n, const Args &...args) noexcept
+{
+  constexpr usize grid = max_groups * W;
+  constexpr usize chunk = grid * 64 < max_elements ? grid * 64 : max_elements;
+  for ( usize first = 0; first < n; first += chunk ) {
+    const usize count = n - first < chunk ? n - first : chunk;
+    if ( i32 e = p.template launch<source>(entry, count < grid ? count : grid, args..., u32(first), u32(first + count)) ) return e;
+  }
+  return 0;
+}
+
 template<u32 Op, real T, usize W>
 [[nodiscard]] i32
 arithmetic(plan<T, W> &p, batch_view<T> a, batch_view<T> b, batch_view<T> c) noexcept
 {
-  if ( i32 e = a.check(p) ) return e;
-  if ( i32 e = b.check(p) ) return e;
-  if ( i32 e = c.check(p) ) return e;
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = b.read(p) ) return e;
+  if ( i32 e = c.write(p) ) return e;
   if ( i32 e = compatible(a, c) ) return e;
   if ( i32 e = compatible(b, c) ) return e;
   if ( !a.size() ) return 0;
   const usize n = a.count * a.rows * a.cols;
-  if ( dense(a) && dense(b) && dense(c) )
-    return p.template launch<source>("mc_dense", n, a.data.storage(), b.data.storage(), c.data.storage(), u32(n), Op);
-  return p.template launch<source>("mc_arithmetic", n, a.data.storage(), b.data.storage(), c.data.storage(), shape(a), shape(b), shape(c),
-                                   u32(n), Op);
+  if ( dense(a) && dense(b) && dense(c) ) {
+    if ( n <= max_groups * W )
+      return p.template launch<source>("mc_dense", n, a.data.storage(), b.data.storage(), c.data.storage(), u32(n), Op);
+    return map(p, "mc_dense_grid", n, a.data.storage(), b.data.storage(), c.data.storage(), Op);
+  }
+  return map(p, "mc_arithmetic", n, a.data.storage(), b.data.storage(), c.data.storage(), shape(a), shape(b), shape(c), Op);
+}
+
+// NOTE: disjoint scratch regions alternate until each row has a single partial
+template<u32 Mode, real T, usize W>
+[[nodiscard]] i32
+wide(plan<T, W> &p, batch_view<T> a, batch_view<T> b, T eps) noexcept
+{
+  constexpr usize tile = W * 64, limit = max_elements / tile < max_groups ? max_elements / tile : max_groups;
+  constexpr u32 phases = Mode < 2 ? 1 : Mode == 5 ? 3 : 2;
+  const usize n = a.count * a.rows, blocks = (a.cols + tile - 1) / tile;
+  const usize split = n * blocks, extra = blocks > tile ? n * ((blocks + tile - 1) / tile) : 0;
+  if ( i32 e = p.reserve((split + extra) * sizeof(T), 4 * n * sizeof(T)) ) return e;
+  for ( u32 phase = 0; phase < phases; ++phase ) {
+    usize width = a.cols, src = split;
+    while ( width > 1 ) {
+      const usize parts = (width + tile - 1) / tile, groups = n * parts;
+      const usize dst = src ? 0 : split;
+      for ( usize first = 0; first < groups; first += limit ) {
+        const usize count = groups - first < limit ? groups - first : limit;
+        const cl::api::cl_uint4 layout{ { u32(first), u32(parts), u32(width), phase } };
+        if ( i32 e = p.template launch<source>("mc_partition", count * W, a.data.storage(), p.scratch(), p.scratch(true), b.data.storage(),
+                                               shape(a), layout, u32(src), u32(dst), Mode, eps) )
+          return e;
+      }
+      width = parts;
+      src = dst;
+    }
+  }
+  if constexpr ( Mode < 3 ) return 0;
+  return map(p, "mc_normalize", n * a.cols, a.data.storage(), b.data.storage(), p.scratch(true), shape(a), shape(b), Mode);
 }
 
 template<u32 Mode, real T, usize W>
 [[nodiscard]] i32
 rows(plan<T, W> &p, batch_view<T> a, batch_view<T> b, T eps = {}) noexcept
 {
-  if ( i32 e = a.check(p) ) return e;
-  if ( i32 e = b.check(p) ) return e;
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = b.write(p) ) return e;
   if constexpr ( Mode >= 3 ) {
     if ( i32 e = compatible(a, b) ) return e;
   } else {
@@ -217,20 +366,16 @@ rows(plan<T, W> &p, batch_view<T> a, batch_view<T> b, T eps = {}) noexcept
   }
   if ( !a.size() ) return 0;
   const usize n = a.count * a.rows;
-  if constexpr ( Mode == 3 ) {
-    if ( n == 1 && a.cols > 64 * W ) {
-      const usize blocks = (a.cols + 4 * W - 1) / (4 * W);
-      const usize parts = blocks > 512 ? 512 : blocks;
-      if ( i32 e = p.reserve(parts * 2 * sizeof(T), 2 * sizeof(T)) ) return e;
-      if ( i32 e = p.template launch<source>("mc_partition_sum", parts * W, a.data.storage(), p.scratch(), u32(a.cols), 0u) ) return e;
-      if ( i32 e = p.template launch<source>("mc_partition_sum", W, p.scratch(), p.scratch(true), u32(parts), 1u) ) return e;
-      return p.template launch<source>("mc_probability", a.cols, a.data.storage(), b.data.storage(), p.scratch(true), u32(a.cols));
-    }
+  if ( a.cols <= 16 ) return map(p, "mc_short", n, a.data.storage(), b.data.storage(), shape(a), shape(b), Mode, eps);
+  if ( a.cols > 512 * W || (n == 1 && a.cols > 64 * W) ) return wide<Mode>(p, a, b, eps);
+  const usize limit = max_elements / a.cols < max_groups ? max_elements / a.cols : max_groups;
+  for ( usize first = 0; first < n; first += limit ) {
+    const usize groups = n - first < limit ? n - first : limit;
+    if ( i32 e
+         = p.template launch<source>("mc_rows", groups * W, a.data.storage(), b.data.storage(), shape(a), shape(b), u32(first), Mode, eps) )
+      return e;
   }
-  if ( a.cols <= 16 )
-    return p.template launch<source>("mc_short", n, a.data.storage(), b.data.storage(), shape(a), shape(b), u32(n), Mode, eps);
-  const usize groups = n > max_count / W ? max_count / W : n;
-  return p.template launch<source>("mc_rows", groups * W, a.data.storage(), b.data.storage(), shape(a), shape(b), u32(n), Mode, eps);
+  return 0;
 }
 }      // namespace __tensor
 

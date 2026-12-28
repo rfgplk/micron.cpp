@@ -62,7 +62,8 @@ template<real T, usize W>
 [[nodiscard]] i32
 apply(plan<T, W> &p, const char *entry, const buffer<T> &x, buffer<T> &y, usize n, T a = {}, T b = {}) noexcept
 {
-  if ( i32 e = p.check(n, x, y) ) return e;
+  if ( i32 e = p.read(n, x) ) return e;
+  if ( i32 e = p.write(n, y) ) return e;
   if ( !n ) return 0;
   return p.template launch<source>(entry, n, x.storage(), y.storage(), u32(n), a, b);
 }
@@ -99,9 +100,10 @@ bias_gelu(plan<T, W> &p, const buffer<T> &x, const buffer<T> &bias, buffer<T> &o
 {
   if ( cols > compute::gpu::max_count || rows > compute::gpu::max_count / (cols ? cols : 1) ) return cl::invalid_value;
   const usize n = rows * cols;
-  if ( i32 e = p.check(n, x, out) ) return e;
+  if ( i32 e = p.read(n, x) ) return e;
+  if ( i32 e = p.write(n, out) ) return e;
   if ( !n ) return 0;
-  if ( i32 e = p.check(cols, bias) ) return e;
+  if ( i32 e = p.read(cols, bias) ) return e;
   if ( &bias == &out ) return cl::copy_overlap;
   return p.template launch<__impl::source>("mc_bias_gelu", n, x.storage(), bias.storage(), out.storage(), u32(n), u32(cols));
 }
