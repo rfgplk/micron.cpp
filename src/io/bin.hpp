@@ -584,7 +584,7 @@ public:
   {
     __require_window(off, 2);
     const byte *p = __buf->begin() + off;
-    return static_cast<u16>(p[0]) | (static_cast<u16>(p[1]) << 8);
+    return static_cast<u16>(p[0] | (p[1] << 8));
   }
 
   u16
@@ -592,7 +592,7 @@ public:
   {
     __require_window(off, 2);
     const byte *p = __buf->begin() + off;
-    return (static_cast<u16>(p[0]) << 8) | static_cast<u16>(p[1]);
+    return static_cast<u16>((p[0] << 8) | p[1]);
   }
 
   u32
@@ -1077,7 +1077,7 @@ public:
   {
     byte p[2]{};
     if ( read_exact(p, 2, off) != 2 ) return u16{ 0 };
-    return static_cast<u16>(p[0]) | (static_cast<u16>(p[1]) << 8);
+    return static_cast<u16>(p[0] | (p[1] << 8));
   }
 
   u16
@@ -1085,7 +1085,7 @@ public:
   {
     byte p[2]{};
     if ( read_exact(p, 2, off) != 2 ) return u16{ 0 };
-    return (static_cast<u16>(p[0]) << 8) | static_cast<u16>(p[1]);
+    return static_cast<u16>((p[0] << 8) | p[1]);
   }
 
   i16

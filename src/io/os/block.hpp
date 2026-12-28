@@ -182,7 +182,7 @@ struct block: public os_file {
   void
   resize_buf(usize new_sz)
   {
-    if ( max_t r = flush_buf(); r < 0 ) exc_e<except::io_error>(r, "micron::block, failed to flush before resizing.");
+    if ( max_t r = flush_buf(); r < 0 ) exc_e<except::io_error>(static_cast<i32>(r), "micron::block, failed to flush before resizing.");
     _buf.recreate(new_sz);
     invalidate_buf();
   }
@@ -315,7 +315,7 @@ struct block: public os_file {
     if ( !dst && dev ) return -error::invalid_arg;
     usize done = 0;
     while ( done < dev ) {
-      const max_t n = posix::pread(__handle.fd, static_cast<byte *>(dst) + done, static_cast<usize>(dev) - done, done);
+      const max_t n = posix::pread(__handle.fd, static_cast<byte *>(dst) + done, static_cast<usize>(dev) - done, static_cast<posix::off64_t>(done));
       if ( n == -error::interrupted ) continue;
       if ( n < 0 ) return n;
       if ( !n ) break;
