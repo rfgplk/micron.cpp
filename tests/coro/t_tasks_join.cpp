@@ -1,0 +1,116 @@
+//  Copyright (c) 2026- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
+
+#include "../../src/tasks/tasks.hpp"
+#include "../snowball/snowball.hpp"
+
+namespace coro = micron::coro;
+using micron::task;
+
+namespace
+{
+
+task<void>
+empty()
+{
+  co_return;
+}
+
+void
+join_orders()
+{
+  auto owner = empty();
+  auto *parent = &owner.handle().promise();
+  parent->__pushed_kind = coro::__frame_base::__kind_fork;
+  coro::__frame_base child;
+  child.__parent = parent;
+  const std::coroutine_handle<> noop = std::noop_coroutine();
+
+  sb::require(coro::__child_complete(&child) == noop);
+  coro::__count_take(parent);
+  sb::require(coro::__join_suspend(parent) == parent->__self);
+  coro::__join_resume(parent);
+
+  constexpr u32 n = 65537;
+  for ( u32 i = 0; i < n; ++i ) coro::__count_take(parent);
+  sb::require(coro::__join_suspend(parent) == noop);
+  for ( u32 i = 1; i < n; ++i ) sb::require(coro::__child_complete(&child) == noop);
+  sb::require(coro::__child_complete(&child) == parent->__self);
+  coro::__join_resume(parent);
+
+  for ( u32 i = 0; i < n; ++i ) {
+    coro::__count_take(parent);
+    sb::require(coro::__child_complete(&child) == noop);
+  }
+  sb::require(coro::__join_suspend(parent) == parent->__self);
+  coro::__join_resume(parent);
+}
+
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+task<int>
+missing()
+{
+  return {};
+}
+
+task<int>
+valid()
+{
+  co_return 47;
+}
+
+task<int>
+failure()
+{
+  co_await coro::reschedule();
+  throw 1;
+}
+
+task<bool>
+failures()
+{
+  coro::eventual<int> errors[64];
+  for ( auto &e : errors ) co_await coro::fork(e, failure);
+  bool raised = false;
+  try {
+    co_await coro::join;
+  } catch ( ... ) {
+    raised = true;
+  }
+  for ( auto &e : errors )
+    if ( !e.__failed() ) co_return false;
+  coro::eventual<int> absent;
+  co_await coro::fork(absent, missing);
+  try {
+    co_await coro::join;
+    co_return false;
+  } catch ( ... ) {
+  }
+  int result = 0;
+  co_await coro::fork(&result, valid)();
+  co_await coro::join;
+  co_return raised &&absent.__failed() && result == 47;
+}
+#endif
+
+}
+
+int
+main()
+{
+  sb::test_case("completion before take and wide joins in both completion orders");
+  join_orders();
+  sb::end_test_case();
+
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+  sb::test_case("each failed child reports its error and the next join starts clean");
+  coro::start_coroutine_runtime(4);
+  sb::require(coro::sync_wait(failures()));
+  coro::stop_coroutine_runtime();
+  sb::end_test_case();
+#endif
+  return 1;
+}
