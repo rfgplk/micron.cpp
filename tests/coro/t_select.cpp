@@ -1,22 +1,18 @@
-
+//  Copyright (c) 2026- David Lucius Severus
+//
+//  Distributed under the Boost Software License, Version 1.0.
+//  See accompanying file LICENSE_1_0.txt or copy at
+//  http://www.boost.org/LICENSE_1_0.txt
 
 #include "../../src/tasks/tasks.hpp"
 #include "../snowball/snowball.hpp"
 
 namespace coro = micron::coro;
-static int FAILS = 0;
 
 static micron::task<int>
-fast_task(int id)
+participant(int id, coro::manual_reset_event *gate)
 {
-  co_return id;
-}
-
-static micron::task<int>
-slow_task(int id)
-{
-  volatile i64 s = 0;
-  for ( i64 i = 0; i < 20000000; ++i ) s += i;
+  if ( gate ) co_await *gate;
   co_return id;
 }
 
@@ -30,23 +26,20 @@ race(micron::futex_future<int> *futs, usize n)
 int
 main()
 {
-  sb::check_callback([]() { ++FAILS; });
-  coro::start_coroutine_runtime();
-
-  sb::test_case("when_any returned the fast racer's index");
-  for ( int winner : { 0, 3, 7 } ) {
-    micron::futex_future<int> futs[8];
-    for ( int i = 0; i < 8; ++i ) futs[i] = coro::schedule((i == winner) ? fast_task(i) : slow_task(i));
-    usize w = coro::sync_wait(race(futs, 8));
-    sb::check(w == (usize)winner);
-    for ( int i = 0; i < 8; ++i )
-      if ( i != (int)w ) (void)futs[i].get();
-    sb::print("when_any(winner=", winner, ") -> ", w);
+  sb::test_case("when_any selects the only ready index and leaves every result readable");
+  for ( u32 workers : { 1u, 4u } ) {
+    coro::start_coroutine_runtime(workers);
+    for ( int winner : { 0, 3, 7 } ) {
+      coro::manual_reset_event gate;
+      micron::futex_future<int> futs[8];
+      for ( int i = 0; i < 8; ++i ) futs[i] = coro::schedule(participant(i, i == winner ? nullptr : &gate));
+      const usize w = coro::sync_wait(race(futs, 8));
+      gate.set();
+      sb::require(w == static_cast<usize>(winner));
+      for ( int i = 0; i < 8; ++i ) sb::require(futs[i].get() == i);
+    }
+    coro::stop_coroutine_runtime();
   }
   sb::end_test_case();
-
-  coro::stop_coroutine_runtime();
-  sb::require(FAILS == 0);
-  sb::print("=== ALL CORO SELECT/WHEN_ANY TESTS PASSED ===");
   return 1;
 }
