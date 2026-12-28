@@ -1,0 +1,31 @@
+test tests/rigor/gpu_level3.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_level3.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_spd.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_spd.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_products.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_products.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_fft.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_fft.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_activation.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_activation.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_tensors.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_tensors.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_batched.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_batched.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_mixed.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_mixed.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_statistics.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_statistics.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_samples.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_samples.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_splines.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_splines.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_reduce.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_reduce.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_scans.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_scans.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_ordered.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_ordered.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_sorts.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/gpu_extensions/clang --timeout 180 -f
+test tests/rigor/gpu_sorts.cpp -i . --std c++23 --opencl --asan --ubsan -O1 --no-lto -o bin/gpu_extensions/sanitized --timeout 180 -f
+test tests/rigor/gpu_products.cpp -k --start ./start --def MICRON_USE_LOADER_TLS=1 -i . --std c++23 --opencl -O2 --no-lto -o bin/gpu_extensions/freestanding --timeout 180 -f

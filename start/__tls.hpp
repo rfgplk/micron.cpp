@@ -53,6 +53,16 @@ __tls_init([[maybe_unused]] const auxv_t *auxv) noexcept
   usize page_sz = __auxv_lookup(auxv, at_pagesz);
   if ( !page_sz ) page_sz = __micron_tls_default_pagesz;
   const u64 align = img.align ? img.align : __micron_tls_min_align;
+#if defined(MICRON_USE_LOADER_TLS)
+#if defined(MICRON_ENABLE_ATTACH)
+#error "micron: attach requires a micron-owned main thread TLS frame"
+#endif
+  // NOTE: a dynamic interpreter has already initialized the executable and shared library tls
+  if ( __auxv_lookup(auxv, at_base) ) {
+    if ( __micron_tls_publish_template ) __micron_tls_publish_template(img.image, img.filesz, img.memsz, align, page_sz);
+    return;
+  }
+#endif
   const auto frame = __tls_build_frame<__tls_mmap>(img.image, img.filesz, img.memsz, align, page_sz);
   if ( !frame.base ) micron::sys_exit(127);
   byte *tp = frame.tp;

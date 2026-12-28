@@ -48,6 +48,7 @@
 
 #include "_bsd_bench.hpp"
 
+#include "../src/array/aggregate.hpp"
 #include "../src/array/array.hpp"
 #include "../src/array/bisect_array.hpp"
 #include "../src/array/carray.hpp"
@@ -642,13 +643,13 @@ sweep_iarray(const char *tag)
   }
 }
 
-template<typename T, usize Cap>
+template<typename T, usize Cap, class Array = mc::constexpr_array<T, Cap>>
 void
 sweep_cexpr_array(const char *tag)
 {
   print_header(tag);
 
-  static mc::constexpr_array<T, Cap> g_a;
+  static Array g_a;
   for ( usize i = 0; i < Cap; ++i ) g_a[i] = make_from<T>(i);
 
   {
@@ -663,20 +664,20 @@ sweep_cexpr_array(const char *tag)
   {
     auto setup = [] { };
     auto kernel = [&] {
-      mc::constexpr_array<T, Cap> tmp(g_a);
+      Array tmp(g_a);
       clobber(&tmp);
     };
     print_cell(measure("copy-ctor", Cap, sizeof(T), Cap, reps_for(Cap), setup, kernel));
   }
-  {
+  if constexpr ( requires { g_a.fill(T{}); } ) {
     auto setup = [] { };
     auto kernel = [&] {
-      g_a.fill(T(0));
+      g_a.fill(T{});
       clobber(&g_a);
     };
     print_cell(measure("fill(value)", Cap, sizeof(T), Cap, reps_for(Cap), setup, kernel));
   }
-  if constexpr ( micron::is_arithmetic_v<T> ) {
+  if constexpr ( micron::is_arithmetic_v<T> && requires { g_a.sum(); } ) {
     auto setup = [] { };
     auto kernel = [&] {
       auto s = g_a.sum();
@@ -970,6 +971,8 @@ main(void)
   sweep_iarray<i32, 1024>("iarray<i32, 1024>");
   sweep_iarray<point3, 64>("iarray<point3, 64>");
 
+  sweep_cexpr_array<i32, 64, mc::aggregate_array<i32, 64>>("aggregate_array<i32, 64>");
+  sweep_cexpr_array<i32, 1024, mc::aggregate_array<i32, 1024>>("aggregate_array<i32, 1024>");
   sweep_cexpr_array<i32, 64>("constexpr_array<i32, 64>");
   sweep_cexpr_array<i32, 1024>("constexpr_array<i32, 1024>");
 

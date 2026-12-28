@@ -409,6 +409,9 @@ inline string_type
 __flags_link_libs(const config_t &conf, bool linking)
 {
   string_type compile_libs = (conf.freestanding or !linking) ? "" : make_flags(gcc::linker_flags::flags::l_pthread);
+  // NOTE: load pthread before the icd opens a driver that needs real worker threads
+  if ( linking && conf.freestanding && conf.opencl_host && !conf.static_binary && !conf.static_pie )
+    compile_libs = "-L=/usr/lib -Wl,--push-state,--no-as-needed -lpthread -Wl,--pop-state";
   // AArch64 long double is IEEE binary128; Clang lowers its support operations
   // to the GCC compiler runtime supplied by the selected cross toolchain.
   if ( linking and !conf.bonus_libs.empty() )
@@ -417,6 +420,10 @@ __flags_link_libs(const config_t &conf, bool linking)
       compile_libs += get_string_flag(gcc::linker_flags::flags::l_library);
       compile_libs += n;
     }
+  if ( linking && conf.opencl_host && !conf.static_binary && !conf.static_pie ) {
+    compile_libs += " -Wl,-rpath,/usr/pkg/lib";
+    if ( conf.freestanding ) compile_libs += " -Wl,--export-dynamic-symbol=environ,--export-dynamic-symbol=__progname";
+  }
   return compile_libs;
 }
 
@@ -781,9 +788,26 @@ execute_batch(const config_t &conf, string_type &command)
   return status;
 }
 
+inline string_type
+batch_opencl(const config_t &conf)
+{
+  string_type flags{ "-x cl -target spir64-unknown-unknown" };
+  __compose_add(flags, conf.standard.c_str());
+  __compose_add(flags, __opt_flags(conf).c_str());
+  if ( conf.compile_type != __comp_type::preprocessed ) __compose_add(flags, "-emit-llvm");
+  if ( conf.cl_relaxed ) __compose_add(flags, "-cl-fast-relaxed-math");
+  if ( conf.mode == __opt_modes::debug ) __compose_add(flags, "-g");
+  if ( conf.warnings ) __compose_add(flags, "-Wall -Wextra -Wpedantic");
+  if ( conf.unroll ) __compose_add(flags, "-funroll-loops");
+  if ( conf.doctor ) __compose_add(flags, "-ftime-report");
+  return make_command(conf.compiler_path, flags, __flags_comp_type(conf), __flags_defines(conf), __flags_includes(conf), conf.target, "-o",
+                      conf.target_out);
+}
+
 inline __attribute__((always_inline)) string_type
 batch(const config_t &conf)
 {
+  if ( conf.language == __languages::opencl ) return batch_opencl(conf);
   if ( conf.arch == __arch::wasm32 )
     return batch_cmp_wasm(conf);
   else if ( conf.language == __languages::lasm or conf.compiler == __compilers::nasm )

@@ -1,0 +1,3 @@
+test tests/rigor/math_compact.cpp -i . --std c++23 --def MICRON_ABC_ZERO_ON_ALLOC=true --def MICRON_ABC_ENFORCE_PROVENANCE=true --no-lto -O2 --def MICRON_ABC_STATS=1 -o bin/mixed_i8/native --timeout 240
+test tests/rigor/math_compact.cpp -i . --std c++23 --def MICRON_ABC_ZERO_ON_ALLOC=true --def MICRON_ABC_ENFORCE_PROVENANCE=true --no-lto --def MICRON_NO_SIMD=1 -O2 -o bin/mixed_i8/scalar --timeout 240
+test tests/rigor/math_compact.cpp -i . --std c++23 --def MICRON_ABC_ZERO_ON_ALLOC=true --def MICRON_ABC_ENFORCE_PROVENANCE=true --no-lto -O1 --asan --ubsan -o bin/mixed_i8/san --timeout 240

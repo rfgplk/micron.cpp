@@ -239,6 +239,13 @@ help(void)
   mc::console("");
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+  mc::console("FLAGS:  OpenCL");
+  mc::console("    --opencl, -cl     link C/C++ host programs with the OpenCL loader");
+  mc::console("    --cl-std <std>    CL1.0, CL1.1, CL1.2 (kernel default), CL2.0 or CL3.0");
+  mc::console("                      for hosts, set CL_TARGET_OPENCL_VERSION and imply --opencl");
+  mc::console("    --cl-fast-relaxed-math  opt in to relaxed kernel math (also set by -Ofast)");
+  mc::console("");
+
   // flags - includes/libs
   mc::set_color(mc::color::yellow);
   mc::console("FLAGS:  includes / libs");

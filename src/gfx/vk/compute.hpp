@@ -86,21 +86,21 @@ struct instance {
     VkInstanceCreateInfo ci{};
     ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     if ( !create(handle, CreateInstance, &ci) ) return nullptr;
-    VkPhysicalDevice devices[32]{};
-    u32 n = 32;
-    auto r = EnumeratePhysicalDevices(handle, &n, devices);
+    micron::aggregate_array<VkPhysicalDevice, 32> devices{};
+    u32 n = devices.size();
+    auto r = EnumeratePhysicalDevices(handle, &n, devices.data());
     if ( (r != VK_SUCCESS && r != VK_INCOMPLETE) || index >= n ) return nullptr;
     auto pd = devices[index];
     VkPhysicalDeviceProperties props{};
     GetPhysicalDeviceProperties(pd, &props);
-    VkQueueFamilyProperties families[32]{};
-    n = 32;
-    GetPhysicalDeviceQueueFamilyProperties(pd, &n, families);
+    micron::aggregate_array<VkQueueFamilyProperties, 32> families{};
+    n = families.size();
+    GetPhysicalDeviceQueueFamilyProperties(pd, &n, families.data());
     for ( u32 j = 0; j < n; ++j )
       if ( families[j].queueCount && (families[j].queueFlags & VK_QUEUE_COMPUTE_BIT) ) {
         family = j;
         limits = props.limits;
-        __builtin_memcpy(info.name, props.deviceName, sizeof(info.name));
+        info.name = props.deviceName;
         info.gpu = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU || props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
                    || props.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU;
         return pd;
@@ -140,7 +140,9 @@ class compute_plan
     VkDeviceMemory memory{};
     void *mapped{};
     usize bytes{};
-  } buffers[4]{};
+  };
+
+  micron::aggregate_array<binding, 4> buffers{};
 
   bool ready{};
 
@@ -161,11 +163,11 @@ class compute_plan
     // reading uncached device memory from the host can serialize every load
     // prefer host cached mappings for readback and device local mappings otherwise
     const auto preferred = readback ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-    for ( int pass = 0; pass < 2; ++pass )
+    for ( u32 pass = 0; pass < 2; ++pass )
       for ( u32 j = 0; j < props.memoryTypeCount; ++j ) {
         auto flags = props.memoryTypes[j].propertyFlags;
         if ( !(req.memoryTypeBits & (1u << j)) || !(flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)
-             || !(flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) || bool(flags & preferred) != (pass == 0) )
+             || !(flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) || static_cast<bool>(flags & preferred) != (pass == 0) )
           continue;
         ai.memoryTypeIndex = j;
         if ( !create(b.memory, AllocateMemory, device, &ai) ) continue;
@@ -235,7 +237,9 @@ public:
     using namespace __compute;
     const u32 n = grid.count();
     if ( mask >> n ) return false;
-    if ( host.handle || !n || !words || word_count < 5 || word_count > usize(-1) / 4 || words[0] != 0x07230203 ) return false;
+    if ( host.handle || !n || !words || word_count < 5 || word_count > micron::numeric_limits<usize>::max() / sizeof(u32)
+         || words[0] != 0x07230203 )
+      return false;
     compute_adapter info{};
     VkPhysicalDeviceLimits limits{};
     u32 family{};
@@ -260,7 +264,7 @@ public:
     GetDeviceQueue(device, family, 0, &queue);
     VkPhysicalDeviceMemoryProperties memory{};
     GetPhysicalDeviceMemoryProperties(pd, &memory);
-    VkDescriptorSetLayoutBinding bindings[4]{};
+    micron::aggregate_array<VkDescriptorSetLayoutBinding, 4> bindings{};
     for ( u32 j = 0; j < n; ++j ) {
       if ( !allocate(buffers[j], grid.bytes[j], memory, mask & (1u << j)) ) return false;
       bindings[j] = { j, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr };
@@ -268,7 +272,7 @@ public:
     VkDescriptorSetLayoutCreateInfo li{};
     li.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     li.bindingCount = n;
-    li.pBindings = bindings;
+    li.pBindings = bindings.data();
     if ( !create(layout, CreateDescriptorSetLayout, device, &li) ) return false;
     VkDescriptorPoolSize slots{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, n };
     VkDescriptorPoolCreateInfo pi{};
@@ -343,7 +347,8 @@ public:
   bool
   write(u32 slot, const void *src, usize bytes, usize offset = 0) noexcept
   {
-    if ( !ready || slot >= 4 || !src || !bytes || offset > buffers[slot].bytes || bytes > buffers[slot].bytes - offset ) return false;
+    if ( !ready || slot >= buffers.size() || !src || !bytes || offset > buffers[slot].bytes || bytes > buffers[slot].bytes - offset )
+      return false;
     __builtin_memcpy(static_cast<u8 *>(buffers[slot].mapped) + offset, src, bytes);
     return true;
   }
@@ -351,7 +356,8 @@ public:
   bool
   read(u32 slot, void *dst, usize bytes, usize offset = 0) const noexcept
   {
-    if ( !ready || slot >= 4 || !dst || !bytes || offset > buffers[slot].bytes || bytes > buffers[slot].bytes - offset ) return false;
+    if ( !ready || slot >= buffers.size() || !dst || !bytes || offset > buffers[slot].bytes || bytes > buffers[slot].bytes - offset )
+      return false;
     __builtin_memcpy(dst, static_cast<const u8 *>(buffers[slot].mapped) + offset, bytes);
     return true;
   }

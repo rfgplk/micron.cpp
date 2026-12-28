@@ -86,6 +86,35 @@ echo "duck: $duck"
 echo
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+echo "[opencl]"
+same "host loader alias" "$(compile_line build t.cpp -cl)" "$(compile_line build --opencl t.cpp)"
+same "host loader deduplication" "$(compile_line build t.cpp -cl)" "$(compile_line build t.cpp --lib OpenCL --opencl)"
+want "host standard" "$(compile_line build --cl-std CL2.0 t.cpp --std c++23)" "-std=c++23" "-DCL_TARGET_OPENCL_VERSION=200" "-lOpenCL"
+wantnot "no loader for objects" "$(compile_line build t.cpp --obj --opencl)" "-lOpenCL"
+cl_crt=$(compile_line build t.cpp -k --start mystart --opencl)
+want "preserve loader TLS for a dynamic freestanding ICD" "$cl_crt" "-DMICRON_USE_LOADER_TLS=1" "-lOpenCL"
+same "explicit loader TLS is not duplicated" "$cl_crt" "$(compile_line build t.cpp -k --start mystart --opencl --def MICRON_USE_LOADER_TLS=1)"
+same "linking OpenCL explicitly uses the same CRT" "$cl_crt" "$(compile_line build t.cpp -k --start mystart --lib OpenCL)"
+want "Clang freestanding versioned loader" "$(compile_line build t.cpp -ke --clang --start mystart --lib :libOpenCL.so.1)" "-DMICRON_USE_LOADER_TLS=1"
+wantnot "hosted OpenCL uses the system CRT" "$(compile_line build t.cpp --opencl)" "MICRON_USE_LOADER_TLS"
+wantnot "static OpenCL retains Micron TLS" "$(compile_line build t.cpp -k -s --start mystart --opencl)" "MICRON_USE_LOADER_TLS"
+wantnot "unrelated freestanding link retains Micron TLS" "$(compile_line build t.cpp -k --start mystart)" "MICRON_USE_LOADER_TLS"
+want "load pthread before a freestanding driver" "$cl_crt" "--no-as-needed -lpthread -Wl,--pop-state" "-lOpenCL"
+wantnot "static crt owns the main thread" "$(compile_line build t.cpp -k -s --start mystart --opencl)" "-lpthread" "--export-dynamic-symbol="
+want "export the crt symbols used by libc" "$cl_crt" "--export-dynamic-symbol=environ" "--export-dynamic-symbol=__progname"
+wantnot "hosted crt supplies libc symbols" "$(compile_line build t.cpp --opencl)" "--export-dynamic-symbol="
+want "native loader search path" "$cl_crt" "-L/usr/pkg/lib" "-Wl,-rpath,/usr/pkg/lib"
+wantnot "no dynamic search path for static links" "$(compile_line build t.cpp -k -s --start mystart --opencl)" "-rpath"
+must_fail "kernel cannot run as a test" test step.cl
+kernel=$(compile_line build step.cl --def X=2 -i inc1)
+want "kernel defaults" "$kernel" "/usr/pkg/bin/clang " "-x cl" "-target spir64" "-cl-std=CL1.2" "-O3" "-emit-llvm" "-c " "-DX=2" "-Iinc1" "-o bin/step.bc"
+wantnot "precise freestanding kernel" "$kernel" "-lOpenCL" "-march" "-m64" "-lpthread" "-flto" "-ffast-math" "-cl-fast-relaxed-math"
+want "kernel assembly" "$(compile_line build --cl-std CL3.0 step.cl --asm -Ofast)" "-cl-std=CL3.0" "-cl-fast-relaxed-math" "-S " "-o bin/step.ll"
+want "preprocessed kernel" "$(compile_line build step.cl --pp)" "-E " "-o bin/step.i"
+must_fail "invalid standard" build step.cl --cl-std CL4.0
+must_fail "kernel compiler" build step.cl --gcc
+must_fail "kernel cannot run alone" run step.cl
+
 echo "[order independence]"
 after=$(compile_line  build t.cpp -i inc1 -i inc2 -o out)
 before=$(compile_line build -i inc1 -i inc2 -o out t.cpp)

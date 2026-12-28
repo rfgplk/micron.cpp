@@ -68,7 +68,7 @@ splat_dispatch(__modes mode, int argc, char **argv)
   case __modes::test: {
     const int fi = (argc > 2 and mc::strcmp(argv[2], "parallel") == 0) ? 3 : 2;
     if ( argc <= fi ) mc::cerror("splat requires at least one source");
-    for ( auto &conf : parse_argv_build(argc - fi, argv + fi) ) {
+    for ( auto &conf : parse_argv_build(argc - fi, argv + fi, mode == __modes::test) ) {
       emit_build(conf);
       // test compiles each target and then runs it; splat shows both, in that order
       if ( mode == __modes::test ) emit(run_command(conf));
@@ -296,10 +296,10 @@ parse_main(int argc, char **argv)
   case __modes::test: {
     if ( argc > 2 and mc::strcmp(argv[2], "parallel") == 0 ) {
       if ( argc < 4 ) mc::cerror("test parallel requires at least one source");
-      auto confs = parse_argv_build(argc - 3, argv + 3);
+      auto confs = parse_argv_build(argc - 3, argv + 3, true);
       return cicd_test_parallel(confs);
     }
-    auto confs = parse_argv_build(argc - 2, argv + 2);
+    auto confs = parse_argv_build(argc - 2, argv + 2, true);
     return cicd_test(confs);
   }
   case __modes::doctor: {

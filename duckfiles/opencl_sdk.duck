@@ -1,0 +1,2 @@
+# run python3 tools/gen_opencl.py --check --sdk-test first
+test tests/build/opencl_sdk.cpp -i . -i /usr/pkg/include --std c++23 -O2 --no-lto -o bin/opencl/abi-native --timeout 120
