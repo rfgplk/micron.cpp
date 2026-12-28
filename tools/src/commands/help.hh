@@ -1,6 +1,6 @@
 #pragma once
 
-#include "io/console.hpp"
+#include "../output.hh"
 
 template<typename T = void>
 void
@@ -9,9 +9,9 @@ help(void)
 {
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // banner
-  mc::set_color(mc::color::cyan);
+  duck::tint(mc::color::cyan);
   mc::console("duck:  a no-build C / C++ / asm compile driver for the micron toolchain");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("");
   mc::console("Drives gcc/g++, clang/clang++ or nasm directly. No Makefiles, no CMake;");
   mc::console("recipes are baked in. Source is the only required argument.");
@@ -19,9 +19,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // usage
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("USAGE");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    duck <command> [flags] <source|dir|object> ...");
   mc::console("    duck help | --help | -h");
   mc::console("");
@@ -32,9 +32,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // commands
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("COMMANDS");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    build      compile + link, serially; waits for each invocation");
   mc::console("               `build parallel` runs all targets concurrently (see -j)");
   mc::console("    compile    compile all targets concurrently, reap + report at exit");
@@ -43,8 +43,8 @@ help(void)
   mc::console("    run        build a single source then exec the resulting binary,");
   mc::console("               replacing the duck process (one source only)");
   mc::console("    emulate    build a single source then run it under user-mode qemu (one source only)");
-  mc::console("               requires a cross target: --arm (qemu-arm-static) or --arm64");
-  mc::console("               (qemu-aarch64-static). exits with the target's exit code");
+  mc::console("               requires --arm, --arm64 or --riscv64 and the matching static");
+  mc::console("               QEMU binary. exits with the target's exit code");
   mc::console("    test       build sources, run each (under qemu when cross-targeted)");
   mc::console("               `test parallel` builds then runs everything concurrently");
   mc::console("               targets whose cross toolchain or qemu is absent are skipped, not failed");
@@ -56,7 +56,7 @@ help(void)
   mc::console("    splat      print the command(s) duck would issue, verbatim, and run nothing");
   mc::console("               takes any duck command line: `duck splat build src/main.cpp -g -ke`");
   mc::console("               a batchfile is splatted line by line, not run:");
-  mc::console("                   duck splat duckfiles/verify_compile_clang.duck");
+  mc::console("                   duck splat verify_compile_clang.duck");
   mc::console("               `parallel` is accepted and ignored; a nested splat is a noop");
   mc::console("    make       scaffold a new project from template          (reserved)");
   mc::console("    recipes    list/select build recipes                     (reserved)");
@@ -65,16 +65,18 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // sources
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("SOURCES");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    <file>            single source file");
   mc::console("                      C++:  .cpp .cc .cxx .c++ .cp .C .ii");
   mc::console("                      C:    .c  .i");
+  mc::console("                      .cl   OpenCL C via clang, SPIR64 LLVM bitcode (.bc)");
+  mc::console("                            --asm for LLVM IR (.ll), --pp for preprocessed source (.i)");
   mc::console("                      asm:  .s .S      GNU as via the gcc driver (arch aware,");
   mc::console("                                       links by default; --obj for object only)");
   mc::console("                            .asm .ASM  NASM (always emits an object, .o suffix)");
-  mc::console("    <dir>             every C/C++/asm source matched in the directory");
+  mc::console("    <dir>             every C/C++/OpenCL/asm source matched in the directory");
   mc::console("                      (each file produces its own config and build)");
   mc::console("                      one level only; add --recursive to descend");
   mc::console("    <file>.o          additional object linked into the final binary");
@@ -84,9 +86,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // flags - output
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("FLAGS:  output");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    -o <dir>          output directory (default: bin/, created on demand)");
   mc::console("    --recursive       in <dir> mode, descend into sub-directories (skips symlinks");
   mc::console("                      and directory cycles). the output name comes from the source");
@@ -101,9 +103,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // flags - toolchain
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("FLAGS:  toolchain");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    --gcc             use gcc / g++                            (default)");
   mc::console("    --clang           use clang / clang++");
   mc::console("    --wasm32          native browser WebAssembly, Clang + LLD, freestanding; default -O3");
@@ -122,14 +124,15 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // flags - architecture
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("FLAGS:  architecture");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    --x86             target x86/amd64                          (default)");
   mc::console("    --i386            target 32-bit x86         (== --x86 -32; runs natively)");
   mc::console("    --arm             target ARM (Linaro GCC, or Clang with its runtime/sysroot)");
   mc::console("                      (armv7-a, NEON, hard-float); run via `emulate`/`test`");
   mc::console("    --arm64           target AArch64 (Linaro GCC, or Clang cross driver; armv8-a)");
+  mc::console("    --riscv64         Linux RV64GC LP64D (-k only, GCC or Clang, static)");
   mc::console("    --aarch64         alias for --arm64");
   mc::console("    -32               32-bit ABI                  (-m32 on x86)");
   mc::console("    -64               64-bit ABI                  (-m64 on x86, default)");
@@ -137,9 +140,15 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // flags - language standard
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
+  mc::console("FLAGS:  OpenCL");
+  mc::console("    --opencl, -cl     link C/C++ host programs with the OpenCL loader");
+  mc::console("    --cl-std <std>    CL1.0, CL1.1, CL1.2 (kernel default), CL2.0 or CL3.0");
+  mc::console("                      for hosts, set CL_TARGET_OPENCL_VERSION and imply --opencl");
+  mc::console("    --cl-fast-relaxed-math  opt in to relaxed kernel math (also set by -Ofast)");
+  mc::console("");
   mc::console("FLAGS:  language standard");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    --std <suffix>    standard suffix passed to -std=...");
   mc::console("                      C:    c90 c99 c11 c17 c18 c23  (+ iso9899:* + gnuNN)");
   mc::console("                      C++:  c++98 c++03 c++11 c++14 c++17 c++20 c++23 c++26");
@@ -150,9 +159,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // flags - optimization
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("FLAGS:  optimization");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    -O0 -O1 -O2 -O3   compiler optimization levels");
   mc::console("    -Ofast            aggressive optimization                   (default)");
   mc::console("    -Oz               optimize for size");
@@ -175,9 +184,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // flags - codegen
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("FLAGS:  codegen / hardening");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    -w                extended warnings: Wall Wextra Wpedantic plus a long");
   mc::console("                      list (Wshadow, Wuseless-cast, Wlogical-op, Wcast-*,");
   mc::console("                      Wfloat-*, Wduplicated-*, Wnull-dereference, ...)");
@@ -249,9 +258,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // flags - includes/libs
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("FLAGS:  includes / libs");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    -i <dir>          include search path        (default: ./src)");
   mc::console("                      may be passed multiple times; the first -i replaces");
   mc::console("                      the default, subsequent -i's accumulate");
@@ -270,9 +279,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // environment
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("ENVIRONMENT");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    MICRON_START      fallback for --start: the micron crt directory, applied to every");
   mc::console("                      line of a run, so a batchfile needs no per-line flag. --start");
   mc::console("                      outranks it, and it stays inert on non-freestanding lines.");
@@ -281,9 +290,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // batch file format
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("BATCHFILE FORMAT  (duck batch <file>)");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    Each non-empty, non-comment line is parsed as a duck invocation:");
   mc::console("        <command> <args...>           # 'duck' itself is implicit");
   mc::console("    '#' starts a line comment. Blank lines are ignored. Tokens are");
@@ -294,9 +303,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // built-in recipes
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("BUILT-IN RECIPES");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    Optimized recipe (default) adds -march=native and LTO:");
   mc::console("        GCC: -flto=8 plus -fmodulo-sched/-fgcse-* tuning");
   mc::console("        Clang: -flto=thin; -Ofast maps to -O3 -ffast-math");
@@ -331,9 +340,9 @@ help(void)
 
   // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
   // examples
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   mc::console("EXAMPLES");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   mc::console("    duck build tests/rigor/iarray.cpp");
   mc::console("    duck build src/                       # every source under src/");
   mc::console("    duck run examples/hello.cpp           # build + exec in place");
@@ -358,6 +367,6 @@ help(void)
   mc::console("    duck build.duck                       # implicit batch (== duck batch ...)");
   mc::console("    duck batch scripts/build_all.duck     # script of duck commands");
   mc::console("    duck splat build src/main.cpp -g -ke  # print the g++ line, compile nothing");
-  mc::console("    duck splat duckfiles/verify_compile_clang.duck  # print every Clang matrix command");
+  mc::console("    duck splat verify_compile_clang.duck  # print every Clang matrix command");
   mc::console("    sh -c \"$(duck splat build src/x.cpp)\"  # ...and run one verbatim");
 }

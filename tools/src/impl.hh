@@ -1,10 +1,10 @@
 #pragma once
 
-#include "memory/cstring.hpp"
+#include <micron/memory/cstring.hpp>
 
-#include "string/format.hpp"
-#include "string/sstring.hpp"
+#include <micron/string/format.hpp>
+#include <micron/string/sstring.hpp>
 
-#include "std.hpp"
+#include <micron/std.hpp>
 
-using string_type = mc::sstring<4096, char, false>;
+using string_type = mc::sstring<4096, char>;

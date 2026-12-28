@@ -1,16 +1,16 @@
 #pragma once
 
-#include "linux/process/exec.hpp"
+#include <micron/linux/process/exec.hpp>
 
-#include "chrono.hpp"
+#include <micron/chrono.hpp>
 
-#include "io/console.hpp"
+#include <micron/io/console.hpp>
 
-#include "linux/std.hpp"
-#include "std.hpp"
+#include <micron/linux/std.hpp>
+#include <micron/std.hpp>
 
 // NOTE: process-level parallelism only
-#include "linux/sys/sysfs.hpp"
+#include <micron/linux/sys/sysfs.hpp>
 
 #include "../recipes/gnu/config.hh"
 #include "../recipes/gnu/qemu.hh"
@@ -70,6 +70,8 @@ run_parallel(usize count, u32 jobs, F &&spawn_at)
   return stats;
 }
 
+inline mc::vector<mc::status_t> (*parallel_dispatch)(const mc::vector<recipes::gnu::config_t> &, u32) = nullptr;
+
 template<typename T = void>
 int
 build_parallel(auto &cfs)
@@ -77,38 +79,39 @@ build_parallel(auto &cfs)
 {
   if ( cfs.empty() ) return 0;
   const u32 jobs = parallel_jobs(cfs);
-  mc::set_color(mc::color::blue);
+  duck::tint(mc::color::blue);
   mc::consoled("Building ");
-  mc::set_color(mc::color::green);
+  duck::tint(mc::color::green);
   mc::consoled(cfs.size());
-  mc::set_color(mc::color::blue);
+  duck::tint(mc::color::blue);
   mc::consoled(" targets in parallel with ");
-  mc::set_color(mc::color::green);
+  duck::tint(mc::color::green);
   mc::consoled(jobs);
-  mc::set_color(mc::color::blue);
+  duck::tint(mc::color::blue);
   mc::console(" jobs");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   auto start = mc::now();
 
-  auto stats = run_parallel(cfs.size(), jobs, [&](usize i) { return build<mc::exec_continue>(cfs[i]); });
+  auto stats = parallel_dispatch ? parallel_dispatch(cfs, jobs)
+                                 : run_parallel(cfs.size(), jobs, [&](usize i) { return build<mc::exec_continue>(cfs[i]); });
 
   auto end = mc::now();
   int failed = 0;
   for ( usize i = 0; i < cfs.size(); i++ ) {
     if ( int r = recipes::gnu::verdict_of(stats[i].status); r != 0 ) {
       ++failed;
-      mc::set_color(mc::color::red);
+      duck::tint(mc::color::red);
       mc::console("[ FAILED ", cfs[i].target, " exit: ", r, " ]");
     }
   }
-  mc::set_color(failed ? mc::color::red : mc::color::green);
+  duck::tint(failed ? mc::color::red : mc::color::green);
   mc::consoled(cfs.size() - static_cast<usize>(failed), " of ", cfs.size(), " targets built; ");
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   if ( end - start > 1000 )
     mc::console("compilation took: ", (end - start) / 1000, " seconds");
   else
     mc::console("compilation took: ", (end - start), " milliseconds");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   return failed ? 1 : 0;
 }
 
@@ -124,33 +127,33 @@ cicd_test_parallel(const auto &cfs)
       mc::console("WASM test failed: missing ", __missing_for(cfs[0]));
       return static_cast<int>(cfs.size());
     }
-    mc::set_color(mc::color::yellow);
+    duck::tint(mc::color::yellow);
     mc::console("Skipping ", cfs.size(), " target(s): missing ", __missing_for(cfs[0]));
-    mc::set_color(mc::color::reset);
+    duck::tint(mc::color::reset);
     return 0;
   }
   const u32 jobs = parallel_jobs(cfs);
-  mc::set_color(mc::color::blue);
+  duck::tint(mc::color::blue);
   mc::consoled("Building and testing ");
-  mc::set_color(mc::color::green);
+  duck::tint(mc::color::green);
   mc::consoled(cfs.size());
-  mc::set_color(mc::color::blue);
+  duck::tint(mc::color::blue);
   mc::consoled(" targets in parallel with ");
-  mc::set_color(mc::color::green);
+  duck::tint(mc::color::green);
   mc::consoled(jobs);
-  mc::set_color(mc::color::blue);
+  duck::tint(mc::color::blue);
   mc::console(" jobs");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
 
-  auto built = run_parallel(cfs.size(), jobs, [&](usize i) { return build<mc::exec_continue>(cfs[i]); });
+  auto built = parallel_dispatch ? parallel_dispatch(cfs, jobs) : run_parallel(cfs.size(), jobs, [&](usize i) { return build<mc::exec_continue>(cfs[i]); });
 
   int failed = 0;
   mc::vector<usize> runnable;
   for ( usize i = 0; i < cfs.size(); i++ ) {
     if ( int r = verdict_of(built[i]); r != 0 ) {
-      mc::set_color(mc::color::red);
+      duck::tint(mc::color::red);
       mc::console("[ ", cfs[i].target, " failed to compile, exit: ", r, " ]");
-      mc::set_color(mc::color::reset);
+      duck::tint(mc::color::reset);
       ++failed;
     } else
       runnable.push_back(i);
@@ -164,20 +167,20 @@ cicd_test_parallel(const auto &cfs)
     const int rc = verdict_of(ran[i].status);
     const bool ok = (rc == __snowball_pass);
     if ( !ok ) ++failed;
-    mc::set_color(ok ? mc::color::green : mc::color::red);
+    duck::tint(ok ? mc::color::green : mc::color::red);
     mc::console("[ ", cfs[runnable[i]].target_out, " returned: ", rc, "  ", decode_snowball(rc), " ]");
-    mc::set_color(mc::color::reset);
+    duck::tint(mc::color::reset);
   }
-  mc::set_color(mc::color::yellow);
+  duck::tint(mc::color::yellow);
   if ( end - start > 1000 )
     mc::console("Execution took: ", (end - start) / 1000, " seconds");
   else
     mc::console("Execution took: ", (end - start), " milliseconds");
-  mc::set_color(mc::color::reset);
+  duck::tint(mc::color::reset);
   if ( failed != 0 ) {
-    mc::set_color(mc::color::red);
+    duck::tint(mc::color::red);
     mc::console(failed, " of ", cfs.size(), " test(s) FAILED");
-    mc::set_color(mc::color::reset);
+    duck::tint(mc::color::reset);
   }
   return failed > 255 ? 255 : failed;
 }

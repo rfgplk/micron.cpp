@@ -15,6 +15,25 @@ your existing files. Shallow checkouts may need the git fetch command
 printed by the script. The bootstrap script also runs provisioning when
 the header trees are missing. Use CXX=clang++ for a Clang bootstrap.
 
+Duck development lives in Chef under srcs/bin/duck. The standalone
+snapshot in tools/src builds without a Chef checkout. With both trees
+next to each other, use these commands to try a driver change, refresh
+the snapshot and verify it against Chef.
+
+    DUCK_SOURCE=../chef/srcs/bin/duck sh scripts/bootstap_duck.sh
+    python3 ../chef/scripts/sync_duck.py --update .
+    python3 ../chef/scripts/sync_duck.py --check .
+
+The GPU manifests need a Chef client or standalone Duck with --opencl
+support. Rebuild Chef from the matching sources before running them.
+Use --opencl to link the host loader and --cl-std CL1.2 to pin the host
+API version. A .cl input selects Clang's offline SPIR64 bitcode build.
+Micron's built-in kernels still compile on the selected device.
+Dynamic freestanding OpenCL links with this standalone Duck preserve
+the system loader's main-thread TLS. With other build drivers, define
+MICRON_USE_LOADER_TLS=1 for the CRT and the application. Keep OpenCL
+calls on the main thread in this mode. See tests/README.md for GPU checks.
+
 For a source-tree build add the repository root to the include path and
 use #include <micron/...>. The micron symlink resolves to src. Keep
 external/ alongside src/. Duck creates build products in bin/.

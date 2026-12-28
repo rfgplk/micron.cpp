@@ -1,0 +1,3 @@
+test tests/rigor/opencl_device.cpp -i . --std c++23 --opencl -O2 --no-lto -o bin/opencl/native --timeout 180
+test tests/rigor/opencl_device.cpp -i . --std c++23 --opencl -O1 --no-lto --asan --ubsan -o bin/opencl/sanitized --timeout 180
+test tests/rigor/opencl_device.cpp -i . --std c++23 --opencl --clang -O2 --no-lto -o bin/opencl/clang --timeout 180

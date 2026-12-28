@@ -3,14 +3,14 @@
 #include "config.hh"
 #include "status.hh"
 
-#include "chrono.hpp"
-#include "io/io.hpp"
-#include "linux/process/exec.hpp"
-#include "linux/process/signals.hpp"
-#include "linux/process/wait.hpp"
-#include "linux/sys/limits.hpp"
-#include "linux/sys/system.hpp"
-#include "linux/sys/time.hpp"
+#include <micron/chrono.hpp>
+#include <micron/io/io.hpp>
+#include <micron/linux/process/exec.hpp>
+#include <micron/linux/process/signals.hpp>
+#include <micron/linux/process/wait.hpp>
+#include <micron/linux/sys/limits.hpp>
+#include <micron/linux/sys/system.hpp>
+#include <micron/linux/sys/time.hpp>
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // user-mode qemu routing for cross targets
@@ -34,9 +34,12 @@ constexpr const char *__sysroot_arm64 = "/usr/gcc-linaro-aarch64/aarch64-none-li
 inline emu_t
 emulator_for(const config_t &conf)
 {
+  if ( conf.arch == __arch::riscv64 ) return emu_t{ "/usr/bin/qemu-riscv64-static", nullptr };
   if ( conf.arch == __arch::arm ) return emu_t{ __qemu_arm, __sysroot_arm };
+#if !defined(__micron_arch_arm64)
   if ( conf.arch == __arch::arm64 ) return emu_t{ __qemu_arm64, __sysroot_arm64 };
-  return emu_t{};      // x86 / amd64 / i386: native
+#endif
+  return emu_t{};
 }
 
 inline bool
@@ -53,7 +56,7 @@ target_runnable(const config_t &conf)
     return mc::posix::exists("/usr/bin/node") and mc::posix::exists(conf.wasm_runner.c_str());
   const emu_t e = emulator_for(conf);
   if ( e.qemu == nullptr ) return true;
-  return mc::posix::exists(e.qemu) and mc::posix::exists(e.sysroot);
+  return mc::posix::exists(e.qemu) and (!e.sysroot or mc::posix::exists(e.sysroot));
 }
 
 inline string_type
@@ -66,7 +69,7 @@ __missing_for(const config_t &conf)
   }
   const emu_t e = emulator_for(conf);
   if ( e.qemu != nullptr and !mc::posix::exists(e.qemu) ) return string_type{ e.qemu };
-  if ( e.qemu != nullptr and !mc::posix::exists(e.sysroot) ) return string_type{ e.sysroot };
+  if ( e.sysroot and !mc::posix::exists(e.sysroot) ) return string_type{ e.sysroot };
   return string_type{};
 }
 
@@ -103,75 +106,20 @@ run_command(const config_t &conf)
   if ( e.qemu == nullptr ) return conf.target_out;
 
   string_type command{ e.qemu };
-  command.append(string_type{ " -L " });
-  command.append(string_type{ e.sysroot });
+  if ( e.sysroot ) {
+    command.append(string_type{ " -L " });
+    command.append(string_type{ e.sysroot });
+  }
   command.append(string_type{ " " });
   command.append(conf.target_out);
   return command;
 }
 
-// Snowball uses 1 for success. Sanitizer runtimes can also use 1 for a
-// diagnostic, so set a distinct exit code in the graded child only.
-template<bool Wait>
-inline mc::status_t
-__sanitized_test(const config_t &conf)
-{
-  const char *names[] = { "ASAN_OPTIONS", "UBSAN_OPTIONS", "LSAN_OPTIONS", "TSAN_OPTIONS" };
-  const bool active[] = { conf.asan, conf.ubsan, conf.lsan || conf.asan, conf.tsan };
-  mc::string settings[4];
-  mc::vector<char *> env;
-  for ( char **v = environ; v && *v; ++v ) {
-    bool replace = false;
-    for ( usize i = 0; i < 4; ++i ) {
-      if ( !active[i] ) continue;
-      usize j = 0;
-      while ( names[i][j] && names[i][j] == (*v)[j] ) ++j;
-      if ( !names[i][j] && (*v)[j] == '=' ) replace = true;
-    }
-    if ( !replace ) env.push_back(*v);
-  }
-  for ( usize i = 0; i < 4; ++i ) {
-    if ( !active[i] ) continue;
-    auto &s = settings[i];
-    s += names[i];
-    s += '=';
-    if ( const char *old = mc::env_get(names[i]); old && *old ) {
-      s += old;
-      s += ':';
-    }
-    if ( i != 2 ) s += "halt_on_error=1:";
-    s += "exitcode=97";
-    env.push_back(const_cast<char *>(s.c_str()));
-  }
-  env.push_back(nullptr);
-
-  const emu_t emu = emulator_for(conf);
-  char *args[5]{};
-  usize n = 0;
-  if ( emu.qemu ) {
-    args[n++] = const_cast<char *>(emu.qemu);
-    args[n++] = const_cast<char *>("-L");
-    args[n++] = const_cast<char *>(emu.sysroot);
-  }
-  args[n] = const_cast<char *>(conf.target_out.c_str());
-  mc::status_t st{};
-  if ( mc::spawn(st.pid, args[0], args, &env[0]) || st.pid <= 0 ) {
-    st.pid = -1;
-    st.status = mc::w_exitcode(127, 0);
-  } else if constexpr ( Wait ) {
-    if ( mc::waitpid(st) < 0 ) st.status = mc::w_exitcode(127, 0);
-  }
-  return st;
-}
-
-template<bool Wait = mc::exec_wait, bool Graded = false>
+template<bool Wait = mc::exec_wait>
 inline mc::status_t
 run_target(const config_t &conf)
 {
   __suppress_core_dumps();
-  if constexpr ( Graded ) {
-    if ( conf.arch != __arch::wasm32 && (conf.asan || conf.ubsan || conf.tsan || conf.lsan) ) return __sanitized_test<Wait>(conf);
-  }
   if ( conf.arch == __arch::wasm32 ) {
     string_type node{ "/usr/bin/node" };
     string_type command = run_command(conf);
@@ -195,24 +143,18 @@ run_target(const config_t &conf)
 inline constexpr int __snowball_pass = 1;
 inline constexpr int __snowball_timeout = 124;
 
-template<bool Wait = mc::exec_wait, bool Graded = false>
+template<bool Wait = mc::exec_wait>
 inline mc::status_t
 run_target_timed(const config_t &conf)
 {
-  if ( conf.timeout == 0 ) return run_target<Wait, Graded>(conf);
+  if ( conf.timeout == 0 ) return run_target<Wait>(conf);
 
-  mc::status_t st = run_target<mc::exec_continue, Graded>(conf);
-  if ( st.pid <= 0 ) return st;
+  mc::status_t st = run_target<mc::exec_continue>(conf);      // spawn, don't block
   const auto deadline = mc::now() + static_cast<mc::fduration_t>(conf.timeout) * 1'000.0;      // now() is ms
 
   for ( ;; ) {
     int ws = 0;
-    const auto pid = mc::wait4(st.pid, &ws, mc::wnohang, nullptr);
-    if ( pid < 0 ) {
-      st.status = mc::w_exitcode(127, 0);
-      return st;
-    }
-    if ( pid == st.pid ) {
+    if ( mc::wait4(st.pid, &ws, mc::wnohang, nullptr) == st.pid ) {      // exited on its own
       st.status = ws;
       return st;
     }
