@@ -43,8 +43,8 @@ files_identical(const micron::io::path_t &a, const micron::io::path_t &b)
   auto ra = mio::read_file<micron::vector<byte>>(a);
   auto rb = mio::read_file<micron::vector<byte>>(b);
   if ( !ra.is_first() || !rb.is_first() ) return -1;
-  micron::vector<byte> va = micron::move(ra);
-  micron::vector<byte> vb = micron::move(rb);
+  const auto &va = ra.cast<micron::vector<byte>>();
+  const auto &vb = rb.cast<micron::vector<byte>>();
   if ( va.size() != vb.size() ) return -2;
   for ( usize i = 0; i < va.size(); ++i )
     if ( va[i] != vb[i] ) return -3;
@@ -113,7 +113,7 @@ fn_layer(micron::io::path_t p)
   f.rewind();
   auto after = co_await f.read<micron::string>();
   if ( !after.is_first() ) co_return -2004;
-  micron::string s2 = micron::move(after);
+  const auto &s2 = after.cast<micron::string>();
   if ( s2.size() != payload.size() || s2[0] != 'P' ) co_return -2005;
   co_return 0;
 }
@@ -133,7 +133,7 @@ modify_shrink(micron::io::path_t p)
   if ( m != 3 ) co_return -2101;
   auto r = co_await cio::read_file<micron::string>(micron::move(p));
   if ( !r.is_first() ) co_return -2102;
-  micron::string s = micron::move(r);
+  const auto &s = r.cast<micron::string>();
   if ( s.size() != 3 || s[0] != '0' || s[2] != '2' ) co_return -2103;
   co_return 0;
 }
@@ -178,8 +178,8 @@ lines_equivalence(micron::io::path_t p)
     if ( !(async_lines[i] == sync_lines[i]) ) co_return -2206;
   // fold equivalence: total length
   auto fold = co_await [](micron::io::path_t pp) -> micron::task<micron::option<usize, micron::io::error_t>> {
-    cio::file ff = co_await cio::open_file(micron::move(pp));
-    auto r = co_await ff.fold_lines(usize{ 0 }, [](usize acc, const micron::string &l) { return acc + l.size(); });
+    cio::file source = co_await cio::open_file(micron::move(pp));
+    auto r = co_await source.fold_lines(usize{ 0 }, [](usize acc, const micron::string &l) { return acc + l.size(); });
     co_return r;
   }(p);
   if ( !fold.is_first() ) co_return -2207;
@@ -223,7 +223,7 @@ big_stream(micron::io::path_t p)
   if ( w != static_cast<max_t>(SZ) ) co_return -2300;
   auto r = co_await cio::read_file<micron::vector<byte>>(micron::move(p));
   if ( !r.is_first() ) co_return -2301;
-  micron::vector<byte> back = micron::move(r);
+  const auto &back = r.cast<micron::vector<byte>>();
   if ( back.size() != SZ ) co_return -2302;
   for ( usize i = 0; i < SZ; i += 4097 )
     if ( back[i] != big[i] ) co_return -2303;
