@@ -44,7 +44,6 @@ public:
     }
 
     template<class... Args>
-      requires(coro::__frame_alignment<Args...>() > 64)
     static void *
     operator new(usize __n, Args &...)
     {
@@ -94,6 +93,9 @@ public:
     {
     }
 
+#if defined(__micron_freestanding) && !defined(__micron_eh)
+    [[noreturn]]
+#endif
     void
     unhandled_exception() noexcept
     {
