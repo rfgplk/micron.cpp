@@ -15,14 +15,14 @@ main()
 
   sb::test_case("where evens");
   for ( int N : { 0, 1, 1024, 1025, 100000, 200003 } ) {
-    int *in = new int[N ? N : 1];
+    int *in = new int[N ? static_cast<usize>(N) : 1];
     for ( int i = 0; i < N; ++i ) in[i] = i % 10;
 
     {
-      int *out = new int[N ? N : 1];
+      int *out = new int[N ? static_cast<usize>(N) : 1];
       usize cnt = coro::sync_wait(par::where(in, in + N, out, [](int x) { return (x & 1) == 0; }));
 
-      int *exp = new int[N ? N : 1];
+      int *exp = new int[N ? static_cast<usize>(N) : 1];
       usize ec = 0;
       for ( int i = 0; i < N; ++i )
         if ( (in[i] & 1) == 0 ) exp[ec++] = in[i];

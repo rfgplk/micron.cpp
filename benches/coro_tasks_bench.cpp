@@ -18,7 +18,7 @@ now(i32 clock)
 {
   micron::timespec_t ts{};
   if ( micron::clock_gettime(clock, ts) != 0 ) __builtin_trap();
-  return static_cast<u64>(ts.tv_sec) * 1000000000ull + ts.tv_nsec;
+  return static_cast<u64>(ts.tv_sec) * 1000000000ull + static_cast<u64>(ts.tv_nsec);
 }
 
 struct timing {

@@ -41,7 +41,7 @@ struct throwing_result {
 
   explicit throwing_result(int *p) : count(p) { }
 
-  throwing_result(throwing_result &&) { throw 7; }
+  [[noreturn]] throwing_result(throwing_result &&) { throw 7; }
 
   ~throwing_result() { ++*count; }
 };
@@ -80,8 +80,12 @@ main()
         ++calls;
         coro::yield(slots[i] + 1);
       });
-      sb::check(*r.jump() == i);
-      if ( i & 1 ) sb::check(*r.jump() == i + 1);
+      const auto *value = r.jump();
+      sb::check(value && *value == i);
+      if ( i & 1 ) {
+        value = r.jump();
+        sb::check(value && *value == i + 1);
+      }
       r.dismiss();
       sb::check(calls == (i + 1) / 2);
     }
@@ -96,8 +100,10 @@ main()
       coro::yield(a);
       coro::yield(b);
     });
-    sb::check(*r.jump() == 1);
-    sb::check(*r.jump() == 2);
+    const auto *value = r.jump();
+    sb::check(value && *value == 1);
+    value = r.jump();
+    sb::check(value && *value == 2);
     sb::check(!r.jump() && r.done());
   }
   sb::end_test_case();
@@ -120,7 +126,8 @@ main()
       }
       sb::check(threw && !r.value());
     }
-    sb::check(*r.jump() == 9);
+    const auto *value = r.jump();
+    sb::check(value && *value == 9);
     r.finish();
   }
   sb::end_test_case();

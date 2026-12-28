@@ -18,8 +18,8 @@ main()
 
   sb::test_case("scan / scanl across sizes");
   for ( int N : { 0, 1, 2, 1023, 1024, 1025, 100000, 200003 } ) {
-    long long *in = new long long[N ? N : 1];
-    long long *out = new long long[(N ? N : 1) + 1];
+    long long *in = new long long[N ? static_cast<usize>(N) : 1];
+    long long *out = new long long[(N ? static_cast<usize>(N) : 1) + 1];
     for ( int i = 0; i < N; ++i ) in[i] = (i % 97);
 
     coro::sync_wait(par::scan(in, in + N, out, plus));
@@ -35,7 +35,7 @@ main()
     }
 
     {
-      long long *buf = new long long[N ? N : 1];
+      long long *buf = new long long[N ? static_cast<usize>(N) : 1];
       for ( int i = 0; i < N; ++i ) buf[i] = in[i];
       coro::sync_wait(par::scan(buf, buf + N, buf, plus));
       bool ok = true;
@@ -50,7 +50,7 @@ main()
     }
 
     {
-      long long *o2 = new long long[N + 1];
+      long long *o2 = new long long[static_cast<usize>(N) + 1];
       const long long init = 1000;
       coro::sync_wait(par::scanl(in, in + N, o2, init, plus));
       bool ok = (o2[0] == init);
