@@ -57,12 +57,19 @@ class hstring: private Alloc, public __mutable_memory_resource<T, Alloc>
     return allocation_add_or_throw(allocation_add_or_throw(__mem::length, additional), 1);
   }
 
+  [[nodiscard]] inline usize
+  __growth_target(usize minimum) const
+  {
+    const usize target = __mem::recommended_capacity(__mem::capacity, minimum);
+    if ( target < minimum ) exc<except::length_error>("micron::hstring capacity overflow");
+    return target;
+  }
+
   inline void
   __ensure_capacity(usize minimum)
   {
     if ( minimum <= __mem::capacity ) return;
-    const usize target = __mem::recommended_capacity(__mem::capacity, minimum);
-    if ( target < minimum ) exc<except::length_error>("micron::hstring capacity overflow");
+    const usize target = __growth_target(minimum);
     if ( __mem::memory == nullptr ) [[unlikely]]
       __mem::realloc(target);
     else
@@ -145,8 +152,7 @@ class hstring: private Alloc, public __mutable_memory_resource<T, Alloc>
   inline __attribute__((always_inline)) bool
   __at_iter_check(const T *itr) const
   {
-    auto diff = itr - &__mem::memory[0];
-    return (diff > 256 or diff < 0);
+    return __iterator_check(itr);
   }
 
   inline __attribute__((always_inline)) int
@@ -243,10 +249,11 @@ public:
 
   constexpr hstring(const usize n) : __mem(__alloc_size(n)) { __mem::memory[0] = T{ 0 }; };
 
-  hstring(usize cnt, T ch) : __mem(__alloc_size(cnt))
+  hstring(usize cnt, T ch) : __mem(allocation_add_or_throw(cnt, 1))
   {
     micron::typeset<T>(&__mem::memory[0], ch, cnt);
     __mem::length = cnt;
+    __mem::memory[cnt] = T{};
   }
 
   // IMPORTANT, RECONSTRUCT NULL POST FACTO, EDGE CASES CAUSED CORRUPTION (ZERO SIZE, NONULL ET AL)
@@ -265,7 +272,7 @@ public:
     // BUFFER rather than a tight string literal
     usize end = 0;
     while ( end < M - 1 && !(str[end] == F{ 0 }) ) ++end;
-    micron::bytecpy(&(__mem::memory)[0], &str[0], end * sizeof(F));
+    micron::memcpy(__mem::memory, str, end);
     __mem::memory[end] = T{ 0 };
     __mem::length = end;
   };
@@ -426,7 +433,7 @@ public:
     while ( end < M - 1 && !(str[end] == F{ 0 }) ) ++end;
     __ensure_capacity(allocation_add_or_throw(end, 1));
     if ( __mem::length > end ) micron::zero(&__mem::memory[end], __mem::length - end);
-    micron::bytecpy(&(__mem::memory)[0], &str[0], end * sizeof(F));
+    micron::memcpy(__mem::memory, str, end);
     __mem::memory[end] = T{ 0 };
     __mem::length = end;
     return *this;
@@ -477,9 +484,17 @@ public:
   void
   set_size(size_type n)
   {
+    if constexpr ( Sf ) {
+      if ( n > __mem::capacity ) exc<except::library_error>("micron::hstring set_size() out of range");
+      if ( n == __mem::capacity && n != 0 ) [[unlikely]] {
+        // NOTE: the caller may have written past the previous logical end
+        __mem next(__growth_target(allocation_add_or_throw(n, 1)));
+        micron::memcpy(next.memory, __mem::memory, n);
+        __mem::swap(next);
+      }
+    }
     __mem::length = n;
-    // WARNING: must set last char to null, otherwise c_str() breaks
-    if ( __mem::memory && n < __mem::capacity ) __mem::memory[n] = T{ 0 };
+    if ( n < __mem::capacity ) __mem::memory[n] = T{};
   }
 
   void
@@ -593,9 +608,7 @@ public:
   inline void
   _buf_set_length(const usize s)
   {
-    __mem::length = s;
-    // WARNING: maintain the NUL invariant, otherwise c_str() over-reads past the logical end
-    if ( __mem::memory && s < __mem::capacity ) __mem::memory[s] = T{ 0 };
+    set_size(s);
   }
 
   template<typename F>
@@ -669,6 +682,7 @@ public:
     __mem::length = 0;
   }
 
+  // NOTE: callers are responsible for zeroing the buffer after a length only reset
   inline void
   fast_clear()
   {
@@ -678,32 +692,42 @@ public:
   inline hstring &
   append(const buffer &f, usize n)
   {
-    __ensure_capacity(__required_capacity(n));
-    micron::memcpy(&(__mem::memory)[__mem::length], &f[0], n);
-    __mem::length += n;
-    __mem::memory[__mem::length] = T{ 0 };
-    return *this;
+    if constexpr ( Sf )
+      if ( n > f.size() ) exc<except::library_error>("micron::hstring append() buffer too short");
+    return append(f.data(), n);
   }
 
   template<typename F>
   inline hstring &
   append(const slice<F> &f, usize n)
   {
-    __ensure_capacity(__required_capacity(n));
-    micron::memcpy(&(__mem::memory)[__mem::length], &f[0], n);
-    __mem::length += n;
-    __mem::memory[__mem::length] = T{ 0 };
-    return *this;
+    if constexpr ( Sf )
+      if ( n > f.size() ) exc<except::library_error>("micron::hstring append() slice too short");
+    return append(f.data(), n);
   }
 
   template<typename F>
   inline hstring &
   append(const F *f, usize n)
   {
-    __ensure_capacity(__required_capacity(n));
-    micron::memcpy(&(__mem::memory)[__mem::length], f, n);
+    const usize required = __required_capacity(n);
+    if ( required > __mem::capacity ) [[unlikely]] {
+      const auto offset = reinterpret_cast<uintptr_t>(f) - reinterpret_cast<uintptr_t>(__mem::memory);
+      if ( offset < __mem::capacity * sizeof(T) ) {
+        // NOTE: keep the original allocation alive until both ranges have been copied
+        __mem next(__growth_target(required));
+        micron::memcpy(next.memory, __mem::memory, __mem::length);
+        micron::memcpy(next.memory + __mem::length, f, n);
+        __mem::swap(next);
+        __mem::length = required - 1;
+        __mem::memory[__mem::length] = T{};
+        return *this;
+      }
+      __ensure_capacity(required);
+    }
+    if ( n ) micron::memmove(__mem::memory + __mem::length, f, n);
     __mem::length += n;
-    __mem::memory[__mem::length] = T{ 0 };
+    __mem::memory[__mem::length] = T{};
     return *this;
   }
 
@@ -829,7 +853,7 @@ public:
   insert(usize ind, const sstring<M, F> &o)
   {
     __safety_check<&hstring::__index_check_le, except::library_error>("micron::hstring insert() index out of range", ind);
-    usize end = micron::strlen(o.c_str());
+    const usize end = o.size();
     __ensure_capacity(__required_capacity(end));
     micron::memmove(&(__mem::memory)[ind + (end)], &(__mem::memory)[ind], __mem::length - ind);
     micron::memcpy(&(__mem::memory)[ind], &o.memory[0], end);
@@ -898,7 +922,7 @@ public:
       itr = __mem::memory + dif;
     }
     micron::memmove(itr + o.length, itr, __mem::length - (itr - &(__mem::memory)[0]));
-    micron::memcpy(itr, &(o.memory)[0], o.length);
+    micron::memmove(itr, o.memory, o.length);
     __mem::length += o.length;
     __mem::memory[__mem::length] = T{ 0 };
     return *this;
@@ -910,7 +934,7 @@ public:
   {
     __safety_check<static_cast<bool (hstring::*)(T *) const>(&hstring::__iterator_check), except::library_error>(
         "micron::hstring insert() iterator out of range", itr);
-    usize end = micron::strlen(o.c_str());
+    const usize end = o.size();
     if ( end == 0 ) return *this;
     const usize required = __required_capacity(end);
     if ( required > __mem::capacity ) {
@@ -1027,12 +1051,7 @@ public:
   inline hstring &
   operator+=(const F *data)
   {
-    usize end = micron::strlen(data);
-    __ensure_capacity(__required_capacity(end));
-    micron::memcpy(&(__mem::memory)[__mem::length], &(data)[0], end);
-    __mem::length += end;
-    __mem::memory[__mem::length] = T{ 0 };
-    return *this;
+    return append(data, micron::strlen(data));
   };
 
   template<typename F, usize M>
@@ -1310,22 +1329,14 @@ public:
   reserve(usize n)
   {
     if ( n <= __mem::capacity ) return;
-    if ( __mem::memory == nullptr ) [[unlikely]] {
-      __mem::realloc(n ? n : Alloc::auto_size());
-      return;
-    }
     __mem::expand(n);
+    __mem::memory[__mem::length] = T{};
   }
 
   void
   try_reserve(usize n)
   {
-    if ( n <= __mem::capacity ) return;
-    if ( __mem::memory == nullptr ) [[unlikely]] {
-      __mem::realloc(n ? n : Alloc::auto_size());
-      return;
-    }
-    __mem::expand(n);
+    reserve(n);
   }
 
   void
@@ -1383,15 +1394,7 @@ public:
   inline hstring &
   erase(const_iterator itr, usize cnt = 1)
   {
-    __safety_check<&hstring::__valid_cnt, except::library_error>("micron::hstring erase() invalid count", cnt);
-    __safety_check<&hstring::__erase_iter_check, except::library_error>("micron::hstring erase() out of range", itr, cnt);
-
-    if ( !cnt ) return *this;
-
-    micron::memmove(itr, itr + (1 + (cnt - 1)), __mem::length - ((itr - &__mem::memory[0]) + 1 + (cnt - 1)));
-    micron::typeset<T>(&__mem::memory[__mem::length - cnt], 0x0, cnt);
-    __mem::length -= cnt;
-    return *this;
+    return erase<F>(const_cast<iterator>(itr), cnt);
   }
 
   inline usize

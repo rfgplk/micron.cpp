@@ -64,13 +64,29 @@ private:
   __replace_impl(size_type pos, size_type cnt, const T *with, size_type with_len)
   {
     if constexpr ( Sf ) {
-      if ( length - cnt + with_len >= N ) exc<except::library_error>("micron::sstring replace() result exceeds capacity");
+      if ( with_len > (N - 1) - (length - cnt) ) exc<except::library_error>("micron::sstring replace() result exceeds capacity");
     }
-    size_type tail = length - (pos + cnt);
-    micron::memmove(&memory[pos + with_len], &memory[pos + cnt], tail);
-    if ( with_len < cnt ) micron::typeset<T>(&memory[pos + with_len + tail], 0x0, cnt - with_len);
-    if ( with_len > 0 ) micron::memcpy(&memory[pos], with, with_len);
+    const size_type tail = length - pos - cnt;
+    if ( with_len <= cnt ) {
+      if ( with_len ) micron::memmove(memory + pos, with, with_len);
+      if ( with_len < cnt ) {
+        micron::memmove(memory + pos + with_len, memory + pos + cnt, tail);
+        micron::typeset<T>(memory + pos + with_len + tail, T{}, cnt - with_len);
+      }
+    } else {
+      micron::memmove(memory + pos + with_len, memory + pos + cnt, tail);
+      if ( with >= memory && with < memory + length ) {
+        // NOTE: an aliased source can straddle the start of the shifted tail
+        const auto first = static_cast<size_type>(with - memory);
+        const auto left = first < pos + cnt ? micron::min(with_len, pos + cnt - first) : 0;
+        if ( left ) micron::memmove(memory + pos, with, left);
+        if ( left < with_len ) micron::memmove(memory + pos + left, with + left + (with_len - cnt), with_len - left);
+      } else {
+        micron::memcpy(memory + pos, with, with_len);
+      }
+    }
     length = length - cnt + with_len;
+    __nul_term();
     return *this;
   }
 
@@ -139,8 +155,7 @@ private:
   inline __attribute__((always_inline)) bool
   __at_iter_check(const T *itr) const noexcept
   {
-    auto diff = itr - &memory[0];
-    return (diff < 0 or static_cast<size_type>(diff) > length);
+    return __iterator_check(itr);
   }
 
   inline __attribute__((always_inline)) bool
@@ -152,7 +167,7 @@ private:
   inline __attribute__((always_inline)) bool
   __insert_iter_check(const T *itr, size_type required) const noexcept
   {
-    return (itr < &memory[0] or itr > &memory[length] or length + required >= N);
+    return (itr < &memory[0] or itr > &memory[length] or required > (N - 1) - length);
   }
 
   template<auto Fn, typename E, typename... Args>
@@ -498,8 +513,9 @@ public:
   template<size_type M, typename F> constexpr sstring(const F (&str)[M])
   {
     static_assert(N >= M, "micron::sstring sstring(cconst) too large.");
-    micron::memcpy(&memory[0], &str[0], M);
-    length = M - 1;      // cut null
+    micron::memcpy(memory, str, M - 1);
+    length = M - 1;
+    memory[length] = T{};
   };
 
   // allow construction from - to iterator (be careful!)
@@ -580,6 +596,7 @@ public:
     if ( this == o.addr() ) return *this;      // self-move: clear() would zero the source (operator& is overloaded; use addr())
     if ( o.empty() ) {
       length = 0;
+      memory[0] = T{};
       return *this;
     }
     clear();
@@ -596,6 +613,7 @@ public:
     if ( this == o.addr() ) return *this;      // self-assign: clear() would zero the source (operator& is overloaded; use addr())
     if ( o.empty() ) {
       length = 0;
+      memory[0] = T{};
       return *this;
     }
     clear();
@@ -610,6 +628,7 @@ public:
   {
     if ( o.empty() ) {
       length = 0;
+      memory[0] = T{};
       return *this;
     }
     clear();
@@ -631,6 +650,7 @@ public:
     static_assert(sizeof(F) == sizeof(T), "micron::sstring operator=: char width mismatch");
     if ( o.empty() ) {
       length = 0;
+      memory[0] = T{};
       return *this;
     }
     static_assert(N >= M, "micron::sstring operator= too large.");
@@ -647,6 +667,7 @@ public:
     static_assert(sizeof(F) == sizeof(T), "micron::sstring operator=: char width mismatch");
     if ( o.empty() ) {
       length = 0;
+      memory[0] = T{};
       return *this;
     }
     static_assert(N >= M, "micron::sstring operator= too large.");
@@ -661,25 +682,17 @@ public:
   sstring &
   operator=(char *ptr)
   {
-    if ( ptr == nullptr ) return *this;
-    clear();
-    size_type n = strlen(ptr);
-    if ( n >= N ) exc<except::library_error>("sstring::operator=(char*): too large.");
-    micron::constexpr_zero(&memory[0], N);
-    micron::memcpy(&memory[0], &ptr[0], n);
-    length = n;
-    return *this;
+    return operator=(static_cast<const char *>(ptr));
   }
 
   sstring &
   operator=(const char *ptr)
   {
     if ( ptr == nullptr ) return *this;
-    clear();
-    size_type n = strlen(ptr);
+    const size_type n = micron::strlen(ptr);
     if ( n >= N ) exc<except::library_error>("sstring::operator=(const char*): too large.");
-    micron::constexpr_zero(&memory[0], N);
-    micron::memcpy(&memory[0], &ptr[0], n);
+    if ( n ) micron::memmove(memory, ptr, n);
+    micron::typeset<T>(memory + n, T{}, N - n);
     length = n;
     return *this;
   }
@@ -1749,6 +1762,7 @@ public:
       }
       micron::memcpy(&memory[length], &memory[0], orig);
       length += orig;
+      __nul_term();
     }
     return *this;
   }
@@ -1808,6 +1822,7 @@ public:
     length = 0;
   }
 
+  // NOTE: callers are responsible for zeroing the buffer after a length only reset
   inline constexpr void
   fast_clear()
   {
@@ -1824,7 +1839,10 @@ public:
   inline sstring &
   push_back(char ch)
   {
-    if ( (length + 1) < N ) memory[length++] = ch;
+    if ( (length + 1) < N ) {
+      memory[length++] = ch;
+      memory[length] = T{};
+    }
     return *this;
   }
 
@@ -1832,7 +1850,10 @@ public:
   inline sstring &
   push_back(F ch)
   {
-    if ( (length + 1) < N ) memory[length++] = ch;
+    if ( (length + 1) < N ) {
+      memory[length++] = ch;
+      memory[length] = T{};
+    }
     return *this;
   }
 
@@ -1840,7 +1861,7 @@ public:
   inline sstring &
   pop_back(void)
   {
-    if ( length > 0 ) memory[length--] = 0x0;
+    if ( length > 0 ) memory[--length] = 0x0;
     return *this;
   }
 
@@ -2023,6 +2044,7 @@ public:
     micron::memmove(&memory[ind + cnt], &memory[ind], length - ind);
     micron::typeset<T>(&memory[ind], ch, cnt);
     length += cnt;
+    __nul_term();
     return *this;
   }
 
@@ -2044,6 +2066,7 @@ public:
     for ( size_type i = 0; i < cnt; ++i ) micron::memcpy(&memory[ind + i * str_len], str, str_len);
 
     length += (cnt * str_len);
+    __nul_term();
     return *this;
   }
 
@@ -2061,6 +2084,7 @@ public:
     micron::memmove(itr + cnt, itr, length - static_cast<size_type>(itr - &memory[0]));
     micron::typeset<T>(itr, ch, cnt);
     length += cnt;
+    __nul_term();
     return *this;
   }
 
@@ -2077,6 +2101,7 @@ public:
     micron::memmove(itr + cnt * str_len, itr, (memory + length) - itr);
     for ( size_type i = 0; i < cnt; ++i ) micron::memcpy(itr + i * str_len, str, str_len);
     length += (cnt * str_len);
+    __nul_term();
     return *this;
   }
 
@@ -2089,8 +2114,9 @@ public:
                                                                          static_cast<const T *>(itr), o.length);
 
     micron::memmove(itr + (o.length), itr, length - static_cast<size_type>(itr - &memory[0]));
-    micron::memcpy(itr, &o.memory[0], o.length);
+    micron::memmove(itr, o.memory, o.length);
     length += o.length;
+    __nul_term();
     return *this;
   }
 
@@ -2103,8 +2129,9 @@ public:
                                                                          static_cast<const T *>(itr), o.length);
 
     micron::memmove(itr + (o.length), itr, length - static_cast<size_type>(itr - &memory[0]));
-    micron::memcpy(itr, &o.memory[0], o.length);
+    micron::memmove(itr, o.memory, o.length);
     length += o.length;
+    __nul_term();
     micron::constexpr_zero(o.memory, o.length);
     o.length = 0;
     return *this;
@@ -2185,6 +2212,7 @@ public:
 
     micron::memcpy(&memory[length], &data.memory[0], data.length);
     length += data.length;
+    __nul_term();
     return *this;
   };
 
@@ -2199,6 +2227,7 @@ public:
 
     micron::memcpy(&memory[length], &data.memory[0], data.length);
     length += data.length;
+    __nul_term();
     return *this;
   };
 
@@ -2212,6 +2241,7 @@ public:
 
     micron::memcpy(&(memory)[length], data.begin(), data.size() - 1);
     length += data.size() - 1;
+    __nul_term();
     return *this;
   };
 
@@ -2224,6 +2254,7 @@ public:
 
     micron::memcpy(&memory[length], &o.memory[0], o.length);
     length += o.length;
+    __nul_term();
     return *this;
   }
 
@@ -2233,8 +2264,11 @@ public:
   {
     __safety_check<&sstring::__size_check, except::library_error>("micron::sstring append() out of memory", n);
 
-    micron::memcpy(&(memory)[length], &f[0], n);
+    if constexpr ( Sf )
+      if ( n > f.size() ) exc<except::library_error>("micron::sstring append() slice too short");
+    if ( n ) micron::memcpy(memory + length, f.data(), n);
     length += n;
+    __nul_term();
     return *this;
   }
 
@@ -2242,10 +2276,11 @@ public:
   inline sstring &
   append_null(const F (&str)[M])
   {
-    __safety_check<&sstring::__size_check, except::library_error>("micron::sstring append_null() out of memory", M);
+    __safety_check<&sstring::__size_check, except::library_error>("micron::sstring append_null() out of memory", M - 1);
 
     micron::memcpy(&memory[length], &str[0], M - 1);
     length += M - 1;
+    __nul_term();
     return *this;
   }
 
@@ -2364,6 +2399,7 @@ public:
     __safety_check<&sstring::__size_check, except::library_error>("micron::sstring operator+=() out of memory", static_cast<size_type>(1));
 
     memory[length++] = ch;
+    __nul_term();
     return *this;
   };
 
@@ -2374,6 +2410,7 @@ public:
 
     micron::memcpy(&memory[length], &data, data.size());
     length += data.size();
+    __nul_term();
     return *this;
   };
 
@@ -2381,25 +2418,18 @@ public:
   inline sstring &
   operator+=(const char (&data)[M])
   {
-    if ( M == 1 and data[0] == 0x0 ) return *this;
-
-    __safety_check<&sstring::__size_check, except::library_error>("micron::sstring operator+=() out of memory", M);
-
-    micron::memcpy(&memory[length], &data[0], M);
-    length += M - 1;
-    return *this;
+    return append_null(data);
   };
 
   template<typename F = T>
   inline sstring &
   operator+=(const F *&data)
   {
-    auto sz = strlen(data) + 1;
-
-    __safety_check<&sstring::__size_check, except::library_error>("micron::sstring operator+=() out of memory", static_cast<size_type>(sz));
-
-    micron::memcpy(&memory[length], &data[0], sz);
-    length += sz - 1;
+    const size_type n = micron::strlen(data);
+    __safety_check<&sstring::__size_check, except::library_error>("micron::sstring operator+=() out of memory", n);
+    micron::memmove(memory + length, data, n);
+    length += n;
+    __nul_term();
     return *this;
   };
 
