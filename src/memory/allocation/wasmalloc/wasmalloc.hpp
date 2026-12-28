@@ -27,7 +27,15 @@
 #define MICRON_WASM_HEAP_REGION_BYTES (1u << 20)
 #endif
 
+// NOTE: the pinned allocator checks both free list links without short circuiting
+#if defined(__micron_compiler_clang)
+__micron_diagnostic_push
+__micron_diagnostic_ignored("-Wbitwise-instead-of-logical")
+#endif
 #include "upstream/malloc.hpp"
+#if defined(__micron_compiler_clang)
+__micron_diagnostic_pop
+#endif
 
 #if defined(MICRON_BB_PORT_POOL) || defined(MICRON_BB_PORT_GROW) || defined(MICRON_BB_STATIC_POOL) || defined(MICRON_BB_LINKER_POOL)
 #error "micron: wasmalloc configuration cannot install a bbmalloc page source"
