@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
+#include "../../../bits.hpp"
 #include "../convolution.hpp"
 #include "fft.hpp"
 
@@ -13,17 +14,26 @@ namespace micron::math::fft::gpu
 namespace __convolve
 {
 inline constexpr char source[] = R"(
-kernel void mc_pad(global const T *src, global T *dst, uint length, uint padded, uint count, uint reverse, uint circular) {
-  uint i = get_global_id(0);
-  if (i >= count) return;
-  uint j = i % padded;
-  if (reverse && circular && j) j = padded-j;
-  if (reverse && !circular && j<length) j = length-1-j;
-  dst[i] = j<length ? src[(i/padded)*length+j] : 0;
+// NOTE: normalize the signal and filter independently before forming spectral products
+inline int mc_power(int p) { return p==-4096 ? 0 : p; }
+kernel void mc_pad(global const T *src, global T *dst, global const int *powers, uint length, uint padded,
+                   uint reverse, uint circular, uint count) {
+  uint i=get_global_id(0);
+  if (i>=count) return;
+  uint r=i/padded, j=i%padded;
+  if (reverse && circular && j) j=padded-j;
+  if (reverse && !circular && j<length) j=length-1-j;
+  int power=mc_power(powers[r]);
+  T v=j<length ? src[r*length+j] : 0;
+  dst[i]=power ? ldexp(v,-power) : v;
 }
-kernel void mc_crop(global const T *src, global T *dst, uint length, uint padded, uint count, uint crop) {
-  uint i = get_global_id(0);
-  if (i<count) dst[i] = src[(i/length)*padded + i%length + crop];
+kernel void mc_crop(global const T *src, global T *dst, global const int *powers, global const int *filter,
+                    uint length, uint padded, uint count, uint crop, int shift) {
+  uint i=get_global_id(0);
+  if (i>=count) return;
+  int power=mc_power(powers[i/length])+mc_power(filter[0])-shift;
+  T v=src[(i/length)*padded+i%length+crop];
+  dst[i]=power ? ldexp(v,power) : v;
 }
 kernel void mc_product(global T *signal, global const T *filter, uint count, uint bins) {
   uint i = get_global_id(0);
@@ -61,6 +71,7 @@ template<real T, usize W = 128> class convolution_plan
 {
   workspace<T, W> __ws;
   buffer<T> __time, __filter;
+  buffer<i32> __powers, __filter_power;
   buffer<complex<T>> __spectrum, __coefficients;
   u32 __n{}, __m{}, __len{}, __padded{}, __crop{}, __reverse{}, __circular{};
   bool __direct{}, __ready{};
@@ -76,6 +87,19 @@ template<real T, usize W = 128> class convolution_plan
 
 public:
   explicit convolution_plan(cl::device &dev) noexcept : __ws(dev) { }
+
+  void
+  reset() noexcept
+  {
+    __time.reset();
+    __filter.reset();
+    __spectrum.reset();
+    __coefficients.reset();
+    __powers.reset();
+    __filter_power.reset();
+    __ws.reset();
+    __ready = false;
+  }
 
   [[nodiscard]] usize
   output_size() const noexcept
@@ -102,7 +126,7 @@ public:
     }
     if ( !__circular && (m - 1 > max_count - n || (desc.mode == convolution_mode::valid && n < m)) ) return cl::invalid_value;
     auto &p = __ws.work;
-    if ( i32 e = p.check(m, kernel) ) return e;
+    if ( i32 e = p.read(m, kernel) ) return e;
     __n = static_cast<u32>(n);
     __m = static_cast<u32>(m);
     __reverse = desc.correlation;
@@ -129,8 +153,10 @@ public:
       if ( i32 e = __ws.prepare(__padded) ) return e;
       if ( i32 e = __grow(__coefficients, __padded / 2 + 1) ) return e;
       if ( i32 e = __grow(__time, __padded) ) return e;
-      if ( i32 e = p.template launch<__convolve::source>("mc_pad", __padded, kernel.storage(), __time.storage(), __m, __padded, __padded,
-                                                         __reverse, __circular) )
+      if ( i32 e = __grow(__filter_power, 1) ) return e;
+      if ( i32 e = __radix::powers(p, kernel.storage(), __filter_power.storage(), __m, u32(domain::real_forward), 1) ) return e;
+      if ( i32 e = p.template launch<__convolve::source>("mc_pad", __padded, kernel.storage(), __time.storage(), __filter_power.storage(),
+                                                         __m, __padded, __reverse, __circular, __padded) )
         return e;
       if ( i32 e = rfft(__ws, __time, __coefficients, __padded) ) return e;
     }
@@ -146,8 +172,8 @@ public:
     if ( batches > max_count / __n || batches > max_count / __len ) return cl::invalid_value;
     auto &p = __ws.work;
     const u32 count = static_cast<u32>(batches * __len);
-    if ( i32 e = p.check(batches * __n, in) ) return e;
-    if ( i32 e = p.check(count, out) ) return e;
+    if ( i32 e = p.read(batches * __n, in) ) return e;
+    if ( i32 e = p.write(count, out) ) return e;
     if ( __direct ) {
       const bool alias = &in == &out;
       if ( alias )
@@ -162,15 +188,19 @@ public:
     const u32 bins = __padded / 2 + 1, padded = static_cast<u32>(batches * __padded), packed = static_cast<u32>(batches * bins);
     if ( i32 e = __grow(__time, padded) ) return e;
     if ( i32 e = __grow(__spectrum, packed) ) return e;
-    if ( __n != __padded )
-      if ( i32 e = p.template launch<__convolve::source>("mc_pad", padded, in.storage(), __time.storage(), __n, __padded, padded, 0u, 0u) )
-        return e;
-    if ( i32 e = rfft(__ws, __n == __padded ? in : __time, __spectrum, __padded, normalization::backward, batches) ) return e;
+    if ( i32 e = __grow(__powers, batches) ) return e;
+    if ( i32 e = __radix::powers(p, in.storage(), __powers.storage(), __n, u32(domain::real_forward), batches) ) return e;
+    if ( i32 e = p.template launch<__convolve::source>("mc_pad", padded, in.storage(), __time.storage(), __powers.storage(), __n, __padded,
+                                                       0u, 0u, padded) )
+      return e;
+    if ( i32 e = rfft(__ws, __time, __spectrum, __padded, normalization::backward, batches) ) return e;
     if ( i32 e = p.template launch<__convolve::source>("mc_product", packed, __spectrum.storage(), __coefficients.storage(), packed, bins) )
       return e;
-    if ( i32 e = irfft(__ws, __spectrum, __len == __padded ? out : __time, __padded, normalization::backward, batches) ) return e;
-    if ( __len == __padded ) return 0;
-    return p.template launch<__convolve::source>("mc_crop", count, __time.storage(), out.storage(), __len, __padded, count, __crop);
+    // NOTE: scaled inputs bound the raw inverse by four times padded cubed with at most thirty radix stages
+    const i32 shift = (__padded & (__padded - 1)) ? 0 : micron::countr_zero(__padded);
+    if ( i32 e = irfft(__ws, __spectrum, __time, __padded, shift ? normalization::forward : normalization::backward, batches) ) return e;
+    return p.template launch<__convolve::source>("mc_crop", count, __time.storage(), out.storage(), __powers.storage(),
+                                                 __filter_power.storage(), __len, __padded, count, __crop, shift);
   }
 };
 }      // namespace micron::math::fft::gpu

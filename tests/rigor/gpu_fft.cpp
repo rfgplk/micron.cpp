@@ -104,6 +104,56 @@ transforms(cl::device &dev)
       require_true(back[total] == real[total]);
     }
   }
+  constexpr T high = T(sizeof(T) == 4 ? 0x1p127 : 0x1p1023);
+  const usize extreme[] = { 2, 3, 16 * W };
+  for ( usize n : extreme ) {
+    for ( usize i = 0; i < n; ++i ) input[i] = C(high, 0);
+    check(a.write(dev, input.data(), n));
+    check(fft_gpu::transform(ws, a, b, n, direction::forward, normalization::forward));
+    check(b.read(dev, actual.data(), n));
+    near(actual[0].real / high, 1, 1);
+    for ( usize i = 1; i < n; ++i ) {
+      near(actual[i].real / high, 0, 1);
+      near(actual[i].imag / high, 0, 1);
+    }
+    check(fft_gpu::ifft(ws, a, a, n));
+    check(a.read(dev, actual.data(), n));
+    near(actual[0].real / high, 1, 1);
+    check(dev.fill(r.storage(), high, n * sizeof(T)));
+    check(fft_gpu::rfft(ws, r, b, n, normalization::forward));
+    check(b.read(dev, actual.data(), 1));
+    near(actual[0].real / high, 1, 1);
+  }
+  cl::api::cl_device_fp_config fp{};
+  constexpr auto config = sizeof(T) == 4 ? cl::api::value::cl_device_single_fp_config : cl::api::value::cl_device_double_fp_config;
+  check(cl::api::clGetDeviceInfo(dev.native_device(), config, sizeof(fp), &fp, nullptr));
+  if ( fp & cl::api::value::cl_fp_denorm ) {
+    constexpr T tiny = T(sizeof(T) == 4 ? 0x1p-149 : 0x1p-1074);
+    for ( usize n : { 2u, 3u, unsigned(128 * W) } ) {
+      for ( usize i = 0; i < n; ++i ) {
+        input[i] = C(tiny, 0);
+        input[i + n] = C(high, 0);
+        input[i + 2 * n] = C(0, 0);
+      }
+      check(a.write(dev, input.data(), 3 * n));
+      check(fft_gpu::transform(ws, a, a, n, direction::forward, normalization::forward, 3));
+      check(a.read(dev, actual.data(), 3 * n));
+      require_true(actual[0].real == tiny && !actual[2 * n].real);
+      near(actual[n].real / high, 1, 1);
+    }
+  }
+  fft_gpu::buffer<C> ro, wo;
+  check(ro.allocate(dev, 2, cl::buffer_access::read_only));
+  check(wo.allocate(dev, 2, cl::buffer_access::write_only));
+  check(ro.write(dev, input.data(), 2));
+  check(fft_gpu::transform(ws, ro, wo, 2, direction::forward, normalization::forward));
+  require_true(fft_gpu::transform(ws, wo, b, 2) == cl::invalid_operation);
+  require_true(fft_gpu::transform(ws, a, ro, 2) == cl::invalid_operation);
+  require_true(ws.template execute<fft::domain::real_forward>(r, b, 2, direction::backward, normalization::none, 1) == cl::invalid_value);
+  require_true(ws.template execute<fft::domain::real_backward>(b, r, 2, direction::forward, normalization::none, 1) == cl::invalid_value);
+  require_true(ws.template execute<static_cast<fft::domain>(3)>(a, b, 2, direction::forward, normalization::none, 1) == cl::invalid_value);
+  ws.reset();
+  check(ws.prepare(3));
   require_true(ws.prepare(0) == cl::invalid_value);
   require_true(ws.prepare(gpu::max_count) == cl::invalid_value);
   require_true(fft_gpu::transform(ws, a, b, cap + 1) == cl::invalid_value);
@@ -169,6 +219,32 @@ convolution(cl::device &dev)
           }
       }
   }
+  constexpr T high = T(sizeof(T) == 4 ? 0x1p127 : 0x1p1023);
+  constexpr usize len = 96;
+  constexpr T small = T(sizeof(T) == 4 ? 0x1p-96 : 0x1p-960);
+  check(dev.fill(a.storage(), high, len * sizeof(T)));
+  check(dev.fill(a.storage(), small, len * sizeof(T), len * sizeof(T)));
+  check(dev.fill(k.storage(), T(0), 65 * sizeof(T)));
+  h[0] = 1;
+  check(k.write(dev, h.data(), 1));
+  for ( usize taps : { 64, 65 } ) {
+    fft::convolution_descriptor cfg(len, taps);
+    check(p.prepare(cfg, k));
+    check(p.execute(a, b, 2));
+    check(b.read(dev, result.data(), 2 * p.output_size()));
+    for ( usize i = 0; i < p.output_size(); ++i ) {
+      near(result[i] / high, i < len ? 1 : 0, 1);
+      near(result[p.output_size() + i] / small, i < len ? 1 : 0, 1);
+    }
+  }
+  gpu::buffer<T> ro, wo;
+  check(ro.allocate(dev, cap, cl::buffer_access::read_only));
+  check(wo.allocate(dev, cap, cl::buffer_access::write_only));
+  require_true(p.execute(a, ro) == cl::invalid_operation);
+  require_true(p.execute(wo, b) == cl::invalid_operation);
+  require_true(p.prepare(fft::convolution_descriptor(len, 65), wo) == cl::invalid_operation);
+  p.reset();
+  require_true(!p.output_size() && p.execute(a, b) == cl::invalid_operation);
   fft::convolution_descriptor d(2, 3);
   d.mode = convolution_mode::valid;
   require_true(p.prepare(d, k) == cl::invalid_value);
@@ -184,11 +260,44 @@ convolution(cl::device &dev)
   sb::end_test_case();
 }
 
+void
+reopen(cl::device &dev)
+{
+  fft_gpu::workspace<float> ws(dev);
+  fft_gpu::convolution_plan<float> convolution(dev);
+  gpu::buffer<float> k;
+  fft::convolution_descriptor d(128, 65);
+  check(k.allocate(dev, 65));
+  check(dev.fill(k.storage(), 1.f, 65 * sizeof(float)));
+  check(convolution.prepare(d, k));
+  check(ws.prepare(3));
+  dev.reset();
+  open_device(dev);
+  ws.work.reset();
+  fft_gpu::buffer<complex<float>> a;
+  check(a.allocate(dev, 8));
+  complex<float> data[8]{};
+  data[0].real = 1;
+  for ( usize n : { 8, 3 } ) {
+    check(a.write(dev, data, n));
+    check(fft_gpu::transform(ws, a, a, n));
+    complex<float> result[8]{};
+    check(a.read(dev, result, n));
+    for ( usize i = 0; i < n; ++i ) near(result[i].real, 1, 1);
+  }
+  convolution.reset();
+  k.reset();
+  check(k.allocate(dev, 65));
+  check(dev.fill(k.storage(), 1.f, 65 * sizeof(float)));
+  check(convolution.prepare(d, k));
+}
+
 int
 main()
 {
   cl::device dev;
   open_device(dev);
+  reopen(dev);
   transforms<float, 128>(dev);
   transforms<float, 2>(dev);
   convolution<float>(dev);
