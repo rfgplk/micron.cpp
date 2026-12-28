@@ -16,3 +16,5 @@ test tests/coro/ --arm64 -i . -i src -i tests -o bin/coro/arm64 --timeout 300
 test tests/coro/t_aio_wave.cpp --uring --def MICRON_CORO_URING_ENTRIES=16u -i . -i src -i tests -o bin/coro/x64_sqfull --timeout 300
 test tests/coro/t_aio_reuse.cpp --uring --def MICRON_CORO_STAGED_SUBMIT -i . -i src -i tests -o bin/coro/x64_staged --timeout 120
 test tests/coro/t_engine_timer.cpp --uring -i . -i src -i tests -o bin/coro/x64_uring --timeout 120
+test tests/coro/t_engine_transfer.cpp --gcc --std c++23 --no-lto -O0 -i . -i src -i tests --timeout 120 -o bin/coro/transfer_O0
+test tests/coro/t_engine_transfer.cpp --gcc --std c++23 --no-lto -O1 -i . -i src -i tests --timeout 120 -o bin/coro/transfer_O1
