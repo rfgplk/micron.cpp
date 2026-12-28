@@ -1811,7 +1811,7 @@ movemask_u8(uint8x16_t v) noexcept
   uint8x8_t r = vpadd_u8(lo, hi);
   r = vpadd_u8(r, r);
   r = vpadd_u8(r, r);
-  return static_cast<uint16_t>(vget_lane_u8(r, 0)) | (static_cast<uint16_t>(vget_lane_u8(r, 1)) << 8);
+  return static_cast<uint16_t>(vget_lane_u8(r, 0) | (vget_lane_u8(r, 1) << 8));
 }
 
 __inline_neon int8x16_t
