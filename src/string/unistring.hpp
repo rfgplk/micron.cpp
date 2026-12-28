@@ -618,8 +618,6 @@ template<typename I, usize Sz, typename C = char>
 inline micron::sstring<Sz, C>
 int_to_string_padded_stack(I n, usize width)
 {
-  // convert to tmp first
-  char tmp[24];
   using U = micron::make_unsigned_t<I>;
   U uval;
   bool neg = false;
@@ -633,14 +631,11 @@ int_to_string_padded_stack(I n, usize width)
   } else {
     uval = static_cast<U>(n);
   }
-  usize off = 0;
-  if ( neg ) tmp[off++] = '-';
   char dtmp[24];
   char *dend = dtmp + 24;
   char *dstart = __impl::uint_to_buf_backward(dend, static_cast<u64>(uval));
   usize dlen = static_cast<usize>(dend - dstart);
-  // raw length = off + dlen
-  usize raw_len = off + dlen;
+  const usize raw_len = dlen + static_cast<usize>(neg);
 
   micron::sstring<Sz, C> result;
   C *out = &result[0];
