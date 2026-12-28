@@ -115,7 +115,7 @@ cpu_freq(unsigned cpu_id = 0)
     const char *p = levels;
     while ( *p ) {
       u64 hz = 0;
-      while ( *p >= '0' && *p <= '9' ) hz = hz * 10 + (*p++ - '0');
+      while ( *p >= '0' && *p <= '9' ) hz = hz * 10 + static_cast<u64>(*p++ - '0');
       hz *= 1000000;
       if ( hz && (!f.min_hz || hz < f.min_hz) ) f.min_hz = hz;
       if ( hz > f.max_hz ) f.max_hz = hz;
@@ -715,7 +715,7 @@ __fill_caches(const processor_t &raw, core_info_t *cores, int n)
 {
   for ( int j = 0; j < n; j++ ) {
     (void)raw;
-    cores[j].freq = cpu_freq(j).cur_hz;
+    cores[j].freq = cpu_freq(static_cast<unsigned>(j)).cur_hz;
     cores[j].caches[0].line_size = posix::sysctl_value<u32>("machdep.cacheline_size", 64);
   }
 }

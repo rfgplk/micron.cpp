@@ -157,7 +157,8 @@ clock(void)
 {
   timespec_t tm;
   if ( clock_gettime(clock_process_cputime_id, tm) != 0 ) return static_cast<clock_t>(-1);
-  return static_cast<clock_t>(tm.tv_sec * clocks_per_sec + tm.tv_nsec / (1000000000 / clocks_per_sec));
+  const u64 ticks = static_cast<u64>(tm.tv_sec) * clocks_per_sec;
+  return static_cast<clock_t>(ticks + static_cast<u64>(tm.tv_nsec) / (1000000000 / clocks_per_sec));
 }
 
 inline time64_t
