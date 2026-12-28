@@ -16,3 +16,16 @@ test tests/rigor/string_format_extensive.cpp --timeout 300 -i . -i src -i tests 
 test tests/rigor/string_lifetimes.cpp --timeout 300 -i . -i src -i tests -o bin/strings
 test tests/rigor/string_simd.cpp --timeout 300 -i . -i src -i tests -o bin/strings
 test tests/rigor/unistring.cpp --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_invariants.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_assign_slack.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_view_constexpr.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/rigor_string_len.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/fixed_string_constexpr.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/rigor_fixed_string.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/rope.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/rigor_rope.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/format.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/format_bounds.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/format_values.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/rigor_format_engine.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/rigor_format_predicates.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
