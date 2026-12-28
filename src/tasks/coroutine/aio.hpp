@@ -20,7 +20,14 @@ __now()
 {
   timespec_t t{};
   micron::clock_gettime(clock_monotonic, t);
-  return t.tv_sec * 1000000000ULL + t.tv_nsec;
+  return static_cast<u64>(t.tv_sec) * 1000000000ULL + static_cast<u64>(t.tv_nsec);
+}
+
+inline i32
+__operation_result(i64 result) noexcept
+{
+  if ( result > __INT32_MAX__ || result < -__INT32_MAX__ - 1 ) return -error::overflow;
+  return static_cast<i32>(result);
 }
 
 // A pending readiness check yields to the scheduler's timer queue. No kernel
@@ -35,7 +42,7 @@ template<class Fn> struct [[nodiscard]] operation {
   task<i32> run(cancellation_token token)
   {
     if ( token.cancelled() ) co_return -error::operation_canceled;
-    if ( !mask ) co_return fn(0);
+    if ( !mask ) co_return __operation_result(fn(0));
     __io_wait waiter(fd, mask);
     const u64 start = __now();
     for ( ;; ) {
@@ -45,7 +52,7 @@ template<class Fn> struct [[nodiscard]] operation {
       if ( events < 0 && events != -error::interrupted ) co_return events;
       if ( events > 0 ) {
         // NOTE: another reader or writer may have consumed the readiness notification
-        const auto result = fn(events);
+        const i32 result = __operation_result(fn(events));
         if ( result != -error::would_block && result != -error::interrupted ) co_return result;
       }
       const u64 elapsed = __now() - start;
@@ -215,13 +222,19 @@ fsync(int fd, bool data = false)
 inline auto
 fallocate(int fd, int mode, u64 off, u64 len)
 {
-  return operation{ [=](int) { return posix::fallocate(fd, mode, off, len); } };
+  return operation{ [=](int) {
+    if ( off > __INT64_MAX__ || len > __INT64_MAX__ ) return -error::invalid_arg;
+    return posix::fallocate(fd, mode, static_cast<posix::off64_t>(off), static_cast<posix::off64_t>(len));
+  } };
 }
 
 inline auto
 fadvise(int fd, u64 off, u32 len, int advice)
 {
-  return operation{ [=](int) { return posix::fadvise(fd, off, len, advice); } };
+  return operation{ [=](int) {
+    if ( off > __INT64_MAX__ ) return -error::invalid_arg;
+    return posix::fadvise(fd, static_cast<posix::off_t>(off), len, advice);
+  } };
 }
 
 }      // namespace micron::coro::io

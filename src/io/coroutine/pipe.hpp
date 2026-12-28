@@ -191,16 +191,16 @@ splice(i32 in_fd, i32 out_fd, usize n)
   byte buffer[8192];
   usize moved = 0;
   while ( moved < n ) {
-    const usize want = n - moved < sizeof(buffer) ? n - moved : sizeof(buffer);
+    const u32 want = static_cast<u32>(n - moved < sizeof(buffer) ? n - moved : sizeof(buffer));
     const i32 count = co_await micron::coro::io::read(in_fd, buffer, want);
     if ( count == -error::interrupted || count == -error::try_again ) continue;
     if ( count <= 0 ) co_return moved ? static_cast<max_t>(moved) : count;
     for ( i32 off = 0; off < count; ) {
-      const i32 r = co_await micron::coro::io::write(out_fd, buffer + off, count - off);
+      const i32 r = co_await micron::coro::io::write(out_fd, buffer + off, static_cast<u32>(count - off));
       if ( r == -error::interrupted || r == -error::try_again ) continue;
       if ( r <= 0 ) co_return moved ? static_cast<max_t>(moved) : r;
       off += r;
-      moved += r;
+      moved += static_cast<usize>(r);
     }
   }
   co_return static_cast<max_t>(moved);

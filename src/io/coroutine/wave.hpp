@@ -160,10 +160,10 @@ public:
       auto *dest = __slab + static_cast<usize>(__i) * wave_cap;
       const auto count = posix::pread(fd, dest, wave_cap, 0);
       res.close_err = posix::close(fd);
-      if ( count < 0 ) res.err = count;
+      if ( count < 0 ) res.err = static_cast<i32>(count);
       else {
         res.data = dest;
-        res.len = count;
+        res.len = static_cast<usize>(count);
         res.partial = res.len >= wave_cap;
       }
       if ( (__i & 7) == 7 ) co_await micron::coro::reschedule_fair();
