@@ -16,14 +16,17 @@ def main():
     parser.add_argument("--binaries", type=Path, default=Path("bin/benches"))
     parser.add_argument("--cpus", default="0,7,8,15")
     parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--output", type=Path, default=Path("bin/gpu_extensions/results"))
+    parser.add_argument("--suite", choices=["gpu_extensions", "gpu_parallel"], default="gpu_extensions")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.runs < 1 or args.runs % 2 != 1:
         parser.error("--runs must be positive and odd")
+    if args.output is None:
+        args.output = Path("bin") / args.suite / "results"
     args.output.mkdir(parents=True, exist_ok=True)
     header = None
     results = []
-    recipe = Path(__file__).resolve().parents[1] / "duckfiles/gpu_extensions_bench.duck"
+    recipe = Path(__file__).resolve().parents[1] / "duckfiles" / f"{args.suite}_bench.duck"
     for line in recipe.read_text().splitlines():
         if not line.startswith("build "):
             continue
@@ -42,7 +45,7 @@ def main():
     if not results:
         raise ValueError("no benchmark suites in the Chef recipe")
     header.update(runs=args.runs, cpus=args.cpus, columns=["suite", *header["columns"]])
-    save(args.output / "gpu_extensions_baseline.json", header, results)
+    save(args.output / f"{args.suite}_baseline.json", header, results)
 
 
 if __name__ == "__main__":

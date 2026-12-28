@@ -10,6 +10,8 @@
 #include "../../parallel/gpu/scan.hpp"
 #include "../../parallel/gpu/sort.hpp"
 #include "numeric.hpp"
+#include "ordered.hpp"
+#include "select.hpp"
 
 namespace micron::gpu
 {

@@ -12,7 +12,7 @@ namespace micron::parallel::gpu
 namespace __scan
 {
 // NOTE: four consecutive elements per lane and two alternating banks for group prefixes
-inline constexpr fixed_string __body(R"(
+inline constexpr fixed_string __offset(R"(
 inline V OFFSET(local V *banks, V x) {
   uint lane = get_local_id(0), idx = lane;
   banks[idx] = x;
@@ -25,7 +25,8 @@ inline V OFFSET(local V *banks, V x) {
   }
   return lane ? banks[idx - 1] : (V)0;
 }
-
+)");
+inline constexpr auto __body = __kernel_text(__offset, fixed_string(R"(
 kernel void PREFIX(global const V *src, global V *dst, global const V *totals, uint n,
                    uint base, uint next, V init, uint mode) {
   uint lane = get_local_id(0), m = n + (mode == 2);
@@ -80,7 +81,7 @@ kernel void REDUCE(global const V *src, global V *totals, uint base, uint next, 
 #undef PREFIX
 #undef REDUCE
 #undef OFFSET
-)");
+)"));
 
 // NOTE: compaction offsets always use unsigned integers even for floating point input
 inline constexpr auto __source = __kernel_text(fixed_string(R"(
@@ -175,8 +176,9 @@ kernel void mc_scatter(global const T *src, global T *dst, global uint *totals, 
 
 // NOTE: a single prefix gives both output positions since rejected counts are complementary
 kernel void mc_partition(global const T *src, global T *yes, global T *no, global uint *totals,
-                         uint n, T value, uint pred) {
+                         uint n, T value, uint pred, uint combined) {
   uint g = get_group_id(0), lane = get_local_id(0);
+  if (combined) no += totals[get_num_groups(0) - 1];
   uint base = g ? totals[g - 1] : 0;
   if (get_num_groups(0) > 1 && (g + 1) * 4 * W <= n) {
     uint count = totals[g] - base;
@@ -194,7 +196,7 @@ kernel void mc_partition(global const T *src, global T *yes, global T *no, globa
     uint sum = keep.x + keep.y + keep.z + keep.w;
     uint accepted = base + mc_counts_offset(banks, sum);
     uint rejected = i - accepted;
-    if (get_num_groups(0) == 1 && lane == W - 1) {
+    if (!combined && get_num_groups(0) == 1 && lane == W - 1) {
       if (start + 4 * W >= n) totals[0] = accepted + sum;
       else previous = accepted + sum;
     }

@@ -668,6 +668,88 @@ took 514 µs. For full-width random u32 keys the existing merge sort took
 column when kernels run only once, especially for the separate central
 and paired moment programs.
 
+### GPU ordered ranges and selection
+
+Use [parallel/gpu/algo.hpp](../src/parallel/gpu/algo.hpp) for device buffers.
+The [host wrappers](../src/algorithm/gpu/algorithm.hpp) accept Micron containers
+through a reusable `micron::gpu::workspace<T>`. Both interfaces return an OpenCL
+status. They are also available through `math/compute/gpu.hpp`.
+
+| Operation | Contract |
+|---|---|
+| `set_union`, `set_symmetric_difference` | Provide a disjoint output of at least `na + nb` elements. |
+| `set_intersection`, `set_difference` | Reserve `min(na, nb)` and `na` elements respectively. Only the returned prefix is written. |
+| `includes`, `lexicographical_compare` | Return a host boolean. Inclusion checks multiplicity. Lexicographical comparison also accepts unsorted ranges. |
+| `merge_by_key` | Supply two sorted key buffers with matching u32 tag buffers. The two outputs must be disjoint from each other and the inputs. Equal keys from the left precede equal keys from the right. |
+| `partition<P>` | Keep both sides stable, either in place or in a separate full-size output. Return the number satisfying `P`. |
+| `partition_point<P>`, `is_partitioned<P>` | The first finds the split in a partitioned range. The second checks the precondition and returns a host boolean. |
+| `next_permutation`, `prev_permutation` | Mutate in place. A false result means the range wrapped around or had fewer than two elements. |
+| `partial_sort_copy`, `top_k` | Write the smallest k in ascending order or the largest k in descending order. Use separate input and output buffers. |
+| `partial_sort`, `nth_element`, `quickselect` | Work in place. The first sorts the smallest k. The others position the zero-based kth element and `quickselect` also reads it back. The remaining elements stay in the array. |
+
+Multiset inputs must be ascending. The four set operations require the combined
+length to fit `gpu::max_count` and the scratch size in bytes to fit `usize`.
+The comparison order matches stable GPU sort,
+including equal signed zeros, preserved subnormal bits and NaNs last. Matching
+occurrences come from the left. Set and partition counts take either a host
+`usize` or a separate one-element `buffer<u32>`. Permutations similarly accept
+a host `bool` or a device flag. Device results avoid a blocking read.
+Selection counts can range from zero to n inclusive. An index must be below n.
+
+```cpp
+#include <micron/parallel/gpu/algo.hpp>
+
+namespace gpu = micron::parallel::gpu;
+
+i32
+common(gpu::plan<u32> &p, const gpu::buffer<u32> &a, const gpu::buffer<u32> &b,
+       gpu::buffer<u32> &out, gpu::buffer<u32> &count, usize na, usize nb)
+{
+  return gpu::set_intersection(p, a, b, out, na, nb, count);
+}
+```
+
+The [multiset tests](rigor/gpu_sets.cpp) compare against Micron's CPU algorithms,
+including duplicate runs across workgroups. The [selection tests](rigor/gpu_select.cpp)
+check the exact bits of the selected values and the full output permutation.
+The [permutation tests](rigor/gpu_permutation.cpp) cover short and long suffixes,
+wraparound and pivots that cross group boundaries.
+
+```sh
+RUSTICL_ENABLE=radeonsi chef batch --wait duckfiles/gpu_parallel.duck
+POCL_MAX_PTHREAD_COUNT=4 chef batch --wait duckfiles/gpu_parallel_device.duck
+chef batch parallel --wait --nice 1 duckfiles/gpu_parallel_bench.duck
+RUSTICL_ENABLE=radeonsi python3 scripts/bench_gpu_extensions.py --suite gpu_parallel --cpus 0,7,8,15
+```
+
+The [parallel baseline](../benches/results/gpu_parallel_baseline.json) covers
+382 cases with the same three-run protocol as the extension sweep. For sets,
+`m` and `n` are input lengths and `k` is the duplicate run length. Selection uses
+`m` input elements and keeps `k`. The host rows include transfers.
+
+These separate measurements use five alternating runs of each development
+build on the Radeon RX 7600 XT. All entries use 1,048,576 u32 elements per
+input and report the median of the warmed medians in microseconds.
+
+| Workload | Initial | Optimized |
+|---|---:|---:|
+| Tagged merge, distinct keys | 462 | 372 |
+| Union, runs of 4,096 equal keys | 790 | 468 |
+| Intersection, distinct keys | 577 | 373 |
+| Difference, distinct keys | 579 | 387 |
+| Symmetric difference, runs of 4,096 | 790 | 512 |
+| Largest 17, device output | 311 | 240 |
+| Smallest 17, device output | 303 | 230 |
+| In-place partial sort, 131,072 values retained | 967 | 771 |
+| Next permutation, full reversal | 5,319 | 185 |
+| Next permutation, short suffix | 104 | 154 |
+
+Four positions share a merge search. This reduces the set sweep from five
+dispatches to three at this size. Small selections retain candidates per
+tile, reducing top-17 from twelve dispatches to four. Large permutations use
+separate pivot and reversal passes. That improves full reversals and costs
+an additional 50 µs for the short suffix in this test.
+
 ### Comparing GPU builds
 
 The [paired measurements](../benches/results/gpu_sweep.json) compare the

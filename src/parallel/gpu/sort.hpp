@@ -5,49 +5,12 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "engine.hpp"
+#include "order.hpp"
 
 namespace micron::parallel::gpu
 {
-inline constexpr char __sort_source[] = R"(
+inline constexpr auto __sort_source = __kernel_text(__order::keys, fixed_string(R"(
 #define TILE (4u * W)
-
-// NOTE: compare ieee bits to keep subnormals on devices that flush them to zero
-#if MC_FLOAT
-#if MC_BITS == 32
-typedef uint K;
-#define INF_BITS 0x7f800000u
-#else
-typedef ulong K;
-#define INF_BITS 0x7ff0000000000000ul
-#endif
-#define PAD ((K)~(K)0)
-
-inline K order(K x) {
-  K sign = (K)1 << (MC_BITS - 1);
-  K mag = x & (sign - 1);
-  return mag > INF_BITS ? PAD : x & sign ? sign - mag : sign + mag;
-}
-#else
-typedef T K;
-#define PAD MC_MAX
-inline K order(K x) { return x; }
-#endif
-
-// NOTE: break ties in favor of the left run at every merge path intersection
-#define SPLIT(name,space)                                                        \
-inline uint name(space const K *a, space const K *b, uint na, uint nb, uint d) { \
-  uint lo = d > nb ? d - nb : 0, hi = min(d, na);                               \
-  while (lo < hi) {                                                             \
-    uint m = (lo + hi) >> 1;                                                    \
-    if (order(b[d - m - 1]) < order(a[m])) hi = m;                              \
-    else lo = m + 1;                                                            \
-  }                                                                             \
-  return lo;                                                                    \
-}
-SPLIT(split_tile,local)
-SPLIT(split_runs,global)
-
 inline void merge_four(local const K *x, uint left, uint n, uint d, K *reg) {
   uint i = split_tile(x, x + left, left, n - left, d), j = left + d - i;
   // NOTE: clamp exhausted runs to keep all four lane loads in bounds
@@ -68,9 +31,7 @@ inline void compare_pair(K *a, K *b) {
   }
 }
 
-kernel void mc_sort_tiles(global const K *in, global K *out, uint n) {
-  local K tile[TILE];
-  K reg[4];
+inline void sort_tile(global const K *in, local K *tile, K *reg, uint n) {
   uint i = 4 * get_global_id(0), k = 4 * get_local_id(0);
   if (i + 4 <= n) vstore4(vload4(0, in + i), 0, reg);
   else for (uint r = 0; r < 4; ++r) reg[r] = i + r < n ? in[i + r] : PAD;
@@ -87,8 +48,29 @@ kernel void mc_sort_tiles(global const K *in, global K *out, uint n) {
     uint d = k & (2 * run - 1);
     merge_four(tile + (k - d), run, 2 * run, d, reg);
   }
+}
+
+kernel void mc_sort_tiles(global const K *in, global K *out, uint n) {
+  local K tile[TILE];
+  K reg[4];
+  sort_tile(in, tile, reg, n);
+  uint i = 4 * get_global_id(0);
   if (i + 4 <= n) vstore4(vload4(0, reg), 0, out + i);
   else for (uint r = 0; r < 4 && i + r < n; ++r) out[i + r] = reg[r];
+}
+
+// NOTE: keep the original sequence of equivalent keys until the last pass
+kernel void mc_keep_tiles(global const K *in, global K *out, uint n, uint k, uint largest) {
+  local K tile[TILE];
+  K reg[4];
+  sort_tile(in, tile, reg, n);
+  uint g = get_group_id(0), count = min(n - g * TILE, TILE);
+  uint keep = min(k, count), start = largest ? count - keep : 0;
+  uint lane = 4 * get_local_id(0);
+  for (uint r = 0; r < 4; ++r) {
+    uint i = lane + r - start;
+    if (i < keep) out[g * k + (largest && n <= TILE ? keep - 1 - i : i)] = reg[r];
+  }
 }
 
 kernel void mc_merge_runs(global const K *a, global const K *b, global K *out, uint total, uint run, uint adjacent) {
@@ -117,7 +99,7 @@ kernel void mc_merge_runs(global const K *a, global const K *b, global K *out, u
   if (k + 4 <= count) vstore4(vload4(0, reg), 0, out + start + k);
   else for (uint r = 0; r < 4 && k + r < count; ++r) out[start + k + r] = reg[r];
 }
-)";
+)"));
 
 template<element T, usize W>
 [[nodiscard]] i32

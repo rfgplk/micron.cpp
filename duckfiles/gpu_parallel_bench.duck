@@ -1,0 +1,4 @@
+build benches/gpu_sets_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_select_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_ordered_host_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f
+build benches/gpu_permutation_bench.cpp -i . --std c++23 --opencl --perf --fp --no-ssp --no-lto -o bin/benches -f

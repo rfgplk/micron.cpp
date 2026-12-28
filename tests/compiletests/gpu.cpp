@@ -33,6 +33,34 @@ static_assert(requires(host::workspace<u32> &ws, micron::aggregate_array<u32, 8>
 constexpr auto &kernel = gpu::__source<u32, 32, gpu::__transform_source<"x * a + b", 1>>;
 static_assert(kernel[10] == '3' && kernel[11] == '2' && kernel[12] == '\n');
 
+static_assert(gpu::__sets::fits<i32>(32, 99));
+static_assert(!gpu::__sets::fits<u64>(~usize{}, 1));
+static_assert(!gpu::__sets::fits<u32>(gpu::max_count, 1));
+static_assert(gpu::__sets::fits<u64>(gpu::max_count - 1, 1) == (sizeof(usize) > 4));
+
+template<class R>
+concept set_count = requires(gpu::plan<float> &p, gpu::buffer<float> &a, gpu::buffer<float> &b, gpu::buffer<float> &out, R &count) {
+  gpu::set_intersection(p, a, b, out, 1, 1, count);
+  gpu::partition<gpu::predicate::lt>(p, a, out, 1, 0, count);
+  gpu::partition_point<gpu::predicate::lt>(p, out, 1, 0, count);
+};
+template<class R>
+concept permutation_flag = requires(gpu::plan<i32> &p, gpu::buffer<i32> &x, R &flag) {
+  gpu::next_permutation(p, x, 1, flag);
+  gpu::prev_permutation(p, x, 1, flag);
+};
+static_assert(permutation_flag<bool> && permutation_flag<gpu::buffer<u32>> && !permutation_flag<usize>);
+static_assert(set_count<usize> && set_count<gpu::buffer<u32>> && !set_count<gpu::buffer<i32>> && !set_count<bool>);
+static_assert(requires(gpu::plan<i64> &p, gpu::buffer<i64> &x, gpu::buffer<i64> &y, i64 &value) {
+  gpu::top_k(p, x, y, 4, 2);
+  gpu::partial_sort_copy(p, x, y, 4, 2);
+  gpu::quickselect(p, x, 4, 2, value);
+});
+static_assert(requires(host::workspace<u32> &ws, micron::aggregate_array<u32, 8> &x, usize &count) {
+  host::set_difference(ws, x, x, x, count);
+  host::nth_element(ws, x, 0);
+});
+
 int
 main()
 {
