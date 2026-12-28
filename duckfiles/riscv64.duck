@@ -15,6 +15,13 @@ test tests/rigor/atomic_flag.cpp --riscv64 --gcc -k --std c++23 --start ./start 
 test tests/rigor/sync_futex.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
 test tests/rigor/sync_latch.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
 test tests/rigor/sync_semaphore.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
+test tests/coro/t_fpenv.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
+test tests/coro/t_engine_routine.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
+test tests/coro/t_engine_inbox.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
+test tests/coro/t_executor.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
+test tests/coro/t_tasks_channels.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
+test tests/coro/t_tasks_results.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
+test tests/coro/t_tasks_wait.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
 test tests/rigor/mutex_basic.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
 test tests/rigor/math_arith.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
 test tests/rigor/math_activation.cpp --riscv64 --gcc -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-gcc
@@ -38,6 +45,13 @@ test tests/rigor/atomic_flag.cpp --riscv64 --clang -k --std c++23 --start ./star
 test tests/rigor/sync_futex.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
 test tests/rigor/sync_latch.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
 test tests/rigor/sync_semaphore.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
+test tests/coro/t_fpenv.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
+test tests/coro/t_engine_routine.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
+test tests/coro/t_engine_inbox.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
+test tests/coro/t_executor.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
+test tests/coro/t_tasks_channels.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
+test tests/coro/t_tasks_results.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
+test tests/coro/t_tasks_wait.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
 test tests/rigor/mutex_basic.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
 test tests/rigor/math_arith.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang
 test tests/rigor/math_activation.cpp --riscv64 --clang -k --std c++23 --start ./start -i . -i src -i tests -O2 --no-lto --def MICRON_ABC_MT=1 --timeout 90 -o bin/run-clang

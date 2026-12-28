@@ -167,7 +167,9 @@ a kernel with `io_uring` enabled, on hardware or in a full-system guest.
 
 `t_fpenv` changes the rounding mode across nested fiber switches. Define
 `MICRON_FIBER_FPENV` consistently across translation units when fibers need
-separate floating point environments. The default assumes a shared environment.
+separate floating point environments. The default on x86 and ARM assumes a shared environment.
+The `riscv64` matrix exercises RV64 with both GCC and Clang. RV64 always saves
+the floating point control and status register on switches.
 `t_executor` keeps borrowed frames alive through shutdown and checks that every
 submission completes once. `t_engine_timer` checks abandoned sleeps and the
 lifetime of workers waiting on nested operations.
