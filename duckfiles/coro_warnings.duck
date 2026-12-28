@@ -15,3 +15,7 @@ compile tests/compiletests/coro.cpp --clang --arm -w --raw-obj --std c++23 -O2 -
 compile tests/coro/t_executor.cpp --clang --arm -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/arm
 compile tests/compiletests/coro.cpp --clang --arm64 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/arm64
 compile tests/coro/t_executor.cpp --clang --arm64 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/arm64
+compile tests/compiletests/coro.cpp --gcc --riscv64 -w --raw-obj --std c++23 -O2 -k --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests -o bin/coro/warnings/gcc/riscv64
+compile tests/coro/t_executor.cpp --gcc --riscv64 -w --raw-obj --std c++23 -O2 -k --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests -o bin/coro/warnings/gcc/riscv64
+compile tests/compiletests/coro.cpp --clang --riscv64 -w --raw-obj --std c++23 -O2 -k --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests -o bin/coro/warnings/clang/riscv64
+compile tests/coro/t_executor.cpp --clang --riscv64 -w --raw-obj --std c++23 -O2 -k --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests -o bin/coro/warnings/clang/riscv64
