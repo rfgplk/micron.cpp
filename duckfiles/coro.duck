@@ -6,6 +6,7 @@
 
 # amd64, hosted
 test tests/coro/ -i . -i src -i tests -o bin/coro/x64 --timeout 300
+test tests/coro/ --i386 --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro/i386 --timeout 300
 
 # armv7-a (NEON, hard-float) via the Linaro cross compiler, run under qemu-arm-static
 test tests/coro/ --arm -i . -i src -i tests -o bin/coro/arm --timeout 300
@@ -13,3 +14,5 @@ test tests/coro/ --arm -i . -i src -i tests -o bin/coro/arm --timeout 300
 # aarch64 via the Linaro cross compiler, run under qemu-aarch64-static
 test tests/coro/ --arm64 -i . -i src -i tests -o bin/coro/arm64 --timeout 300
 test tests/coro/t_aio_wave.cpp --uring --def MICRON_CORO_URING_ENTRIES=16u -i . -i src -i tests -o bin/coro/x64_sqfull --timeout 300
+test tests/coro/t_aio_reuse.cpp --uring --def MICRON_CORO_STAGED_SUBMIT -i . -i src -i tests -o bin/coro/x64_staged --timeout 120
+test tests/coro/t_engine_timer.cpp --uring -i . -i src -i tests -o bin/coro/x64_uring --timeout 120
