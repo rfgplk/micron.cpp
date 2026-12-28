@@ -132,7 +132,7 @@ public:
   i32 submit()
   {
     if ( !live() ) return -error::bad_syscall;
-    const i32 count = used - submitted;
+    const i32 count = static_cast<i32>(used - submitted);
     while ( submitted < used ) {
       auto &j = at(submitted++);
       const long r = j.call == SYS_aio_fsync ? micron::syscall(j.call, posix::o_sync, &j.cb) : micron::syscall(j.call, &j.cb);
@@ -306,21 +306,21 @@ inline max_t
 fallocate(i32 fd, i32 mode, u64 off, u64 len, engine &eng = default_engine())
 {
   if ( !eng.live() ) return -error::bad_syscall;
-  return posix::fallocate(fd, mode, off, len);
+  return posix::fallocate(fd, mode, static_cast<posix::off64_t>(off), static_cast<posix::off64_t>(len));
 }
 
 inline max_t
 fadvise(i32 fd, u64 off, u64 len, i32 advice, engine &eng = default_engine())
 {
   if ( !eng.live() ) return -error::bad_syscall;
-  return posix::fadvise(fd, off, len, advice);
+  return posix::fadvise(fd, static_cast<posix::off_t>(off), static_cast<posix::off_t>(len), advice);
 }
 
 inline max_t
 ftruncate(i32 fd, u64 len, engine &eng = default_engine())
 {
   if ( !eng.live() ) return -error::bad_syscall;
-  return posix::ftruncate(fd, len);
+  return posix::ftruncate(fd, static_cast<posix::off64_t>(len));
 }
 
 inline max_t

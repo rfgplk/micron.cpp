@@ -232,7 +232,7 @@ struct bsd_permissions {
   constexpr posix::mode_t
   to_posix_mode(void) const noexcept
   {
-    return (to_mode());
+    return static_cast<posix::mode_t>(to_mode());
   }
 
   constexpr explicit
@@ -1327,7 +1327,7 @@ public:
   i32
   chmod(const bsd_permissions &p)
   {
-    return chmod(p.full_mode());
+    return chmod(static_cast<posix::mode_t>(p.full_mode()));
   }
 
   i32
@@ -2326,7 +2326,7 @@ struct device_file: public os_file {
   {
     posix::dev_t dev = (posix::makedev)(major_n, minor_n);
     u32 type = block ? static_cast<u32>(posix::inode_blck) : static_cast<u32>(posix::inode_char);
-    return (micron::mknod(path, p.to_mode() | type, dev));
+    return (micron::mknod(path, static_cast<posix::mode_t>(p.to_mode() | type), dev));
   }
 
   template<is_string T>

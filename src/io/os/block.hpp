@@ -388,8 +388,8 @@ struct block: public os_file {
       _info = {};
       return;
     }
-    _info.size_bytes = size;
-    _info.size_sectors = size / sector;
+    _info.size_bytes = static_cast<u64>(size);
+    _info.size_sectors = _info.size_bytes / sector;
     _info.logical_block_size = sector;
     _info.physical_block_size = sector;
     _info.min_io_size = sector;
@@ -600,7 +600,7 @@ struct block: public os_file {
     if ( !in_range(offset, len) ) return -error::invalid_arg;
     if ( !len ) return 0;
     if ( max_t e = flush_buf(); e < 0 ) return static_cast<i32>(e);
-    const i32 e = micron::syscall(SYS_fdiscard, __handle.fd, 0, offset, len);
+    const i32 e = static_cast<i32>(micron::syscall(SYS_fdiscard, __handle.fd, 0, offset, len));
     if ( !e ) invalidate_buf();
     return e;
   }
@@ -619,14 +619,14 @@ struct block: public os_file {
     invalidate_buf();
     i32 status = 0;
     while ( len ) {
-      const auto n = posix::pwrite(__handle.fd, zeros, len < chunk ? len : chunk, offset);
+      const auto n = posix::pwrite(__handle.fd, zeros, len < chunk ? static_cast<usize>(len) : chunk, offset);
       if ( n == -error::interrupted ) continue;
       if ( n <= 0 ) {
         status = n < 0 ? static_cast<i32>(n) : -error::io_error;
         break;
       }
       offset += n;
-      len -= n;
+      len -= static_cast<u64>(n);
     }
     micron::munmap(reinterpret_cast<addr_t *>(zeros), chunk);
     return status;
