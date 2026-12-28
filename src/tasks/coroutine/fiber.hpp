@@ -103,6 +103,7 @@ __micron_fiber_enter(void *p) noexcept
 [[nodiscard]] inline fiber *
 create_fiber(void (*entry)(fiber *), void *arg, usize stack_size = static_cast<usize>(micro_stack_size), fiber *parent = nullptr) noexcept
 {
+  if ( entry == nullptr ) return nullptr;
   const u32 cls = __seg_class_for(stack_size);
   fiber *f = nullptr;
 
@@ -145,8 +146,12 @@ create_fiber(void (*entry)(fiber *), void *arg, usize stack_size = static_cast<u
 [[gnu::always_inline]] inline void
 resume(fiber *f, ar::__fiber_ctx *host = &__worker_sched_ctx) noexcept
 {
-  f->link = host;
+  if ( !f || f->state.get(micron::memory_order_relaxed) == static_cast<u32>(fiber_state::done) ) return;
   fiber *prev = __current_fiber;
+  if ( prev == f ) __builtin_trap();
+  // NOTE: a nested resume must leave the outer scheduler context intact
+  if ( prev && host == &__worker_sched_ctx ) host = &prev->ctx;
+  f->link = host;
   __current_fiber = f;
   ar::__micron_swap_context(host, &f->ctx);      // -> trampoline (fresh) or the saved resume point
   __current_fiber = prev;                        // control returned to the host
@@ -158,6 +163,7 @@ suspend_to_scheduler() noexcept
   fiber *f = __current_fiber;
   f->state.store(static_cast<u32>(fiber_state::suspended), micron::memory_order_release);
   ar::__micron_swap_context(&f->ctx, f->link);
+  f->state.store(static_cast<u32>(fiber_state::running), micron::memory_order_relaxed);
 }
 
 // the currently-running fiber on this worker (nullptr if none).
@@ -206,29 +212,42 @@ __frame_round(usize n) noexcept
 
 // over-allocate and hand back an aligned interior pointer
 [[gnu::always_inline]] inline void *
-__frame_alloc_heap(usize need) noexcept
+__frame_alloc_heap(usize need, usize align = __frame_align) noexcept
 {
-  byte *raw = static_cast<byte *>(::operator new(need + __frame_align));
-  byte *h = reinterpret_cast<byte *>((reinterpret_cast<usize>(raw + __frame_hdr) + (__frame_align - 1)) & ~(__frame_align - 1));
+  if ( need > static_cast<usize>(-1) - (align - 1) ) return nullptr;
+  byte *raw = static_cast<byte *>(micron::__alloc(need + align - 1));
+  if ( raw == nullptr ) return nullptr;
+  byte *h = reinterpret_cast<byte *>((reinterpret_cast<usize>(raw + __frame_hdr) + (align - 1)) & ~(align - 1));
   *micron::ptr_cast<fiber **>(h - __frame_hdr) = nullptr;
   *micron::ptr_cast<byte **>(h - __frame_hdr + sizeof(void *)) = raw;
   return h;
 }
 
 [[gnu::always_inline]] inline void *
-__frame_alloc(usize n) noexcept
+__frame_alloc_aligned(usize n, usize align) noexcept
 {
+  if ( n > static_cast<usize>(-1) - __frame_hdr - (__frame_align - 1) || !align || (align & (align - 1)) ) [[unlikely]]
+    return nullptr;
+  if ( align < __frame_align ) align = __frame_align;
   fiber *f = __current_fiber;
   const usize need = __frame_hdr + __frame_round(n);
-  if ( f == nullptr ) return __frame_alloc_heap(need);
-  byte *h = reinterpret_cast<byte *>((reinterpret_cast<usize>(f->frame_sp) + (__frame_align - 1)) & ~(__frame_align - 1));
-  byte *next = h + need;
-  if ( next > f->region.frame_limit ) [[unlikely]]
-    return __frame_alloc_heap(need);
-  f->frame_sp = next;
+  if ( f == nullptr ) return __frame_alloc_heap(need, align);
+  const usize remaining = static_cast<usize>(f->region.frame_limit - f->frame_sp);
+  const usize pad = (0u - reinterpret_cast<usize>(f->frame_sp) - __frame_hdr) & (align - 1);
+  if ( pad > remaining || need > remaining - pad ) [[unlikely]]
+    return __frame_alloc_heap(need, align);
+  byte *h = f->frame_sp + pad;
   *micron::ptr_cast<fiber **>(h) = f;
+  *micron::ptr_cast<byte **>(h + sizeof(void *)) = f->frame_sp;
+  f->frame_sp = h + need;
   f->refs.fetch_add(1, micron::memory_order_relaxed);
   return h + __frame_hdr;
+}
+
+[[gnu::always_inline]] inline void *
+__frame_alloc(usize n) noexcept
+{
+  return __frame_alloc_aligned(n, __frame_align);
 }
 
 [[gnu::always_inline]] inline void
@@ -238,10 +257,11 @@ __frame_free(void *p, usize n) noexcept
   byte *h = reinterpret_cast<byte *>(p) - __frame_hdr;
   fiber *owner = *micron::ptr_cast<fiber **>(h);
   if ( owner == nullptr ) {
-    ::operator delete(static_cast<void *>(*micron::ptr_cast<byte **>(h + sizeof(void *))));
+    micron::__free(*micron::ptr_cast<byte **>(h + sizeof(void *)));
     return;
   }
-  if ( owner == __current_fiber && h + __frame_hdr + __frame_round(n) == owner->frame_sp ) owner->frame_sp = h;
+  if ( owner == __current_fiber && h + __frame_hdr + __frame_round(n) == owner->frame_sp )
+    owner->frame_sp = *micron::ptr_cast<byte **>(h + sizeof(void *));
   __drop_ref(owner);
 }
 
