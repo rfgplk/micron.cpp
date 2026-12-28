@@ -40,7 +40,7 @@ class handle_t
       row.binding = elf_st_bind(s.info);
       row.visibility = elf_st_visibility(s.other);
       row.defined = (s.shndx != shn_undef);
-      row.address = row.defined ? reinterpret_cast<void *>(__mod.load_base + s.value) : nullptr;
+      row.address = __symbol_address(__mod, s);
       __syms.push_back(row);
     }
   }
@@ -156,10 +156,10 @@ public:
   void *
   sym(const char *name) const noexcept
   {
-    if ( !valid() ) return nullptr;
+    if ( !valid() || !name ) return nullptr;
     const nsym_t *s = lookup_sym(__mod.dyn, name);
     if ( !s || s->shndx == shn_undef ) return nullptr;
-    return reinterpret_cast<void *>(__mod.load_base + s->value);
+    return __resolved_address(__mod, *s);
   }
 
   template<class Fn>

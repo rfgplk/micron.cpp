@@ -23,7 +23,7 @@ using off32 = u32;
 using addr64 = u64;
 using off64 = u64;
 using xword = u64;
-using sxword = i64;      // hehe
+using sxword = i64;
 using word = u32;
 using sword = i32;
 using half = u16;
@@ -64,7 +64,7 @@ template<typename T>
 inline T
 from_file_order(T x, fmt_data d) noexcept
 {
-  return d == fmt_data::msb ? micron::bswap(x) : x;
+  return d != native_data && d != fmt_data::invalid ? micron::bswap(x) : x;
 }
 
 };      // namespace elf

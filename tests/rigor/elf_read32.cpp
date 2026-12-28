@@ -179,13 +179,9 @@ file_present(const char *path)
   return r.is_first();
 }
 
-}      // namespace
-
-int
-main()
+void
+check_synthetic()
 {
-  sb::print("=== ELF32 READER RIGOR ===");
-
   build_image();
   mr::source synth(img_buf, img_len);
 
@@ -358,17 +354,22 @@ main()
     require_true(s.at(32, 8).ptr == nullptr);
   }
   end_test_case();
+}
 
-  const char *l32 = "/usr/lib32/libutil.so.10";
-  const char *l64 = "/lib/libutil.so.10";
+#if __micron_freebsd_major >= 15
+constexpr const char *soname = "libutil.so.10";
+constexpr const char *native = "/lib/libutil.so.10";
+constexpr const char *compat = "/usr/lib32/libutil.so.10";
+#else
+constexpr const char *soname = "libutil.so.9";
+constexpr const char *native = "/lib/libutil.so.9";
+constexpr const char *compat = "/usr/lib32/libutil.so.9";
+#endif
 
-  if ( !file_present(l32) || !file_present(l64) ) {
-    sb::print("multilib libutil.so.10 not present on this box -- real-file half skipped");
-    sb::print("=== ALL TESTS PASSED ===");
-    return 1;
-  }
-
-  test_case("a real FreeBSD ELF32 object reads as elf32 and is NOT native on a 64-bit build");
+void
+check_elf32(const char *l32)
+{
+  test_case("an elf32 library matches the native class only on i386");
   {
     auto sr = mr::source::open(l32);
     require_true(sr.is_first());
@@ -378,15 +379,15 @@ main()
     const mr::image &img = ir.cast<mr::image>();
 
     require(img.hdr.cls == me::fmt_class::elf32, true);
-    require(img.hdr.machine, static_cast<u16>(me::expected_machine == me::em_x86_64 ? me::em_386 : me::em_arm));
+    require(img.hdr.machine, static_cast<u16>(me::expected_machine == me::em_aarch64 ? me::em_arm : me::em_386));
     require(img.hdr.type, static_cast<u16>(me::et_dyn));
     require(img.hdr.phentsize, static_cast<u16>(sizeof(me::phdr32_t)));
     require(img.hdr.shentsize, static_cast<u16>(sizeof(me::shdr32_t)));
-    require_false(img.is_native());
+    require(img.is_native(), sizeof(void *) == 4);
   }
   end_test_case();
 
-  test_case("a real FreeBSD ELF32 object: REL rows refer to valid symbols");
+  test_case("elf32 REL rows refer to valid symbols");
   {
     auto sr = mr::source::open(l32);
     const mr::source &src = sr.cast<mr::source>();
@@ -397,13 +398,16 @@ main()
     const mr::section_row *dynsym = mr::find_section_by_type(secs, me::sht_dynsym);
     require_true(dynsym != nullptr);
     const u64 count = dynsym->size / sizeof(me::sym32_t);
-    require_true(count > 1);
+    usize dynamic = 0;
+    for ( const auto &sym : mr::walk_symbols(img, secs) )
+      if ( sym.table == mr::sym_table_kind::dynamic_dynsym ) ++dynamic;
+    require_true(count > 1 && count == dynamic);
 
     const mr::section_row *rel = mr::find_section(secs, ".rel.dyn");
     require_true(rel != nullptr);
     const auto rows = mr::walk_relocs(img, *rel);
     require_true(rows.size() > 0);
-    require(rows.size(), static_cast<usize>(rel->size / sizeof(me::rel32_t)));
+    require_true(rows.size() * sizeof(me::rel32_t) == rel->size);
 
     bool any_nonzero_sym = false;
     for ( const auto &r : rows ) {
@@ -418,7 +422,7 @@ main()
   }
   end_test_case();
 
-  test_case("a real FreeBSD ELF32 object: .rel.plt contains REL rows and DT_PLTREL says DT_REL");
+  test_case("elf32 .rel.plt contains REL rows and DT_PLTREL says DT_REL");
   {
     auto sr = mr::source::open(l32);
     const mr::source &src = sr.cast<mr::source>();
@@ -430,7 +434,7 @@ main()
     const mr::section_row *relplt = mr::find_section(secs, ".rel.plt");
     require_true(relplt != nullptr);
     require_true(relplt->size > 0);
-    require(mr::walk_relocs(img, *relplt).size(), static_cast<usize>(relplt->size / sizeof(me::rel32_t)));
+    require_true(mr::walk_relocs(img, *relplt).size() * sizeof(me::rel32_t) == relplt->size);
 
     const auto dyn = mr::read_dynamic(img, segs, secs);
     require_true(dyn.present);
@@ -445,7 +449,7 @@ main()
   }
   end_test_case();
 
-  test_case("a real FreeBSD ELF32 object: soname, DT_NEEDED, and optional 4-byte-entry .relr.dyn");
+  test_case("elf32 soname, DT_NEEDED, and optional 4-byte-entry .relr.dyn");
   {
     auto sr = mr::source::open(l32);
     const mr::source &src = sr.cast<mr::source>();
@@ -455,7 +459,7 @@ main()
     const auto secs = mr::walk_sections(img);
     const auto dyn = mr::read_dynamic(img, segs, secs);
 
-    require_true(micron::strcmp(dyn.soname.c_str(), "libutil.so.10") == 0);
+    require_true(micron::strcmp(dyn.soname.c_str(), soname) == 0);
     bool saw_libc = false;
     for ( const auto &n : dyn.needed )
       if ( micron::strcmp(n.c_str(), "libc.so.7") == 0 ) saw_libc = true;
@@ -476,7 +480,7 @@ main()
   }
   end_test_case();
 
-  test_case("a real FreeBSD ELF32 object: versym has one entry per dynsym, verneed names FBSD_");
+  test_case("elf32 versym has one entry per dynsym, verneed names FBSD_");
   {
     auto sr = mr::source::open(l32);
     const mr::source &src = sr.cast<mr::source>();
@@ -488,7 +492,7 @@ main()
     require_true(vs != nullptr);
     const auto *dynsym = mr::find_section_by_type(secs, me::sht_dynsym);
     require_true(dynsym != nullptr);
-    require(mr::read_versym(img, *vs).size(), static_cast<usize>(dynsym->size / sizeof(me::sym32_t)));
+    require_true(mr::read_versym(img, *vs).size() * sizeof(me::sym32_t) == dynsym->size);
 
     const mr::section_row *vn = mr::find_section_by_type(secs, me::sht_gnu_verneed);
     require_true(vn != nullptr);
@@ -502,8 +506,12 @@ main()
     require_true(saw_fbsd);
   }
   end_test_case();
+}
 
-  test_case("the same soname in the other class reads as elf64/RELA");
+void
+check_elf64(const char *l64)
+{
+  test_case("a native elf64 library uses rela relocations");
   {
     auto sr = mr::source::open(l64);
     require_true(sr.is_first());
@@ -531,12 +539,16 @@ main()
     }
 
     const auto dyn = mr::read_dynamic(img, segs, secs);
-    require_true(micron::strcmp(dyn.soname.c_str(), "libutil.so.10") == 0);
+    require_true(micron::strcmp(dyn.soname.c_str(), soname) == 0);
     for ( const auto &e : dyn.entries )
       if ( e.tag == me::dt_pltrel ) require(static_cast<i64>(e.val), static_cast<i64>(me::dt_rela));
   }
   end_test_case();
+}
 
+void
+compare_exports(const char *l32, const char *l64)
+{
   test_case("both classes agree on what the library exports");
   {
     auto s32 = mr::source::open(l32);
@@ -561,6 +573,28 @@ main()
     require_true(has_defined_func(syms_b, "humanize_number"));
   }
   end_test_case();
+}
+
+}      // namespace
+
+int
+main(int argc, char **argv)
+{
+  sb::print("=== ELF32 READER RIGOR ===");
+
+  check_synthetic();
+  if ( !file_present(native) ) {
+    sb::print("native libutil unavailable so real file checks skipped");
+  } else if constexpr ( sizeof(void *) == 4 ) {
+    check_elf32(native);
+  } else {
+    check_elf64(native);
+    const char *l32 = argc > 1 ? argv[1] : compat;
+    if ( argc > 1 || file_present(l32) ) {
+      check_elf32(l32);
+      compare_exports(l32, native);
+    }
+  }
 
   sb::print("=== ALL TESTS PASSED ===");
   return 1;

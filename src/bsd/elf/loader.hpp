@@ -176,6 +176,20 @@ __module_tls_symbol(const module_t &m, const nsym_t &sym) noexcept
 }
 
 inline void *
+__symbol_address(const module_t &m, const nsym_t &sym) noexcept
+{
+  return reinterpret_cast<void *>(__symbol_value(reinterpret_cast<uintptr_t>(m.load_base), sym, false));
+}
+
+inline void *
+__resolved_address(const module_t &m, const nsym_t &sym) noexcept
+{
+  if ( sym.shndx == shn_undef ) return nullptr;
+  if ( elf_st_type(sym.info) == stt_tls ) return __module_tls_symbol(m, sym);
+  return reinterpret_cast<void *>(__symbol_value(reinterpret_cast<uintptr_t>(m.load_base), sym, true));
+}
+
+inline void *
 __resolve_across_loaded(void *user, const char *name, u32 sym_index) noexcept
 {
   (void)user;
@@ -183,15 +197,7 @@ __resolve_across_loaded(void *user, const char *name, u32 sym_index) noexcept
   if ( void *resolver = __module_tls_resolver(name) ) return resolver;
   for ( module_t *m = __loaded_modules; m; m = m->next ) {
     const nsym_t *s = lookup_sym(m->dyn, name);
-    if ( s && s->shndx != shn_undef ) {
-      if ( elf_st_type(s->info) == stt_tls ) return __module_tls_symbol(*m, *s);
-      void *a = reinterpret_cast<void *>(m->load_base + s->value);
-      if ( elf_st_type(s->info) == stt_gnu_ifunc ) {
-        using ifn = void *(*)();
-        a = reinterpret_cast<ifn>(a)();
-      }
-      return a;
-    }
+    if ( s && s->shndx != shn_undef ) return __resolved_address(*m, *s);
   }
   return host_resolve_sym(name);
 }
@@ -210,6 +216,9 @@ __build_dyn_info(dyn_info_t &out, u8 *base, const ndyn_t *dyn) noexcept
     switch ( d->tag ) {
     case dt_symtab:
       out.symtab = micron::ptr_cast<const nsym_t *>(base + d->un.ptr);
+      break;
+    case dt_symtabsz:
+      out.symtabsz = d->un.val;
       break;
     case dt_syment:
       out.syment = d->un.val;
@@ -256,6 +265,9 @@ __build_dyn_info(dyn_info_t &out, u8 *base, const ndyn_t *dyn) noexcept
       break;
     case dt_relr:
       out.relr = micron::ptr_cast<const nword_t *>(base + d->un.ptr);
+      break;
+    case dt_relrent:
+      out.relrent = d->un.val;
       break;
     case dt_relrsz:
       out.relrsz = d->un.val;
@@ -381,7 +393,8 @@ template<class Rec>
 inline bool
 __apply_reloc_table(module_t &m, const Rec *tbl, usize count_bytes, reloc_mode_t mode, resolve_fn resolve = nullptr, void *user = nullptr)
 {
-  if ( !tbl || count_bytes == 0 ) return true;
+  if ( !count_bytes ) return true;
+  if ( !tbl || count_bytes % sizeof(Rec) ) return false;
   const usize n = count_bytes / sizeof(Rec);
   const reloc_ctx_t ctx = __reloc_ctx_for(m, resolve, user);
   for ( usize i = 0; i < n; ++i ) {
@@ -397,60 +410,84 @@ __apply_reloc_table(module_t &m, const Rec *tbl, usize count_bytes, reloc_mode_t
 inline bool
 __apply_plt_table(module_t &m, reloc_mode_t mode, resolve_fn resolve = nullptr, void *user = nullptr)
 {
-  if ( !m.dyn.jmprel || m.dyn.pltrelsz == 0 ) return true;
+  if ( !m.dyn.pltrelsz ) return true;
+  if ( !m.dyn.jmprel ) return false;
   if ( m.dyn.pltrel == dt_rela )
     return __apply_reloc_table(m, reinterpret_cast<const nrela_t *>(m.dyn.jmprel), static_cast<usize>(m.dyn.pltrelsz), mode, resolve, user);
   if ( m.dyn.pltrel == dt_rel )
     return __apply_reloc_table(m, reinterpret_cast<const nrel_t *>(m.dyn.jmprel), static_cast<usize>(m.dyn.pltrelsz), mode, resolve, user);
-  if constexpr ( arch_uses_rel )
-    return __apply_reloc_table(m, reinterpret_cast<const nrel_t *>(m.dyn.jmprel), static_cast<usize>(m.dyn.pltrelsz), mode, resolve, user);
-  else
-    return __apply_reloc_table(m, reinterpret_cast<const nrela_t *>(m.dyn.jmprel), m.dyn.pltrelsz, mode, resolve, user);
+  return false;
+}
+
+inline bool
+__apply_relr(module_t &m) noexcept
+{
+  using rw = native_traits::uword;
+  if ( !m.dyn.relrsz ) return true;
+  if ( (m.dyn.relrent && m.dyn.relrent != sizeof(rw)) || !m.dyn.relr || m.dyn.relrsz % sizeof(rw) || (m.dyn.relr[0] & 1) ) return false;
+  const auto bias = reinterpret_cast<uintptr_t>(m.load_base);
+  const auto available = m.load_span ? m.load_span : ~uintptr_t{ 0 } - bias;
+  const auto apply = [&](uintptr_t off) {
+    rw slot{};
+    micron::bytecpy(&slot, m.load_base + off, sizeof(slot));
+    slot += bias;
+    micron::bytecpy(m.load_base + off, &slot, sizeof(slot));
+  };
+  uintptr_t where = 0;
+  for ( usize k = 0; k < m.dyn.relrsz / sizeof(rw); ++k ) {
+    auto entry = m.dyn.relr[k];
+    if ( !(entry & 1) ) {
+      if ( entry > available || available - entry < sizeof(rw) ) return false;
+      apply(entry);
+      where = entry + sizeof(rw);
+    } else {
+      constexpr usize bytes = native_traits::relr_bits * sizeof(rw);
+      if ( where > ~uintptr_t{ 0 } - bytes ) return false;
+      if ( entry == ~rw{ 0 } ) {
+        if ( where > available || available - where < bytes ) return false;
+        for ( usize i = 0; i < bytes; i += sizeof(rw) ) apply(where + i);
+      } else {
+        for ( auto mask = entry >> 1; mask; mask &= mask - 1 ) {
+          const usize at = where + __builtin_ctzll(mask) * sizeof(rw);
+          if ( at > available || available - at < sizeof(rw) ) return false;
+          apply(at);
+        }
+      }
+      where += bytes;
+    }
+  }
+  return true;
+}
+
+inline bool
+__native_entries(const dyn_info_t &d) noexcept
+{
+  if ( d.symtab && d.syment != sizeof(nsym_t) ) return false;
+  if ( d.symtabsz && !d.symcount ) return false;
+  const auto table = [](const auto *ptr, xword size, xword stride, usize width) {
+    return (!size || ptr) && ((!ptr && !stride) || stride == width) && !(size % width);
+  };
+  if ( d.pltrelsz
+       && (!d.jmprel || (d.pltrel != dt_rela && d.pltrel != dt_rel)
+           || d.pltrelsz % (d.pltrel == dt_rela ? sizeof(nrela_t) : sizeof(nrel_t))) )
+    return false;
+  return table(d.rel, d.relsz, d.relent, sizeof(nrel_t)) && table(d.rela, d.relasz, d.relaent, sizeof(nrela_t))
+         && table(d.relr, d.relrsz, d.relrent, sizeof(nword_t));
 }
 
 inline bool
 __apply_all_relocs(module_t &m, reloc_mode_t mode, resolve_fn resolve = nullptr, void *user = nullptr)
 {
   if ( mode == reloc_mode_t::defer ) return true;
+  if ( !__native_entries(m.dyn) || !__apply_relr(m) ) return false;
   if ( !__apply_reloc_table(m, m.dyn.rela, static_cast<usize>(m.dyn.relasz), mode, resolve, user) ) return false;
   if ( !__apply_reloc_table(m, m.dyn.rel, static_cast<usize>(m.dyn.relsz), mode, resolve, user) ) return false;
   return __apply_plt_table(m, mode, resolve, user);
 }
 
 inline void
-__apply_relr(module_t &m) noexcept
-{
-  using tr = native_traits;
-  using rw = tr::uword;
-
-  if ( !m.dyn.relr || m.dyn.relrsz == 0 ) return;
-  const uintptr_t l_addr = reinterpret_cast<uintptr_t>(m.load_base);
-  const usize n = static_cast<usize>(m.dyn.relrsz / sizeof(rw));
-  uintptr_t *where = nullptr;
-  for ( usize k = 0; k < n; ++k ) {
-    rw entry = m.dyn.relr[k];
-    if ( (entry & 1) == 0 ) {
-      where = reinterpret_cast<uintptr_t *>(l_addr + entry);
-      *where += l_addr;
-      ++where;
-    } else {
-      for ( usize i = 0; (entry >>= 1) != 0; ++i )
-        if ( (entry & 1) != 0 ) where[i] += l_addr;
-      where += tr::relr_bits;
-    }
-  }
-}
-
-inline void
 __run_initializers(module_t &m) noexcept
 {
-  // DT_PREINIT_ARRAY is legal exclusively in actual executables
-  if ( m.dyn.preinit_array && m.dyn.preinit_arraysz ) {
-    const usize n = static_cast<usize>(m.dyn.preinit_arraysz / sizeof(void *));
-    for ( usize i = 0; i < n; ++i ) {
-      if ( m.dyn.preinit_array[i] ) m.dyn.preinit_array[i]();
-    }
-  }
   if ( m.dyn.init ) m.dyn.init();
   if ( m.dyn.init_array && m.dyn.init_arraysz ) {
     const usize n = static_cast<usize>(m.dyn.init_arraysz / sizeof(void *));
@@ -547,7 +584,8 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
     exc<except::library_error>("elf: not a shared object");
   }
 
-  if ( eh.phentsize != sizeof(nphdr_t) || eh.phnum == 0 ) {
+  if ( eh.version != ev_current || eh.ident[ei_version] != ev_current || eh.ehsize < sizeof(nehdr_t) || eh.phentsize != sizeof(nphdr_t)
+       || eh.phnum == 0 ) {
     posix::close(fd);
     exc<except::library_error>("elf: bad phdr table");
   }
@@ -562,11 +600,17 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
     exc<except::library_error>("elf: short phdr read");
   }
 
-  usize vaddr_max = 0;
+  usize vaddr_max = 0, alignment = __runtime_page_size();
   const nphdr_t *dyn_ph = nullptr;
   const nphdr_t *tls_ph = nullptr;
   for ( half i = 0; i < eh.phnum; ++i ) {
     if ( phdrs[i].type == pt_load ) {
+      const usize align = phdrs[i].align;
+      if ( align > 1 && ((align & (align - 1)) || ((phdrs[i].vaddr - phdrs[i].offset) & (align - 1))) ) {
+        posix::close(fd);
+        exc<except::library_error>("elf: invalid PT_LOAD alignment");
+      }
+      if ( align > alignment ) alignment = align;
       if ( phdrs[i].filesz > phdrs[i].memsz ) {
         posix::close(fd);
         exc<except::library_error>("elf: PT_LOAD file image exceeds its memory size");
@@ -610,19 +654,27 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
   // Reserve from virtual zero so the relocation bias is the mapping base.
   // A nonzero first PT_LOAD leaves an inaccessible prefix in this reservation.
   const usize span = __page_ceil(vaddr_max);
-  if ( span < vaddr_max ) {
+  const usize slack = alignment - __runtime_page_size();
+  if ( span < vaddr_max || span > ~usize{ 0 } - slack ) {
     posix::close(fd);
     exc<except::library_error>("elf: PT_LOAD page rounding overflow");
   }
 
-  u8 *base = reinterpret_cast<u8 *>(micron::mmap(nullptr, span, prot_none, map_private | map_anonymous, -1, 0));
+  u8 *base = reinterpret_cast<u8 *>(micron::mmap(nullptr, span + slack, prot_none, map_private | map_anonymous, -1, 0));
   if ( mmap_failed(base) ) {
     posix::close(fd);
     exc<except::library_error>("elf: reserve mmap failed");
   }
 
+  if ( slack ) {
+    const usize prefix = (-reinterpret_cast<uintptr_t>(base)) & (alignment - 1);
+    if ( prefix ) micron::munmap(micron::ptr_cast<addr_t *>(base), prefix);
+    base += prefix;
+    if ( prefix < slack ) micron::munmap(micron::ptr_cast<addr_t *>(base + span), slack - prefix);
+  }
+
   for ( half i = 0; i < eh.phnum; ++i ) {
-    if ( phdrs[i].type != pt_load ) continue;
+    if ( phdrs[i].type != pt_load || !phdrs[i].memsz ) continue;
     const usize vstart = __page_floor(phdrs[i].vaddr);
     const usize vend = __page_ceil(phdrs[i].vaddr + phdrs[i].memsz);
     const usize fstart = __page_floor(phdrs[i].offset);
@@ -692,6 +744,7 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
 
   const ndyn_t *dyn = micron::ptr_cast<const ndyn_t *>(m.load_base + dyn_ph->vaddr);
   __build_dyn_info(m.dyn, m.load_base, dyn);
+  if ( !__native_entries(m.dyn) ) exc<except::library_error>("elf: incompatible dynamic table stride");
 
   __record_relro(m, phdrs, eh.phnum);
 
@@ -718,8 +771,6 @@ __load_module_from_path(const char *path, const load_opts_t &opts = {})
     __loaded_modules = m.next;      // unlink the partially-relocated module before unwinding
     exc<except::library_error>("elf: unsupported relocation (static TLS / TLSDESC / COPY) — refusing to load module with corrupt TLS");
   }
-
-  __apply_relr(m);
 
   if ( opts.apply_relro ) __apply_relro_now(m);
   if ( opts.run_init ) __run_initializers(m);

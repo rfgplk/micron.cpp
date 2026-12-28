@@ -79,7 +79,6 @@ individual suite on the current checkout before relying on an old verdict.
 - **`MICRON_ABCMALLOC_STD` is ON by default**
   **`from_chars` is strict and consumes the whole range, no leading or trailing whitespace**
 - **there are now two `%g` semantics in the (d2g_buffered) and (to_general), they don't yield the same results** 
-- `tests/coro/t_aio_inline` is **load-sensitive and flaky in batch runs**
 - width-32 abcmalloc: the buddy needs a sheet strictly exceeding `2 * n` to serve `n`, so a request
   at `__alloc_limit` (64 MB) carves 128 MB + 256 KB from a 1 GB VA reservation, roughly 7 such
   sheets before `__va_carve` falls through to a plain `sys_allocator` mmap. Over `__alloc_limit` is

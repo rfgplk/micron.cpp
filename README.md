@@ -13,7 +13,7 @@
 
 [![FreeBSD](https://img.shields.io/badge/FreeBSD-14.5%20%7C%2015.2-AB2B28?logo=freebsd&logoColor=white)](docs/FREEBSD.md)
 [![bsd branch](https://img.shields.io/badge/branch-bsd-blue)](https://github.com/rfgplk/micron.cpp/tree/bsd)
-![Version](https://img.shields.io/badge/version-1.11.3.0-green)
+![Version](https://img.shields.io/badge/version-1.12.0.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 

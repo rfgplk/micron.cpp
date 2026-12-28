@@ -51,12 +51,12 @@ read_dynamic(const image &img, const micron::vector<segment_row> &segs, const mi
 
   u64 base = 0, span = 0;
   const segment_row *dynseg = find_segment(segs, pt_dynamic);
+  const auto *dynsec = find_section_by_type(secs, sht_dynamic);
   if ( dynseg != nullptr ) {
     base = dynseg->offset;
     span = dynseg->filesz;
   } else {
     // a relocatable object or a stripped-phdr file still carries .dynamic as a section
-    const section_row *dynsec = find_section_by_type(secs, sht_dynamic);
     if ( dynsec == nullptr || dynsec->type == sht_nobits ) return out;
     base = dynsec->offset;
     span = dynsec->size;
@@ -65,13 +65,14 @@ read_dynamic(const image &img, const micron::vector<segment_row> &segs, const mi
   out.present = true;
 
   const u64 entsize = img.is64() ? sizeof(dyn_t) : sizeof(dyn32_t);
-  if ( span < entsize ) return out;
-  const u64 count = clamp_records(img, base, entsize, span / entsize);
+  const u64 stride = out.from_section ? dynsec->entsize : entsize;
+  if ( stride < entsize || span < stride ) return out;
+  const u64 count = clamp_records(img, base, stride, span / stride);
 
   micron::vector<dyn_row> entries{};
   entries.reserve(static_cast<usize>(count));
   for ( u64 i = 0; i < count; i++ ) {
-    const u64 off = base + i * entsize;
+    const u64 off = base + i * stride;
     dyn_row e{};
     if ( img.is64() ) {
       const span_t raw = img.at(off, sizeof(dyn_t));
@@ -113,26 +114,24 @@ read_dynamic(const image &img, const micron::vector<segment_row> &segs, const mi
       runpath_off = e.val;
   }
 
-  if ( !have_strtab ) return out;
-
-  // DT_STRTAB is a VADDR; turn it into a file offset, falling back to .dynstr when no PT_LOAD
-  // covers it (which happens in an unlinked or section-only file)
+  const auto *linked = dynsec ? __impl::linked_strtab(secs, *dynsec) : nullptr;
   u64 strtab_off = 0;
-  const auto off_r = vaddr_to_offset(segs, strtab_vaddr);
-  if ( off_r.is_second() ) {
-    const section_row *ds = find_section(secs, ".dynstr");
-    if ( ds == nullptr ) return out;
-    strtab_off = ds->offset;
-    if ( strsz == 0 ) strsz = ds->size;
+  if ( out.from_section && linked ) {
+    strtab_off = linked->offset;
+    if ( !strsz || strsz > linked->size ) strsz = linked->size;
   } else {
-    strtab_off = off_r.cast<u64>();
+    if ( !have_strtab ) return out;
+    const auto offset = vaddr_to_offset(segs, strtab_vaddr);
+    if ( offset.is_first() ) {
+      strtab_off = offset.cast<u64>();
+      if ( !strsz && linked && linked->offset == strtab_off ) strsz = linked->size;
+    } else if ( linked ) {
+      strtab_off = linked->offset;
+      if ( !strsz || strsz > linked->size ) strsz = linked->size;
+    } else
+      return out;
   }
-  const u64 strtab_limit = strsz != 0 ? strsz : (64ull << 10);
-
-  const auto resolve = [&](u64 name_off) {
-    const u64 lim = strtab_limit > name_off ? strtab_limit - name_off : 0;
-    return read_cstr_at(*img.src, strtab_off + name_off, lim);
-  };
+  const auto resolve = [&](u64 name_off) { return table_string(*img.src, strtab_off, strsz, name_off); };
 
   for ( u64 noff : needed_offs ) out.needed.push_back(resolve(noff));
   if ( soname_off != ~0ull ) out.soname = resolve(soname_off);

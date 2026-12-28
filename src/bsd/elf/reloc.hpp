@@ -6,7 +6,9 @@
 #pragma once
 
 #include "../../memory/addr.hpp"
+#include "../../memory/cmemory.hpp"
 
+#include "address.hpp"
 #include "bits.hpp"
 #include "consts.hpp"
 #include "hash.hpp"
@@ -102,23 +104,48 @@ namespace micron
 namespace elf
 {
 
-inline i64
-__implicit_addend(const u8 *p) noexcept
+template<class T>
+inline void
+__write_reloc(u8 *p, T v) noexcept
 {
-  if constexpr ( native_class == fmt_class::elf32 )
-    return static_cast<i64>(static_cast<i32>(*micron::ptr_cast<const u32 *>(p)));
-  else
-    return static_cast<i64>(*micron::ptr_cast<const u64 *>(p));
+  micron::bytecpy(p, &v, sizeof(T));
 }
 
-inline void *
-__resolve_for(const reloc_ctx_t &ctx, u32 si, bool &weak) noexcept
+inline i64
+__implicit_addend(const u8 *p, bool narrow = false) noexcept
 {
-  weak = false;
-  if ( !ctx.d || !ctx.d->symtab || !ctx.d->strtab ) return nullptr;
-  const char *name = ctx.d->strtab + ctx.d->symtab[si].name;
-  weak = elf_st_bind(ctx.d->symtab[si].info) == stb_weak;
-  return ctx.resolve ? ctx.resolve(ctx.user, name, si) : nullptr;
+  if ( narrow || native_class == fmt_class::elf32 ) {
+    i32 a{};
+    micron::bytecpy(&a, p, sizeof(a));
+    return a;
+  }
+  i64 a{};
+  micron::bytecpy(&a, p, sizeof(a));
+  return a;
+}
+
+struct relocation_symbol {
+  uintptr_t value;
+  reloc_result status;
+};
+
+inline relocation_symbol
+__resolve_for(const reloc_ctx_t &ctx, u32 si) noexcept
+{
+  if ( si == stn_undef ) return { 0, reloc_result::applied };
+  const auto &s = ctx.d->symtab[si];
+  const auto bind = elf_st_bind(s.info);
+  const bool defined = s.shndx != shn_undef;
+  const auto own
+      = [&]() { return relocation_symbol{ __symbol_value(reinterpret_cast<uintptr_t>(ctx.load_base), s, true), reloc_result::applied }; };
+  if ( defined && (bind == stb_local || elf_st_visibility(s.other) != stv_default) ) return own();
+  if ( !defined && elf_st_visibility(s.other) != stv_default )
+    return { 0, bind == stb_weak ? reloc_result::skipped_weak : reloc_result::unresolved };
+  if ( ctx.resolve && ctx.d->strtab && (!ctx.d->strsz || s.name < ctx.d->strsz) ) {
+    if ( void *v = ctx.resolve(ctx.user, ctx.d->strtab + s.name, si) ) return { reinterpret_cast<uintptr_t>(v), reloc_result::applied };
+  }
+  if ( defined ) return own();
+  return { 0, bind == stb_weak ? reloc_result::skipped_weak : reloc_result::unresolved };
 }
 
 #if defined(__micron_arch_amd64)
@@ -128,51 +155,49 @@ inline reloc_result
 apply_reloc(const reloc_ctx_t &ctx, const reloc_view &r) noexcept
 {
   const u32 type = r.type;
+  if ( type == 0 ) return reloc_result::applied;
   const u32 si = r.sym;
   if ( !ctx.d ) return reloc_result::unresolved;
   if ( si != stn_undef && (!ctx.d->symtab || si >= ctx.d->symcount) ) return reloc_result::unresolved;
   if ( si != stn_undef && elf_st_type(ctx.d->symtab[si].info) == stt_tls && ctx.d->symtab[si].shndx == shn_undef )
     return reloc_result::unsupported;
   u8 *const p = ctx.load_base + r.offset;
-  const i64 a = r.rela ? r.addend : __implicit_addend(p);
+  const i64 a = r.rela ? r.addend : __implicit_addend(p, type == r_x86_64_pc32 || type == r_x86_64_plt32);
   const u8 *const b = ctx.load_base;
 
   switch ( type ) {
   case r_x86_64_none:
     return reloc_result::applied;
   case r_x86_64_relative:
-    *reinterpret_cast<u64 *>(p) = reinterpret_cast<u64>(b) + static_cast<u64>(a);
+    __write_reloc<u64>(p, reinterpret_cast<u64>(b) + static_cast<u64>(a));
     return reloc_result::applied;
   case r_x86_64_irelative: {
-    using ifn = u64 (*)();
-    ifn fn = reinterpret_cast<ifn>(reinterpret_cast<u64>(b) + static_cast<u64>(a));
-    *reinterpret_cast<u64 *>(p) = fn();
+    __write_reloc<u64>(p, __call_ifunc(reinterpret_cast<uintptr_t>(b) + static_cast<u64>(a)));
     return reloc_result::applied;
   }
   case r_x86_64_glob_dat:
   case r_x86_64_jump_slot:
   case r_x86_64_64: {
-    bool weak = false;
-    void *s = __resolve_for(ctx, si, weak);
-    if ( !s ) return weak ? reloc_result::skipped_weak : reloc_result::unresolved;
-    *reinterpret_cast<u64 *>(p) = reinterpret_cast<u64>(s) + (type == r_x86_64_64 ? static_cast<u64>(a) : 0);
-    return reloc_result::applied;
+    const auto s = __resolve_for(ctx, si);
+    if ( s.status == reloc_result::unresolved ) return s.status;
+    __write_reloc<u64>(p, s.value + (type == r_x86_64_64 ? static_cast<u64>(a) : 0));
+    return s.status;
   }
   case r_x86_64_pc32:
   case r_x86_64_plt32: {
-    bool weak = false;
-    void *s = __resolve_for(ctx, si, weak);
-    if ( !s ) return weak ? reloc_result::skipped_weak : reloc_result::unresolved;
-    i64 v = static_cast<i64>(reinterpret_cast<u64>(s)) + a - static_cast<i64>(reinterpret_cast<u64>(p));
-    *reinterpret_cast<i32 *>(p) = static_cast<i32>(v);
-    return reloc_result::applied;
+    const auto s = __resolve_for(ctx, si);
+    if ( s.status == reloc_result::unresolved ) return s.status;
+    const u64 v = s.value + static_cast<u64>(a) - reinterpret_cast<u64>(p);
+    if ( v + 0x80000000ull > 0xffffffffull ) return reloc_result::unsupported;
+    __write_reloc<i32>(p, static_cast<i32>(v));
+    return s.status;
   }
   case r_x86_64_dtpmod64:
-    *reinterpret_cast<u64 *>(p) = ctx.tls_modid;
+    __write_reloc<u64>(p, ctx.tls_modid);
     return reloc_result::applied;
   case r_x86_64_dtpoff64:
     // NOTE: resolves the offset within THIS module's TLS block only
-    *reinterpret_cast<u64 *>(p) = ctx.d->symtab[si].value + static_cast<u64>(a);
+    __write_reloc<u64>(p, (si ? ctx.d->symtab[si].value : 0) + static_cast<u64>(a));
     return reloc_result::applied;
   case r_x86_64_tpoff64:
     // WARNING: static (initial-exec/local-exec) TLS is __NOT__ implemented
@@ -190,48 +215,47 @@ inline reloc_result
 apply_reloc(const reloc_ctx_t &ctx, const reloc_view &r) noexcept
 {
   const u32 type = r.type;
+  if ( type == 0 || type == 256 ) return reloc_result::applied;
   const u32 si = r.sym;
   if ( !ctx.d ) return reloc_result::unresolved;
   if ( si != stn_undef && (!ctx.d->symtab || si >= ctx.d->symcount) ) return reloc_result::unresolved;
   if ( si != stn_undef && elf_st_type(ctx.d->symtab[si].info) == stt_tls && ctx.d->symtab[si].shndx == shn_undef )
     return reloc_result::unsupported;
   u8 *const p = ctx.load_base + r.offset;
-  const i64 a = r.rela ? r.addend : __implicit_addend(p);
+  const i64 a = r.rela ? r.addend : type == r_aarch64_jump_slot ? 0 : __implicit_addend(p, type == r_aarch64_abs32);
   const u8 *const b = ctx.load_base;
 
   switch ( type ) {
   case r_aarch64_none:
     return reloc_result::applied;
   case r_aarch64_relative:
-    *reinterpret_cast<u64 *>(p) = reinterpret_cast<u64>(b) + static_cast<u64>(a);
+    __write_reloc<u64>(p, reinterpret_cast<u64>(b) + static_cast<u64>(a));
     return reloc_result::applied;
   case r_aarch64_irelative: {
-    using ifn = u64 (*)();
-    ifn fn = reinterpret_cast<ifn>(reinterpret_cast<u64>(b) + static_cast<u64>(a));
-    *reinterpret_cast<u64 *>(p) = fn();
+    __write_reloc<u64>(p, __call_ifunc(reinterpret_cast<uintptr_t>(b) + static_cast<u64>(a)));
     return reloc_result::applied;
   }
   case r_aarch64_glob_dat:
   case r_aarch64_jump_slot:
   case r_aarch64_abs64: {
-    bool weak = false;
-    void *s = __resolve_for(ctx, si, weak);
-    if ( !s ) return weak ? reloc_result::skipped_weak : reloc_result::unresolved;
-    *reinterpret_cast<u64 *>(p) = reinterpret_cast<u64>(s) + static_cast<u64>(a);
-    return reloc_result::applied;
+    const auto s = __resolve_for(ctx, si);
+    if ( s.status == reloc_result::unresolved ) return s.status;
+    __write_reloc<u64>(p, s.value + static_cast<u64>(a));
+    return s.status;
   }
   case r_aarch64_abs32: {
-    bool weak = false;
-    void *s = __resolve_for(ctx, si, weak);
-    if ( !s ) return weak ? reloc_result::skipped_weak : reloc_result::unresolved;
-    *reinterpret_cast<u32 *>(p) = static_cast<u32>(reinterpret_cast<u64>(s) + static_cast<u64>(a));
-    return reloc_result::applied;
+    const auto s = __resolve_for(ctx, si);
+    if ( s.status == reloc_result::unresolved ) return s.status;
+    const auto v = s.value + static_cast<u64>(a);
+    if ( v + 0x80000000ull > 0x17fffffffull ) return reloc_result::unsupported;
+    __write_reloc<u32>(p, static_cast<u32>(v));
+    return s.status;
   }
   case r_aarch64_tls_dtpmod:
-    *reinterpret_cast<u64 *>(p) = ctx.tls_modid;
+    __write_reloc<u64>(p, ctx.tls_modid);
     return reloc_result::applied;
   case r_aarch64_tls_dtprel:
-    *reinterpret_cast<u64 *>(p) = ctx.d->symtab[si].value + static_cast<u64>(a);
+    __write_reloc<u64>(p, (si ? ctx.d->symtab[si].value : 0) + static_cast<u64>(a));
     return reloc_result::applied;
   case r_aarch64_tls_tprel:
     return reloc_result::unsupported;
@@ -251,6 +275,7 @@ inline reloc_result
 apply_reloc(const reloc_ctx_t &ctx, const reloc_view &r) noexcept
 {
   const u32 type = r.type;
+  if ( type == 0 ) return reloc_result::applied;
   const u32 si = r.sym;
   if ( !ctx.d ) return reloc_result::unresolved;
   if ( si != stn_undef && (!ctx.d->symtab || si >= ctx.d->symcount) ) return reloc_result::unresolved;
@@ -264,44 +289,41 @@ apply_reloc(const reloc_ctx_t &ctx, const reloc_view &r) noexcept
   case r_386_none:
     return reloc_result::applied;
   case r_386_relative:
-    *reinterpret_cast<u32 *>(p) = b + static_cast<u32>(a);
+    __write_reloc<u32>(p, b + static_cast<u32>(a));
     return reloc_result::applied;
   case r_386_irelative: {
     using ifn = u32 (*)();
     ifn fn = reinterpret_cast<ifn>(static_cast<uintptr_t>(b + static_cast<u32>(a)));
-    *reinterpret_cast<u32 *>(p) = fn();
+    __write_reloc<u32>(p, fn());
     return reloc_result::applied;
   }
   case r_386_glob_dat:
   case r_386_jmp_slot: {
     // the addend is ignored for these two even in REL form
-    bool weak = false;
-    void *s = __resolve_for(ctx, si, weak);
-    if ( !s ) return weak ? reloc_result::skipped_weak : reloc_result::unresolved;
-    *reinterpret_cast<u32 *>(p) = static_cast<u32>(reinterpret_cast<uintptr_t>(s));
-    return reloc_result::applied;
+    const auto s = __resolve_for(ctx, si);
+    if ( s.status == reloc_result::unresolved ) return s.status;
+    __write_reloc<u32>(p, s.value);
+    return s.status;
   }
   case r_386_32: {
-    bool weak = false;
-    void *s = __resolve_for(ctx, si, weak);
-    if ( !s ) return weak ? reloc_result::skipped_weak : reloc_result::unresolved;
-    *reinterpret_cast<u32 *>(p) = static_cast<u32>(reinterpret_cast<uintptr_t>(s)) + static_cast<u32>(a);
-    return reloc_result::applied;
+    const auto s = __resolve_for(ctx, si);
+    if ( s.status == reloc_result::unresolved ) return s.status;
+    __write_reloc<u32>(p, s.value + static_cast<u32>(a));
+    return s.status;
   }
   case r_386_pc32:
   case r_386_plt32: {
-    bool weak = false;
-    void *s = __resolve_for(ctx, si, weak);
-    if ( !s ) return weak ? reloc_result::skipped_weak : reloc_result::unresolved;
-    const u32 sv = static_cast<u32>(reinterpret_cast<uintptr_t>(s));
-    *reinterpret_cast<u32 *>(p) = sv + static_cast<u32>(a) - static_cast<u32>(reinterpret_cast<uintptr_t>(p));
-    return reloc_result::applied;
+    const auto s = __resolve_for(ctx, si);
+    if ( s.status == reloc_result::unresolved ) return s.status;
+    const u32 sv = s.value;
+    __write_reloc<u32>(p, sv + static_cast<u32>(a) - static_cast<u32>(reinterpret_cast<uintptr_t>(p)));
+    return s.status;
   }
   case r_386_tls_dtpmod32:
-    *reinterpret_cast<u32 *>(p) = static_cast<u32>(ctx.tls_modid);
+    __write_reloc<u32>(p, static_cast<u32>(ctx.tls_modid));
     return reloc_result::applied;
   case r_386_tls_dtpoff32:
-    *reinterpret_cast<u32 *>(p) = static_cast<u32>(ctx.d->symtab[si].value) + static_cast<u32>(a);
+    __write_reloc<u32>(p, static_cast<u32>(si ? ctx.d->symtab[si].value : 0) + static_cast<u32>(a));
     return reloc_result::applied;
   case r_386_tls_tpoff:
   case r_386_tls_ie:
@@ -326,6 +348,7 @@ inline reloc_result
 apply_reloc(const reloc_ctx_t &ctx, const reloc_view &r) noexcept
 {
   const u32 type = r.type;
+  if ( type == 0 ) return reloc_result::applied;
   const u32 si = r.sym;
   if ( !ctx.d ) return reloc_result::unresolved;
   if ( si != stn_undef && (!ctx.d->symtab || si >= ctx.d->symcount) ) return reloc_result::unresolved;
@@ -339,43 +362,32 @@ apply_reloc(const reloc_ctx_t &ctx, const reloc_view &r) noexcept
   case r_arm_none:
     return reloc_result::applied;
   case r_arm_relative:
-    *micron::ptr_cast<u32 *>(p) = b + static_cast<u32>(a);
+    __write_reloc<u32>(p, b + static_cast<u32>(a));
     return reloc_result::applied;
   case r_arm_irelative: {
-    using ifn = u32 (*)();
-    ifn fn = reinterpret_cast<ifn>(static_cast<uintptr_t>(b + static_cast<u32>(a)));
-    *micron::ptr_cast<u32 *>(p) = fn();
+    __write_reloc<u32>(p, __call_ifunc(b + static_cast<u32>(a)));
     return reloc_result::applied;
   }
   case r_arm_glob_dat:
-  case r_arm_jump_slot: {
-    bool weak = false;
-    void *s = __resolve_for(ctx, si, weak);
-    if ( !s ) return weak ? reloc_result::skipped_weak : reloc_result::unresolved;
-    *micron::ptr_cast<u32 *>(p) = static_cast<u32>(reinterpret_cast<uintptr_t>(s));
-    return reloc_result::applied;
-  }
+  case r_arm_jump_slot:
   case r_arm_abs32:
-  case r_arm_target1: {
-    bool weak = false;
-    void *s = __resolve_for(ctx, si, weak);
-    if ( !s ) return weak ? reloc_result::skipped_weak : reloc_result::unresolved;
-    *micron::ptr_cast<u32 *>(p) = static_cast<u32>(reinterpret_cast<uintptr_t>(s)) + static_cast<u32>(a);
-    return reloc_result::applied;
-  }
+  case r_arm_target1:
   case r_arm_rel32: {
-    bool weak = false;
-    void *s = __resolve_for(ctx, si, weak);
-    if ( !s ) return weak ? reloc_result::skipped_weak : reloc_result::unresolved;
-    const u32 sv = static_cast<u32>(reinterpret_cast<uintptr_t>(s));
-    *micron::ptr_cast<u32 *>(p) = sv + static_cast<u32>(a) - static_cast<u32>(reinterpret_cast<uintptr_t>(p));
-    return reloc_result::applied;
+    const auto s = __resolve_for(ctx, si);
+    if ( s.status == reloc_result::unresolved ) return s.status;
+    const u32 thumb = si && elf_st_type(ctx.d->symtab[si].info) == stt_func ? s.value & 1u : 0;
+    const auto place = reinterpret_cast<uintptr_t>(p);
+    const u32 value = type == r_arm_rel32 && s.status == reloc_result::skipped_weak ? place : s.value;
+    const u32 addend = type == r_arm_jump_slot && !r.rela ? 0 : static_cast<u32>(a);
+    const u32 address = ((value - thumb) + addend) | thumb;
+    __write_reloc<u32>(p, type == r_arm_rel32 ? address - place : address);
+    return s.status;
   }
   case r_arm_tls_dtpmod32:
-    *micron::ptr_cast<u32 *>(p) = static_cast<u32>(ctx.tls_modid);
+    __write_reloc<u32>(p, static_cast<u32>(ctx.tls_modid));
     return reloc_result::applied;
   case r_arm_tls_dtpoff32:
-    *micron::ptr_cast<u32 *>(p) = static_cast<u32>(ctx.d->symtab[si].value) + static_cast<u32>(a);
+    __write_reloc<u32>(p, static_cast<u32>(si ? ctx.d->symtab[si].value : 0) + static_cast<u32>(a));
     return reloc_result::applied;
   case r_arm_tls_tpoff32:
   case r_arm_tls_ie32:

@@ -156,6 +156,34 @@ The generated bindings use the local registry restored by `scripts/provision_ext
 Run `python3 tools/vk_xml_gen/gen_vk.py` and format its eight output files with `clang-format`
 after changing the extension list.
 
+## Object readers
+
+Run `bin/duck batch duckfiles/object_formats.duck` on the native target.
+The `elf` suite also checks native relocations and symbol resolution.
+The `elf_read32` test reads the native `libutil` and checks a 32-bit copy when
+available. On a 64-bit system, pass the path to a matching 32-bit `libutil`
+as the first argument to exercise both classes without installing multilib.
+
+The tests construct the file bytes in memory and require no macOS or Windows runtime.
+Use `scripts/fetch_object_specs.sh` to refresh the format references in `references/`.
+
+Include `<micron/macho.hpp>` or `<micron/winpe.hpp>` and pass a
+`micron::object_file::view{data, size}` over the file bytes. Keep the input and
+the parsed image alive while using borrowed names or payloads. The readers return
+`micron::option<T, const char *>`. The second alternative explains a parse failure.
+
+* `micron::macho::open_image` reads a thin image. For universal files, enumerate
+  `micron::macho::architectures` and call `micron::macho::open_slice` with the
+  original view and the selected architecture.
+* `micron::winpe::open_image` reads a PE image or COFF object. For a library,
+  call `micron::winpe::open_archive` and pass each non-special member's
+  `bytes` to `open_image`.
+
+Build the in-memory benchmark with
+`bin/duck build benches/object_read.cpp -k --start ./start --std c++23 --perf --fp --no-ssp --no-lto -i . -o bin/benches`.
+Run `bin/benches/object_read` for sizes, repetition counts, checksums and nine CPU
+time samples in nanoseconds per batch. Fixture preparation precedes timing.
+
 ## String checks
 
 The [string suite](../duckfiles/strings.duck) includes four focused checks.

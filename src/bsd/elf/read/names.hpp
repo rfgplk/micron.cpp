@@ -261,6 +261,10 @@ dt_tag_name(i64 tag) noexcept
     return "DT_PREINIT_ARRAY";
   case dt_preinit_arraysz:
     return "DT_PREINIT_ARRAYSZ";
+  case dt_symtab_shndx:
+    return "DT_SYMTAB_SHNDX";
+  case dt_symtabsz:
+    return "DT_SYMTABSZ";
   case dt_relrsz:
     return "DT_RELRSZ";
   case dt_relr:
