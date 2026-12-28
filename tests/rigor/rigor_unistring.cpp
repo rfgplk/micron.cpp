@@ -245,12 +245,9 @@ test_padded(void)
         usize pos = 0;
         usize pad = width - raw;
         bool neg = (v < 0);
-        char dig[40];
-        usize dlen
-            = nfmt_base(static_cast<u64>(neg ? (static_cast<u64>(-(static_cast<i64>(v) + 1)) + 1u) : static_cast<u64>(v)), 10, false, dig);
         if ( neg ) out[pos++] = '-';
         for ( usize i = 0; i < pad; ++i ) out[pos++] = '0';
-        for ( usize i = 0; i < dlen; ++i ) out[pos++] = dig[i];
+        for ( usize i = neg ? 1 : 0; i < raw; ++i ) out[pos++] = buf[i];
         ck(str_eq(s, out, pos), "padded", it);
       }
     }

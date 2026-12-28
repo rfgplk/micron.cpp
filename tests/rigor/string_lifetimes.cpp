@@ -4,13 +4,6 @@
 // See accompanying file LICENSE_1_0.txt or copy at
 // http://www.boost.org/LICENSE_1_0.txt
 
-// test_hstring.cpp
-//
-// Lifetime, memory safety, and correctness tests for micron::hstring.
-// Compile:
-//   c++ -std=c++23 -g -fsanitize=address,undefined -Wall -Wextra \
-//       -o test_hstring test_hstring.cpp && ./test_hstring
-
 #include "../../src/print.hpp"
 #include "../../src/string/strings.hpp"
 #include "../snowball/snowball.hpp"

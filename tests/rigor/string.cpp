@@ -16,7 +16,8 @@ main(int, char **)
     micron::string s;
     require(s.empty(), true);
     require(s.size(), 0u);
-    require(s.max_size() >= 0u);
+    require(s.max_size() > s.size());
+    require(s.data()[s.size()], '\0');
   }
   end_test_case();
 
