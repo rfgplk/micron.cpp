@@ -24,6 +24,7 @@ test tests/coro/t_engine_future.cpp --clang --std c++23 -O2 --no-lto -i . -i src
 test tests/coro/t_engine_inbox.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
 test tests/coro/t_engine_routine.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
 test tests/coro/t_engine_timer.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
+test tests/coro/t_engine_transfer.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
 test tests/coro/t_executor.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
 test tests/coro/t_fork_group.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
 test tests/coro/t_fpenv.cpp --clang --std c++23 -O2 --no-lto -i . -i src -i tests -o bin/coro --timeout 300
