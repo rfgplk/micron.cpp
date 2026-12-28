@@ -60,9 +60,85 @@ __fork_args_ok()
   else
     return __args_by_value<D>::value;
 }
+
+struct __no_slot { };
+
+template<class I, class T>
+inline constexpr bool __matches_slot
+    = micron::is_same_v<I, __no_slot> || micron::is_same_v<I, eventual<T>> || (micron::is_same_v<I, T> && !micron::is_void_v<T>);
+
+// NOTE: coroutine call operators can borrow their closure until the child frame is destroyed
+template<class Maker>
+task<Maker>
+__hold(Maker __make)
+{
+  co_return __make;
+}
+
+template<class T, bool Keep, class Maker>
+task<T>
+__make_child(__frame_base *__par, Maker &__make)
+{
+  if constexpr ( Keep ) {
+    auto __holder = __hold(micron::move(__make));
+    if ( !__holder.valid() ) return {};
+    __holder.handle().resume();
+    auto &__owner = __holder.handle().promise();
+    if ( __owner.__state != 1 ) return {};
+    task<T> __child = __owner.__val.get()();
+    __owner.__sibling = __par->__child_head;
+    __par->__child_head = &__owner;
+    (void)__holder.release();
+    return __child;
+  } else {
+    return __make();
+  }
+}
+
+template<class T, bool Keep, class Maker>
+typename task<T>::__handle
+__prepare(__frame_base *__par, Maker &__make, void *__dst, u8 __mode, const char *&__error) noexcept
+{
+  if ( !__dst && __mode != __rm_discard ) [[unlikely]] {
+    __error = "micron::task: null result destination";
+    return {};
+  }
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+  try {
+#endif
+    task<T> __child = __make_child<T, Keep>(__par, __make);
+    if ( !__child.valid() ) [[unlikely]] {
+      __error = "micron::task: failed to construct child";
+    } else {
+      auto &__cb = __child.handle().promise();
+      if ( !__child.done() ) [[likely]] {
+        if ( !__cb.__cancel ) __cb.__cancel = __par->__cancel;
+        __cb.__ret = __dst;
+        __cb.__ret_mode = __mode;
+        return __child.release();
+      }
+      // NOTE: a task already at final suspend has a result but cannot be resumed
+      if ( __cb.__state != 1 ) {
+        __error = __cb.__err;
+      } else if constexpr ( micron::is_void_v<T> ) {
+        if ( __mode == __rm_eventual ) static_cast<eventual<void> *>(__dst)->__set();
+      } else if constexpr ( micron::is_constructible_v<T, T &&> ) {
+        __cb.__deliver(__dst, __mode, micron::move(__cb.__val).get());
+      } else if ( __mode != __rm_discard ) {
+        __error = "micron::task: completed result is not movable";
+      }
+    }
+#if !defined(__micron_freestanding) || defined(__micron_eh)
+  } catch ( ... ) {
+    __error = "micron::task: child construction or delivery threw";
+  }
+#endif
+  if ( __error && __mode == __rm_eventual ) static_cast<eventual<T> *>(__dst)->__set_error(__error);
+  return {};
+}
 };      // namespace __impl
 
-template<class T, class Maker> struct __fork_awaitable {
+template<class T, class Maker, bool Keep = false> struct __fork_awaitable {
   void *__dst;      // eventual<T>* | T* | nullptr, interpreted per __mode
   u8 __mode;
   Maker __make;      // () -> task<T>
@@ -79,33 +155,13 @@ template<class T, class Maker> struct __fork_awaitable {
   {
     __frame_base *__par = &__parent.promise();
     const char *__msg = nullptr;
-    typename task<T>::__handle __ch{};
-#if !defined(__micron_freestanding) || defined(__micron_eh)
-    try {
-      task<T> __child = __make();
-      __ch = __child.release();
-    } catch ( ... ) {
-      __msg = "micron::fork: child construction threw";
-    }
-#else
-    {
-      task<T> __child = __make();
-      __ch = __child.release();
-    }
-#endif
-    if ( !__ch && __msg == nullptr ) [[unlikely]]
-      __msg = "micron::fork: child frame allocation failed (arena exhausted)";
-    if ( __msg != nullptr ) [[unlikely]] {
-      // no fork happened
-      if ( __mode == __rm_eventual && __dst != nullptr ) static_cast<eventual<T> *>(__dst)->__set_error(__msg);
-      __par->__record_error(__msg);
+    auto __ch = __impl::__prepare<T, Keep>(__par, __make, __dst, __mode, __msg);
+    if ( !__ch ) [[unlikely]] {
+      if ( __msg ) __par->__record_error(__msg);
       return __parent;
     }
     auto &__cb = __ch.promise();
     __cb.__parent = __par;
-    __cb.__cancel = __par->__cancel;      // inherit the cooperative cancel flag (cancellation.hpp)
-    __cb.__ret = __dst;                   // deliver the result straight into the bound destination
-    __cb.__ret_mode = __mode;
     __cb.__sibling = __par->__child_head;      // link into the parent's reclaim list (owns the frame)
     __par->__child_head = &__cb;
 
@@ -131,6 +187,7 @@ template<class T, class Maker> struct __call_awaitable {
   u8 __mode;
   Maker __make;      // () -> task<T>
   typename task<T>::__handle __h{};
+  const char *__error = nullptr;
 
   ~__call_awaitable()
   {
@@ -147,37 +204,19 @@ template<class T, class Maker> struct __call_awaitable {
   std::coroutine_handle<>
   await_suspend(std::coroutine_handle<P> __parent) noexcept
   {
-    const char *__msg = nullptr;
-#if !defined(__micron_freestanding) || defined(__micron_eh)
-    try {
-      task<T> __child = __make();
-      __h = __child.release();
-    } catch ( ... ) {
-      __msg = "micron::call: child construction threw";
-    }
-#else
-    {
-      task<T> __child = __make();
-      __h = __child.release();
-    }
-#endif
-    if ( !__h && __msg == nullptr ) [[unlikely]]
-      __msg = "micron::call: child frame allocation failed (arena exhausted)";
-    if ( __msg != nullptr ) [[unlikely]] {
-      if ( __mode == __rm_eventual && __dst != nullptr ) static_cast<eventual<T> *>(__dst)->__set_error(__msg);
-      return __parent;
-    }
-    auto &__cb = __h.promise();
-    __cb.__cont = __parent;                           // serial continuation (no __parent, no deque publish)
-    __cb.__cancel = __parent.promise().__cancel;      // inherit the cooperative cancel flag
-    __cb.__ret = __dst;                               // construct-once delivery into the bound destination
-    __cb.__ret_mode = __mode;
-    return __h;      // symmetric transfer into the child (eager, serial)
+    __h = __impl::__prepare<T, false>(&__parent.promise(), __make, __dst, __mode, __error);
+    if ( !__h ) return __parent;
+    __h.promise().__cont = __parent;
+    return __h;
   }
 
   void
-  await_resume() noexcept
+  await_resume()
   {
+    if ( __error ) [[unlikely]]
+      __raise_eventual(__error);
+    if ( __h && __h.promise().__state == 2 ) [[unlikely]]
+      __raise_eventual(__h.promise().__err);
   }
 };
 
@@ -188,7 +227,7 @@ template<class> struct __is_eventual: micron::false_type { };
 
 template<class T> struct __is_eventual<eventual<T>>: micron::true_type { };
 
-template<class Fn> struct __fork_binder {
+template<class Fn, class I = __no_slot> struct __fork_binder {
   void *__dst;
   u8 __mode;
   Fn __fn;
@@ -201,13 +240,14 @@ template<class Fn> struct __fork_binder {
                   "micron::fork: a forked callable must take its arguments by value; a reference parameter binds "
                   "to the awaitable-owned argument copy and dangles when the continuation is stolen");
     using T = coro::__task_value_t<decltype(__fn(micron::forward<Args>(__args)...))>;
+    static_assert(__matches_slot<I, T>, "micron::fork: result destination must match the child task type");
     auto __make
         = [__f = micron::move(__fn), ... __a = micron::forward<Args>(__args)]() mutable -> task<T> { return __f(micron::move(__a)...); };
-    return __fork_awaitable<T, decltype(__make)>{ __dst, __mode, micron::move(__make) };
+    return __fork_awaitable<T, decltype(__make), !micron::is_pointer_v<micron::decay_t<Fn>>>{ __dst, __mode, micron::move(__make) };
   }
 };
 
-template<class Fn> struct __call_binder {
+template<class Fn, class I = __no_slot> struct __call_binder {
   void *__dst;
   u8 __mode;
   Fn __fn;
@@ -218,6 +258,7 @@ template<class Fn> struct __call_binder {
   {
     static_assert(__impl::__fork_args_ok<Fn>(), "micron::call: a result-bound callable must take its arguments by value");
     using T = coro::__task_value_t<decltype(__fn(micron::forward<Args>(__args)...))>;
+    static_assert(__matches_slot<I, T>, "micron::call: result destination must match the child task type");
     auto __make
         = [__f = micron::move(__fn), ... __a = micron::forward<Args>(__args)]() mutable -> task<T> { return __f(micron::move(__a)...); };
     return __call_awaitable<T, decltype(__make)>{ __dst, __mode, micron::move(__make) };
@@ -240,7 +281,8 @@ struct __fork_fn {
     auto __make = [__fn = micron::forward<Fn>(__fn), ... __a = micron::forward<Args>(__args)]() mutable -> task<T> {
       return __fn(micron::move(__a)...);
     };
-    return __fork_awaitable<T, decltype(__make)>{ static_cast<void *>(&__out), __rm_eventual, micron::move(__make) };
+    return __fork_awaitable<T, decltype(__make), !micron::is_pointer_v<micron::decay_t<Fn>>>{ static_cast<void *>(&__out), __rm_eventual,
+                                                                                              micron::move(__make) };
   }
 
   template<class I, class Fn>
@@ -249,7 +291,7 @@ struct __fork_fn {
   operator()(I *__ret, Fn &&__fn) const
   {
     constexpr u8 __m = __impl::__is_eventual<I>::value ? __rm_eventual : __rm_lvalue;
-    return __impl::__fork_binder<micron::decay_t<Fn>>{ static_cast<void *>(__ret), __m, micron::forward<Fn>(__fn) };
+    return __impl::__fork_binder<micron::decay_t<Fn>, I>{ static_cast<void *>(__ret), __m, micron::forward<Fn>(__fn) };
   }
 
   template<class I, class Fn>
@@ -289,7 +331,7 @@ struct __call_fn {
   operator()(I *__ret, Fn &&__fn) const
   {
     constexpr u8 __m = __impl::__is_eventual<I>::value ? __rm_eventual : __rm_lvalue;
-    return __impl::__call_binder<micron::decay_t<Fn>>{ static_cast<void *>(__ret), __m, micron::forward<Fn>(__fn) };
+    return __impl::__call_binder<micron::decay_t<Fn>, I>{ static_cast<void *>(__ret), __m, micron::forward<Fn>(__fn) };
   }
 
   template<class I, class Fn>
