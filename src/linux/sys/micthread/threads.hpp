@@ -155,7 +155,7 @@ guard_stack(T *region, usize size) noexcept
   // A borrowed, unaligned in-object stack has no exclusive page to protect.
   if ( reinterpret_cast<uintptr_t>(base) % guard ) return { base, size };
   if ( micron::mprotect(base, guard, micron::prot_none) != 0 ) return {};
-  return { reinterpret_cast<addr_t *>(reinterpret_cast<byte *>(base) + guard), size - guard };
+  return { reinterpret_cast<addr_t *>(reinterpret_cast<uintptr_t>(base) + guard), size - guard };
 }
 
 inline void

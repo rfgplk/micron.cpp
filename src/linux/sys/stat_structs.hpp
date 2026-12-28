@@ -124,14 +124,14 @@ struct stat_t {
   operator!=(const stat_t &o) const
   {
     return micron::memcmp<byte>(this, &o,
-                                static_cast<u64>(reinterpret_cast<const u8 *>(&st_blksize) - reinterpret_cast<const u8 *>(&st_dev)));
+                                static_cast<u64>(__builtin_offsetof(__typeof__(*this), st_blksize) - __builtin_offsetof(__typeof__(*this), st_dev)));
   }
 
   bool
   operator==(const stat_t &o) const
   {
     return !micron::memcmp<byte>(this, &o,
-                                 static_cast<u64>(reinterpret_cast<const u8 *>(&st_blksize) - reinterpret_cast<const u8 *>(&st_dev)));
+                                 static_cast<u64>(__builtin_offsetof(__typeof__(*this), st_blksize) - __builtin_offsetof(__typeof__(*this), st_dev)));
   }
 };
 
@@ -169,13 +169,13 @@ struct stat_t {
   bool
   operator!=(const stat_t &o) const
   {
-    return micron::memcmp<byte>(this, &o, reinterpret_cast<const u8 *>(&st_blksize) - reinterpret_cast<const u8 *>(&st_dev));
+    return micron::memcmp<byte>(this, &o, __builtin_offsetof(__typeof__(*this), st_blksize) - __builtin_offsetof(__typeof__(*this), st_dev));
   }
 
   bool
   operator==(const stat_t &o) const
   {
-    return !micron::memcmp<byte>(this, &o, reinterpret_cast<const u8 *>(&st_blksize) - reinterpret_cast<const u8 *>(&st_dev));
+    return !micron::memcmp<byte>(this, &o, __builtin_offsetof(__typeof__(*this), st_blksize) - __builtin_offsetof(__typeof__(*this), st_dev));
   }
 };
 
@@ -206,14 +206,14 @@ struct stat_t {
   operator!=(const stat_t &o) const
   {
     // NOTE: addr_t != dev_t
-    return micron::memcmp<byte>(this, &o, reinterpret_cast<const u8 *>(&st_blksize) - reinterpret_cast<const u8 *>(&st_dev));
+    return micron::memcmp<byte>(this, &o, __builtin_offsetof(__typeof__(*this), st_blksize) - __builtin_offsetof(__typeof__(*this), st_dev));
   }
 
   bool
   operator==(const stat_t &o) const
   {
     // NOTE: addr_t != dev_t
-    return !micron::memcmp<byte>(this, &o, reinterpret_cast<const u8 *>(&st_blksize) - reinterpret_cast<const u8 *>(&st_dev));
+    return !micron::memcmp<byte>(this, &o, __builtin_offsetof(__typeof__(*this), st_blksize) - __builtin_offsetof(__typeof__(*this), st_dev));
   }
 };
 */
@@ -242,13 +242,13 @@ struct stat64_t {
   operator!=(const stat64_t &o) const
   {
     // NOTE: addr_t != dev_t
-    return micron::memcmp<byte>(this, &o, reinterpret_cast<const u8 *>(&st_blksize) - reinterpret_cast<const u8 *>(&st_dev));
+    return micron::memcmp<byte>(this, &o, __builtin_offsetof(__typeof__(*this), st_blksize) - __builtin_offsetof(__typeof__(*this), st_dev));
   }
 
   bool
   operator==(const stat64_t &o) const
   {
-    return !micron::memcmp<byte>(this, &o, reinterpret_cast<const u8 *>(&st_blksize) - reinterpret_cast<const u8 *>(&st_dev));
+    return !micron::memcmp<byte>(this, &o, __builtin_offsetof(__typeof__(*this), st_blksize) - __builtin_offsetof(__typeof__(*this), st_dev));
   }
 };
 
