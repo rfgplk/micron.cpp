@@ -161,3 +161,43 @@ uses exact scaling where possible, refines uncertain products and bounds
 the approximation error before a bigint comparison. Its API expects
 terminated text. Micron also accepts unpadded spans ending at a page edge.
 The upstream source and corpus files are excluded from the library.
+
+String editing and search
+-------------------------
+
+Build and run the complete driver or pass one case name to increase the
+sample size and isolate its counters. Choose an available core.
+
+.. code-block:: sh
+
+   bin/duck batch duckfiles/string_bench.duck
+   taskset -c 6 bin/benches/strings
+   taskset -c 6 perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u -- bin/benches/strings heap_remove_dense
+   objdump -drC -Mintel bin/benches/strings
+
+The driver uses sixteen seeded 2048-byte rows. Dense inputs contain a
+pair of slashes every four bytes and sparse inputs every 256 bytes.
+Mutation times include restoring the input in retained storage. The
+512-fold repeats start with four bytes and the twofold cases with 32.
+The driver checks the checksum over two warmups and seven timed samples.
+A case filter multiplies the number of calls per sample by eight.
+
+``benches/results/strings_baseline.csv`` compares the same driver built
+against the incoming Linux headers at ``d9f380ca`` and the revised
+headers. GCC 16.2.1 used the native C++23 performance recipe without LTO
+on an i7-5960X. The values are medians of seven paired runs on logical
+CPU 6 with alternating build order. Times are median thread CPU
+picoseconds per call. Counters include process startup and setup and
+are divided by nine times the reported calls per sample. All paired
+checksums matched.
+
+Dense heap pair removal dropped from 139098 to 4655 instructions per call.
+The new loop compares adjacent byte vectors and shuffles the surviving
+bytes. GCC and Clang emit byte compares and shuffle instructions on this
+machine. ARMv7 and AArch64 lower the same packing step to table lookups.
+SSE2 uses the bounded search and scalar compaction fallback. Repetition
+doubles the filled prefix until the final partial copy. Heap multiplication
+by 512 dropped from 16653 to 483 instructions. Sparse substring counting
+used 13 percent more instructions while its median time fell slightly.
+Small timing differences such as heap removal misses and trimming varied
+with host load.

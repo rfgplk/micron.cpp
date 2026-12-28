@@ -624,7 +624,7 @@ public:
   usize
   find(const hstring<F> &str, usize pos = 0) const
   {
-    return find_substr(reinterpret_cast<const T *>(str.data()), str.size(), pos);
+    return __impl::__string_find(*this, str.data(), str.size(), pos);
   }
 
   inline iterator
@@ -1120,11 +1120,13 @@ public:
   inline hstring
   operator*(I n) const
   {
-    hstring out;
-    if ( n >= 1 ) {
-      out.reserve(allocation_add_or_throw(allocation_multiply_or_throw(__mem::length, static_cast<usize>(n)), 1));
-      for ( I k = 0; k < n; ++k ) out.append(__mem::memory, __mem::length);
-    }
+    if ( n < 1 || !__mem::length ) return hstring{};
+    usize total;
+    if ( __builtin_mul_overflow(__mem::length, n, &total) ) exc<except::length_error>("micron::hstring repeat size overflow");
+    hstring out(allocation_add_or_throw(total, 1));
+    micron::memcpy(out.memory, __mem::memory, __mem::length);
+    __impl::__repeat_string(out.memory, __mem::length, total);
+    out.length = total;
     return out;
   };
 
@@ -1137,10 +1139,12 @@ public:
       clear();
       return *this;
     }
-    if ( n == 1 ) return *this;
-    hstring snap(*this);
-    reserve(allocation_add_or_throw(allocation_multiply_or_throw(__mem::length, static_cast<usize>(n)), 1));
-    for ( I k = 1; k < n; ++k ) append(snap.memory, snap.length);
+    if ( n == 1 || !__mem::length ) return *this;
+    usize total;
+    if ( __builtin_mul_overflow(__mem::length, n, &total) ) exc<except::length_error>("micron::hstring repeat size overflow");
+    reserve(allocation_add_or_throw(total, 1));
+    __impl::__repeat_string(__mem::memory, __mem::length, total);
+    __mem::length = total;
     return *this;
   };
 
@@ -1421,7 +1425,7 @@ public:
     usize needle_len = micron::strlen(needle);
     if ( needle_len == 0 ) return *this;
 
-    usize pos = find_substr(reinterpret_cast<const T *>(needle), needle_len);
+    usize pos = __impl::__string_find(*this, needle, needle_len);
     if ( pos == npos ) return *this;
 
     micron::memmove(&__mem::memory[pos], &__mem::memory[pos + needle_len], __mem::length - (pos + needle_len));
@@ -1436,7 +1440,7 @@ public:
   {
     if ( needle.empty() ) return *this;
 
-    usize pos = find_substr(needle.data(), needle.size());
+    usize pos = __impl::__string_find(*this, needle.data(), needle.size());
     if ( pos == npos ) return *this;
 
     micron::memmove(&__mem::memory[pos], &__mem::memory[pos + needle.size()], __mem::length - (pos + needle.size()));
@@ -1451,7 +1455,7 @@ public:
   {
     if ( needle.empty() ) return *this;
 
-    usize pos = find_substr(needle.data(), needle.size());
+    usize pos = __impl::__string_find(*this, needle.data(), needle.size());
     if ( pos == npos ) return *this;
 
     micron::memmove(&__mem::memory[pos], &__mem::memory[pos + needle.size()], __mem::length - (pos + needle.size()));
@@ -1467,46 +1471,21 @@ public:
     __safety_check<&hstring::__null_check, except::library_error>("micron::hstring remove_all() null needle",
                                                                   static_cast<const void *>(needle));
 
-    usize needle_len = micron::strlen(needle);
-    if ( needle_len == 0 ) return *this;
-
-    usize pos = 0;
-    while ( (pos = find_substr(reinterpret_cast<const T *>(needle), needle_len, pos)) != npos ) {
-      micron::memmove(&__mem::memory[pos], &__mem::memory[pos + needle_len], __mem::length - (pos + needle_len));
-      micron::typeset<T>(&__mem::memory[__mem::length - needle_len], 0x0, needle_len);
-      __mem::length -= needle_len;
-    }
-    return *this;
+    return __impl::__compact_string(*this, needle, micron::strlen(needle));
   }
 
   template<typename F = T, usize M, typename G>
   inline hstring &
   remove_all(const micron::sstring<M, G> &needle)
   {
-    if ( needle.empty() ) return *this;
-
-    usize pos = 0;
-    while ( (pos = find_substr(needle.data(), needle.size(), pos)) != npos ) {
-      micron::memmove(&__mem::memory[pos], &__mem::memory[pos + needle.size()], __mem::length - (pos + needle.size()));
-      micron::typeset<T>(&__mem::memory[__mem::length - needle.size()], 0x0, needle.size());
-      __mem::length -= needle.size();
-    }
-    return *this;
+    return __impl::__compact_string(*this, needle.data(), needle.size());
   }
 
   template<typename F = T, typename G>
   inline hstring &
   remove_all(const hstring<G> &needle)
   {
-    if ( needle.empty() ) return *this;
-
-    usize pos = 0;
-    while ( (pos = find_substr(needle.data(), needle.size(), pos)) != npos ) {
-      micron::memmove(&__mem::memory[pos], &__mem::memory[pos + needle.size()], __mem::length - (pos + needle.size()));
-      micron::typeset<T>(&__mem::memory[__mem::length - needle.size()], 0x0, needle.size());
-      __mem::length -= needle.size();
-    }
-    return *this;
+    return __impl::__compact_string(*this, needle.data(), needle.size());
   }
 
   explicit inline
@@ -1520,7 +1499,7 @@ public:
   inline bool
   operator==(const S &str) const
   {
-    return __lexcmp(__mem::memory, __mem::length, str.c_str(), str.size()) == 0;
+    return __lexcmp(__mem::memory, __mem::length, reinterpret_cast<const T *>(str.c_str()), micron::string_len(str)) == 0;
   }
 
   template<is_string S>
@@ -1528,7 +1507,7 @@ public:
   inline bool
   operator!=(const S &str) const
   {
-    return __lexcmp(__mem::memory, __mem::length, str.c_str(), str.size()) != 0;
+    return __lexcmp(__mem::memory, __mem::length, reinterpret_cast<const T *>(str.c_str()), micron::string_len(str)) != 0;
   }
 
   inline bool

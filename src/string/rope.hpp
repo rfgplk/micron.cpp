@@ -233,6 +233,13 @@ private:
   static inline __node *
   __make_leaf(const T *data, usize len)
   {
+    return __make_leaf<T>(data, len);
+  }
+
+  template<typename F>
+  static __node *
+  __make_leaf(const F *data, usize len)
+  {
     auto *n = __alloc_node(__leaf_bytes(len));
     n->left = nullptr;
     n->right = nullptr;
@@ -338,6 +345,13 @@ private:
   // construct a balanced tree from contiguous data
   static __node *
   __build_balanced(const T *data, usize len)
+  {
+    return __build_balanced<T>(data, len);
+  }
+
+  template<typename F>
+  static __node *
+  __build_balanced(const F *data, usize len)
   {
     if ( len == 0 ) return nullptr;
     if ( len <= __max_leaf ) return __make_leaf(data, len);
@@ -837,14 +851,14 @@ public:
   rope(const char *str) : __flat(nullptr)
   {
     size_type len = micron::strlen(str);
-    __root = __build_balanced(reinterpret_cast<const T *>(str), len);
+    __root = __build_balanced(str, len);
     __length = len;
   }
 
   template<size_type M, typename F> rope(const F (&str)[M]) : __flat(nullptr)
   {
     size_type len = M - 1;      // exclude null terminator
-    __root = __build_balanced(reinterpret_cast<const T *>(str), len);
+    __root = __build_balanced(str, len);
     __length = len;
   }
 
@@ -868,8 +882,9 @@ public:
     requires(sizeof(typename S::value_type) == sizeof(T))
   rope(const S &o) : __flat(nullptr)
   {
-    __root = __build_balanced(reinterpret_cast<const T *>(o.c_str()), o.size());
-    __length = o.size();
+    const usize n = micron::string_len(o);
+    __root = __build_balanced(reinterpret_cast<const typename S::value_type *>(o.c_str()), n);
+    __length = n;
   }
 
   template<is_container C>
@@ -924,11 +939,11 @@ public:
   rope &
   operator=(const F (&str)[M])
   {
+    __node *next = __build_balanced(str, M - 1);
     __free_flat();
     __release(__root);
-    size_type len = M - 1;
-    __root = __build_balanced(reinterpret_cast<const T *>(str), len);
-    __length = len;
+    __root = next;
+    __length = M - 1;
     return *this;
   }
 
@@ -1133,8 +1148,7 @@ public:
   find(const rope<F> &str, size_type pos = 0) const
   {
     if ( str.empty() ) return npos;
-    str.__ensure_flat();
-    return find_substr(reinterpret_cast<const T *>(str.__flat), str.__length, pos);
+    return __impl::__string_find(*this, str.data(), str.size(), pos);
   }
 
   const_iterator
@@ -1194,7 +1208,7 @@ public:
   {
     size_type len = M - 1;
     if ( len == 0 ) return *this;
-    __node *leaf = __make_leaf(reinterpret_cast<const T *>(str), len);
+    __node *leaf = __make_leaf(str, len);
     return rope(__concat(__retain(__root), leaf), __length + len);
   }
 
@@ -1219,7 +1233,9 @@ public:
   append(const buffer &f, size_type n) const
   {
     if ( n == 0 ) return *this;
-    __node *leaf = __build_balanced(reinterpret_cast<const T *>(&f[0]), n);
+    if constexpr ( Sf )
+      if ( n > f.size() ) exc<except::library_error>("micron::rope append() source too short");
+    __node *leaf = __build_balanced(f.data(), n);
     return rope(__concat(__retain(__root), leaf), __length + n);
   }
 
@@ -1228,7 +1244,9 @@ public:
   append(const slice<F> &f, size_type n) const
   {
     if ( n == 0 ) return *this;
-    __node *leaf = __build_balanced(reinterpret_cast<const T *>(&f[0]), n);
+    if constexpr ( Sf )
+      if ( n > f.size() ) exc<except::library_error>("micron::rope append() source too short");
+    __node *leaf = __build_balanced(f.data(), n);
     return rope(__concat(__retain(__root), leaf), __length + n);
   }
 
@@ -1238,7 +1256,7 @@ public:
   {
     if ( n == 0 ) return *this;
     size_type len = n - 1;      // match hstring convention (includes null)
-    __node *leaf = __build_balanced(reinterpret_cast<const T *>(f), len);
+    __node *leaf = __build_balanced(f, len);
     return rope(__concat(__retain(__root), leaf), __length + len);
   }
 
@@ -1248,7 +1266,7 @@ public:
   {
     size_type len = M - 1;
     if ( len == 0 ) return *this;
-    __node *leaf = __build_balanced(reinterpret_cast<const T *>(str), len);
+    __node *leaf = __build_balanced(str, len);
     return rope(__concat(__retain(__root), leaf), __length + len);
   }
 
@@ -1264,9 +1282,10 @@ public:
   inline rope
   append(const S &o) const
   {
-    if ( o.size() == 0 ) return *this;
-    __node *leaf = __build_balanced(reinterpret_cast<const T *>(o.c_str()), o.size());
-    return rope(__concat(__retain(__root), leaf), __length + o.size());
+    const usize n = micron::string_len(o);
+    if ( n == 0 ) return *this;
+    __node *leaf = __build_balanced(reinterpret_cast<const typename S::value_type *>(o.c_str()), n);
+    return rope(__concat(__retain(__root), leaf), __length + n);
   }
 
   template<typename F = T>
@@ -1296,7 +1315,7 @@ public:
     // build the insertion payload (repeat str cnt times)
     __node *payload = nullptr;
     for ( size_type i = 0; i < cnt; ++i ) {
-      __node *seg = __make_leaf(reinterpret_cast<const T *>(str), str_len);
+      __node *seg = __make_leaf(str, str_len);
       payload = payload ? __concat(payload, seg) : seg;
     }
 
@@ -1319,11 +1338,12 @@ public:
   rope
   insert(size_type ind, const S &o) const
   {
-    if ( o.size() == 0 ) return *this;
-    __node *seg = __build_balanced(reinterpret_cast<const T *>(o.c_str()), o.size());
+    const usize n = micron::string_len(o);
+    if ( n == 0 ) return *this;
+    __node *seg = __build_balanced(reinterpret_cast<const typename S::value_type *>(o.c_str()), n);
     auto [left, right] = __split(__root, ind);
     __node *result = __concat(__concat(left, seg), right);
-    return rope(result, __length + o.size());
+    return rope(result, __length + n);
   }
 
   template<typename F = T>
@@ -1449,7 +1469,7 @@ public:
     size_type needle_len = micron::strlen(needle);
     if ( needle_len == 0 || !__root ) return *this;
 
-    size_type pos = find_substr(reinterpret_cast<const T *>(needle), needle_len);
+    size_type pos = __impl::__string_find(*this, needle, needle_len);
     if ( pos == npos ) return *this;
 
     return erase(pos, needle_len);
@@ -1461,23 +1481,23 @@ public:
   {
     if ( needle.empty() ) return *this;
 
-    needle.__ensure_flat();
-    size_type pos = find_substr(reinterpret_cast<const T *>(needle.__flat), needle.__length);
+    size_type pos = __impl::__string_find(*this, needle.data(), needle.size());
     if ( pos == npos ) return *this;
 
-    return erase(pos, needle.__length);
+    return erase(pos, needle.size());
   }
 
   template<is_string S>
   rope
   remove(const S &needle) const
   {
-    if ( needle.size() == 0 ) return *this;
+    const usize n = micron::string_len(needle);
+    if ( n == 0 ) return *this;
 
-    size_type pos = find_substr(reinterpret_cast<const T *>(needle.c_str()), needle.size());
+    size_type pos = __impl::__string_find(*this, reinterpret_cast<const typename S::value_type *>(needle.c_str()), n);
     if ( pos == npos ) return *this;
 
-    return erase(pos, needle.size());
+    return erase(pos, n);
   }
 
   template<typename F = T>
@@ -1491,7 +1511,7 @@ public:
 
     rope cur = *this;
     size_type pos = 0;
-    while ( (pos = cur.find_substr(reinterpret_cast<const T *>(needle), needle_len, pos)) != npos ) cur = cur.erase(pos, needle_len);
+    while ( (pos = __impl::__string_find(cur, needle, needle_len, pos)) != npos ) cur = cur.erase(pos, needle_len);
     return cur;
   }
 
@@ -1501,11 +1521,9 @@ public:
   {
     if ( needle.empty() ) return *this;
 
-    needle.__ensure_flat();
     rope cur = *this;
     size_type pos = 0;
-    while ( (pos = cur.find_substr(reinterpret_cast<const T *>(needle.__flat), needle.__length, pos)) != npos )
-      cur = cur.erase(pos, needle.__length);
+    while ( (pos = __impl::__string_find(cur, needle.data(), needle.size(), pos)) != npos ) cur = cur.erase(pos, needle.size());
     return cur;
   }
 
@@ -1513,12 +1531,13 @@ public:
   rope
   remove_all(const S &needle) const
   {
-    if ( needle.size() == 0 ) return *this;
+    const usize n = micron::string_len(needle);
+    if ( n == 0 ) return *this;
 
     rope cur = *this;
     size_type pos = 0;
-    while ( (pos = cur.find_substr(reinterpret_cast<const T *>(needle.c_str()), needle.size(), pos)) != npos )
-      cur = cur.erase(pos, needle.size());
+    while ( (pos = __impl::__string_find(cur, reinterpret_cast<const typename S::value_type *>(needle.c_str()), n, pos)) != npos )
+      cur = cur.erase(pos, n);
     return cur;
   }
 
@@ -1534,7 +1553,7 @@ public:
   operator+=(const F *&data)
   {
     size_type len = micron::strlen(data);
-    __node *leaf = __build_balanced(reinterpret_cast<const T *>(data), len);
+    __node *leaf = __build_balanced(data, len);
     *this = rope(__concat(__retain(__root), leaf), __length + len);
     return *this;
   }
@@ -1574,7 +1593,7 @@ public:
   rope &
   operator+=(const slice<F> &data)
   {
-    __node *leaf = __build_balanced(reinterpret_cast<const T *>(&data[0]), data.size());
+    __node *leaf = __build_balanced(&data[0], data.size());
     *this = rope(__concat(__retain(__root), leaf), __length + data.size());
     return *this;
   }
@@ -1860,7 +1879,7 @@ public:
   inline bool
   operator==(const S &str) const
   {
-    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), str.size()) == 0;
+    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), micron::string_len(str)) == 0;
   }
 
   template<is_string S>
@@ -1868,7 +1887,7 @@ public:
   inline bool
   operator!=(const S &str) const
   {
-    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), str.size()) != 0;
+    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), micron::string_len(str)) != 0;
   }
 
   template<is_string S>
@@ -1876,7 +1895,7 @@ public:
   inline bool
   operator<(const S &str) const
   {
-    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), str.size()) < 0;
+    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), micron::string_len(str)) < 0;
   }
 
   template<is_string S>
@@ -1884,7 +1903,7 @@ public:
   inline bool
   operator>(const S &str) const
   {
-    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), str.size()) > 0;
+    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), micron::string_len(str)) > 0;
   }
 
   template<is_string S>
@@ -1892,7 +1911,7 @@ public:
   inline bool
   operator<=(const S &str) const
   {
-    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), str.size()) <= 0;
+    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), micron::string_len(str)) <= 0;
   }
 
   template<is_string S>
@@ -1900,7 +1919,7 @@ public:
   inline bool
   operator>=(const S &str) const
   {
-    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), str.size()) >= 0;
+    return __cmp_raw(__root, __length, reinterpret_cast<const T *>(str.c_str()), micron::string_len(str)) >= 0;
   }
 
   template<typename Fn>
