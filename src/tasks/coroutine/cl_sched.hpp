@@ -945,8 +945,33 @@ schedule(task<T> &&__root)
   return __fut;
 }
 
+inline void
+__resume_future(usize __id)
+{
+  auto *__f = reinterpret_cast<__frame_base *>(__id);
+  if ( auto *__e = __atomic_load_n(&__global_engine, __ATOMIC_ACQUIRE) )
+    __e->submit(__f);
+  else
+    __f->__self.resume();
+}
+
 template<class T> struct __futex_future_awaiter {
   micron::futex_shared_state<T> *__s;
+  usize __id = 0;
+
+  explicit __futex_future_awaiter(micron::futex_shared_state<T> *__state) noexcept : __s(__state)
+  {
+    if ( __s ) __s->__acquire();
+  }
+
+  __futex_future_awaiter(const __futex_future_awaiter &__o) noexcept : __futex_future_awaiter(__o.__s) { }
+  __futex_future_awaiter &operator=(const __futex_future_awaiter &) = delete;
+
+  ~__futex_future_awaiter()
+  {
+    if ( __id ) __s->__disarm_waiter(__id, __resume_future);
+    if ( __s && __s->__release() ) delete __s;
+  }
 
   bool
   await_ready() const noexcept
@@ -959,14 +984,14 @@ template<class T> struct __futex_future_awaiter {
   await_suspend(std::coroutine_handle<P> __h) noexcept
   {
     __frame_base *__f = &__h.promise();
-    bool __ready = __s->__arm_waiter(
-        reinterpret_cast<usize>(__f), +[](usize __t) { __global_engine->submit(reinterpret_cast<__frame_base *>(__t)); });
-    return !__ready;
+    __id = reinterpret_cast<usize>(__f);
+    return !__s->__arm_waiter(__id, __resume_future);
   }
 
   decltype(auto)
   await_resume()
   {
+    __id = 0;
     if ( __s == nullptr ) [[unlikely]]
       exc<except::future_error>("micron::futex_future: co_await on a future with no shared state");
     return __s->get();
@@ -1052,7 +1077,7 @@ struct __sel_state {
     i32 __idx;
   } *__nodes = nullptr;      // heap array sized to n (no fixed cap); freed with the state on the last __rel
 
-  explicit __sel_state(usize __r, usize __n) noexcept : __refs(__r), __nodes(__n ? new __node[__n] : nullptr) { }
+  explicit __sel_state(usize __r, usize __n) : __refs(__r), __nodes(new __node[__n]) { }
 
   ~__sel_state() noexcept
   {
@@ -1079,7 +1104,7 @@ __sel_fire(usize __t) noexcept
   if ( __exp == -2 ) {
     i32 __e2 = -2;
     if ( __s->__winner.compare_exchange_strong(__e2, __n->__idx, micron::memory_order_acq_rel, micron::memory_order_acquire) )
-      __global_engine->submit(__s->__parent);
+      __resume_future(reinterpret_cast<usize>(__s->__parent));
   }
   __s->__rel();
 }
@@ -1089,16 +1114,26 @@ template<class T> struct [[nodiscard]] __when_any_awaiter {
   usize __n;
   __sel_state *__st = nullptr;
 
+  ~__when_any_awaiter()
+  {
+    if ( !__st ) return;
+    i32 __armed = -2;
+    __st->__winner.compare_exchange_strong(__armed, -3, micron::memory_order_acq_rel);
+    __st->__rel();
+  }
+
   bool
   await_ready() const noexcept
   {
-    return false;
+    return __n == 0;
   }
 
   template<class P>
   bool
-  await_suspend(std::coroutine_handle<P> __h) noexcept
+  await_suspend(std::coroutine_handle<P> __h)
   {
+    if ( !__futs || __n > 0x7fffffffu || __n > static_cast<usize>(-1) / sizeof(__sel_state::__node) ) [[unlikely]]
+      exc<except::future_error>("micron::when_any: invalid future range");
     for ( usize __i = 0; __i < __n; ++__i )
       if ( __futs[__i].__shared() == nullptr ) [[unlikely]]
         exc<except::future_error>("micron::when_any: co_await on a future with no shared state");
@@ -1117,8 +1152,10 @@ template<class T> struct [[nodiscard]] __when_any_awaiter {
   i32
   await_resume() noexcept
   {
+    if ( !__st ) return -1;
     i32 __w = __st->__winner.get(micron::memory_order_acquire);
     __st->__rel();
+    __st = nullptr;
     return (__w >= 0) ? __w : -1;
   }
 };
