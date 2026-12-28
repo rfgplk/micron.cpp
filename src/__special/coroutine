@@ -100,10 +100,10 @@ template <typename _Promise> struct coroutine_handle
   constexpr coroutine_handle(nullptr_t) noexcept : _M_fr_ptr(nullptr) {}
 
   static coroutine_handle
-  from_promise(_Promise &__p)
+  from_promise(_Promise &__p) noexcept
   {
     coroutine_handle __self;
-    __self._M_fr_ptr = __builtin_coro_promise(reinterpret_cast<char *>(&__p), __alignof(_Promise), true);
+    __self._M_fr_ptr = __builtin_coro_promise(reinterpret_cast<char *>(__builtin_addressof(__p)), __alignof(_Promise), true);
     return __self;
   }
 
@@ -266,11 +266,11 @@ private:
 
   struct __frame {
     static void
-    __dummy() noexcept
+    __dummy(void *) noexcept
     {
     }
-    void (*__resume)() noexcept = __dummy;
-    void (*__destroy)() noexcept = __dummy;
+    void (*__resume)(void *) noexcept = __dummy;
+    void (*__destroy)(void *) noexcept = __dummy;
     noop_coroutine_promise __promise;
   };
 
