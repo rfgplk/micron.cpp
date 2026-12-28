@@ -19,6 +19,34 @@ empty()
   co_return;
 }
 
+struct alignas(256) counted {
+  int *live;
+
+  explicit counted(int *n) : live(n) { ++*live; }
+  counted(counted &&other) noexcept : live(other.live) { ++*live; }
+  ~counted() { --*live; }
+
+  task<int>
+  operator()()
+  {
+    co_return reinterpret_cast<usize>(this) % alignof(counted) == 0 ? *live : -1;
+  }
+};
+
+void
+owned_callable()
+{
+  int live = 0;
+  int result = 0;
+  auto parent = empty();
+  auto child = coro::fork(&result, counted(&live))().await_suspend(parent.handle());
+  sb::require(child && live == 1);
+  child.resume();
+  sb::require(parent.done() && result == 1 && live == 1);
+  coro::__join_resume(&parent.handle().promise());
+  sb::require(live == 0);
+}
+
 void
 join_orders()
 {
@@ -101,6 +129,10 @@ failures()
 int
 main()
 {
+  sb::test_case("fork retains one aligned callable until join");
+  owned_callable();
+  sb::end_test_case();
+
   sb::test_case("completion before take and wide joins in both completion orders");
   join_orders();
   sb::end_test_case();
