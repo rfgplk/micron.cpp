@@ -55,14 +55,14 @@ class futex_mutex
   static bool
   __remaining(const timespec_t &a, const timespec_t &b, timespec_t &out) noexcept
   {
-    time64_t s = a.tv_sec - b.tv_sec;
+    time64_t s = static_cast<time64_t>(a.tv_sec) - b.tv_sec;
     long ns = static_cast<long>(a.tv_nsec) - static_cast<long>(b.tv_nsec);
     if ( ns < 0 ) {
       ns += 1000000000L;
       --s;
     }
     if ( s < 0 ) return false;
-    out.tv_sec = s;
+    out.tv_sec = static_cast<decltype(out.tv_sec)>(s);
     out.tv_nsec = ns;
     return true;
   }

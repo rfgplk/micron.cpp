@@ -21,17 +21,17 @@ struct sysinfo {
   sysinfo(void)
   {
     timespec_t now{};
-    if ( clock_gettime(clock_uptime, now) == 0 ) uptime = now.tv_sec;
-    totalram = posix::sysctl_value<u64>("hw.physmem");
+    if ( clock_gettime(clock_uptime, now) == 0 ) uptime = static_cast<kernel_long_t>(now.tv_sec);
+    totalram = static_cast<kernel_ulong_t>(posix::sysctl_value<u64>("hw.physmem"));
     const u64 page = static_cast<u64>(posix::sysctl_value<int>("hw.pagesize", 4096));
     struct vm_total {
       u64 vm, avm, rm, arm, vmshr, avmshr, rmshr, armshr, free;
       i16 queues[8];
     };
     const auto vm = posix::sysctl_value<vm_total>("vm.vmtotal");
-    sharedram = vm.rmshr * page;
-    freeram = posix::sysctl_value<u32>("vm.stats.vm.v_free_count") * page;
-    totalswap = posix::sysctl_value<u64>("vm.swap_total");
+    sharedram = static_cast<kernel_ulong_t>(vm.rmshr * page);
+    freeram = static_cast<kernel_ulong_t>(posix::sysctl_value<u32>("vm.stats.vm.v_free_count") * page);
+    totalswap = static_cast<kernel_ulong_t>(posix::sysctl_value<u64>("vm.swap_total"));
     if ( totalswap ) {
       // vm.swap_info has a dynamic MIB followed by a device index.
       const int lookup[] = { 0, 3 };
@@ -48,7 +48,7 @@ struct sysinfo {
           mib[last] = i;
           usize bytes = sizeof(swap);
           if ( posix::sysctl(mib, last + 1, &swap, &bytes) < 0 || bytes != sizeof(swap) || swap.version != 2 ) break;
-          if ( swap.pages > swap.used ) freeswap += u64(swap.pages - swap.used) * page;
+          if ( swap.pages > swap.used ) freeswap += static_cast<kernel_ulong_t>(u64(swap.pages - swap.used) * page);
         }
       }
     }
@@ -56,12 +56,12 @@ struct sysinfo {
     posix::__sysctl_records(processes, 4, [&](const posix::kinfo_proc &) {
       if ( procs < 65535 ) ++procs;
     });
-    bufferram = posix::sysctl_value<u64>("vfs.bufspace");
+    bufferram = static_cast<kernel_ulong_t>(posix::sysctl_value<u64>("vfs.bufspace"));
     mem_unit = 1;
     struct { u32 avg[3]; long scale; } load{};
     usize n = sizeof(load);
     if ( posix::sysctlbyname("vm.loadavg", &load, &n) == 0 && load.scale )
-      for ( int i = 0; i < 3; ++i ) loads[i] = (u64(load.avg[i]) << 16) / static_cast<u64>(load.scale);
+      for ( int i = 0; i < 3; ++i ) loads[i] = static_cast<kernel_ulong_t>((u64(load.avg[i]) << 16) / static_cast<u64>(load.scale));
   }
 
   sysinfo(const sysinfo &) = default;

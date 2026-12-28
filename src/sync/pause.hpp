@@ -157,9 +157,10 @@ sleep_duration(const fduration_t s)
   // clamp negatives to 0; a negative duration would otherwise yield a negative tv_nsec and EINVAL-spin.
   const auto total_ms = s < static_cast<micron::fduration_t>(0) ? static_cast<micron::fduration_t>(0) : s;
 
-  r.tv_sec = static_cast<time64_t>(total_ms / 1000.0);
+  const auto seconds = static_cast<time64_t>(total_ms / 1000.0);
+  r.tv_sec = static_cast<decltype(r.tv_sec)>(seconds);
 
-  const auto frac_ms = total_ms - static_cast<micron::fduration_t>(r.tv_sec) * 1000.0;
+  const auto frac_ms = total_ms - static_cast<micron::fduration_t>(seconds) * 1000.0;
 
   r.tv_nsec = static_cast<long>(frac_ms * 1'000'000.0);
   for ( ;; ) {
@@ -175,7 +176,7 @@ inline void
 ssleep(const umax_t s)
 {
   timespec_t r, rmn;
-  r.tv_sec = static_cast<time64_t>(s);
+  r.tv_sec = static_cast<decltype(r.tv_sec)>(s);
   r.tv_nsec = 0;
   for ( ;; ) {
     micron::__testcancel();
@@ -190,7 +191,7 @@ inline void
 sleep_for(umax_t ms)
 {
   timespec_t r;
-  r.tv_sec = ms / 1000;
+  r.tv_sec = static_cast<decltype(r.tv_sec)>(ms / 1000);
   r.tv_nsec = (ms % 1000) * 1000000UL;
 
   for ( ;; ) {
@@ -205,7 +206,7 @@ inline void
 sleep(ulong_t ms)
 {
   timespec_t r;
-  r.tv_sec = ms / 1000;
+  r.tv_sec = static_cast<decltype(r.tv_sec)>(ms / 1000);
   r.tv_nsec = (ms % 1000) * 1000000UL;
 
   for ( ;; ) {
@@ -220,7 +221,7 @@ inline void
 sleep_nano(umax_t ns)
 {
   timespec_t r;
-  r.tv_sec = ns / 1000000000UL;
+  r.tv_sec = static_cast<decltype(r.tv_sec)>(ns / 1000000000UL);
   r.tv_nsec = ns % 1000000000UL;
 
   for ( ;; ) {

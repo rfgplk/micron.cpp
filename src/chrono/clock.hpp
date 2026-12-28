@@ -708,13 +708,13 @@ now_ts(void)
 inline time_t
 unix_time(void)
 {
-  return micron::time();
+  return static_cast<time_t>(micron::time());
 }
 
 inline year_month_day
 today(void)
 {
-  return year_month_day::from_unix(micron::time());
+  return year_month_day::from_unix(unix_time());
 }
 
 inline time_of_day

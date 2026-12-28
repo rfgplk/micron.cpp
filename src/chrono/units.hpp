@@ -161,7 +161,7 @@ inline constexpr timespec_t
 ts_of_ns(i64 ns) noexcept
 {
   timespec_t ts{};
-  ts.tv_sec = static_cast<time64_t>(ns / static_cast<i64>(ns_per_s));
+  ts.tv_sec = static_cast<decltype(ts.tv_sec)>(ns / static_cast<i64>(ns_per_s));
   ts.tv_nsec = static_cast<ts_nsec_t>(ns % static_cast<i64>(ns_per_s));
   ts_normalise(ts);
   return ts;
