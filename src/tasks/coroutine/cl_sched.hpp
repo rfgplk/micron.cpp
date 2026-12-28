@@ -589,9 +589,11 @@ stop_coroutine_runtime() noexcept
   __engine_state.store(0u, micron::memory_order_release);
 }
 
-struct __sync_bridge {
+template<class T> struct __sync_bridge {
   struct promise_type: __frame_base {
-    micron::atomic_token<u32> *__done = nullptr;
+    // NOTE: zero spinning one parked two waking three safe to destroy
+    micron::atomic_token<u32> __done{ 0 };
+    bool __failed = false;
 
     __sync_bridge
     get_return_object() noexcept
@@ -620,9 +622,13 @@ struct __sync_bridge {
         void
         await_suspend(std::coroutine_handle<promise_type> __h) const noexcept
         {
-          micron::atomic_token<u32> *__d = __h.promise().__done;
-          __d->store(1, micron::memory_order_release);
-          micron::wake_futex(__d->ptr());
+          auto &__d = __h.promise().__done;
+          // NOTE: a spinning waiter may destroy the bridge as soon as it sees completion
+          u32 __expected = 0;
+          if ( __d.compare_exchange_strong(__expected, 3u, micron::memory_order_release, micron::memory_order_relaxed) ) return;
+          __d.store(2, micron::memory_order_release);
+          micron::wake_futex(__d.ptr());
+          __d.store(3, micron::memory_order_release);
         }
 
         void
@@ -642,13 +648,16 @@ struct __sync_bridge {
     void
     unhandled_exception() noexcept
     {
-      __builtin_trap();
+      __failed = true;
     }
 
     static void *
     operator new(usize __n) noexcept
     {
-      return micron::fiber::__frame_alloc(__n);
+      if constexpr ( micron::is_void_v<T> )
+        return micron::fiber::__frame_alloc(__n);
+      else
+        return micron::fiber::__frame_alloc_aligned(__n, alignof(T));
     }
 
     static void
@@ -657,7 +666,11 @@ struct __sync_bridge {
       micron::fiber::__frame_free(__p, __n);
     }
 
-    static __sync_bridge get_return_object_on_allocation_failure() noexcept;
+    static __sync_bridge
+    get_return_object_on_allocation_failure() noexcept
+    {
+      return {};
+    }
   };
 
   std::coroutine_handle<promise_type> __h{};
@@ -666,19 +679,40 @@ struct __sync_bridge {
   explicit __sync_bridge(std::coroutine_handle<promise_type> __hh) noexcept : __h(__hh) { }
 };
 
-inline __sync_bridge
-__sync_bridge::promise_type::get_return_object_on_allocation_failure() noexcept
+template<class T>
+inline void
+__run_bridge(__sync_bridge<T> bridge)
 {
-  return __sync_bridge{};
-}
-
-[[gnu::always_inline]] inline void
-__sync_spin(const micron::atomic_token<u32> &__done) noexcept
-{
-  for ( u32 __p = 0; __p < 800; ++__p ) {
-    if ( __done.get(micron::memory_order_acquire) != 0 ) return;
-    __cpu_pause();
+  if ( !bridge.__h ) [[unlikely]]
+    micron::exc<except::memory_error>("micron::sync_wait: bridge allocation failed");
+  auto &promise = bridge.__h.promise();
+  auto &done = promise.__done;
+  __global_engine->submit(&promise);
+  if ( worker *w = current_worker() ) {
+    // NOTE: a nested wait must leave the outer dispatch stack alive and keep draining work
+    auto *outer = w->hot;
+    w->hot = nullptr;
+    u32 seed = w->id * 2654435761u + 1u;
+    while ( done.get(micron::memory_order_acquire) != 3u ) {
+      if ( auto *next = __global_engine->__find(w, seed) )
+        __global_engine->__run(w, next);
+      else
+        micron::yield();
+    }
+    engine::__retire_hot(w);
+    w->hot = outer;
+  } else {
+    for ( u32 i = 0; i < 800 && done.get(micron::memory_order_acquire) == 0; ++i ) __cpu_pause();
+    u32 expected = 0;
+    if ( done.compare_exchange_strong(expected, 1u, micron::memory_order_acq_rel, micron::memory_order_acquire) ) {
+      micron::wait_futex(done.ptr(), 1u);
+      while ( done.get(micron::memory_order_acquire) != 3u ) __cpu_pause();
+    }
   }
+  const bool failed = promise.__failed;
+  bridge.__h.destroy();
+  if ( failed ) [[unlikely]]
+    micron::exc<except::library_error>("micron::sync_wait: task failed");
 }
 
 template<class T>
@@ -686,22 +720,15 @@ decltype(auto)
 sync_wait(task<T> &&root)
 {
   start_coroutine_runtime();
-  micron::atomic_token<u32> done{ 0 };
 
   if constexpr ( micron::is_void_v<T> ) {
-    __sync_bridge bridge = [](task<void> __r) -> __sync_bridge { co_await micron::move(__r); }(micron::move(root));
-    bridge.__h.promise().__done = &done;
-    __global_engine->submit(&bridge.__h.promise());
-    __sync_spin(done);
-    // WARNING: exit exclusively via an acquire load seeing done!=0 (without this the bridge destroy below has no hb edge to the worker's
-    // frame writes)
-    while ( done.get(micron::memory_order_acquire) == 0 ) micron::wait_futex(done.ptr(), 0u);
-    bridge.__h.destroy();
+    auto bridge = [](task<void> __r) -> __sync_bridge<void> { co_await micron::move(__r); }(micron::move(root));
+    __run_bridge(bridge);
     return;
   } else {
     alignas(T) unsigned char storage[sizeof(T)];
     T *slot = micron::ptr_cast<T *>(storage);
-    __sync_bridge bridge = [](task<T> __r, T *__s) -> __sync_bridge {
+    auto bridge = [](task<T> __r, T *__s) -> __sync_bridge<T> {
       // NOTE: the co_await is split out of the placement-new to avoid a GCC ICE (co_await inside a new-expr)
       // i investigated this _thoroughly_, the placement-new bug is completely unrelated to our code (all paths have been audited and are
       // fully standard compliant && valid) it's a pure gcc compiler bug
@@ -802,18 +829,17 @@ sync_wait(task<T> &&root)
       T __v = co_await micron::move(__r);
       ::new (static_cast<void *>(__s)) T(micron::move(__v));
     }(micron::move(root), slot);
-    bridge.__h.promise().__done = &done;
-    __global_engine->submit(&bridge.__h.promise());
-    __sync_spin(done);
-    while ( done.get(micron::memory_order_acquire) == 0 ) micron::wait_futex(done.ptr(), 0u);
-    bridge.__h.destroy();
+    __run_bridge(bridge);
+    struct __cleanup {
+      T *p;
+      ~__cleanup() { p->~T(); }
+    } guard{ slot };
     T r = micron::move(*slot);
-    slot->~T();
     return r;
   }
 }
 
-struct __detached_bridge {
+template<class T> struct __detached_bridge {
   struct promise_type: __frame_base {
     __detached_bridge
     get_return_object() noexcept
@@ -849,13 +875,16 @@ struct __detached_bridge {
     static void *
     operator new(usize __n) noexcept
     {
-      return ::operator new(__n);
+      if constexpr ( micron::is_void_v<T> )
+        return micron::fiber::__frame_alloc(__n);
+      else
+        return micron::fiber::__frame_alloc_aligned(__n, alignof(T));
     }
 
     static void
-    operator delete(void *__p, usize) noexcept
+    operator delete(void *__p, usize __n) noexcept
     {
-      ::operator delete(__p);
+      micron::fiber::__frame_free(__p, __n);
     }
 
     static __detached_bridge
@@ -876,8 +905,12 @@ void
 detach(task<T> &&__root)
 {
   start_coroutine_runtime();
-  __detached_bridge __b = [](task<T> __r) -> __detached_bridge { co_await micron::move(__r); }(micron::move(__root));
-  if ( __b.__h ) __global_engine->submit(&__b.__h.promise());
+  if ( !__root.valid() ) [[unlikely]]
+    micron::exc<except::library_error>("micron::detach: empty task");
+  auto __b = [](task<T> __r) -> __detached_bridge<T> { co_await micron::move(__r); }(micron::move(__root));
+  if ( !__b.__h ) [[unlikely]]
+    micron::exc<except::memory_error>("micron::detach: bridge allocation failed");
+  __global_engine->submit(&__b.__h.promise());
 }
 
 template<class T>
@@ -886,20 +919,29 @@ schedule(task<T> &&__root)
 {
   start_coroutine_runtime();
   micron::futex_promise<T> __prom;
-  micron::futex_future<T> __fut = __prom.get_future();
-  if constexpr ( micron::is_void_v<T> ) {
-    __detached_bridge __b = [](task<void> __r, micron::futex_promise<void> __p) -> __detached_bridge {
-      co_await micron::move(__r);
-      __p.set_value();
-    }(micron::move(__root), micron::move(__prom));
-    if ( __b.__h ) __global_engine->submit(&__b.__h.promise());
-  } else {
-    __detached_bridge __b = [](task<T> __r, micron::futex_promise<T> __p) -> __detached_bridge {
-      T __v = co_await micron::move(__r);      // split co_await out of set_value (GCC ICE on co_await in a call arg)
-      __p.set_value(micron::move(__v));
-    }(micron::move(__root), micron::move(__prom));
-    if ( __b.__h ) __global_engine->submit(&__b.__h.promise());
+  auto __fut = __prom.get_future();
+  if ( !__root.valid() ) [[unlikely]] {
+    __prom.set_exception("micron::schedule: empty task");
+    return __fut;
   }
+  auto __b = [](task<T> __r, micron::futex_promise<T> __p) -> __detached_bridge<T> {
+#if defined(__micron_exceptions)
+    try {
+#endif
+      if constexpr ( micron::is_void_v<T> ) {
+        co_await micron::move(__r);
+        __p.set_value();
+      } else {
+        T __v = co_await micron::move(__r);
+        __p.set_value(micron::move(__v));
+      }
+#if defined(__micron_exceptions)
+    } catch ( ... ) {
+      __p.set_exception("micron::schedule: task failed");
+    }
+#endif
+  }(micron::move(__root), micron::move(__prom));
+  if ( __b.__h ) __global_engine->submit(&__b.__h.promise());
   return __fut;
 }
 
