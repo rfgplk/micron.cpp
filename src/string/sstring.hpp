@@ -317,6 +317,20 @@ private:
   }
 
   [[gnu::always_inline]] static inline size_type
+  __count_units(const T *p, size_type len, T ch) noexcept
+  {
+    if constexpr ( sizeof(T) != 1 ) return micron::simd::count_elem(p, len, ch);
+#if defined(__micron_simd_generic)
+    // NOTE: a word level zero test can flag adjacent bytes through a borrow
+    return micron::simd::count_elem(p, len, ch);
+#elif defined(__micron_x86_avx2)
+    return micron::simd::count_set_256(p, len, static_cast<char>(ch));
+#else
+    return micron::simd::count_set_128(p, len, static_cast<char>(ch));
+#endif
+  }
+
+  [[gnu::always_inline]] static inline size_type
   __simd_count_substr(const T *hay, size_type hlen, const T *needle, size_type nlen) noexcept
   {
     if ( nlen == 0 || nlen > hlen ) return 0;
@@ -330,13 +344,7 @@ private:
       }
       return cnt;
     }
-    if ( nlen == 1 ) {
-#if defined(__micron_x86_avx2) && !defined(__micron_simd_generic)
-      return micron::simd::count_set_256(hay, hlen, static_cast<char>(needle[0]));
-#else
-      return micron::simd::count_set_128(hay, hlen, static_cast<char>(needle[0]));
-#endif
-    }
+    if ( nlen == 1 ) return __count_units(hay, hlen, needle[0]);
     size_type n = 0, pos = 0;
     const size_type limit = hlen - nlen + 1;
 #if defined(__micron_scan_lanes) && !defined(__micron_simd_generic) && !defined(MICRON_NO_SIMD)
@@ -1267,12 +1275,7 @@ public:
   count(T ch) const
   {
     if ( length == 0 ) return 0;
-    if constexpr ( sizeof(T) != 1 ) return micron::simd::count_elem<T>(memory, length, ch);
-#if defined(__micron_x86_avx2) && !defined(__micron_simd_generic)
-    return micron::simd::count_set_256(memory, length, static_cast<char>(ch));
-#else
-    return micron::simd::count_set_128(memory, length, static_cast<char>(ch));
-#endif
+    return __count_units(memory, length, ch);
   }
 
   inline size_type
