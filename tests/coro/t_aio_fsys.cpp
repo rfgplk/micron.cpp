@@ -69,11 +69,11 @@ main()
       sb::require(mio::write_file(p, content) == static_cast<max_t>(sizes[k]));
       auto r = coro::sync_wait(cio::read_file<micron::string>(p));
       sb::require(r.is_first());
-      micron::string got = micron::move(r);
+      const auto &got = r.cast<micron::string>();
       sb::check(got.size() == sizes[k]);
       auto oracle = mio::read_file<micron::string>(p);
       sb::require(oracle.is_first());
-      micron::string want = micron::move(oracle);
+      const auto &want = oracle.cast<micron::string>();
       sb::check(got == want);
     }
   }
@@ -86,7 +86,7 @@ main()
     sb::check(coro::sync_wait(cio::append_file(p, micron::string("tail"))) == 4);
     auto r = mio::read_file<micron::string>(p);
     sb::require(r.is_first());
-    micron::string s = micron::move(r);
+    const auto &s = r.cast<micron::string>();
     sb::check(s == micron::string("head-tail"));
     sb::check(coro::sync_wait(cio::write_file_sync(mkpath("durable.dat"), micron::string("fsynced"))) == 7);
   }
@@ -103,7 +103,8 @@ main()
     auto a = mio::read_file<micron::vector<byte>>(src);
     auto b = mio::read_file<micron::vector<byte>>(dst);
     sb::require(a.is_first() && b.is_first());
-    micron::vector<byte> va = micron::move(a), vb = micron::move(b);
+    const auto &va = a.cast<micron::vector<byte>>();
+    const auto &vb = b.cast<micron::vector<byte>>();
     sb::require(va.size() == vb.size());
     bool same = true;
     for ( usize i = 0; i < va.size(); ++i )
@@ -128,7 +129,7 @@ main()
     sb::check(coro::sync_wait(cio::mkdir(d)) == 0);
     auto sx = coro::sync_wait(cio::stat(d));
     sb::require(sx.is_first());
-    micron::posix::statx_t st = micron::move(sx);
+    const auto &st = sx.cast<micron::posix::statx_t>();
     sb::check((st.stx_mode & 0170000) == 0040000);
     micron::io::path_t f = mkpath("sized_ck.dat");
     sb::require(mio::write_file(f, micron::string("12345")) == 5);
@@ -139,13 +140,9 @@ main()
   sb::test_case("error mapping: ENOENT and EISDIR through option<error_t>");
   {
     auto r = coro::sync_wait(cio::read_file<micron::string>(mkpath("missing.dat")));
-    sb::check(r.is_second());
-    mio::error_t e = micron::move(r);
-    sb::check(e.code == 2);      // ENOENT (normalized positive)
+    sb::check(r.is_second() && r.cast<mio::error_t>().code == 2);      // ENOENT (normalized positive)
     auto d = coro::sync_wait(cio::read_file<micron::string>(micron::io::path_t(DIR)));
-    sb::check(d.is_second());
-    mio::error_t e2 = micron::move(d);
-    sb::check(e2.code == 21);      // EISDIR
+    sb::check(d.is_second() && d.cast<mio::error_t>().code == 21);      // EISDIR
   }
   sb::end_test_case();
 
@@ -162,7 +159,7 @@ main()
     sb::require(res.size() == 64);
     for ( u32 i = 0; i < 64; ++i ) {
       sb::require(res[i].is_first());
-      micron::string got = micron::move(res[i]);
+      const auto &got = res[i].cast<micron::string>();
       sb::check(got == pattern_for(i));      // in input order, no cross-wiring
     }
   }
@@ -199,7 +196,7 @@ main()
         ++bad;
         continue;
       }
-      micron::string got = micron::move(res[i]);
+      const auto &got = res[i].cast<micron::string>();
       if ( !(got == pattern_for(i * 7u + 3u)) ) ++bad;
     }
     sb::check(bad == 0);
@@ -230,7 +227,7 @@ main()
     sb::require(sx.size() == 8);
     for ( u32 i = 0; i < 8; ++i ) {
       sb::require(sx[i].is_first());
-      micron::posix::statx_t st = micron::move(sx[i]);
+      const auto &st = sx[i].cast<micron::posix::statx_t>();
       sb::check(st.stx_size == bodies[i].size());
     }
   }
@@ -242,16 +239,16 @@ main()
     sb::require(mio::write_file(p, micron::string("bracketed")) == 9);
     auto r1 = coro::sync_wait(cio::with_file(p, [](cio::file &f) { return f.size(); }));
     sb::require(r1.is_first());
-    max_t sz = micron::move(r1);
+    const max_t sz = r1.cast<max_t>();
     sb::check(sz == 9);
     auto r2 = coro::sync_wait(cio::with_file(p, [](cio::file &f) -> micron::task<usize> {
       auto s = co_await f.read<micron::string>();
-      if ( !s.is_first() ) co_return 0;
-      micron::string v = micron::move(s);
+      if ( !s.is_first() ) co_return usize{ 0 };
+      const auto &v = s.cast<micron::string>();
       co_return v.size();
     }));
     sb::require(r2.is_first());
-    usize n = micron::move(r2);
+    const usize n = r2.cast<usize>();
     sb::check(n == 9);
   }
   sb::end_test_case();
@@ -262,7 +259,7 @@ main()
     sb::require(mio::write_file(p, micron::string("a\nbb\nccc\n")) == 9);
     auto r = coro::sync_wait(cio::read_lines(p));
     sb::require(r.is_first());
-    micron::vector<micron::string> lines = micron::move(r);
+    const auto &lines = r.cast<micron::vector<micron::string>>();
     sb::require(lines.size() == 3);
     sb::check(lines[0] == micron::string("a") && lines[1] == micron::string("bb") && lines[2] == micron::string("ccc"));
   }
