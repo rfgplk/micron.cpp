@@ -84,7 +84,7 @@ __cxa_allocate_exception(usize thrown_size) noexcept
   }
   if ( !base ) micron::eh::__terminate();
 
-  *reinterpret_cast<usize *>(base) = map_size;
+  __builtin_memcpy(base, &map_size, sizeof(map_size));
   byte *hdr = base + __eh_prefix;
   __builtin_memset(hdr, 0, sizeof(__cxxabiv1::__cxa_exception));
   return hdr + sizeof(__cxxabiv1::__cxa_exception);      // 16-aligned (page + 16 + multiple-of-16)
@@ -96,7 +96,8 @@ __cxa_free_exception(void *thrown_object) noexcept
   using namespace micron::eh;
   byte *hdr = reinterpret_cast<byte *>(__cxxabiv1::__get_exception_header_from_object(thrown_object));
   byte *base = hdr - __eh_prefix;
-  const usize map_size = *reinterpret_cast<usize *>(base);
+  usize map_size;
+  __builtin_memcpy(&map_size, base, sizeof(map_size));
   if ( __is_emergency(base) ) {
     const usize idx = static_cast<usize>(base - &__emergency_pool[0][0]) / __emergency_slot_size;
     if ( idx < __emergency_slots ) __atomic_store_n(&__emergency_used[idx], false, __ATOMIC_RELEASE);

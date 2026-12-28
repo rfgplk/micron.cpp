@@ -279,9 +279,10 @@ run_cfi(const fde_info &fde, usize pc_target, cfi_row &row) noexcept
   row.cfa_expr = nullptr;
   row.cfa_expr_end = nullptr;
 
-  const u64 caf = fde.cie.code_align;
+  const usize caf = static_cast<usize>(fde.cie.code_align);
   const i64 daf = fde.cie.data_align;
-  const decode_ctx ctx{ 0, __eh_state().text_base, __eh_state().data_base, fde.func_start };
+  const eh_frame_state &state = __eh_state();
+  const decode_ctx ctx{ 0, state.text_base, state.data_base, fde.func_start };
 
   // remember/restore stack
   cfi_row stack[8];
