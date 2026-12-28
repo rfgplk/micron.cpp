@@ -45,6 +45,8 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | `threads`, `thread_stacks`, `thread_stacks_cross` | Worker lifecycle, launch failures, TLS isolation and destruction, stack pressure and reuse on all four targets. |
 | `sync` | All 18 original synchronization suites in hosted and freestanding builds. Tests that assert exceptions use `-ke`. |
 | `thread_sync`, `thread_sync_cross` | Worker cancellation, arena shutdown, publication, waits and lifetime regressions. Native runs include ASan/UBSan and TSan. The cross suite runs i386 and both ARM targets with both thread backends. |
+| `coro` | All coroutine suites on amd64, i386, ARMv7 and AArch64. Extra amd64 runs exercise a small submission ring, staged submission and ring timers. |
+| `coro_checks` | Clang with the local CRT. Covers exception delivery with `-ke`, a four-slot deque, global signalling, timer shutdown, channels and waiter lifetimes. |
 | `algorithms`, `algorithm_cross`, `lz`, `fuzz_algo` | Eager and lazy ranges, sorting, selection and seeded comparisons against oracles. |
 | `fuzz` | Fixed-seed cases from `tests/fuzz/`. The aggregate generator needs GCC with C++26 reflection. |
 | `maps`, `vectors`, `strings`, `queues`, `hash` | Container and hashing suites. |
@@ -154,6 +156,21 @@ no eligible device prints a skip.
 The generated bindings use the local registry restored by `scripts/provision_externals.py`.
 Run `python3 tools/vk_xml_gen/gen_vk.py` and format its eight output files with `clang-format`
 after changing the extension list.
+
+## Coroutine checks
+
+Run `bin/duck batch duckfiles/coro_checks.duck` for the focused regressions. Use
+`bin/duck batch duckfiles/coro.duck` for the full matrix. Linux QEMU user mode can
+skip live ring cases. Check the test output for skips and run those binaries under
+a kernel with `io_uring` enabled, on hardware or in a full-system guest.
+`t_aio_handoff` and `t_engine_io` also exercise failure paths without a live ring.
+
+`t_fpenv` changes the rounding mode across nested fiber switches. Define
+`MICRON_FIBER_FPENV` consistently across translation units when fibers need
+separate floating point environments. The default assumes a shared environment.
+`t_executor` keeps borrowed frames alive through shutdown and checks that every
+submission completes once. `t_engine_timer` checks abandoned sleeps and the
+lifetime of workers waiting on nested operations.
 
 ## Reading the result
 
