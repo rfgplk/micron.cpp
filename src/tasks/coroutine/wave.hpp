@@ -89,6 +89,9 @@ struct [[nodiscard]] __wave_awaitable {
   __io_wave *__wv = nullptr;
   u32 __k = 0;
   i32 __err = 0;
+  mutable i32 __armed_ring = -1;
+
+  ~__wave_awaitable();
 
   bool
   await_ready() noexcept
@@ -139,6 +142,7 @@ struct [[nodiscard]] __wave_awaitable {
       __io_unlock(__r->__cq_lk);
     }
 
+    __armed_ring = wave_ring_id();
     u32 __exp = __io_st_submitted;
     if ( __wv->__st.compare_exchange_strong(__exp, __io_st_suspended, micron::memory_order_acq_rel, micron::memory_order_acquire) )
       return true;
@@ -150,6 +154,7 @@ struct [[nodiscard]] __wave_awaitable {
   i32
   await_resume() const noexcept
   {
+    __armed_ring = -1;
     return __err;
   }
 };
@@ -197,6 +202,12 @@ __wave_drain_cancel(__io_wave &__wv, __io_wop *__nodes, u32 __k, i32 __rid) noex
     if ( __r->__live.get(micron::memory_order_acquire) == 0 ) break;      // ring torn down
     micron::cpu_pause<1>();
   }
+}
+
+inline __wave_awaitable::~__wave_awaitable()
+{
+  // NOTE: a manually resumed task can be destroyed while the wave owner is still alive
+  if ( __armed_ring >= 0 && __wave_abandon(*__wv) ) __wave_drain_cancel(*__wv, __nodes, __k, __armed_ring);
 }
 
 };      // namespace io

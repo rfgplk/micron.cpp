@@ -175,6 +175,48 @@ test_failed_enter()
   co::__io.dispatch = nullptr;
 }
 
+static void
+test_fixed()
+{
+  const i32 first = co::acquire_fixed();
+  sb::require(first >= 0);
+  byte *p = co::fixed_ptr(first);
+  sb::require(p != nullptr);
+  p[co::fixed_size() - 1] = 67;
+  co::__io_fixed_shutdown();
+  const i32 second = co::acquire_fixed();
+  sb::require(second >= 0 && second != first);
+  sb::require(co::fixed_ptr(first) == p && p[co::fixed_size() - 1] == 67);
+  co::release_fixed(first);
+  co::release_fixed(second);
+  co::__io_fixed_shutdown();
+  sb::require(co::fixed_ptr(first) == nullptr);
+}
+
+static micron::task<i32>
+silent_wave(co::__io_wave *w, i32 fd)
+{
+  char buf[1]{};
+  co::__io_wop node{};
+  ring::sqe q{};
+  ring::prep_read(&q, fd, buf, sizeof(buf), ~0ull);
+  io::__wave_awaitable awaiter{ &q, &node, w, 1, 0 };
+  co_return co_await awaiter;
+}
+
+static micron::task<bool>
+drop_wave(i32 fd)
+{
+  if ( !co::__io_own_ring() ) co_return false;
+  co::__io_wave w{};
+  {
+    auto task = silent_wave(&w, fd);
+    task.handle().resume();
+    sb::require(!task.done() && w.__left.get() == 1 && co::io_pending() == 1);
+  }
+  co_return w.__left.get() == 0 && w.__st.get() == co::__io_st_abandoned && co::io_pending() == 0;
+}
+
 int
 main()
 {
@@ -184,6 +226,17 @@ main()
   test_wave(co::__io_st_abandoned);
   test_inline();
   test_failed_enter();
+  test_fixed();
+  ring::ring probe;
+  if ( probe.init(4) == 0 && micron::kernel::has(micron::kernel::ver(6, 0)) ) {
+    int pipe[2];
+    sb::require(micron::syscall(SYS_pipe2, pipe, 0) == 0);
+    co::start_coroutine_runtime(1);
+    sb::require(co::sync_wait(drop_wave(pipe[0])));
+    co::stop_coroutine_runtime();
+    micron::syscall(SYS_close, pipe[0]);
+    micron::syscall(SYS_close, pipe[1]);
+  }
   sb::print("coroutine io handoffs passed");
   return 1;
 }
