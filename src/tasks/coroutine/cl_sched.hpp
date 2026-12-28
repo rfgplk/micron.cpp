@@ -11,6 +11,7 @@
 
 #include "../../atomic/atomic.hpp"
 #include "../../atomic/flag.hpp"
+#include "../../numerics.hpp"
 #include "../../queue/crossbeam.hpp"
 #include "../../sync/futex.hpp"
 #include "../../sync/futex_future.hpp"
@@ -320,6 +321,7 @@ struct __timer_node {
   timespec_t __deadline;
   __frame_base *__frame = nullptr;
   __timer_node *__next = nullptr;
+  std::coroutine_handle<> __root{};
   const __io_wait *__io = nullptr;
 };
 
@@ -364,12 +366,11 @@ inline constexpr u64 __cl_timer_drain_grace_ns = MICRON_CORO_TIMER_DRAIN_GRACE_N
 [[gnu::always_inline]] inline void
 __ts_add_ns(timespec_t &__t, u64 __ns) noexcept
 {
-  __t.tv_sec += static_cast<decltype(__t.tv_sec)>(__ns / 1000000000ull);
-  __t.tv_nsec += static_cast<decltype(__t.tv_nsec)>(__ns % 1000000000ull);
-  if ( __t.tv_nsec >= 1000000000 ) {
-    __t.tv_nsec -= 1000000000;
-    ++__t.tv_sec;
-  }
+  const u64 frac = __ns % 1000000000ull + static_cast<u64>(__t.tv_nsec);
+  const u64 seconds = __ns / 1000000000ull + frac / 1000000000ull;
+  __t.tv_nsec = static_cast<decltype(__t.tv_nsec)>(frac % 1000000000ull);
+  if ( __builtin_add_overflow(__t.tv_sec, seconds, &__t.tv_sec) )
+    __t = { micron::numeric_limits<decltype(__t.tv_sec)>::max(), 999999999 };
 }
 
 inline void
@@ -393,8 +394,8 @@ __timer_main() noexcept
   int count = 0;
   for ( ;; ) {
     engine *__e = __global_engine;
-    if ( __e == nullptr || __e->stopping.get(micron::memory_order_acquire) ) break;
     const u32 __ep = __timer_epoch.get(micron::memory_order_acquire);
+    if ( __e == nullptr || __e->stopping.get(micron::memory_order_acquire) ) break;
     timespec_t __now{};
     micron::clock_gettime(micron::clock_monotonic, __now);
     __timer_node *__fired = nullptr;
@@ -416,7 +417,6 @@ __timer_main() noexcept
         __pp = &(*__pp)->__next;
       }
     }
-    __timer_unlock();
     while ( __fired != nullptr ) {
       __timer_node *__nx = __fired->__next;      // read before submit (the resumed frame may free the node)
       __frame_base *__f = __fired->__frame;
@@ -424,6 +424,7 @@ __timer_main() noexcept
       __e->pending_timers.sub_fetch(1, micron::memory_order_acq_rel);
       __fired = __nx;
     }
+    __timer_unlock();
     count = 0;
     timespec_t __rel{};
     if ( __have_next ) {
@@ -455,6 +456,61 @@ __ensure_timer_thread() noexcept
     return;
   }
   while ( __timer_state.get(micron::memory_order_acquire) != 2u ) micron::yield();      // wait for publish
+}
+
+inline void
+__queue_timer(__timer_node &__node) noexcept
+{
+  __ensure_timer_thread();
+  __timer_lock();
+  if ( __node.__io && !__node.__io->arm() ) {
+    timespec_t retry{};
+    micron::clock_gettime(micron::clock_monotonic, retry);
+    __ts_add_ns(retry, 1000000);
+    if ( __ts_le(retry, __node.__deadline) ) __node.__deadline = retry;
+  }
+  __global_engine->pending_timers.fetch_add(1, micron::memory_order_acq_rel);
+  __node.__next = __timer_head;
+  __timer_head = &__node;
+  __timer_unlock();
+  __timer_notify();
+}
+
+inline void
+__disarm_timer(__timer_node &__node) noexcept
+{
+  __timer_lock();
+  __timer_node **__p = &__timer_head;
+  while ( *__p && *__p != &__node ) __p = &(*__p)->__next;
+  if ( *__p ) {
+    *__p = __node.__next;
+    __global_engine->pending_timers.sub_fetch(1, micron::memory_order_acq_rel);
+  }
+  __timer_unlock();
+}
+
+inline void
+__cut_timers(engine *e) noexcept
+{
+  // NOTE: only plain detached roots with no outstanding children own their entire suspension
+  __timer_lock();
+  __timer_node *owned = nullptr;
+  while ( __timer_head ) {
+    auto *node = __timer_head;
+    __timer_head = node->__next;
+    if ( node->__root ) {
+      node->__next = owned;
+      owned = node;
+    }
+  }
+  e->pending_timers.store(0, micron::memory_order_release);
+  __timer_unlock();
+  // NOTE: breaking a promise may submit more work
+  while ( owned ) {
+    auto root = owned->__root;
+    owned = owned->__next;
+    root.destroy();
+  }
 }
 
 inline void stop_coroutine_runtime() noexcept;
@@ -492,7 +548,7 @@ start_coroutine_runtime(u32 nworkers = 0) noexcept
   e->n = nworkers;
   e->workers = new worker[nworkers];
   for ( u32 i = 0; i < nworkers; ++i ) e->workers[i].id = i;
-  __global_engine = e;
+  __atomic_store_n(&__global_engine, e, __ATOMIC_RELEASE);
   for ( u32 i = 0; i < nworkers; ++i )
     e->threads[i] = micron::solo::spawn<micron::auto_thread<>>([](engine *eng, u32 id) { eng->worker_main(id); }, e, i);
   // the timer thread spawns lazily on the first sleep/timer
@@ -510,7 +566,6 @@ stop_coroutine_runtime() noexcept
     timespec_t __tm_dl{ 0, 0 };      // re-armed whenever a timer fires
     u32 __tm_seen = 0;
     bool __tm_armed = false;
-    bool __tm_cut = false;
     timespec_t io_deadline{};
     micron::clock_gettime(micron::clock_monotonic, io_deadline);
     __ts_add_ns(io_deadline, MICRON_CORO_IO_DRAIN_GRACE_NS);
@@ -530,7 +585,7 @@ stop_coroutine_runtime() noexcept
       const u32 __tm = e->pending_timers.get(micron::memory_order_acquire);
       if ( __tm == 0 ) {
         __tm_armed = false;
-      } else if ( !__tm_cut ) {
+      } else {
         timespec_t __now{};
         micron::clock_gettime(micron::clock_monotonic, __now);
         if ( !__tm_armed || __tm != __tm_seen ) {
@@ -539,16 +594,15 @@ stop_coroutine_runtime() noexcept
           __tm_dl = __now;
           __ts_add_ns(__tm_dl, __cl_timer_drain_grace_ns);
         } else if ( !__ts_le(__now, __tm_dl) ) {
-          __tm_cut = true;
+          __cut_timers(e);
+          __tm_armed = false;
         }
-        if ( !__tm_cut ) {
-          timespec_t __nap{ 0, 200000 };
-          (void)micron::nanosleep(__nap);
-          __quiet = 0;
-          continue;
-        }
+        timespec_t __nap{ 0, 200000 };
+        (void)micron::nanosleep(__nap);
+        __quiet = 0;
+        continue;
       }
-      bool __q = e->inbox.empty() && !e->__spill_count.get(micron::memory_order_acquire) && (__tm == 0 || __tm_cut);
+      bool __q = e->inbox.empty() && !e->__spill_count.get(micron::memory_order_acquire);
       for ( u32 __i = 0; __q && __i < e->n; ++__i )
         if ( e->workers[__i].active.get(micron::memory_order_acquire) != 0 || !e->workers[__i].deque.empty()
              || e->workers[__i].ovf != nullptr )
@@ -584,7 +638,7 @@ stop_coroutine_runtime() noexcept
 #endif
   for ( u32 i = 0; i < e->n; ++i ) e->threads[i].reset();
   micron::fiber::drain_seg_pool();      // segments parked by crossworker finalize
-  __global_engine = nullptr;
+  __atomic_store_n(&__global_engine, nullptr, __ATOMIC_RELEASE);
   delete e;
   __engine_state.store(0u, micron::memory_order_release);
 }
@@ -907,6 +961,7 @@ detach(task<T> &&__root)
   start_coroutine_runtime();
   if ( !__root.valid() ) [[unlikely]]
     micron::exc<except::library_error>("micron::detach: empty task");
+  __root.handle().promise().__detached_root = true;
   auto __b = [](task<T> __r) -> __detached_bridge<T> { co_await micron::move(__r); }(micron::move(__root));
   if ( !__b.__h ) [[unlikely]]
     micron::exc<except::memory_error>("micron::detach: bridge allocation failed");
@@ -924,6 +979,7 @@ schedule(task<T> &&__root)
     __prom.set_exception("micron::schedule: empty task");
     return __fut;
   }
+  __root.handle().promise().__detached_root = true;
   auto __b = [](task<T> __r, micron::futex_promise<T> __p) -> __detached_bridge<T> {
 #if defined(__micron_exceptions)
     try {
@@ -1172,6 +1228,13 @@ when_any(micron::futex_future<T> *__futs, usize __n) noexcept
 struct [[nodiscard]] __sleep_awaiter {
   timespec_t __deadline;
   __timer_node __node{};
+  mutable bool __armed = false;
+
+  ~__sleep_awaiter()
+  {
+    if ( !__armed ) return;
+    __disarm_timer(__node);
+  }
 
   bool
   await_ready() noexcept
@@ -1185,29 +1248,21 @@ struct [[nodiscard]] __sleep_awaiter {
   bool
   await_suspend(std::coroutine_handle<P> __h) noexcept
   {
-    __ensure_timer_thread();
+    if ( __atomic_load_n(&__global_engine, __ATOMIC_ACQUIRE) == nullptr ) start_coroutine_runtime();
+    __armed = true;
     __node.__deadline = __deadline;
     __node.__frame = &__h.promise();
-    __global_engine->pending_timers.fetch_add(1, micron::memory_order_acq_rel);
-    __timer_lock();
-    // Publish under the same lock as registration so a delivered event
-    // cannot be consumed before its waiter becomes visible.
-    if ( __node.__io && !__node.__io->arm() ) {
-      timespec_t retry{};
-      micron::clock_gettime(micron::clock_monotonic, retry);
-      __ts_add_ns(retry, 1000000);
-      if ( __ts_le(retry, __node.__deadline) ) __node.__deadline = retry;
+    if constexpr ( requires { __h.promise().__cont; } ) {
+      if ( __node.__frame->__detached_root && !__node.__frame->__child_head ) __node.__root = __h.promise().__cont;
     }
-    __node.__next = __timer_head;
-    __timer_head = &__node;
-    __timer_unlock();
-    __timer_notify();
+    __queue_timer(__node);
     return true;
   }
 
   void
   await_resume() const noexcept
   {
+    __armed = false;
   }
 };
 
@@ -1222,19 +1277,15 @@ sleep_for(u64 __nanos) noexcept
 {
   timespec_t __dl{};
   micron::clock_gettime(micron::clock_monotonic, __dl);
-  __dl.tv_sec += static_cast<decltype(__dl.tv_sec)>(__nanos / 1000000000ull);
-  __dl.tv_nsec += static_cast<decltype(__dl.tv_nsec)>(__nanos % 1000000000ull);
-  if ( __dl.tv_nsec >= 1000000000l ) {
-    __dl.tv_sec += 1;
-    __dl.tv_nsec -= 1000000000l;
-  }
+  __ts_add_ns(__dl, __nanos);
   return __sleep_awaiter{ __dl };
 }
 
 [[nodiscard]] inline __sleep_awaiter
 sleep_for_ms(u64 __ms) noexcept
 {
-  return sleep_for(__ms * 1000000ull);
+  constexpr u64 limit = ~u64{ 0 };
+  return sleep_for(__ms > limit / 1000000ull ? limit : __ms * 1000000ull);
 }
 
 };      // namespace coro
