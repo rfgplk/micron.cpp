@@ -240,19 +240,14 @@ struct engine {
     return cont;
   }
 
-  static constexpr u32 __cl_prewarm_segments = 2;      // segments carved into the TLS freelist at worker start (0 disables)
-
   void
   worker_main(u32 id) noexcept
   {
     worker *w = &workers[id];
     __cur_worker = w;
     u32 seed = id * 2654435761u + 1u;
-    for ( u32 __i = 0; __i < __cl_prewarm_segments; ++__i ) {
-      micron::fiber::fiber *__pf = micron::fiber::create_fiber(&__cl_hot_entry, nullptr, static_cast<usize>(small_stack_size));
-      if ( __pf == nullptr ) break;
-      micron::fiber::destroy_fiber(__pf);
-    }
+    // NOTE: recycling a segment immediately puts the same segment at the head of the free list
+    micron::fiber::destroy_fiber(micron::fiber::create_fiber(&__cl_hot_entry, nullptr, static_cast<usize>(small_stack_size)));
     // active covers the interval where a continuation left the inbox/deque but is still running here
     for ( ;; ) {
       if ( const u32 phase = stopping.get(micron::memory_order_acquire) ) [[unlikely]] {
