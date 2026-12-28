@@ -24,16 +24,6 @@ the snapshot and verify it against Chef.
     python3 ../chef/scripts/sync_duck.py --update .
     python3 ../chef/scripts/sync_duck.py --check .
 
-The GPU manifests need a Chef client or standalone Duck with --opencl
-support. Rebuild Chef from the matching sources before running them.
-Use --opencl to link the host loader and --cl-std CL1.2 to pin the host
-API version. A .cl input selects Clang's offline SPIR64 bitcode build.
-Micron's built-in kernels still compile on the selected device.
-Dynamic freestanding OpenCL links with this standalone Duck preserve
-the system loader's main-thread TLS. With other build drivers, define
-MICRON_USE_LOADER_TLS=1 for the CRT and the application. Keep OpenCL
-calls on the main thread in this mode. See tests/README.md for GPU checks.
-
 For a source-tree build add the repository root to the include path and
 use #include <micron/...>. The micron symlink resolves to src. Keep
 external/ alongside src/. Duck creates build products in bin/.
@@ -50,3 +40,73 @@ The cross builds use the ARMv7-A and AArch64 GNU toolchains under
 /usr/gcc-linaro and /usr/gcc-linaro-aarch64. Cross execution uses QEMU
 user-mode emulation. Hosted i386 needs multilib. WebAssembly tests use
 Clang, LLD and Node.js. See tests/README.md for the Duck suite index.
+
+GPU/OpenCL
+----------
+
+OpenCL is optional. Micron supplies its own OpenCL declarations.
+You can build the bindings without a vendor SDK. To run kernels, install
+the loader and a driver with a compiler for OpenCL C 1.2 or newer.
+
+On Fedora install the loader development files and the device utility.
+
+    sudo dnf install ocl-icd-devel clinfo
+
+With a working graphics driver, select the matching implementation.
+
+AMD Radeon with Mesa Rusticl (keep the same shell for the next steps)
+
+    sudo dnf install mesa-libOpenCL
+    export RUSTICL_ENABLE=radeonsi
+
+Intel GPUs supported by the Intel Compute Runtime
+
+    sudo dnf install intel-opencl
+
+NVIDIA GPUs with the current RPM Fusion driver
+
+    sudo dnf install xorg-x11-drv-nvidia-cuda-libs
+
+If your NVIDIA driver came from another source, use the matching OpenCL
+libraries from that source. For CPU testing on Fedora install pocl.
+
+    clinfo -l
+
+Check that the list includes your GPU. A CPU entry alone only confirms
+that a CPU implementation is available.
+
+From the repository root, rebuild Duck and run the device checks.
+
+    python3 scripts/provision_externals.py
+    sh scripts/bootstap_duck.sh
+    bin/duck batch duckfiles/opencl_device.duck
+
+The device test accepts a CPU or GPU. To require a GPU, run
+
+    bin/duck batch duckfiles/opencl_gpu.duck
+
+Save the example in README.md as gpu_add.cpp. Build it with Duck or
+invoke the compiler directly.
+
+    bin/duck build gpu_add.cpp -i . --std c++23 --opencl -O2 --no-lto -o bin
+    ./bin/gpu_add
+
+    c++ -std=c++23 -O2 -I. gpu_add.cpp -lOpenCL -pthread -o gpu_add
+    ./gpu_add
+
+Both commands should print the device name and 11 12 13 14. The example
+selects a GPU. On a CPU-only machine remove info.adapter.gpu && from
+the selection condition and rebuild.
+
+The tested GPU is the AMD Radeon RX 7600 XT on Mesa Rusticl. NVIDIA
+and Intel GPUs have not been tested on hardware.
+
+The GPU manifests require --opencl support. If you use Chef, rebuild
+it from the matching sources before running them.
+Use --opencl to link the host loader and --cl-std CL1.2 to pin the host
+API version. A .cl input selects Clang's offline SPIR64 bitcode build.
+Micron's built-in kernels still compile on the selected device.
+Dynamic freestanding OpenCL links with this standalone Duck preserve
+the system loader's main-thread TLS. With other build drivers, define
+MICRON_USE_LOADER_TLS=1 for the CRT and the application. Keep OpenCL
+calls on the main thread in this mode. See tests/README.md for GPU checks.
