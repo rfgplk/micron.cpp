@@ -83,19 +83,19 @@ class volatile_t
         const max_t n = posix::copy_file_range(src_fd, &src_off, __handle.fd, &dst_off, want, 0u);
         if ( n > 0 || n == -error::interrupted ) continue;
         if ( n < 0 && n != -error::cross_device_link && n != -error::bad_syscall && n != -error::invalid_arg
-             && n != -error::op_not_supported ) exc_e<except::io_error>(n, "micron::volatile_t, copy failed.");
+             && n != -error::op_not_supported ) exc_e<except::io_error>(static_cast<i32>(n), "micron::volatile_t, copy failed.");
         use_range = false;
       }
       if ( src.st_size > 0 && src_off >= src.st_size ) break;
       const max_t n = positional ? posix::pread(src_fd, buf, sizeof(buf), src_off) : posix::read(src_fd, buf, sizeof(buf));
       if ( n == -error::interrupted ) continue;
-      if ( n < 0 ) exc_e<except::io_error>(n, "micron::volatile_t, read failed.");
+      if ( n < 0 ) exc_e<except::io_error>(static_cast<i32>(n), "micron::volatile_t, read failed.");
       if ( n == 0 ) break;
       usize done = 0;
       while ( done < static_cast<usize>(n) ) {
         const max_t w = posix::pwrite(__handle.fd, buf + done, static_cast<usize>(n) - done, dst_off);
         if ( w == -error::interrupted ) continue;
-        if ( w <= 0 ) exc_e<except::io_error>(w ? w : -error::io_error, "micron::volatile_t, write failed.");
+        if ( w <= 0 ) exc_e<except::io_error>(w ? static_cast<i32>(w) : -error::io_error, "micron::volatile_t, write failed.");
         done += static_cast<usize>(w);
         dst_off += w;
       }
@@ -925,7 +925,7 @@ public:
   is_write_sealed(void) const
   {
     i32 s = get_seals();
-    return s >= 0 && (s & f_seal_write);
+    return s >= 0 && (static_cast<u32>(s) & f_seal_write);
   }
 
   i32
