@@ -51,7 +51,14 @@ __cl_hot_entry(micron::fiber::fiber *self) noexcept
   for ( ;; ) {
     void *a = self->arg;
     if ( a == nullptr ) return;
+#if defined(__micron_compiler_gcc)
+    const usize prior = __task_impl::__stack_limit;
+    __task_impl::__stack_limit = reinterpret_cast<usize>(self->region.stack_base) + self->region.stack_bytes / 2;
+#endif
     static_cast<__frame_base *>(a)->__self.resume();
+#if defined(__micron_compiler_gcc)
+    __task_impl::__stack_limit = prior;
+#endif
     self->arg = nullptr;
     micron::fiber::__park(self);
   }
