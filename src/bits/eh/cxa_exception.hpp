@@ -90,7 +90,8 @@ constexpr _Unwind_Exception_Class __gxx_dependent_exception_class = 0x474e554343
 inline __cxa_exception *
 __get_exception_header_from_ue(_Unwind_Exception *ue) noexcept
 {
-  return reinterpret_cast<__cxa_exception *>(reinterpret_cast<byte *>(ue) - __builtin_offsetof(__cxa_exception, unwindHeader));
+  static_assert(alignof(__cxa_exception) == alignof(_Unwind_Exception));
+  return reinterpret_cast<__cxa_exception *>(reinterpret_cast<usize>(ue) - __builtin_offsetof(__cxa_exception, unwindHeader));
 }
 
 inline _Unwind_Exception *
