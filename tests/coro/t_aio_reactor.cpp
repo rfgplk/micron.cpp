@@ -29,7 +29,7 @@ static void
 msleep(long ms)
 {
   micron::timespec_t ts{ ms / 1000, (ms % 1000) * 1000000l };
-  micron::syscall(SYS_nanosleep, &ts, nullptr);
+  (void)micron::nanosleep(ts);
 }
 
 static micron::task<i32>
@@ -164,9 +164,8 @@ main()
     int pfd[2];
     sb::require(micron::syscall(SYS_pipe2, pfd, 0) == 0);
     micron::futex_future<i32> fut = coro::schedule(read_u32(pfd[0], 77u));
-    msleep(50);      // worker must have submitted the read and parked in its ring
-    coro::io_stats_t st = coro::io_stats();
-    sb::check(st.parks >= 1);
+    for ( u32 i = 0; i < 4000 && (!coro::io_pending() || !coro::io_stats().parks); ++i ) msleep(1);
+    sb::check(coro::io_pending() == 1 && coro::io_stats().parks >= 1);
     u32 v = 77;
     sb::require(micron::syscall(SYS_write, pfd[1], &v, sizeof(v)) == static_cast<long>(sizeof(v)));
     sb::check(fut.get() == 0);
@@ -209,18 +208,13 @@ main()
   {
     coro::start_coroutine_runtime(2);
     micron::atomic_token<u32> flag{ 0 };
-    {
-      micron::task<void> t = offengine_probe(&flag);
-      t.handle().resume();      // main thread: current_worker()==nullptr -> fallback ring
-      u32 spins = 0;
-      while ( flag.get(micron::memory_order_acquire) == 0 && spins < 4000 ) {
-        msleep(1);
-        ++spins;
-      }
-      sb::check(flag.get(micron::memory_order_acquire) == 1u);
-    }
+    micron::task<void> t = offengine_probe(&flag);
+    t.handle().resume();
+    for ( u32 i = 0; i < 4000 && !flag.get(micron::memory_order_acquire); ++i ) msleep(1);
+    sb::check(flag.get(micron::memory_order_acquire) == 1u);
     sb::check(coro::io_pending() == 0);
     coro::stop_coroutine_runtime();
+    sb::check(t.done());
   }
   sb::end_test_case();
 
