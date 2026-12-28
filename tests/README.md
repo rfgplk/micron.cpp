@@ -345,6 +345,12 @@ for contiguous host containers. Both use the selected device and return the
 OpenCL status. The host interface accepts Micron vectors, aggregate arrays and
 raw slices over existing storage. Size the output before calling. The workspace
 queues uploads, reuses staging buffers and returns after the result is available.
+It waits for every submitted upload even on an early exit and propagates upload
+errors. Scalar results can refer to an input element. Keep counts outside the
+reserved output prefix for compaction, partition and multiset operations.
+The host wrappers return `cl::copy_overlap` before submission if these overlap.
+A host `quickselect` result may refer to the kth element or to storage outside
+the array.
 
 ```cpp
 #include <micron/algorithm/gpu/algorithm.hpp>
@@ -397,16 +403,23 @@ Micron's corresponding floating types. Double kernels require fp64. A plan's
 second template argument is the power-of-two group width from 2 through 256,
 default 128. It must fit the device and kernel limits. Lengths are in elements
 up to `gpu::max_count` (2³¹ − 1). The resident `set_n`, `zero_n` and `swap_n`
-use bytes, as in the CPU parallel memory header. Use read-write storage for
-intermediates.
+use bytes, as in the CPU parallel memory header.
+
+Allocate device buffers in the same context as the plan. Nonempty inputs
+need kernel read access, outputs need write access and in-place operations
+and intermediates need both. Access checks return `cl::invalid_operation`
+for incompatible flags and `cl::invalid_context` for foreign storage.
+Use `plan.read`, `plan.write` and `plan.update` for the corresponding checks
+on custom operations. The plan releases its kernel argument references after
+each launch. Queued work retains the buffers it uses until completion.
 
 | Family | Contract |
 |---|---|
-| `generate`, `transform`, `for_each` | Pass a trusted OpenCL C expression as a fixed string template argument. It can use the index `i`, element type `T`, and optional scalar parameters `a` and `b` (default zero). Unary maps add `x` and binary maps add `x` and `y`. For example, `gpu::transform<"a*x+y">(work, x, y, out, n, 3)` fuses a multiply and add into one dispatch. Keep expressions element-local. |
+| `generate`, `transform`, `for_each` | Pass a trusted OpenCL C expression as a fixed string template argument. It can use the index `i`, element type `T`, and optional scalar parameters `a` and `b` (default zero). Unary maps add `x` and binary maps add `x` and `y`. For example, `gpu::transform<"a*x+y">(work, x, y, out, n, 3)` fuses a multiply and add into one dispatch. Keep expressions pure and element-local. Avoid undefined behavior such as signed overflow in custom expressions. |
 | Arithmetic, math and movement | Named functions update the input in place. Floating math uses OpenCL built-ins. Integer arithmetic wraps at element width. Integer division by zero and negative integer exponents return an error. Shifts zero vacated elements. Rotations wrap. |
-| `sum`, `reduce`, `inner_product`, means and extrema | Integer accumulators use signed or unsigned 64-bit results modulo 2⁶⁴. Floating reductions use the input precision and a parallel tree order. Use `reduction::sum` or `reduction::product` with an explicit seed. Geometric and harmonic means use floating inputs. Use nonnegative inputs for the logarithmic geometric mean. Empty unseeded results are zero. |
-| Search, counts and comparisons | Indices are zero based. A miss returns the input length. Extrema select the first tie. `find_if`, `count_if`, quantifiers and filters take a template `predicate` of `eq`, `ne`, `lt`, `le`, `gt` or `ge` and a runtime comparison value. Host binary maps, dot products and mismatch require equal lengths. |
-| Scans and differences | Inclusive and exclusive sums produce N values. `scanl` also emits the seed at index zero and needs N + 1 slots even on empty input. In-place prefixes and adjacent differences are supported. |
+| `sum`, `reduce`, `inner_product`, means and extrema | Integer accumulators use signed or unsigned 64-bit results modulo 2⁶⁴. Floating reductions use the input precision and a parallel tree order. Arithmetic means use two-word integer totals for 64-bit inputs and retry nonfinite floating sums with scaling. Use `reduction::sum` or `reduction::product` with an explicit seed. Geometric and harmonic means use floating inputs. Use nonnegative inputs for the logarithmic geometric mean. Empty unseeded results are zero. |
+| Search, counts and comparisons | Indices are zero based. A miss returns the input length. Extrema select the first tie. `is_sorted` uses the sort order with signed zeros equal, subnormals ordered by value and NaNs last. `find_if`, `count_if`, quantifiers and filters take a template `predicate` of `eq`, `ne`, `lt`, `le`, `gt` or `ge` and a runtime comparison value. Host binary maps, dot products and mismatch require equal lengths. |
+| Scans and differences | Inclusive and exclusive sums produce N values. `scanl` also emits the seed at index zero and needs N + 1 slots even on empty input. In-place prefixes and adjacent differences are supported. Floating additive scans use compensated tile summaries. Rounding can differ from a sequential scan. |
 | `filter`, `where` and `unique` | Reserve N output slots. Only the stable prefix of the returned length is written. Unique collapses adjacent equal values. Resident input and output buffers must be distinct. |
 | `sort`, `stable` and `merge` | Ascending stable merge sort preserves signed-zero ties and places NaNs last. Two-range merge requires sorted inputs and a distinct resident destination large enough for both. |
 
@@ -414,6 +427,13 @@ Run these commands from the checkout root with Chef running. The device suite
 uses the first available compiler-capable adapter and includes Clang, GCC
 sanitizers and freestanding startup. The hardware suite and benchmark
 specifically select a GPU. The two compiler-error probes are deliberate.
+The [invariant tests](rigor/gpu_invariants.cpp) cover group widths 2 through
+256 where supported. To select a CPU OpenCL runtime on Linux with the ICD
+loader, set `OCL_ICD_VENDORS=/etc/OpenCL/vendors/pocl.icd` for the device
+suite. Adjust the path for the installed driver. CPU OpenCL runs with
+sufficient memory cover 2²⁶-element normalization and 2²⁵-term products
+at group width two, plus 2²⁴ scalar matrix batches. Hardware runs retain
+smaller tests of all three operations.
 
 ```sh
 POCL_MAX_PTHREAD_COUNT=4 chef batch --wait duckfiles/gpu_device.duck
@@ -507,13 +527,18 @@ i32 unit_rows(mx::plan<float> &p, mx::buffer<float> &a,
 - GEMM computes `C = alpha * op(A) * op(B) + beta * C`. The transpose
   flags default to false, alpha to one and beta to zero. GEMV, SpMV and
   SpMM use the same coefficient convention. For products with zero beta the
-  previous output values are unnecessary. Floating-point reduction order
+  previous output values are unnecessary. `axpy`, `axpby` and `axpby_batched`
+  skip zero-weight terms, even for NaN operands. A zero `scal` factor clears
+  the vector. Long products use bounded partial sums and may reserve scratch
+  and submit additional reductions. Floating-point reduction order
   and fused arithmetic can change the last bits relative to CPU results.
 - Use distinct resident outputs for transpose, outer products and dense or
   sparse matrix products. Elementwise and row-wise operations support
   in-place output with matching dimensions and stride. Normalization scales
   finite inputs before squaring and preserves zero rows. Project onto a
-  nonzero direction and supply unit normals for reflection.
+  nonzero direction and supply unit normals for reflection. Projection
+  rescales directions before squaring. `lerp` preserves both endpoints and
+  handles opposite-sign inputs without forming an overflowing difference.
 - Create a `sparse::gpu::device_csr<T>` and call `upload(plan, host)` with
   a `sparse::csr<T, u32>`. Upload validates offsets and column bounds.
   Rows may be empty, unsorted or contain repeated columns. Reuse the
@@ -558,7 +583,9 @@ shared buffer, plan and view types. The CPU graph remains available through
 `compute::gpu::batch_view(data, count, rows, cols, ld, stride)` borrows a
 buffer. The last two arguments default to `cols` and `rows * ld` and count
 elements. Batches must be disjoint. A batched vector has one row.
-Use the same layout for an in-place operation.
+Use the same layout for an in-place operation. A nonzero beta on matrix
+products requires a readable and writable destination. A zero beta permits
+a write-only destination.
 
 | Header under `src/math` | Operations and layout |
 |---|---|
@@ -566,7 +593,7 @@ Use the same layout for an in-place operation.
 | [blas/gpu/batched.hpp](../src/math/blas/gpu/batched.hpp) | `gemm_batched`, `ger_batched`, `axpby_batched` and one device result per `dot_batched` input pair. |
 | [blas/gpu/mixed.hpp](../src/math/blas/gpu/mixed.hpp) | `gemm_row` widens FP16, BF16 or real inputs to the plan type. `gemm_i8_row` accepts signed zero points and checks the worst-case accumulator bound for i32 or i64. Use single-batch views for both. `quantize_i8` rounds ties to even before adding the zero point. |
 | [linalg/gpu/spd.hpp](../src/math/linalg/gpu/spd.hpp) | `chol`, `chol_solve`, `inv_sympd`, `log_det_sympd`. Factorization reads the lower triangle. Check the returned `spd` flag before using the factor. A failed factorization leaves the inverse output untouched. |
-| [sparse/gpu/product.hpp](../src/math/sparse/gpu/product.hpp) | `device_csc<T>` accepts `csc<T, u32>`. `spmv_transposed` uses its uploaded columns. `spmv` and `spmm` cache a row representation on first use. `spgemm` produces another device CSC with sorted row indices. Call `download` for a host copy. |
+| [sparse/gpu/product.hpp](../src/math/sparse/gpu/product.hpp) | `device_csc<T>` accepts `csc<T, u32>`. `spmv_transposed` uses its uploaded columns. `spmv` and `spmm` cache a row representation on first use, preserving the original column order and duplicate order. `spgemm` produces another device CSC with sorted row indices. Call `download` for a host copy. |
 | [fft/gpu/fft.hpp](../src/math/fft/gpu/fft.hpp) | Reuse an `fft::gpu::workspace<T>` for 1-D `transform`, `ifft`, `rfft` and `irfft`. Real transforms use `n/2 + 1` complex bins per batch. Non-power-of-two lengths use Bluestein convolution. The padded length times the batch count must fit `max_count`. |
 | [fft/gpu/convolution.hpp](../src/math/fft/gpu/convolution.hpp) | Prepare a real kernel once with a CPU convolution descriptor. Reuse `execute` for full, same, valid or circular convolution and correlation. |
 | [activation/gpu/activation.hpp](../src/math/activation/gpu/activation.hpp) | Scalar activations over resident buffers, including exact and approximate GELU, SiLU, Mish, sigmoid and a fused column bias plus GELU. |
@@ -574,6 +601,27 @@ Use the same layout for an in-place operation.
 | [statistics/gpu/statistics.hpp](../src/math/statistics/gpu/statistics.hpp) | `central_moments` and `moments` return Micron's sample and paired statistics with variance, covariance and correlation methods. Empty or nonfinite samples have count zero. `histogram` and `bincount` write u64 device counts. |
 | [integrate/gpu/samples.hpp](../src/math/integrate/gpu/samples.hpp) | Trapezoid and Simpson totals and cumulative integrals on regular or irregular samples. Cumulative output may reuse an input. |
 | [splines/gpu/batch.hpp](../src/math/splines/gpu/batch.hpp) | Upload a nearest, linear, cubic or degree 1–16 B-spline snapshot. Evaluate device queries and cubic derivatives. Upload again when coefficients change. |
+
+`chol`, `inv_sympd` and `log_det_sympd` accept a final nonnegative finite
+relative tolerance. Each finite pivot must exceed the tolerance times the
+absolute original diagonal entry. The default is four times machine epsilon.
+This helps reject small positive residuals from rounding on singular inputs.
+Very ill-conditioned positive definite matrices may also fail this test.
+Pass zero to test only for strictly positive finite computed pivots.
+The flag describes numerical success and does not certify exact rank.
+On failure, discard the factor. The log determinant returns zero and the
+inverse operation leaves its destination untouched.
+
+`row_max` retains a leading NaN and ignores later NaNs. Softmax and
+log-softmax propagate any NaN to the whole row. Positive infinities
+share the mass equally. Negative infinities receive zero probability and
+negative infinite log probability, including rows of only negative
+infinities. Row means and layer normalization use power-of-two scaling.
+For finite endpoints, histogram bins use half-open intervals.
+
+Call `reset()` on FFT workspaces and convolution plans after reopening the
+device. This discards cached device data. Prepare convolution kernels again
+before use. The FFT workspace checks the requested mode and direction.
 
 The factorization status, scalar queries, uploads and downloads synchronize
 with the queue. Sparse multiplication reads the structural count before
@@ -605,16 +653,23 @@ families of resident algorithms.
   OpenCL expressions. For example, `transform_reduce<"x*x", "a+b">(p, x, n, 0, out)`
   writes a sum of squares to a host scalar or a one-element device buffer.
   The combine operation must be associative. The tree preserves input order.
+  Built-in `binary_op` values are `add`, `multiply`, `minimum`, `maximum`,
+  `bit_and`, `bit_or` and `bit_xor`. The bitwise forms require integers.
+  Integer add and multiply wrap at element width, including the simple
+  string expressions `"a+b"` and `"a*b"`. Custom expressions and projections
+  must avoid undefined behavior.
 * [Scans](../src/parallel/gpu/scans.hpp) accept the same combine expressions.
   Segmented scans restart with the initial value at index zero and at each
-  nonzero u32 head flag.
+  nonzero u32 head flag. Both ordinary and segmented scans accept `binary_op`.
 * [Ordered operations](../src/parallel/gpu/ordered.hpp) handle batches of
   lower and upper bounds, equal ranges and membership queries over sorted
   data. Stable `partition_copy` takes two disjoint full-size outputs and
   returns the selected count on the host or device.
 * [Sorts](../src/parallel/gpu/sorts.hpp) include integer radix, stable
   `radix_by_key` with u32 payloads and adaptive counting sort. Counting
-  reads the range and falls back to radix for sparse keys.
+  reads the range and falls back to radix for sparse keys. Integer radix
+  projections can use a different width or signedness from their input up to
+  64 bits.
 
 Run the hardware and CPU OpenCL tests with Chef. The benchmark runner
 uses the binaries from the Chef recipe, pins each run to the selected CPUs
