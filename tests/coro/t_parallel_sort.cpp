@@ -20,8 +20,8 @@ main()
 
   sb::test_case("merge sort matches std::sort across sizes");
   for ( int N : { 0, 1, 2, 1024, 1025, 4096, 100000, 250003 } ) {
-    int *a = new int[N ? N : 1];
-    int *b = new int[N ? N : 1];
+    int *a = new int[N ? static_cast<usize>(N) : 1];
+    int *b = new int[N ? static_cast<usize>(N) : 1];
     for ( int i = 0; i < N; ++i ) {
       unsigned v = (unsigned)i * 2654435761u;
       a[i] = (int)(v % 100000u);
