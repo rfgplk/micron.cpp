@@ -53,7 +53,7 @@ __cl_hot_entry(micron::fiber::fiber *self) noexcept
     if ( a == nullptr ) return;
     static_cast<__frame_base *>(a)->__self.resume();
     self->arg = nullptr;
-    micron::ar::__micron_swap_context(&self->ctx, self->link);
+    micron::fiber::__park(self);
   }
 }
 
