@@ -39,7 +39,10 @@ warm_reads(const char *path, u32 reps, long *tid_delta)
   if ( fd < 0 ) co_return static_cast<i32>(fd);
   // warm the page cache synchronously
   alignas(64) char buf[4096];
-  micron::syscall(SYS_pread, fd, buf, sizeof(buf), 0);
+  if ( micron::posix::pread(static_cast<i32>(fd), buf, sizeof(buf), 0) != static_cast<max_t>(sizeof(buf)) ) {
+    micron::syscall(SYS_close, fd);
+    co_return -1001;
+  }
   long tid0 = micron::__thread_id();
   long moved = 0;
   for ( u32 i = 0; i < reps; ++i ) {
