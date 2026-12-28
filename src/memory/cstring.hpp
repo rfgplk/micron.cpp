@@ -132,9 +132,9 @@ strlen128(const char *str) noexcept
 
     if ( (lo | hi) != 0 ) {
       if ( lo != 0 )
-        return (ptr - str) + (__builtin_ctzll(lo) >> 3);
+        return static_cast<usize>((ptr - str) + (__builtin_ctzll(lo) >> 3));
       else
-        return (ptr - str) + 8 + (__builtin_ctzll(hi) >> 3);
+        return static_cast<usize>((ptr - str) + 8 + (__builtin_ctzll(hi) >> 3));
     }
     ptr += 16;
     remaining -= 16;

@@ -63,6 +63,7 @@ inline constexpr word pt_gnu_eh_frame = 0x6474e550;
 inline constexpr word pt_gnu_stack = 0x6474e551;
 inline constexpr word pt_gnu_relro = 0x6474e552;
 inline constexpr word pt_gnu_property = 0x6474e553;
+inline constexpr half pn_xnum = 0xffff;
 
 inline constexpr word pt_arm_exidx = 0x70000001;      // armv7 unwind index; == pt_loproc + 1
 
@@ -103,6 +104,8 @@ inline constexpr sxword dt_runpath = 29;
 inline constexpr sxword dt_flags = 30;
 inline constexpr sxword dt_preinit_array = 32;
 inline constexpr sxword dt_preinit_arraysz = 33;
+inline constexpr sxword dt_symtab_shndx = 34;
+inline constexpr sxword dt_symtabsz = 39;
 
 inline constexpr sxword dt_loos = 0x6000000d;
 inline constexpr sxword dt_hios = 0x6ffff000;

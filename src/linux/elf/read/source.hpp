@@ -154,20 +154,24 @@ inline T
 rd(const u8 *base, u64 off, fmt_data d) noexcept
 {
   T v{};
-  micron::memcpy(reinterpret_cast<u8 *>(&v), base + off, sizeof(T));
+  micron::bytecpy(&v, base + off, sizeof(T));
   return micron::elf::from_file_order(v, d);
 }
 
 inline micron::string
 read_cstr_at(const source &src, u64 off, u64 limit) noexcept
 {
-  micron::string out{};
   const span_t sp = src.at(off, limit);
-  for ( usize i = 0; i < sp.len; i++ ) {
-    if ( sp.ptr[i] == 0 ) break;
-    out.push_back(static_cast<char>(sp.ptr[i]));
-  }
-  return out;
+  const u8 *end = micron::memchr<u8>(sp.ptr, 0, sp.len);
+  if ( !end || end == sp.ptr ) return {};
+  return micron::string(reinterpret_cast<const char *>(sp.ptr), reinterpret_cast<const char *>(end));
+}
+
+inline micron::string
+table_string(const source &src, u64 base, u64 size, u64 index) noexcept
+{
+  if ( !index || index >= size || base >= src.size() || index >= src.size() - base ) return {};
+  return read_cstr_at(src, base + index, size - index);
 }
 
 };      // namespace read

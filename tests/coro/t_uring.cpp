@@ -280,6 +280,14 @@ static_assert(ur::op_nop128 == uapi::IORING_OP_NOP128 && ur::op_uring_cmd128 == 
 #endif
 #endif      // T_URING_HAVE_UAPI
 
+static ur::sqe *
+checked_sqe(ur::ring &r)
+{
+  ur::sqe *s = r.get_sqe();
+  if ( s == nullptr ) sb::error("expected space in the submission queue");
+  return s;
+}
+
 int
 main()
 {
@@ -293,8 +301,7 @@ main()
 
   sb::test_case("nop: fused submit+wait roundtrip");
   {
-    ur::sqe *s = r.get_sqe();
-    sb::require(s != nullptr);
+    ur::sqe *s = checked_sqe(r);
     ur::prep_nop(s);
     s->user_data = 0x1101;
     r.advance_sq();
@@ -310,9 +317,9 @@ main()
   if ( have_futex ) {
     sb::test_case("futex_wait op: arm-time mismatch completes -EAGAIN");
     {
-      u32 word = 7;
-      ur::sqe *s = r.get_sqe();
-      ur::prep_futex_wait(s, &word, 0);
+      u32 futex_value = 7;
+      ur::sqe *s = checked_sqe(r);
+      ur::prep_futex_wait(s, &futex_value, 0);
       s->user_data = 51;
       r.advance_sq();
       ur::cqe c{};
@@ -323,22 +330,22 @@ main()
 
     sb::test_case("futex_wait op is woken by a plain FUTEX_WAKE (hybrid-park property)");
     {
-      static u32 word = 0;
+      static u32 futex_value = 0;
       auto t = micron::solo::spawn([]() {
         micron::timespec_t ts{ 0, 50000000 };
         micron::nanosleep(ts);
-        micron::atom::store(&word, 1u, __ATOMIC_RELEASE);
-        micron::wake_futex(&word, 1);
+        micron::atom::store(&futex_value, 1u, __ATOMIC_RELEASE);
+        micron::wake_futex(&futex_value, 1);
       });
-      ur::sqe *s = r.get_sqe();
-      ur::prep_futex_wait(s, &word, 0);
+      ur::sqe *s = checked_sqe(r);
+      ur::prep_futex_wait(s, &futex_value, 0);
       s->user_data = 99;
       r.advance_sq();
       ur::cqe c{};
       sb::check(r.wait_cqe(&c) == 0);
       sb::check(c.user_data == 99);
       sb::check(c.res == 0 || c.res == -11);
-      sb::check(word == 1);
+      sb::check(micron::atom::load(&futex_value, __ATOMIC_ACQUIRE) == 1);
       t->join();
     }
     sb::end_test_case();
@@ -351,7 +358,7 @@ main()
     {
       ur::ring r2;
       sb::require(r2.init(8) == 0);
-      ur::sqe *s = r.get_sqe();
+      ur::sqe *s = checked_sqe(r);
       ur::prep_msg_ring(s, r2.fd, 7, 42);
       if ( r.features & ur::feat_cqe_skip ) s->flags |= ur::sqe_cqe_skip_success;
       r.advance_sq();
@@ -370,7 +377,7 @@ main()
     micron::timespec_t t0{}, t1{};
     micron::clock_gettime(micron::clock_monotonic, t0);
     ur::ktimespec rel{ 0, 30000000 };
-    ur::sqe *s = r.get_sqe();
+    ur::sqe *s = checked_sqe(r);
     ur::prep_timeout(s, &rel);
     s->user_data = 11;
     r.advance_sq();
@@ -392,11 +399,11 @@ main()
     micron::timespec_t t0{}, t1{};
     micron::clock_gettime(micron::clock_monotonic, t0);
     ur::ktimespec rel{ 0, 200000000 };      // 200ms
-    ur::sqe *s = r.get_sqe();
+    ur::sqe *s = checked_sqe(r);
     ur::prep_timeout(s, &rel);      // default wait_nr
     s->user_data = 12;
     r.advance_sq();
-    ur::sqe *nop = r.get_sqe();
+    ur::sqe *nop = checked_sqe(r);
     ur::prep_nop(nop);
     nop->user_data = 13;
     r.advance_sq();

@@ -14,6 +14,8 @@
 #include "../type_traits.hpp"
 #include "../types.hpp"
 
+#include "manual_lifetime.hpp"
+
 namespace micron
 {
 
@@ -23,6 +25,36 @@ public:
   struct promise_type {
     micron::remove_reference_t<T> *__value = nullptr;
     const char *__err = nullptr;
+
+    static void *
+    __allocate(usize __n, usize __align)
+    {
+      if ( __n > static_cast<usize>(-1) - __align ) [[unlikely]]
+        micron::exc<except::memory_error_new_scalar>("micron::generator: frame size overflow");
+      auto *__raw = static_cast<byte *>(::operator new(__n + __align));
+      auto *__p = reinterpret_cast<byte *>(reinterpret_cast<usize>(__raw + __align) & ~(__align - 1));
+      *micron::ptr_cast<byte **>(__p - sizeof(void *)) = __raw;
+      return __p;
+    }
+
+    static void *
+    operator new(usize __n)
+    {
+      return __allocate(__n, coro::__frame_alignment<micron::remove_reference_t<T>>(__n));
+    }
+
+    template<class... Args>
+    static void *
+    operator new(usize __n, Args &...)
+    {
+      return __allocate(__n, coro::__frame_alignment<micron::remove_reference_t<T>, Args...>(__n));
+    }
+
+    static void
+    operator delete(void *__p, usize) noexcept
+    {
+      ::operator delete(*micron::ptr_cast<byte **>(static_cast<byte *>(__p) - sizeof(void *)));
+    }
 
     generator
     get_return_object() noexcept
@@ -61,6 +93,9 @@ public:
     {
     }
 
+#if defined(__micron_freestanding) && !defined(__micron_eh)
+    [[noreturn]]
+#endif
     void
     unhandled_exception() noexcept
     {
@@ -107,6 +142,7 @@ public:
     void
     __advance()
     {
+      if ( !__h || __h.done() ) return;
       __h.resume();
       if ( __h.done() ) {
         const char *__e = __h.promise().__err;
@@ -145,7 +181,7 @@ public:
       return *__h.promise().__value;
     }
 
-    T *
+    micron::remove_reference_t<T> *
     operator->() const noexcept
     {
       return __h.promise().__value;

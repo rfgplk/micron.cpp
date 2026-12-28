@@ -22,3 +22,10 @@ test tests/memory/mem_helpers.cpp --def MICRON_ALLOCATOR_STATS --gcc -O1 --asan 
 test tests/rigor/memory_boundaries.cpp --gcc -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/gcc
 test tests/rigor/pointer_ownership.cpp --gcc -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/gcc
 test tests/rigor/simd_algorithms.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
+test tests/coro/t_engine_inbox.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
+test tests/coro/t_executor.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
+test tests/coro/t_tasks_channels.cpp --clang -O1 --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
+test tests/coro/t_engine_routine.cpp --clang -O1 --fp --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
+test tests/coro/t_tasks_results.cpp --clang -O1 --fp --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
+test tests/coro/t_tasks_join.cpp --clang -O1 --fp --asan --ubsan --no-lto -i . -i src -i tests --timeout 300 -o bin/sanitize/clang
+test tests/coro/t_engine_transfer.cpp --gcc --std c++23 -O2 --fp --asan --ubsan --no-lto -i . -i src -i tests --timeout 120 -o bin/sanitize/gcc

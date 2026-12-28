@@ -40,10 +40,10 @@ public:
   void *
   sym(const char *name) const noexcept
   {
-    if ( !__mod ) return nullptr;
+    if ( !__mod || !name ) return nullptr;
     const elf::nsym_t *s = elf::lookup_sym(__mod->dyn, name);
     if ( !s || s->shndx == elf::shn_undef ) return nullptr;
-    return reinterpret_cast<void *>(static_cast<elf::uptr>(__mod->bias) + static_cast<elf::uptr>(s->value));
+    return reinterpret_cast<void *>(elf::__symbol_value(__mod->bias, *s, true));
   }
 
   template<class Fn>

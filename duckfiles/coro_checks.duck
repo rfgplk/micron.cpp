@@ -1,0 +1,13 @@
+# NOTE: run the exception cases through the local freestanding runtime
+test tests/coro/t_engine_bridge.cpp -w -ke --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_engine_future.cpp -w -ke --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_engine_routine.cpp -w -ke --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_tasks_join.cpp -w -ke --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_tasks_results.cpp -w -ke --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+
+test tests/coro/t_engine_inbox.cpp -w -k --def MICRON_CORO_GLOBAL_SIGNAL --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_executor.cpp -w -k --def MICRON_CORO_FIXED_DEQUE --def MICRON_CORO_DEQUE_CAP=4 --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_tasks_channels.cpp -w -k --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_engine_timer.cpp -w -k --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_tasks_wait.cpp -w -k --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_engine_transfer.cpp -w -k --clang --std c++23 --no-lto -O0 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks

@@ -8,6 +8,7 @@
 
 #include "../../src/tasks/tasks.hpp"
 
+#include "../../src/linux/sys/fcntl.hpp"
 #include "../../src/linux/sys/stat.hpp"
 #include "../snowball/snowball.hpp"
 
@@ -220,7 +221,7 @@ main()
   sb::test_case("openat2 RESOLVE_BENEATH allows inside, denies escape");
   {
     if ( g_probe.supports(ur::op_openat2) ) {
-      long dfd = micron::syscall(SYS_openat, -100, DIR, 0200000 /*O_DIRECTORY*/, 0);
+      long dfd = micron::syscall(SYS_openat, micron::posix::at_fdcwd, DIR, micron::posix::o_directory, 0);
       sb::require(dfd >= 0);
       sb::check(coro::sync_wait(openat2_ops(static_cast<i32>(dfd), "base.dat", "../micron_aio_fs/base.dat")) == 0);
       micron::syscall(SYS_close, dfd);

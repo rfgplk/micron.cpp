@@ -36,6 +36,53 @@ template<class T> class task;
 namespace __task_impl
 {
 
+#if defined(__micron_compiler_gcc)
+// NOTE: gcc may use recursive calls for symmetric transfer so reserve stack for an iterative fallback
+inline thread_local usize __stack_limit = 0;
+
+[[gnu::noinline, gnu::cold]] inline std::coroutine_handle<>
+__bounded_transfer(std::coroutine_handle<> from, std::coroutine_handle<> to) noexcept
+{
+  struct __step {
+    std::coroutine_handle<> active;
+    std::coroutine_handle<> next{};
+  };
+  auto *w = coro::current_worker();
+  auto *f = micron::fiber::current();
+  if ( !w || !f || w->hot != f ) return to;
+  auto *outer = static_cast<__step *>(f->coro);
+  if ( outer && outer->active == from ) {
+    outer->next = to;
+    return std::noop_coroutine();
+  }
+  // NOTE: a manual resume inside a dispatched task still owns its inline transfers
+  __step step{ to };
+  f->coro = &step;
+  while ( step.active && step.active != std::noop_coroutine() ) {
+    step.active.resume();
+    step.active = step.next;
+    step.next = {};
+  }
+  f->coro = outer;
+  return std::noop_coroutine();
+}
+#endif
+
+[[gnu::always_inline]] inline std::coroutine_handle<>
+__transfer([[maybe_unused]] std::coroutine_handle<> from, std::coroutine_handle<> to) noexcept
+{
+#if defined(__micron_compiler_gcc)
+#if __micron_has_builtin(__builtin_stack_address)
+  const auto stack = reinterpret_cast<usize>(__builtin_stack_address());
+#else
+  const auto stack = reinterpret_cast<usize>(__builtin_frame_address(0));
+#endif
+  if ( stack < __stack_limit ) [[unlikely]]
+    return __bounded_transfer(from, to);
+#endif
+  return to;
+}
+
 template<class Promise> struct __final_awaiter {
   bool
   await_ready() const noexcept
@@ -46,7 +93,7 @@ template<class Promise> struct __final_awaiter {
   std::coroutine_handle<>
   await_suspend(std::coroutine_handle<Promise> __h) const noexcept
   {
-    return __h.promise().__on_final();
+    return __transfer(__h, __h.promise().__on_final());
   }
 
   void
@@ -88,15 +135,11 @@ template<class T> struct __task_promise: coro::__frame_base {
   std::coroutine_handle<>
   __on_final() noexcept
   {
-    if ( this->__parent != nullptr ) {
-      if ( __state == 2 ) {      // a failed child
-        if ( __ret_mode == coro::__rm_eventual && __ret != nullptr )
-          static_cast<coro::eventual<T> *>(__ret)->__set_error(__err);                          // explicit-read path raises with this
-        if ( this->__parent->__first_err == nullptr ) this->__parent->__first_err = __err;      // first-child-error-wins (surfaced at join)
-      }
-      if ( __cont ) return __cont;      // inline-fork fallback
-      return coro::__child_complete(this);
+    if ( __state == 2 ) [[unlikely]] {
+      if ( __ret_mode == coro::__rm_eventual && __ret ) static_cast<coro::eventual<T> *>(__ret)->__set_error(__err);
+      if ( this->__parent ) this->__parent->__record_error(__err);
     }
+    if ( this->__parent && !__cont ) return coro::__child_complete(this);
     return __cont ? __cont : std::noop_coroutine();
   }
 
@@ -112,28 +155,42 @@ template<class T> struct __task_promise: coro::__frame_base {
     return {};
   }
 
+  template<class U>
+  static void
+  __deliver(void *__dst, u8 __mode, U &&__v)
+  {
+    if ( __mode == coro::__rm_eventual ) {
+      static_cast<coro::eventual<T> *>(__dst)->__set(micron::forward<U>(__v));
+    } else if ( __mode == coro::__rm_lvalue ) {
+      if constexpr ( micron::is_assignable_v<T &, U &&> )
+        *static_cast<T *>(__dst) = micron::forward<U>(__v);
+      else if constexpr ( micron::is_move_assignable_v<T> )
+        *static_cast<T *>(__dst) = T(micron::forward<U>(__v));
+      else
+        __builtin_trap();
+    }
+  }
+
   template<class U = T>
   void
-  return_value(U &&__v) noexcept(micron::is_nothrow_constructible_v<T, U &&>)
+  return_value(U &&__v) noexcept(micron::is_nothrow_constructible_v<T, U &&>
+                                 && (micron::is_assignable_v<T &, U &&> ? micron::is_nothrow_assignable_v<T &, U &&>
+                                                                        : micron::is_nothrow_move_assignable_v<T>))
   {
-    if ( __ret_mode == coro::__rm_eventual ) {
-      static_cast<coro::eventual<T> *>(__ret)->__set(micron::forward<U>(__v));      // construct into the eventual
-    } else if ( __ret_mode == coro::__rm_lvalue ) {
-      if constexpr ( requires(T &__d, U &&__s) { __d = micron::forward<U>(__s); } )
-        *static_cast<T *>(__ret) = micron::forward<U>(__v);      // assign into the caller lvalue
-      else
-        __builtin_trap();      // raw-lvalue fork binding requires an assignable T; use eventual<T>
-    } else if ( __ret_mode == coro::__rm_discard ) {
-      (void)micron::forward<U>(__v);      // evaluate, drop
-    } else {
-      __val.construct(micron::forward<U>(__v));      // unbound: into the slot
-    }
+    if ( __ret_mode == coro::__rm_unbound )
+      __val.construct(micron::forward<U>(__v));
+    else
+      __deliver(__ret, __ret_mode, micron::forward<U>(__v));
     __state = 1;
   }
 
+#if defined(__micron_freestanding) && !defined(__micron_eh)
+  [[noreturn]]
+#endif
   void
   unhandled_exception() noexcept
   {
+    if ( __state == 1 && __ret_mode == coro::__rm_unbound ) __val.destroy();
     __state = 2;
 #if !defined(__micron_freestanding) || defined(__micron_eh)
     __err = "micron::task: unhandled exception";
@@ -145,7 +202,14 @@ template<class T> struct __task_promise: coro::__frame_base {
   static void *
   operator new(usize __n) noexcept
   {
-    return micron::fiber::__frame_alloc(__n);
+    return micron::fiber::__frame_alloc_aligned(__n, coro::__frame_alignment<T>(__n));
+  }
+
+  template<class... Args>
+  static void *
+  operator new(usize __n, Args &...) noexcept
+  {
+    return micron::fiber::__frame_alloc_aligned(__n, coro::__frame_alignment<T, Args...>(__n));
   }
 
   static void
@@ -159,7 +223,7 @@ template<class T> struct __task_promise: coro::__frame_base {
   T
   __take()
   {
-    if ( __state == 2 ) [[unlikely]]
+    if ( __state != 1 || __ret_mode != coro::__rm_unbound ) [[unlikely]]
       __task_impl::__raise_broken(__err);
     return micron::move(__val).get();
   }
@@ -180,14 +244,11 @@ template<> struct __task_promise<void>: coro::__frame_base {
   std::coroutine_handle<>
   __on_final() noexcept
   {
-    if ( this->__parent != nullptr ) {
-      if ( __state == 2 ) {      // a failed child
-        if ( __ret_mode == coro::__rm_eventual && __ret != nullptr ) static_cast<coro::eventual<void> *>(__ret)->__set_error(__err);
-        if ( this->__parent->__first_err == nullptr ) this->__parent->__first_err = __err;
-      }
-      if ( __cont ) return __cont;      // inline-fork fallback
-      return coro::__child_complete(this);
+    if ( __state == 2 ) [[unlikely]] {
+      if ( __ret_mode == coro::__rm_eventual && __ret ) static_cast<coro::eventual<void> *>(__ret)->__set_error(__err);
+      if ( this->__parent ) this->__parent->__record_error(__err);
     }
+    if ( this->__parent && !__cont ) return coro::__child_complete(this);
     return __cont ? __cont : std::noop_coroutine();
   }
 
@@ -206,9 +267,13 @@ template<> struct __task_promise<void>: coro::__frame_base {
   void
   return_void() noexcept
   {
+    if ( __ret_mode == coro::__rm_eventual ) static_cast<coro::eventual<void> *>(__ret)->__set();
     __state = 1;
   }
 
+#if defined(__micron_freestanding) && !defined(__micron_eh)
+  [[noreturn]]
+#endif
   void
   unhandled_exception() noexcept
   {
@@ -223,7 +288,14 @@ template<> struct __task_promise<void>: coro::__frame_base {
   static void *
   operator new(usize __n) noexcept
   {
-    return micron::fiber::__frame_alloc(__n);
+    return micron::fiber::__frame_alloc_aligned(__n, coro::__frame_alignment<>(__n));
+  }
+
+  template<class... Args>
+  static void *
+  operator new(usize __n, Args &...) noexcept
+  {
+    return micron::fiber::__frame_alloc_aligned(__n, coro::__frame_alignment<Args...>(__n));
   }
 
   static void
@@ -327,7 +399,7 @@ public:
       await_suspend(std::coroutine_handle<> __awaiting) noexcept
       {
         __h.promise().__cont = __awaiting;
-        return __h;
+        return __task_impl::__transfer(__awaiting, __h);
       }
 
       decltype(auto)

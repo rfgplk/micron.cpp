@@ -41,10 +41,15 @@ The table gives the file stem for `bin/duck batch duckfiles/<stem>.duck`. The su
 | --- | --- |
 | `test`, `smoke` | Short C++23 checks in `tests/smoke/`. Both entry points run the same suite. |
 | `core`, `io`, `pointers` | Linux, threading, file I/O, allocation and ownership checks. |
+| `object_formats` | Mach-O, universal images, PE, COFF, BigObj and import libraries on amd64, i386, ARM and AArch64. |
+| `elf` | ELF files, extended numbering, native ABI, TLS and dynamic linking. Build the shared library fixtures listed in the recipe first. |
 | `linux`, `process`, `process_cross` | Linux files, polling, procfs, process management, signals and timers. The process fixtures use the host shell and core utilities. |
 | `threads`, `thread_stacks`, `thread_stacks_cross` | Worker lifecycle, launch failures, TLS isolation and destruction, stack pressure and reuse on all four targets. |
 | `sync` | All 18 original synchronization suites in hosted and freestanding builds. Tests that assert exceptions use `-ke`. |
 | `thread_sync`, `thread_sync_cross` | Worker cancellation, arena shutdown, publication, waits and lifetime regressions. Native runs include ASan/UBSan and TSan. The cross suite runs i386 and both ARM targets with both thread backends. |
+| `coro` | All coroutine suites on amd64, i386, ARMv7 and AArch64. Extra amd64 runs exercise a small submission ring, staged submission and ring timers. |
+| `coro_checks` | Clang with the local CRT. Covers exception delivery with `-ke`, a four-slot deque, global signalling, timer shutdown, channels and waiter lifetimes. |
+| `coro_warnings` | Generate coroutine and executor objects with Duck `-w` using GCC and Clang on amd64, i386, ARMv7 and AArch64. Check the build log for compiler diagnostics. |
 | `algorithms`, `algorithm_cross`, `lz`, `fuzz_algo` | Eager and lazy ranges, sorting, selection and seeded comparisons against oracles. |
 | `fuzz` | Fixed-seed cases from `tests/fuzz/`. The aggregate generator needs GCC with C++26 reflection. |
 | `maps`, `vectors`, `strings`, `queues`, `hash` | Container and hashing suites. |
@@ -132,6 +137,29 @@ Cross execution needs the matching Linux toolchain and QEMU user-mode emulator. 
 requires multilib. Check individual manifests for ISA and environment requirements. Use
 `bin/duck splat` to inspect the commands without compiling or executing a test.
 
+## Object readers
+
+Run `chef batch --wait duckfiles/object_formats.duck` for the four target builds.
+The tests construct the file bytes in memory and require no macOS or Windows runtime.
+Use `scripts/fetch_object_specs.sh` to refresh the format references in `references/`.
+
+Include `<micron/macho.hpp>` or `<micron/winpe.hpp>` and pass a
+`micron::object_file::view{data, size}` over the file bytes. Keep the input and
+the parsed image alive while using borrowed names or payloads. The readers return
+`micron::option<T, const char *>`. The second alternative explains a parse failure.
+
+* `micron::macho::open_image` reads a thin image. For universal files, enumerate
+  `micron::macho::architectures` and call `micron::macho::open_slice` with the
+  original view and the selected architecture.
+* `micron::winpe::open_image` reads a PE image or COFF object. For a library,
+  call `micron::winpe::open_archive` and pass each non-special member's
+  `bytes` to `open_image`.
+
+Build the in-memory benchmark with
+`chef build --wait benches/object_read.cpp -k --start ./start --std c++23 --perf --fp --no-ssp --no-lto -i . -o bin/benches`.
+Run `bin/benches/object_read` for sizes, repetition counts, checksums and nine CPU
+time samples in nanoseconds per batch. Fixture preparation precedes timing.
+
 ## Vulkan ray queries
 
 The default smoke suite checks the packed 64-byte instance on the host. The
@@ -179,6 +207,22 @@ where Python's explicit-separator split produces one empty field.
 See the [string benchmarks](../benches/micro/README.rst#string-editing-and-search) for the
 input distributions, counter commands and timing baselines.
 
+## Coroutine checks
+
+Rebuild Duck with `sh scripts/bootstap_duck.sh` after a toolchain recipe change.
+Run `bin/duck batch duckfiles/coro_checks.duck` for the focused regressions. Use
+`bin/duck batch duckfiles/coro.duck` for the full matrix. Linux QEMU user mode can
+skip live ring cases. Check the test output for skips and run those binaries under
+a kernel with `io_uring` enabled, on hardware or in a full-system guest.
+`t_aio_handoff` and `t_engine_io` also exercise failure paths without a live ring.
+
+`t_fpenv` changes the rounding mode across nested fiber switches. Define
+`MICRON_FIBER_FPENV` consistently across translation units when fibers need
+separate floating point environments. The default assumes a shared environment.
+`t_executor` keeps borrowed frames alive through shutdown and checks that every
+submission completes once. `t_engine_timer` checks abandoned sleeps and the
+lifetime of workers waiting on nested operations.
+
 ## Reading the result
 
 Duck returns zero when its batch succeeds. For a test *binary*, 1 means pass, 6 means a
@@ -187,6 +231,19 @@ A signal is a failure. Snowball prints a separate SKIP line for a missing enviro
 so read the test log even on a passing run. Rebuild Duck after updating the checkout.
 Its graded sanitizer runs set the diagnostic exit code to 97 to avoid confusing a
 sanitizer failure with the success sentinel.
+
+## Coroutine frame checks
+
+Rebuild all translation units together after updating the coroutine headers.
+The task promise and synchronization objects contain state shared by multiple
+workers. Their layouts can change between revisions.
+
+`t_tasks_results` checks the addresses of aligned parameters and local objects
+before and after suspension, including generator yields. Keep alignment on the
+type of a value that survives suspension. GCC 16.2 can lose declaration-only
+alignment on a local byte array when it assigns offsets in a coroutine frame.
+For example, use `struct alignas(256) buffer { unsigned char bytes[256]; };`
+and declare a local `buffer`. The allocator cannot move a field within a frame.
 
 ## Placing tests
 

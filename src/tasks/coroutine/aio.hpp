@@ -23,6 +23,49 @@ namespace coro
 namespace io
 {
 
+inline bool
+__finish_inline(__wring &__r) noexcept
+{
+  __r.__pending.sub_fetch(1, micron::memory_order_acq_rel);
+#if defined(MICRON_CORO_STATS)
+  __r.__stat.inline_completions.fetch_add(1, micron::memory_order_relaxed);
+#endif
+  return false;
+}
+
+inline bool
+__finish_submission(__wring &__r, __io_op &__op, __io_cxl_node &__cxl, const micron::atomic_token<u32> *__flag) noexcept
+{
+  __op.__ring = &__r;
+  if ( __flag != nullptr ) {
+    // NOTE: a synchronous cancel cannot reach requests still staged in userspace
+    if ( &__r != &__io_fb ) __io_flush_staged(__r);
+    __cxl.__flag = __flag;
+    __cxl.__ud = micron::uring::__ptr64(&__op);
+    __cxl.__ring_fd = __r.__r.fd;
+    __io_cxl_push(&__cxl);
+    if ( __flag->get(micron::memory_order_acquire) != 0 ) __io_sync_cancel_ud(__cxl.__ring_fd, __cxl.__ud);
+  }
+  if ( __io_cq_acquire(__r) ) {
+    micron::uring::cqe __c{};
+    u32 __budget = 8;
+    while ( __budget-- != 0 && __r.__r.peek_cqe(&__c) ) {
+      if ( __c.user_data == micron::uring::__ptr64(&__op) ) {
+        __op.__res = __c.res;
+        __io_unlock(__r.__cq_lk);
+        return __finish_inline(__r);
+      }
+      __global_engine->__dispatch_cqe(__r, __c);
+    }
+    __io_unlock(__r.__cq_lk);
+  }
+  u32 __exp = __io_st_submitted;
+  if ( __op.__st.compare_exchange_strong(__exp, __io_st_suspended, micron::memory_order_acq_rel, micron::memory_order_acquire) )
+    return true;
+  // NOTE: a foreign reaper delivered the result before suspension
+  return __finish_inline(__r);
+}
+
 struct [[nodiscard]] __uring_awaitable {
   micron::uring::sqe __sqe;
   __io_op __op{};
@@ -34,6 +77,7 @@ struct [[nodiscard]] __uring_awaitable {
   ~__uring_awaitable()
   {
     if ( __cxl.__flag != nullptr ) __io_cxl_unlink(&__cxl);
+    __io_abandon(__op);
   }
 
   bool
@@ -50,6 +94,7 @@ struct [[nodiscard]] __uring_awaitable {
   {
     __frame_base *__f = &__h.promise();
     __op.__f = __f;
+    __op.__st.store(__io_st_submitted, micron::memory_order_relaxed);
     if ( micron::uring::__ptr64(&__op) >> __io_ud_tag_shift != 0 ) [[unlikely]]
       __builtin_trap();      // non-canonical op address would alias a user_data tag
     __wring *__r = __io_own_ring();
@@ -66,15 +111,9 @@ struct [[nodiscard]] __uring_awaitable {
       return false;
     }
     const micron::atomic_token<u32> *__cxf = __f->__cancel;
-    if ( __cxf != nullptr ) {
-      if ( __cxf->get(micron::memory_order_acquire) != 0 ) {
-        __op.__res = -125;      // ECANCELED before submission
-        return false;
-      }
-      __cxl.__flag = __cxf;
-      __cxl.__ud = micron::uring::__ptr64(&__op);
-      __cxl.__ring_fd = __r->__r.fd;
-      __io_cxl_push(&__cxl);
+    if ( __cxf != nullptr && __cxf->get(micron::memory_order_acquire) != 0 ) {
+      __op.__res = -125;
+      return false;
     }
     __r->__pending.fetch_add(1, micron::memory_order_acq_rel);
     bool __ok = __own ? __io_submit_own(*__r, __sqe, micron::uring::__ptr64(&__op)) : __io_submit_fb(__sqe, micron::uring::__ptr64(&__op));
@@ -93,35 +132,7 @@ struct [[nodiscard]] __uring_awaitable {
       __op.__res = -105;
       return false;
     }
-    if ( __cxf != nullptr && __cxf->get(micron::memory_order_acquire) != 0 )
-      __io_sync_cancel_ud(__r->__r.fd, micron::uring::__ptr64(&__op));      // cancel raced the submit
-    if ( __io_cq_acquire(*__r) ) {
-      micron::uring::cqe __c{};
-      u32 __budget = 8;
-      bool __mine = false;
-      while ( __budget-- != 0 && __r->__r.peek_cqe(&__c) ) {
-        if ( __io_ud_tag(__c.user_data) == __io_ud_op && reinterpret_cast<__io_op *>(__c.user_data) == &__op ) {
-          __op.__res = __c.res;
-          __mine = true;
-          break;
-        }
-        __global_engine->__dispatch_cqe(*__r, __c);      // foreign cqe: normal completer path
-      }
-      __io_unlock(__r->__cq_lk);
-      if ( __mine ) {
-        __r->__pending.sub_fetch(1, micron::memory_order_acq_rel);
-#if defined(MICRON_CORO_STATS)
-        __r->__stat.inline_completions.fetch_add(1, micron::memory_order_relaxed);
-#endif
-        return false;
-      }
-    }
-    // commit to suspension; on failure a completer already delivered __res
-    u32 __exp = __io_st_submitted;
-    if ( __op.__st.compare_exchange_strong(__exp, __io_st_suspended, micron::memory_order_acq_rel, micron::memory_order_acquire) )
-      return true;      // LAST access to this awaitable/frame: the frame may already be running elsewhere
-    __r->__pending.sub_fetch(1, micron::memory_order_acq_rel);
-    return false;
+    return __finish_submission(*__r, __op, __cxl, __cxf);
   }
 
   i32
@@ -161,6 +172,7 @@ struct [[nodiscard]] __uring_timed_awaitable {
   ~__uring_timed_awaitable()
   {
     if ( __cxl.__flag != nullptr ) __io_cxl_unlink(&__cxl);
+    __io_abandon(__op);
   }
 
   bool
@@ -177,6 +189,7 @@ struct [[nodiscard]] __uring_timed_awaitable {
   {
     __frame_base *__f = &__h.promise();
     __op.__f = __f;
+    __op.__st.store(__io_st_submitted, micron::memory_order_relaxed);
     if ( micron::uring::__ptr64(&__op) >> __io_ud_tag_shift != 0 ) [[unlikely]]
       __builtin_trap();
     __wring *__r = __io_own_ring();
@@ -193,15 +206,9 @@ struct [[nodiscard]] __uring_timed_awaitable {
       return false;
     }
     const micron::atomic_token<u32> *__cxf = __f->__cancel;
-    if ( __cxf != nullptr ) {
-      if ( __cxf->get(micron::memory_order_acquire) != 0 ) {
-        __op.__res = -125;
-        return false;
-      }
-      __cxl.__flag = __cxf;
-      __cxl.__ud = micron::uring::__ptr64(&__op);
-      __cxl.__ring_fd = __r->__r.fd;
-      __io_cxl_push(&__cxl);
+    if ( __cxf != nullptr && __cxf->get(micron::memory_order_acquire) != 0 ) {
+      __op.__res = -125;
+      return false;
     }
     micron::uring::sqe __lt;
     micron::uring::prep_link_timeout(&__lt, &__kts);      // kernel copies the timespec at prep
@@ -223,33 +230,7 @@ struct [[nodiscard]] __uring_timed_awaitable {
       __op.__res = -105;      // ENOBUFS
       return false;
     }
-    if ( __cxf != nullptr && __cxf->get(micron::memory_order_acquire) != 0 ) __io_sync_cancel_ud(__r->__r.fd, micron::uring::__ptr64(&__op));
-    if ( __io_cq_acquire(*__r) ) {
-      micron::uring::cqe __c{};
-      u32 __budget = 8;
-      bool __mine = false;
-      while ( __budget-- != 0 && __r->__r.peek_cqe(&__c) ) {
-        if ( __io_ud_tag(__c.user_data) == __io_ud_op && reinterpret_cast<__io_op *>(__c.user_data) == &__op ) {
-          __op.__res = __c.res;
-          __mine = true;
-          break;
-        }
-        __global_engine->__dispatch_cqe(*__r, __c);
-      }
-      __io_unlock(__r->__cq_lk);
-      if ( __mine ) {
-        __r->__pending.sub_fetch(1, micron::memory_order_acq_rel);
-#if defined(MICRON_CORO_STATS)
-        __r->__stat.inline_completions.fetch_add(1, micron::memory_order_relaxed);
-#endif
-        return false;
-      }
-    }
-    u32 __exp = __io_st_submitted;
-    if ( __op.__st.compare_exchange_strong(__exp, __io_st_suspended, micron::memory_order_acq_rel, micron::memory_order_acquire) )
-      return true;      // LAST access
-    __r->__pending.sub_fetch(1, micron::memory_order_acq_rel);
-    return false;
+    return __finish_submission(*__r, __op, __cxl, __cxf);
   }
 
   i32
@@ -535,8 +516,8 @@ struct mrecv_t {
 
   ~mrecv_t() noexcept
   {
-    if ( __op.__live.get(micron::memory_order_acquire) != 0 ) [[unlikely]]
-      mrecv_cancel(*this);
+    // NOTE: a completed receiver can still own unread buffers
+    mrecv_cancel(*this);
   }
 };
 
@@ -546,9 +527,11 @@ mrecv_arm(mrecv_t &__mr, i32 __fd, u32 __msg_flags = 0) noexcept
   worker *__w = current_worker();
   __wring *__r = __io_own_ring();
   if ( __w == nullptr || __r == nullptr ) return -95;      // EOPNOTSUPP
-  if ( __io_pb_init(*__r) != 0 ) return -95;
   __io_mop &__m = __mr.__op;
-  if ( __m.__live.get(micron::memory_order_acquire) != 0 ) return -114;      // EALREADY armed
+  if ( __m.__live.get(micron::memory_order_acquire) != 0
+       || __m.__qt.get(micron::memory_order_acquire) != __m.__qh.get(micron::memory_order_relaxed) )
+    return -114;
+  if ( __io_pb_init(*__r) != 0 ) return -95;
   if ( micron::uring::__ptr64(&__m) >> __io_ud_tag_shift != 0 ) [[unlikely]]
     __builtin_trap();      // non-canonical address would alias the user_data tag
   __m.__f = nullptr;
@@ -580,17 +563,29 @@ struct [[nodiscard]] __mrecv_awaitable {
   __io_mop *__m;
   __io_mev __e{};
   bool __have = false;
+  bool __armed = false;
+
+  ~__mrecv_awaitable()
+  {
+    if ( !__armed ) return;
+    u32 __exp = __io_mop_parked;
+    __m->__st.compare_exchange_strong(__exp, __io_mop_idle, micron::memory_order_seq_cst, micron::memory_order_seq_cst);
+  }
 
   bool
   await_ready() noexcept
   {
+    __have = false;
     if ( __m->__pop(__e) ) {
       __have = true;
       return true;
     }
     if ( __m->__live.get(micron::memory_order_acquire) == 0 ) {
-      __e = __io_mev{};
-      __e.__res = -61;      // ENODATA: not armed, or the terminal event was already consumed
+      // NOTE: the final event may have arrived after the empty queue check
+      if ( !__m->__pop(__e) ) {
+        __e = __io_mev{};
+        __e.__res = -61;
+      }
       __have = true;
       return true;
     }
@@ -610,8 +605,10 @@ struct [[nodiscard]] __mrecv_awaitable {
       return false;
     }
     u32 __exp = __io_mop_parking;
+    __armed = true;
     if ( __m->__st.compare_exchange_strong(__exp, __io_mop_parked, micron::memory_order_seq_cst, micron::memory_order_seq_cst) )
       return true;      // last access to this frame; may already be running elsewhere
+    __armed = false;
     __m->__st.store(__io_mop_idle, micron::memory_order_release);
     return false;
   }
@@ -619,6 +616,7 @@ struct [[nodiscard]] __mrecv_awaitable {
   __io_mev
   await_resume() noexcept
   {
+    __armed = false;
     if ( __have ) return __e;
     if ( __m->__pop(__e) ) return __e;
     __io_mev __t{};
@@ -652,7 +650,7 @@ mrecv_live(const mrecv_t &__mr) noexcept
   return __mr.__op.__live.get(micron::memory_order_acquire) != 0;
 }
 
-// WARNING: DESTROYING AN ARMED MRECV_T IS A USE AFTER FREE
+// NOTE: the single consumer drains completions before releasing the receiver
 inline void
 mrecv_cancel(mrecv_t &__mr) noexcept
 {
@@ -667,8 +665,8 @@ mrecv_cancel(mrecv_t &__mr) noexcept
         if ( __io_cq_acquire(__wr) ) {
           micron::uring::cqe __c{};
           while ( __wr.__r.peek_cqe(&__c) ) __global_engine->__dispatch_cqe(__wr, __c);
+          __io_flush_overflow(__wr);
           __io_unlock(__wr.__cq_lk);
-          continue;
         }
         if ( __wr.__live.get(micron::memory_order_acquire) == 0 ) break;      // ring torn down
         micron::cpu_pause<1>();                                               // another reaper holds the cq; it dispatches ours

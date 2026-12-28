@@ -34,6 +34,9 @@ def main():
             if name == "external/bbench/clock.hpp":
                 source.write_bytes(source.read_bytes().replace(b"if ( laps.empty() ) return -1.0f;",
                                                                b"if ( laps.empty() ) return -1.0;"))
+            if name == "external/arm/parser.h":
+                source.write_bytes(source.read_bytes().replace(b"topology_set_cpu(j);",
+                                                               b"topology_set_cpu((unsigned long)j);"))
             source.chmod(int(mode, 8) & 0o777)
             dest.hardlink_to(source)
             print(f"Restored {name}")

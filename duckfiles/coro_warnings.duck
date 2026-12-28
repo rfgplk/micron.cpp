@@ -1,0 +1,17 @@
+# NOTE: generate code for task and executor entry points with the full warning profile
+compile tests/compiletests/coro.cpp --gcc --x86 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/gcc/x86
+compile tests/coro/t_executor.cpp --gcc --x86 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/gcc/x86
+compile tests/compiletests/coro.cpp --gcc --i386 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/gcc/i386
+compile tests/coro/t_executor.cpp --gcc --i386 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/gcc/i386
+compile tests/compiletests/coro.cpp --gcc --arm -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/gcc/arm
+compile tests/coro/t_executor.cpp --gcc --arm -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/gcc/arm
+compile tests/compiletests/coro.cpp --gcc --arm64 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/gcc/arm64
+compile tests/coro/t_executor.cpp --gcc --arm64 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/gcc/arm64
+compile tests/compiletests/coro.cpp --clang --x86 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/x86
+compile tests/coro/t_executor.cpp --clang --x86 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/x86
+compile tests/compiletests/coro.cpp --clang --i386 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/i386
+compile tests/coro/t_executor.cpp --clang --i386 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/i386
+compile tests/compiletests/coro.cpp --clang --arm -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/arm
+compile tests/coro/t_executor.cpp --clang --arm -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/arm
+compile tests/compiletests/coro.cpp --clang --arm64 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/arm64
+compile tests/coro/t_executor.cpp --clang --arm64 -w --raw-obj --std c++23 -O2 -i . -i src -i tests -o bin/coro/warnings/clang/arm64

@@ -31,7 +31,7 @@ template<class T> class unbounded_channel
   __node *__tail = nullptr;      // enqueue end
   micron::atomic_token<u32> __lk{ 0 };
   micron::coro::async_semaphore __items{ 0 };
-  micron::atomic_token<u32> __closed{ 0 };
+  __channel_writers __writers;
 
   void
   __lock() noexcept
@@ -47,6 +47,17 @@ template<class T> class unbounded_channel
   __unlock() noexcept
   {
     __lk.store(0u, memory_order_release);
+  }
+
+  __node *
+  __pop() noexcept
+  {
+    __lock();
+    __node *__n = __head;
+    __head = __n->__next;
+    if ( __head == nullptr ) __tail = nullptr;
+    __unlock();
+    return __n;
   }
 
 public:
@@ -66,8 +77,12 @@ public:
   bool
   push(T __v)
   {
-    if ( __closed.get(memory_order_acquire) ) return false;
+    if ( is_closed() ) return false;
     __node *__n = new __node{ micron::move(__v), nullptr };
+    if ( !__writers.enter() ) {
+      delete __n;
+      return false;
+    }
     __lock();
     if ( __tail != nullptr )
       __tail->__next = __n;
@@ -76,58 +91,47 @@ public:
     __tail = __n;
     __unlock();
     __items.release();
+    if ( __writers.leave() ) __items.__seal(true);
     return true;
   }
 
   micron::task<chan_pull<T>>
   pull()
   {
-    co_await __items.acquire();
-    __lock();
-    __node *__n = __head;
-    if ( __n != nullptr ) {
-      __head = __n->__next;
-      if ( __head == nullptr ) __tail = nullptr;
-    }
-    __unlock();
-    if ( __n != nullptr ) {
-      T __v = micron::move(__n->__val);
-      delete __n;
-      co_return chan_pull<T>{ true, micron::move(__v) };
-    }
-    co_return chan_pull<T>{ false, T{} };      // empty -> closed & drained
+    if ( !(co_await __items.acquire()) ) co_return chan_pull<T>{ false, T{} };
+
+    struct __owner {
+      __node *__n;
+
+      ~__owner() { delete __n; }
+    } __entry{ __pop() };
+
+    co_return chan_pull<T>{ true, micron::move(__entry.__n->__val) };
   }
 
   chan_status
   try_pull(T &__out) noexcept
   {
-    if ( !__items.try_acquire() && !__closed.get(memory_order_acquire) ) return chan_status::empty;
-    __lock();
-    __node *__n = __head;
-    if ( __n != nullptr ) {
-      __head = __n->__next;
-      if ( __head == nullptr ) __tail = nullptr;
+    if ( !__items.try_acquire() ) {
+      if ( !__items.__sealed() ) return chan_status::empty;
+      if ( !__items.try_acquire() ) return chan_status::closed;
     }
-    __unlock();
-    if ( __n != nullptr ) {
-      __out = micron::move(__n->__val);
-      delete __n;
-      return chan_status::ok;
-    }
-    return chan_status::closed;
+    __node *__n = __pop();
+    __out = micron::move(__n->__val);
+    delete __n;
+    return chan_status::ok;
   }
 
   void
   close() noexcept
   {
-    __closed.store(1, memory_order_release);
-    __items.abort();
+    if ( __writers.close() ) __items.__seal(true);
   }
 
   bool
   is_closed() const noexcept
   {
-    return __closed.get(memory_order_acquire) != 0;
+    return __writers.is_closed();
   }
 };
 

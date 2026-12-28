@@ -7,6 +7,7 @@
 #define MICRON_ABC_MT 1      // spawns threads/coroutines; abcmalloc's -k gate must be MT (bits/__abc_mt.hpp)
 
 #define MICRON_CORO_URING
+#define MICRON_CORO_STATS
 
 #include "../../src/io/coroutine/coro_io.hpp"
 
@@ -24,7 +25,7 @@ static void
 msleep(long ms)
 {
   micron::timespec_t ts{ ms / 1000, (ms % 1000) * 1000000l };
-  micron::syscall(SYS_nanosleep, &ts, nullptr);
+  (void)micron::nanosleep(ts);
 }
 
 static long
@@ -209,23 +210,23 @@ main()
     sb::check(fw.get() == static_cast<i32>(4u << 20));
     sb::check(fr.get() == 0);
     micron::syscall(SYS_close, pfd[0]);
-    // idle-CPU property: engine up + one pending pipe read, ~0% CPU
+    // NOTE: measure only while the read is parked and the pipe is empty
     int idle_pfd[2];
     sb::require(micron::syscall(SYS_pipe2, idle_pfd, 0) == 0);
+    coro::__io_stats_reset();
     micron::futex_future<i32> parked = coro::schedule([](i32 rfd) -> micron::task<i32> {
       char b[4];
       max_t r = co_await cio::read_some(rfd, b, sizeof(b));
       co_return static_cast<i32>(r);
     }(idle_pfd[0]));
-    msleep(100);      // let it park
+    for ( u32 i = 0; i < 4000 && (!coro::io_pending() || !coro::io_stats().parks); ++i ) msleep(1);
+    sb::check(coro::io_pending() == 1 && coro::io_stats().parks >= 1);
     const long t0 = self_cpu_ticks();
     msleep(2000);
     const long t1 = self_cpu_ticks();
-    // the watcher keeps a 1ms sweep cadence while io is pending: ~2-3% of one
-    // core (4-6 ticks). a spinning engine burns ~200 ticks here - gate at 12
-    // (6%) so scheduling jitter can't flake the property being proven.
+    sb::check(coro::io_pending() == 1 && coro::io_stats().parks >= 1);
     sb::print("idle 2s cpu ticks: ", t1 - t0, " (gate < 12)");
-    sb::check(t1 - t0 >= 0 && t1 - t0 < 12);
+    sb::check(t0 >= 0 && t1 >= t0 && t1 - t0 < 12);
     u32 v = 1;
     micron::syscall(SYS_write, idle_pfd[1], &v, sizeof(v));
     sb::check(parked.get() == 4);

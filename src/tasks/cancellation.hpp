@@ -23,6 +23,13 @@ namespace coro
 
 inline void (*__io_cancel_hook)(const micron::atomic_token<u32> *) noexcept = nullptr;
 
+inline void
+__request_cancel(micron::atomic_token<u32> &__flag) noexcept
+{
+  __flag.store(1u, micron::memory_order_release);
+  if ( auto __hook = __atomic_load_n(&__io_cancel_hook, __ATOMIC_ACQUIRE) ) __hook(&__flag);
+}
+
 class cancellation_token
 {
   const micron::atomic_token<u32> *__f = nullptr;
@@ -35,7 +42,7 @@ public:
   [[nodiscard]] bool
   cancelled() const noexcept
   {
-    return __f != nullptr && __f->get(micron::memory_order_relaxed) != 0u;
+    return __f != nullptr && __f->get(micron::memory_order_acquire) != 0u;
   }
 
   // true if this token is attached to a source (vs a default-constructed empty token)
@@ -64,15 +71,13 @@ public:
   void
   cancel() noexcept
   {
-    __flag.store(1u, micron::memory_order_release);
-    void (*__hook)(const micron::atomic_token<u32> *) noexcept = __io_cancel_hook;
-    if ( __hook != nullptr ) __hook(&__flag);
+    __request_cancel(__flag);
   }
 
   [[nodiscard]] bool
   cancelled() const noexcept
   {
-    return __flag.get(micron::memory_order_relaxed) != 0u;
+    return __flag.get(micron::memory_order_acquire) != 0u;
   }
 
   [[nodiscard]] cancellation_token
@@ -109,8 +114,8 @@ struct __cancelpoint_awaiter {
   await_suspend(std::coroutine_handle<P> __h) noexcept
   {
     const __frame_base *__f = &__h.promise();
-    __c = (__f->__cancel != nullptr) && (__f->__cancel->get(micron::memory_order_relaxed) != 0u);
-    return __h;
+    __c = (__f->__cancel != nullptr) && (__f->__cancel->get(micron::memory_order_acquire) != 0u);
+    return __task_impl::__transfer(__h, __h);
   }
 
   bool

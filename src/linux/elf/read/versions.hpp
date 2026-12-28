@@ -27,26 +27,15 @@ struct version_row {
   bool is_need = false;
 };
 
-namespace __impl
-{
-
-inline const section_row *
-linked_strtab(const micron::vector<section_row> &secs, const section_row &s)
-{
-  return s.link < secs.size() ? &secs[s.link] : nullptr;
-}
-
-};      // namespace __impl
-
 inline micron::vector<half>
 read_versym(const image &img, const section_row &sec)
 {
   micron::vector<half> out{};
   if ( sec.type != sht_gnu_versym || sec.size < 2 ) return out;
-  const u64 count = clamp_records(img, sec.offset, 2, sec.size / 2);
+  const u64 count = __impl::record_count(img, sec, 2);
   out.reserve(static_cast<usize>(count));
   for ( u64 i = 0; i < count; i++ ) {
-    const span_t raw = img.at(sec.offset + i * 2, 2);
+    const span_t raw = img.at(sec.offset + i * sec.entsize, 2);
     if ( raw.len < 2 ) break;
     out.push_back(rd<half>(raw.ptr, 0, img.hdr.data));
   }
@@ -62,7 +51,8 @@ read_verdef(const image &img, const micron::vector<section_row> &secs, const sec
   if ( str == nullptr ) return out;
 
   u64 at = sec.offset;
-  const u64 end = sec.offset + sec.size;
+  if ( at >= img.src->size() ) return out;
+  const u64 end = at + img.at(at, sec.size).len;
   for ( usize guard = 0; guard < ver_chain_max && at + sizeof(verdef_t) <= end; guard++ ) {
     half flags = 0, ndx = 0, cnt = 0;
     word aux = 0, next = 0;
@@ -84,7 +74,7 @@ read_verdef(const image &img, const micron::vector<section_row> &secs, const sec
         r.index = elf_ver_ndx(ndx);
         r.flags = flags;
         r.is_need = false;
-        if ( name_off < str->size ) r.name = read_cstr_at(*img.src, str->offset + name_off, str->size - name_off);
+        r.name = table_string(*img.src, str->offset, str->size, name_off);
         out.push_back(micron::move(r));
       }
     }
@@ -103,14 +93,11 @@ read_verneed(const image &img, const micron::vector<section_row> &secs, const se
   const section_row *str = __impl::linked_strtab(secs, sec);
   if ( str == nullptr ) return out;
 
-  const auto name_at = [&](word off) {
-    micron::string s{};
-    if ( off < str->size ) s = read_cstr_at(*img.src, str->offset + off, str->size - off);
-    return s;
-  };
+  const auto name_at = [&](word off) { return table_string(*img.src, str->offset, str->size, off); };
 
   u64 at = sec.offset;
-  const u64 end = sec.offset + sec.size;
+  if ( at >= img.src->size() ) return out;
+  const u64 end = at + img.at(at, sec.size).len;
   for ( usize guard = 0; guard < ver_chain_max && at + sizeof(verneed_t) <= end; guard++ ) {
     half cnt = 0;
     word file = 0, aux = 0, next = 0;

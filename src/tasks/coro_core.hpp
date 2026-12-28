@@ -116,7 +116,11 @@ __notify_work() noexcept
 [[gnu::always_inline]] inline void
 __count_take(__frame_base *fb) noexcept
 {
-  if ( fb->__pushed_kind ) fb->__steals.fetch_add(1, micron::memory_order_acq_rel);
+  if ( fb->__pushed_kind ) {
+    const u32 __old = fb->__joins.fetch_add(1, micron::memory_order_acq_rel);
+    if ( __old == __frame_base::__joiner_bit - 1 ) [[unlikely]]
+      __builtin_trap();
+  }
 }
 
 [[gnu::always_inline]] inline std::coroutine_handle<>
@@ -128,9 +132,8 @@ __child_complete(__frame_base *child) noexcept
   // balanced pop
   if ( cont == parent && cont != nullptr && cont->__pushed_kind == __frame_base::__kind_fork ) return parent->__self;
   // detached
-  const u32 r = parent->__joins.add_fetch(1, micron::memory_order_acq_rel);
-  const bool ready = (r & __frame_base::__joiner_bit)
-                     && (r & __frame_base::__credit_mask) == ((r >> __frame_base::__expected_shift) & __frame_base::__expected_mask);
+  // NOTE: completion can precede the matching take but the parent cannot join before that take
+  const bool ready = parent->__joins.sub_fetch(1, micron::memory_order_acq_rel) == __frame_base::__joiner_bit;
   if ( cont != nullptr ) {
     if ( cont == parent ) return parent->__self;
     __count_take(cont);
@@ -154,30 +157,30 @@ __child_complete(__frame_base *child) noexcept
 [[gnu::always_inline]] inline std::coroutine_handle<>
 __join_suspend(__frame_base *self) noexcept
 {
-  const u32 s = self->__steals.get(micron::memory_order_acquire);
-  if ( s == 0 ) return self->__self;
-  if ( s > __frame_base::__expected_mask ) [[unlikely]]
-    __builtin_trap();      // > 32767 outstanding steals in one join epoch exceeds the packed word
-  // TODO: error out properly
-  const u32 r = self->__joins.add_fetch(__frame_base::__joiner_bit | (s << __frame_base::__expected_shift), micron::memory_order_acq_rel);
-  if ( (r & __frame_base::__credit_mask) == s ) {
-    self->__joins.store(0, micron::memory_order_relaxed);
-    self->__steals.store(0, micron::memory_order_relaxed);
-    return self->__self;
-  }
-  return std::noop_coroutine();
+  if ( self->__joins.get(micron::memory_order_acquire) == 0 ) return self->__self;
+  const u32 __pending = self->__joins.fetch_or(__frame_base::__joiner_bit, micron::memory_order_acq_rel);
+  return __pending == 0 ? self->__self : std::noop_coroutine();
 }
+
+// NOTE: a retained callable has no resume handle and outlives its child
+struct __fork_owner: __frame_base {
+  void (*__drop)(__fork_owner *) noexcept;
+};
 
 [[gnu::always_inline]] inline void
 __join_resume(__frame_base *self) noexcept
 {
   self->__joins.store(0, micron::memory_order_relaxed);
-  self->__steals.store(0, micron::memory_order_relaxed);
   __frame_base *__c = self->__child_head;
   self->__child_head = nullptr;
   while ( __c != nullptr ) {
     __frame_base *__next = __c->__sibling;
-    if ( __c->__self ) __c->__self.destroy();
+    if ( __c->__self ) {
+      __c->__self.destroy();
+    } else {
+      auto *__owner = static_cast<__fork_owner *>(__c);
+      __owner->__drop(__owner);
+    }
     __c = __next;
   }
 }

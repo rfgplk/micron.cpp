@@ -34,6 +34,12 @@ namespace micron
 namespace fiber
 {
 
+#if defined(__micron_sanitize_asan)
+extern "C" void __sanitizer_start_switch_fiber(void **, const void *, usize);
+extern "C" void __sanitizer_finish_switch_fiber(void *, const void **, usize *);
+extern "C" void __asan_unpoison_memory_region(const volatile void *, usize);
+#endif
+
 enum class fiber_state : u32 { fresh = 0, running, suspended, done };
 
 struct alignas(64) fiber {
@@ -44,12 +50,17 @@ struct alignas(64) fiber {
   fiber *parent = nullptr;               // cactus spine link
   void (*entry)(fiber *) = nullptr;      // user entry, invoked by __micron_fiber_enter
   void *arg = nullptr;                   // user arg
-  void *coro = nullptr;                  // std::coroutine_handle<>::address() (M3); void* to avoid <coroutine> here
+  void *coro = nullptr;                  // NOTE: active continuation loop on a dispatch fiber
   micron::atomic_token<u32> state{ static_cast<u32>(fiber_state::fresh) };
   micron::atomic_token<u32> refs{ 1 };
   i32 owner_worker = -1;           // micthread::self() of the allocating worker (cross-worker free routing)
   bool escaped = false;            // an exception escaped entry(); the engine (cl_sched __run) fails fast on it
   fiber *free_next = nullptr;      // per-worker recycle free-list link
+#if defined(__micron_sanitize_asan)
+  const void *__host_base = nullptr;
+  usize __host_size = 0;
+  bool __discard = false;
+#endif
 };
 
 // host-worker TLS
@@ -80,10 +91,37 @@ using __seg_pool_t = micron::static_mpmc<fiber *, __seg_pool_cap>;
 
 inline __seg_pool_t __seg_pool[__seg_class_count]{};
 
-inline void
+[[noreturn, gnu::always_inline]] inline void
+__exit_stack(fiber *f) noexcept
+{
+#if defined(__micron_sanitize_asan)
+  __sanitizer_start_switch_fiber(nullptr, f->__host_base, f->__host_size);
+#endif
+  ar::__micron_swap_context(&f->ctx, f->link);
+  __builtin_unreachable();
+}
+
+[[gnu::always_inline]] inline void
+__park(fiber *f) noexcept
+{
+#if defined(__micron_sanitize_asan)
+  void *fake = nullptr;
+  __sanitizer_start_switch_fiber(&fake, f->__host_base, f->__host_size);
+#endif
+  ar::__micron_swap_context(&f->ctx, f->link);
+#if defined(__micron_sanitize_asan)
+  __sanitizer_finish_switch_fiber(fake, &f->__host_base, &f->__host_size);
+  if ( f->__discard ) __exit_stack(f);
+#endif
+}
+
+[[noreturn]] inline void
 __micron_fiber_enter(void *p) noexcept
 {
   fiber *f = static_cast<fiber *>(p);
+#if defined(__micron_sanitize_asan)
+  __sanitizer_finish_switch_fiber(nullptr, &f->__host_base, &f->__host_size);
+#endif
   f->state.store(static_cast<u32>(fiber_state::running), micron::memory_order_relaxed);
 #if !defined(__micron_freestanding) || defined(__micron_eh)
   try {
@@ -95,14 +133,14 @@ __micron_fiber_enter(void *p) noexcept
   f->entry(f);
 #endif
   f->state.store(static_cast<u32>(fiber_state::done), micron::memory_order_release);
-  ar::__micron_swap_context(&f->ctx, f->link);      // final park back to the scheduler; never resumed
-  __builtin_unreachable();
+  __exit_stack(f);
 }
 
 // create a fiber that will run entry(fcb) on a fresh (or recycled) guard-paged stack segment.
 [[nodiscard]] inline fiber *
 create_fiber(void (*entry)(fiber *), void *arg, usize stack_size = static_cast<usize>(micro_stack_size), fiber *parent = nullptr) noexcept
 {
+  if ( entry == nullptr ) return nullptr;
   const u32 cls = __seg_class_for(stack_size);
   fiber *f = nullptr;
 
@@ -145,11 +183,26 @@ create_fiber(void (*entry)(fiber *), void *arg, usize stack_size = static_cast<u
 [[gnu::always_inline]] inline void
 resume(fiber *f, ar::__fiber_ctx *host = &__worker_sched_ctx) noexcept
 {
-  f->link = host;
+  if ( !f ) return;
+  const u32 state = f->state.get(micron::memory_order_relaxed);
+  if ( state == static_cast<u32>(fiber_state::done) ) return;
+  if ( state == static_cast<u32>(fiber_state::suspended) )
+    f->state.store(static_cast<u32>(fiber_state::running), micron::memory_order_relaxed);
   fiber *prev = __current_fiber;
+  if ( prev == f ) __builtin_trap();
+  // NOTE: a nested resume must leave the outer scheduler context intact
+  if ( prev && host == &__worker_sched_ctx ) host = &prev->ctx;
+  f->link = host;
   __current_fiber = f;
-  ar::__micron_swap_context(host, &f->ctx);      // -> trampoline (fresh) or the saved resume point
-  __current_fiber = prev;                        // control returned to the host
+#if defined(__micron_sanitize_asan)
+  void *fake = nullptr;
+  __sanitizer_start_switch_fiber(&fake, f->region.stack_base, static_cast<usize>(reinterpret_cast<byte *>(f) - f->region.stack_base));
+#endif
+  ar::__micron_swap_context(host, &f->ctx);
+#if defined(__micron_sanitize_asan)
+  __sanitizer_finish_switch_fiber(fake, nullptr, nullptr);
+#endif
+  __current_fiber = prev;
 }
 
 [[gnu::always_inline]] inline void
@@ -157,7 +210,7 @@ suspend_to_scheduler() noexcept
 {
   fiber *f = __current_fiber;
   f->state.store(static_cast<u32>(fiber_state::suspended), micron::memory_order_release);
-  ar::__micron_swap_context(&f->ctx, f->link);
+  __park(f);
 }
 
 // the currently-running fiber on this worker (nullptr if none).
@@ -206,29 +259,42 @@ __frame_round(usize n) noexcept
 
 // over-allocate and hand back an aligned interior pointer
 [[gnu::always_inline]] inline void *
-__frame_alloc_heap(usize need) noexcept
+__frame_alloc_heap(usize need, usize align = __frame_align) noexcept
 {
-  byte *raw = static_cast<byte *>(::operator new(need + __frame_align));
-  byte *h = reinterpret_cast<byte *>((reinterpret_cast<usize>(raw + __frame_hdr) + (__frame_align - 1)) & ~(__frame_align - 1));
+  if ( need > static_cast<usize>(-1) - (align - 1) ) return nullptr;
+  byte *raw = static_cast<byte *>(micron::__alloc(need + align - 1));
+  if ( raw == nullptr ) return nullptr;
+  byte *h = reinterpret_cast<byte *>((reinterpret_cast<usize>(raw + __frame_hdr) + (align - 1)) & ~(align - 1));
   *micron::ptr_cast<fiber **>(h - __frame_hdr) = nullptr;
   *micron::ptr_cast<byte **>(h - __frame_hdr + sizeof(void *)) = raw;
   return h;
 }
 
 [[gnu::always_inline]] inline void *
-__frame_alloc(usize n) noexcept
+__frame_alloc_aligned(usize n, usize align) noexcept
 {
+  if ( n > static_cast<usize>(-1) - __frame_hdr - (__frame_align - 1) || !align || (align & (align - 1)) ) [[unlikely]]
+    return nullptr;
+  if ( align < __frame_align ) align = __frame_align;
   fiber *f = __current_fiber;
   const usize need = __frame_hdr + __frame_round(n);
-  if ( f == nullptr ) return __frame_alloc_heap(need);
-  byte *h = reinterpret_cast<byte *>((reinterpret_cast<usize>(f->frame_sp) + (__frame_align - 1)) & ~(__frame_align - 1));
-  byte *next = h + need;
-  if ( next > f->region.frame_limit ) [[unlikely]]
-    return __frame_alloc_heap(need);
-  f->frame_sp = next;
+  if ( f == nullptr ) return __frame_alloc_heap(need, align);
+  const usize remaining = static_cast<usize>(f->region.frame_limit - f->frame_sp);
+  const usize pad = (0u - reinterpret_cast<usize>(f->frame_sp) - __frame_hdr) & (align - 1);
+  if ( pad > remaining || need > remaining - pad ) [[unlikely]]
+    return __frame_alloc_heap(need, align);
+  byte *h = f->frame_sp + pad;
   *micron::ptr_cast<fiber **>(h) = f;
+  *micron::ptr_cast<byte **>(h + sizeof(void *)) = f->frame_sp;
+  f->frame_sp = h + need;
   f->refs.fetch_add(1, micron::memory_order_relaxed);
   return h + __frame_hdr;
+}
+
+[[gnu::always_inline]] inline void *
+__frame_alloc(usize n) noexcept
+{
+  return __frame_alloc_aligned(n, __frame_align);
 }
 
 [[gnu::always_inline]] inline void
@@ -238,10 +304,11 @@ __frame_free(void *p, usize n) noexcept
   byte *h = reinterpret_cast<byte *>(p) - __frame_hdr;
   fiber *owner = *micron::ptr_cast<fiber **>(h);
   if ( owner == nullptr ) {
-    ::operator delete(static_cast<void *>(*micron::ptr_cast<byte **>(h + sizeof(void *))));
+    micron::__free(*micron::ptr_cast<byte **>(h + sizeof(void *)));
     return;
   }
-  if ( owner == __current_fiber && h + __frame_hdr + __frame_round(n) == owner->frame_sp ) owner->frame_sp = h;
+  if ( owner == __current_fiber && h + __frame_hdr + __frame_round(n) == owner->frame_sp )
+    owner->frame_sp = *micron::ptr_cast<byte **>(h + sizeof(void *));
   __drop_ref(owner);
 }
 
@@ -249,6 +316,15 @@ inline void
 destroy_fiber(fiber *f) noexcept
 {
   if ( f == nullptr ) return;
+#if defined(__micron_sanitize_asan)
+  if ( f->state.get(micron::memory_order_relaxed) == static_cast<u32>(fiber_state::suspended) ) {
+    // NOTE: release the saved fake stack from the parked context without running user code
+    f->__discard = true;
+    resume(f);
+    f->__discard = false;
+    __asan_unpoison_memory_region(f->region.stack_base, static_cast<usize>(reinterpret_cast<byte *>(f) - f->region.stack_base));
+  }
+#endif
   __drop_ref(f);
 }
 

@@ -16,6 +16,7 @@
 #include "../io/sys.hpp"
 #include "../sys/fcntl.hpp"
 
+#include "address.hpp"
 #include "bits.hpp"
 #include "consts.hpp"
 #include "hash.hpp"
@@ -215,6 +216,9 @@ __build_host_dyn(host_module_t &m)
     case dt_versym:
       if ( __host_in_span(m, at, sizeof(half)) ) m.dyn.versym = reinterpret_cast<const half *>(at);
       break;
+    case dt_symtabsz:
+      m.dyn.symtabsz = d->un.val;
+      break;
     case dt_syment:
       m.dyn.syment = d->un.val;
       break;
@@ -229,7 +233,7 @@ __build_host_dyn(host_module_t &m)
     }
   }
   m.dyn.symcount = count_dynsyms(m.dyn);
-  m.valid = m.dyn.symtab && (m.dyn.hash || m.dyn.gnu_hash);
+  m.valid = m.dyn.symcount && (m.dyn.hash || m.dyn.gnu_hash || m.dyn.symtabsz);
 }
 
 inline void
@@ -326,12 +330,7 @@ host_resolve_sym(const char *name)
     if ( !m.valid ) continue;
     const nsym_t *s = lookup_sym(m.dyn, name);
     if ( s && s->shndx != shn_undef ) {
-      void *a = reinterpret_cast<void *>(static_cast<uptr>(m.bias) + static_cast<uptr>(s->value));
-      if ( elf_st_type(s->info) == stt_gnu_ifunc ) {
-        using ifn = void *(*)();
-        a = reinterpret_cast<ifn>(a)();
-      }
-      return a;
+      return reinterpret_cast<void *>(__symbol_value(m.bias, *s, true));
     }
   }
   return nullptr;

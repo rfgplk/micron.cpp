@@ -27,7 +27,7 @@ namespace sort
 template<typename U> struct __merge_buf {
   U *p;
 
-  explicit __merge_buf(max_t n) : p(new U[n > 0 ? n : 1]) { }      // never new[0] (micron new[] rejects 0)
+  explicit __merge_buf(max_t n) : p(new U[n > 0 ? static_cast<usize>(n) : 1]) { }      // never new[0] (micron new[] rejects 0)
 
   ~__merge_buf() { delete[] p; }
 

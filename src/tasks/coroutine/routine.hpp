@@ -24,7 +24,6 @@
 //
 // issues:
 //   .. destroying a suspended routine abandons it: the stack is released with no unwinding
-//   .. yield(v) with a type other than the routine's Y reads back type-confused (TODO: will be enforced later)
 //   .. a suspended routine may be jumped or destroyed from another thread, but never concurrently.
 
 // example:
@@ -45,7 +44,13 @@ struct __spin_ctl {
   void *res = nullptr;                                     // -> the block's __spin_result<R> base (exact upcast)
   void (*drop)(__spin_ctl *, u32) noexcept = nullptr;      // type-erased cleanup, see __drop_*
   const char *err = nullptr;                               // escaped-exception message (hosted/EH)
+  const byte *yield_tag = nullptr;
+  u8 yield_cv = 0;
+  bool launch_live = true;
 };
+
+template<class T> inline constexpr byte __yield_tag{};
+template<class T> inline constexpr u8 __yield_cv = micron::is_const_v<T> | (micron::is_volatile_v<T> << 1);
 
 inline constexpr u32 __drop_block = 0;       // destroy fn + args (never consumed: fresh routine dropped)
 inline constexpr u32 __drop_result = 1;      // destroy an unconsumed result (done routine dropped)
@@ -74,7 +79,7 @@ template<class B, usize... Is>
 [[gnu::always_inline]] inline decltype(auto)
 __spin_apply(B *__b, micron::index_sequence<Is...>)
 {
-  return __b->__fn(micron::move(micron::get<Is>(__b->__args))...);
+  return micron::invoke(micron::move(__b->__fn), micron::move(micron::get<Is>(__b->__args))...);
 }
 
 template<class R, class F, class... A>
@@ -83,6 +88,8 @@ __spin_drop(__spin_ctl *__c, u32 __what) noexcept
 {
   auto *__b = static_cast<__spin_block<R, F, A...> *>(__c);
   if ( __what == __drop_block ) {
+    if ( !__b->launch_live ) return;
+    __b->launch_live = false;
     __b->__fn.~F();
     __b->__args.~tuple<A...>();
     return;
@@ -116,8 +123,7 @@ __spin_entry(fiber::fiber *__f) noexcept
   }
 #endif
   __b->xfer = nullptr;      // no yield value past completion
-  __b->__fn.~F();           // consume the launch state on-fiber, before the final park
-  __b->__args.~tuple<A...>();
+  __spin_drop<R, F, A...>(__b, __drop_block);
 }
 
 template<class Y = void, class R = void>
@@ -138,10 +144,9 @@ class [[nodiscard("a dropped micron::coro::routine releases its fiber; jump it, 
     if ( __f == nullptr ) return;
     const u32 __st = __state();
     if ( __st == static_cast<u32>(fiber::fiber_state::running) ) __builtin_trap();      // destroying a live activation
-    if ( __st == static_cast<u32>(fiber::fiber_state::fresh) )
-      __c->drop(__c, __drop_block);      // fn/args were never consumed; run their dtors exactly once
-    else if ( __st == static_cast<u32>(fiber::fiber_state::done) )
-      __c->drop(__c, __drop_result);      // unconsumed result, if any
+    // NOTE: the launch block lives outside the abandoned call stack
+    if ( __c->launch_live ) __c->drop(__c, __drop_block);
+    __c->drop(__c, __drop_result);
     fiber::destroy_fiber(__f);
     __f = nullptr;
     __c = nullptr;
@@ -216,7 +221,6 @@ public:
     const u32 __st = __state();      // acquire: pairs with the suspend/done release for cross-thread jumps
     if ( __st == static_cast<u32>(fiber::fiber_state::done) ) return __none;
     if ( __st == static_cast<u32>(fiber::fiber_state::running) ) __builtin_trap();      // self/concurrent jump
-    __f->state.store(static_cast<u32>(fiber::fiber_state::running), micron::memory_order_relaxed);
     __spin_ctl *__prev = __cur_routine;
     __cur_routine = __c;
     fiber::resume(__f, &__c->jumper);
@@ -256,8 +260,8 @@ public:
     auto *__res = static_cast<__spin_result<R> *>(__c->res);
     if ( !__res->__has ) [[unlikely]]
       micron::exc<except::library_error>("micron::coro::routine: no result (fn did not complete)");
-    __res->__has = false;
     R __r = micron::move(*micron::ptr_cast<R *>(__res->__slot));
+    __res->__has = false;
     micron::ptr_cast<R *>(__res->__slot)->~R();
     return __r;
   }
@@ -297,11 +301,12 @@ spin(F &&__fn, Args &&...__args)
   fiber::fiber *__f = fiber::create_fiber(&__spin_entry<R, DF, micron::decay_t<Args>...>, nullptr, Stack);
   if ( __f == nullptr ) [[unlikely]]
     micron::exc<except::memory_error>("micron::coro::spin: fiber segment exhausted");
-  const usize __p = (reinterpret_cast<usize>(__f->frame_sp) + alignof(B) - 1) & ~(alignof(B) - 1);
-  if ( __p + sizeof(B) > reinterpret_cast<usize>(__f->region.frame_limit) ) [[unlikely]] {
+  const usize __pad = (0u - reinterpret_cast<usize>(__f->frame_sp)) & (alignof(B) - 1);
+  if ( __pad > __f->region.frame_bytes || sizeof(B) > __f->region.frame_bytes - __pad ) [[unlikely]] {
     fiber::destroy_fiber(__f);
     micron::exc<except::memory_error>("micron::coro::spin: launch state exceeds the frame arena");
   }
+  const usize __p = reinterpret_cast<usize>(__f->frame_sp + __pad);
   B *__b;
 #if !defined(__micron_freestanding) || defined(__micron_eh)
   try {
@@ -314,6 +319,10 @@ spin(F &&__fn, Args &&...__args)
   __b = ::new (reinterpret_cast<void *>(__p)) B(micron::forward<F>(__fn), micron::forward<Args>(__args)...);
 #endif
   __b->drop = &__spin_drop<R, DF, micron::decay_t<Args>...>;
+  if constexpr ( !micron::is_void_v<Y> ) {
+    __b->yield_tag = &__yield_tag<micron::remove_cv_t<Y>>;
+    __b->yield_cv = __yield_cv<Y>;
+  }
   __b->res = static_cast<__spin_result<R> *>(__b);
   __f->frame_sp = reinterpret_cast<byte *>((__p + sizeof(B) + 15) & ~static_cast<usize>(15));
   __f->arg = static_cast<__spin_ctl *>(__b);
@@ -340,11 +349,15 @@ jump(routine<Y, R> &__r)
 }
 
 [[gnu::noinline]] inline void
-__yield_park(void *__xfer) noexcept
+__yield_park(void *__xfer, const byte *__tag = nullptr, u8 __cv = 0) noexcept
 {
   __spin_ctl *__c = __cur_routine;
   if ( __c == nullptr ) [[unlikely]]
     __builtin_trap();      // yield outside a spun routine
+  if ( __xfer && __c->yield_tag && (__c->yield_tag != __tag || (__cv & ~__c->yield_cv)) ) [[unlikely]] {
+    __c->err = "micron::coro::yield: value type does not match the routine";
+    __xfer = nullptr;
+  }
   __c->xfer = __xfer;
   fiber::suspend_to_scheduler();      // f->link == &ctl->jumper: straight back to the jumper
 }
@@ -353,7 +366,9 @@ template<class Y>
 inline void
 yield(Y &&__v) noexcept
 {
-  __yield_park(const_cast<void *>(static_cast<const void *>(__builtin_addressof(__v))));
+  using T = micron::remove_reference_t<Y>;
+  __yield_park(const_cast<void *>(static_cast<const volatile void *>(__builtin_addressof(__v))), &__yield_tag<micron::remove_cv_t<T>>,
+               __yield_cv<T>);
 }
 
 inline void

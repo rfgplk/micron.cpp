@@ -1,0 +1,213 @@
+{
+  "date": "2026-12-28",
+  "platform": "Linux 7.3.11 x86_64",
+  "cpu": "Intel Core i7-5960X",
+  "compiler": "GCC 16.2.1",
+  "build": "bin/duck build benches/coro_tasks_bench.cpp -i . -i src --perf --fp --no-ssp --no-lto -o bin",
+  "run": "taskset -c 5 bin/coro_tasks_bench",
+  "workers": 1,
+  "profiles": {
+    "original": "6dba46bc",
+    "fixed": "4c710530 without the optimizations in 9f1b8bd6, fcc71c52 and 4c710530",
+    "final": "4c710530"
+  },
+  "method": [
+    "Each profile used the same benchmark source and a warmup of 1/16 the measured iterations.",
+    "The 21 rounds alternated original/fixed/final and final/fixed/original on a shared host.",
+    "The first 13 rounds had less than 25% busy time on sibling CPU 13 during every run, sampled via /proc/stat. The table excludes the last eight rounds after other work took over that CPU.",
+    "CPU time covers the sole worker. Elapsed time also includes descheduling. Both exclude startup and the handoff from the caller.",
+    "Each fork includes join. The captured task completes inline while the closure is live in every profile.",
+    "Channel pairs send and receive a u32 on the same worker. The bulk case uses batches of 32 and reports time per item. These results cover uncontended operations."
+  ],
+  "results": [
+    {
+      "workload": "await",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 23.48, "worker_q1_ns": 21.87, "worker_q3_ns": 23.54, "median_elapsed_ns": 23.56},
+      "fixed": {"median_worker_ns": 22.22, "worker_q1_ns": 21.92, "worker_q3_ns": 22.73, "median_elapsed_ns": 22.37},
+      "final": {"median_worker_ns": 22.16, "worker_q1_ns": 22.07, "worker_q3_ns": 22.65, "median_elapsed_ns": 22.26}
+    },
+    {
+      "workload": "fork_fn",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 38.61, "worker_q1_ns": 38.32, "worker_q3_ns": 38.85, "median_elapsed_ns": 38.85},
+      "fixed": {"median_worker_ns": 42.18, "worker_q1_ns": 42.04, "worker_q3_ns": 42.63, "median_elapsed_ns": 42.38},
+      "final": {"median_worker_ns": 41.18, "worker_q1_ns": 40.65, "worker_q3_ns": 41.71, "median_elapsed_ns": 41.46}
+    },
+    {
+      "workload": "fork_capture",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 45.68, "worker_q1_ns": 45.18, "worker_q3_ns": 46.65, "median_elapsed_ns": 45.89},
+      "fixed": {"median_worker_ns": 67.08, "worker_q1_ns": 66.27, "worker_q3_ns": 67.32, "median_elapsed_ns": 67.34},
+      "final": {"median_worker_ns": 60.32, "worker_q1_ns": 60.13, "worker_q3_ns": 60.89, "median_elapsed_ns": 60.56}
+    },
+    {
+      "workload": "reschedule",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 20.87, "worker_q1_ns": 20.72, "worker_q3_ns": 22.31, "median_elapsed_ns": 20.95},
+      "fixed": {"median_worker_ns": 22.09, "worker_q1_ns": 21.96, "worker_q3_ns": 22.5, "median_elapsed_ns": 22.19},
+      "final": {"median_worker_ns": 22.11, "worker_q1_ns": 21.94, "worker_q3_ns": 22.42, "median_elapsed_ns": 22.22}
+    },
+    {
+      "workload": "reschedule_fair",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 32.45, "worker_q1_ns": 32.35, "worker_q3_ns": 33.3, "median_elapsed_ns": 32.55},
+      "fixed": {"median_worker_ns": 32.46, "worker_q1_ns": 32.08, "worker_q3_ns": 32.77, "median_elapsed_ns": 32.61},
+      "final": {"median_worker_ns": 32.11, "worker_q1_ns": 31.96, "worker_q3_ns": 32.34, "median_elapsed_ns": 32.22}
+    },
+    {
+      "workload": "schedule_await",
+      "iterations": 32768,
+      "original": {"median_worker_ns": 569.86, "worker_q1_ns": 562.19, "worker_q3_ns": 582.19, "median_elapsed_ns": 571.78},
+      "fixed": {"median_worker_ns": 564.73, "worker_q1_ns": 560.06, "worker_q3_ns": 575.82, "median_elapsed_ns": 566.55},
+      "final": {"median_worker_ns": 566.96, "worker_q1_ns": 561.52, "worker_q3_ns": 569.46, "median_elapsed_ns": 569.77}
+    },
+    {
+      "workload": "jump_yield",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 8.62, "worker_q1_ns": 8.56, "worker_q3_ns": 9.05, "median_elapsed_ns": 8.66},
+      "fixed": {"median_worker_ns": 16.89, "worker_q1_ns": 16.81, "worker_q3_ns": 16.96, "median_elapsed_ns": 16.97},
+      "final": {"median_worker_ns": 9.32, "worker_q1_ns": 9.23, "worker_q3_ns": 9.63, "median_elapsed_ns": 9.36}
+    },
+    {
+      "workload": "sync_pair",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 40.54, "worker_q1_ns": 40.42, "worker_q3_ns": 40.75, "median_elapsed_ns": 40.66},
+      "fixed": {"median_worker_ns": 45.21, "worker_q1_ns": 45.12, "worker_q3_ns": 45.26, "median_elapsed_ns": 45.35},
+      "final": {"median_worker_ns": 45.24, "worker_q1_ns": 45.14, "worker_q3_ns": 45.52, "median_elapsed_ns": 45.41}
+    },
+    {
+      "workload": "async_pair",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 39.24, "worker_q1_ns": 38.99, "worker_q3_ns": 39.58, "median_elapsed_ns": 39.34},
+      "fixed": {"median_worker_ns": 60.16, "worker_q1_ns": 59.88, "worker_q3_ns": 60.38, "median_elapsed_ns": 60.38},
+      "final": {"median_worker_ns": 48.74, "worker_q1_ns": 48.5, "worker_q3_ns": 48.93, "median_elapsed_ns": 48.91}
+    },
+    {
+      "workload": "async_await_pair",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 85.31, "worker_q1_ns": 84.54, "worker_q3_ns": 87.22, "median_elapsed_ns": 85.64},
+      "fixed": {"median_worker_ns": 108.94, "worker_q1_ns": 108.72, "worker_q3_ns": 109.35, "median_elapsed_ns": 109.36},
+      "final": {"median_worker_ns": 97.9, "worker_q1_ns": 97.46, "worker_q3_ns": 98.33, "median_elapsed_ns": 98.21}
+    },
+    {
+      "workload": "unbounded_pair",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 33.84, "worker_q1_ns": 33.75, "worker_q3_ns": 34.07, "median_elapsed_ns": 33.97},
+      "fixed": {"median_worker_ns": 48.12, "worker_q1_ns": 48.0, "worker_q3_ns": 48.49, "median_elapsed_ns": 48.29},
+      "final": {"median_worker_ns": 46.2, "worker_q1_ns": 46.0, "worker_q3_ns": 46.45, "median_elapsed_ns": 46.38}
+    },
+    {
+      "workload": "bulk32_pair",
+      "iterations": 262144,
+      "original": {"median_worker_ns": 31.74, "worker_q1_ns": 31.66, "worker_q3_ns": 31.97, "median_elapsed_ns": 31.83},
+      "fixed": {"median_worker_ns": 23.16, "worker_q1_ns": 23.09, "worker_q3_ns": 23.33, "median_elapsed_ns": 23.27},
+      "final": {"median_worker_ns": 22.72, "worker_q1_ns": 22.65, "worker_q3_ns": 22.83, "median_elapsed_ns": 22.81}
+    }
+  ],
+  "verification": {
+    "date": "2026-12-28",
+    "profiles": {
+      "original": "6dba46bc",
+      "final": "f139a7b9"
+    },
+    "compiler": "GCC 16.2.1",
+    "build": "bin/duck build benches/coro_tasks_bench.cpp -i . -i src --perf --fp --no-ssp --no-lto -o bin",
+    "run": "taskset -c 0 bin/coro_tasks_bench",
+    "workers": 1,
+    "rounds": 45,
+    "accepted_rounds": 23,
+    "method": [
+      "The earlier three-profile results above end at 4c710530. This second comparison uses the completed changes at f139a7b9.",
+      "Both builds use the benchmark source from f139a7b9 on the same host as above. Each round reversed the order of the preceding pair.",
+      "Both runs in an accepted pair had less than 25% busy time on sibling CPU 8 as sampled via /proc/stat and rounded to the nearest percent.",
+      "Quartiles use inclusive interpolation. Each paired change is the median of the per-round percentage changes in worker CPU time."
+    ],
+    "results": [
+      {
+        "workload": "await",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 23.56, "worker_q1_ns": 21.96, "worker_q3_ns": 23.83, "median_elapsed_ns": 23.7},
+        "final": {"median_worker_ns": 22.35, "worker_q1_ns": 21.85, "worker_q3_ns": 24.41, "median_elapsed_ns": 22.47},
+        "median_paired_change_pct": -1.8
+      },
+      {
+        "workload": "fork_fn",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 39.29, "worker_q1_ns": 38.81, "worker_q3_ns": 40.07, "median_elapsed_ns": 39.67},
+        "final": {"median_worker_ns": 42.37, "worker_q1_ns": 41.63, "worker_q3_ns": 44.05, "median_elapsed_ns": 42.67},
+        "median_paired_change_pct": 7.4
+      },
+      {
+        "workload": "fork_capture",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 46.59, "worker_q1_ns": 45.93, "worker_q3_ns": 47.5, "median_elapsed_ns": 46.88},
+        "final": {"median_worker_ns": 61.66, "worker_q1_ns": 61.05, "worker_q3_ns": 62.84, "median_elapsed_ns": 61.99},
+        "median_paired_change_pct": 33.1
+      },
+      {
+        "workload": "reschedule",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 21.39, "worker_q1_ns": 20.86, "worker_q3_ns": 22.22, "median_elapsed_ns": 21.51},
+        "final": {"median_worker_ns": 23.06, "worker_q1_ns": 22.6, "worker_q3_ns": 23.75, "median_elapsed_ns": 23.17},
+        "median_paired_change_pct": 8.1
+      },
+      {
+        "workload": "reschedule_fair",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 33.18, "worker_q1_ns": 33.0, "worker_q3_ns": 33.97, "median_elapsed_ns": 33.29},
+        "final": {"median_worker_ns": 34.53, "worker_q1_ns": 33.95, "worker_q3_ns": 35.0, "median_elapsed_ns": 34.72},
+        "median_paired_change_pct": 3.9
+      },
+      {
+        "workload": "schedule_await",
+        "iterations": 32768,
+        "original": {"median_worker_ns": 587.34, "worker_q1_ns": 581.54, "worker_q3_ns": 599.54, "median_elapsed_ns": 591.06},
+        "final": {"median_worker_ns": 585.11, "worker_q1_ns": 580.23, "worker_q3_ns": 596.43, "median_elapsed_ns": 587.59},
+        "median_paired_change_pct": 0.7
+      },
+      {
+        "workload": "jump_yield",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 8.73, "worker_q1_ns": 8.6, "worker_q3_ns": 9.27, "median_elapsed_ns": 8.77},
+        "final": {"median_worker_ns": 9.26, "worker_q1_ns": 9.19, "worker_q3_ns": 9.57, "median_elapsed_ns": 9.3},
+        "median_paired_change_pct": 5.5
+      },
+      {
+        "workload": "sync_pair",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 40.86, "worker_q1_ns": 40.75, "worker_q3_ns": 41.23, "median_elapsed_ns": 41.08},
+        "final": {"median_worker_ns": 45.56, "worker_q1_ns": 45.38, "worker_q3_ns": 46.05, "median_elapsed_ns": 45.81},
+        "median_paired_change_pct": 11.3
+      },
+      {
+        "workload": "async_pair",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 39.35, "worker_q1_ns": 39.24, "worker_q3_ns": 39.71, "median_elapsed_ns": 39.54},
+        "final": {"median_worker_ns": 49.49, "worker_q1_ns": 49.04, "worker_q3_ns": 49.92, "median_elapsed_ns": 49.74},
+        "median_paired_change_pct": 24.7
+      },
+      {
+        "workload": "async_await_pair",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 86.37, "worker_q1_ns": 85.73, "worker_q3_ns": 87.05, "median_elapsed_ns": 86.73},
+        "final": {"median_worker_ns": 101.95, "worker_q1_ns": 101.11, "worker_q3_ns": 102.78, "median_elapsed_ns": 102.48},
+        "median_paired_change_pct": 17.6
+      },
+      {
+        "workload": "unbounded_pair",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 34.4, "worker_q1_ns": 34.14, "worker_q3_ns": 34.66, "median_elapsed_ns": 34.56},
+        "final": {"median_worker_ns": 46.56, "worker_q1_ns": 46.21, "worker_q3_ns": 46.93, "median_elapsed_ns": 46.84},
+        "median_paired_change_pct": 35.2
+      },
+      {
+        "workload": "bulk32_pair",
+        "iterations": 262144,
+        "original": {"median_worker_ns": 32.23, "worker_q1_ns": 31.96, "worker_q3_ns": 32.45, "median_elapsed_ns": 32.37},
+        "final": {"median_worker_ns": 23.07, "worker_q1_ns": 22.84, "worker_q3_ns": 23.31, "median_elapsed_ns": 23.2},
+        "median_paired_change_pct": -28.2
+      }
+    ]
+  }
+}

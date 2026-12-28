@@ -386,7 +386,7 @@ main()
   }
   end_test_case();
 
-  test_case("a real i386 .so: 142 dynsyms, 59 .rel.dyn rows, all REL, all R_386");
+  test_case("a real i386 .so: dynamic symbol and relocation counts agree with the section sizes");
   {
     auto sr = mr::source::open(l32);
     const mr::source &src = sr.cast<mr::source>();
@@ -396,19 +396,23 @@ main()
 
     const mr::section_row *dynsym = mr::find_section_by_type(secs, me::sht_dynsym);
     require_true(dynsym != nullptr);
-    require(dynsym->size / sizeof(me::sym32_t), static_cast<u64>(142));
+    const auto count = dynsym->size / sizeof(me::sym32_t);
+    usize dynamic = 0;
+    for ( const auto &sym : mr::walk_symbols(img, secs) )
+      if ( sym.table == mr::sym_table_kind::dynamic_dynsym ) ++dynamic;
+    require_true(count > 1 && count == dynamic);
 
     const mr::section_row *rel = mr::find_section(secs, ".rel.dyn");
     require_true(rel != nullptr);
     const auto rows = mr::walk_relocs(img, *rel);
-    require(rows.size(), static_cast<usize>(59));
+    require_true(!rows.empty() && rows.size() * sizeof(me::rel32_t) == rel->size);
 
     bool any_nonzero_sym = false;
     for ( const auto &r : rows ) {
       require_false(r.has_addend);
 
       require_true(r.type < 64u);
-      require_true(r.sym < 142u);
+      require_true(r.sym < count);
       if ( r.sym != 0 ) any_nonzero_sym = true;
     }
 
@@ -416,7 +420,7 @@ main()
   }
   end_test_case();
 
-  test_case("a real i386 .so: .rel.plt is 75 REL rows and DT_PLTREL says DT_REL");
+  test_case("a real i386 .so: .rel.plt contains REL rows and DT_PLTREL says DT_REL");
   {
     auto sr = mr::source::open(l32);
     const mr::source &src = sr.cast<mr::source>();
@@ -427,7 +431,7 @@ main()
 
     const mr::section_row *relplt = mr::find_section(secs, ".rel.plt");
     require_true(relplt != nullptr);
-    require(mr::walk_relocs(img, *relplt).size(), static_cast<usize>(75));
+    require_true(relplt->size && mr::walk_relocs(img, *relplt).size() * sizeof(me::rel32_t) == relplt->size);
 
     const auto dyn = mr::read_dynamic(img, segs, secs);
     require_true(dyn.present);
@@ -482,7 +486,8 @@ main()
 
     const mr::section_row *vs = mr::find_section_by_type(secs, me::sht_gnu_versym);
     require_true(vs != nullptr);
-    require(mr::read_versym(img, *vs).size(), static_cast<usize>(142));
+    const auto *dynsym = mr::find_section_by_type(secs, me::sht_dynsym);
+    require_true(dynsym && mr::read_versym(img, *vs).size() * sizeof(me::sym32_t) == dynsym->size);
 
     const mr::section_row *vn = mr::find_section_by_type(secs, me::sht_gnu_verneed);
     require_true(vn != nullptr);

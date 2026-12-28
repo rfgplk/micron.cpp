@@ -21,7 +21,7 @@ template<class In, class Out, class Keep>
 micron::task<usize>
 __pcompact_idx(In __in, Out __out, usize __n, Keep __keep)
 {
-  if ( __n == 0 ) co_return 0;
+  if ( __n == 0 ) co_return usize{ 0 };
   const usize __B = __grain_for(__n);
   const usize __nb = (__n + __B - 1u) / __B;
   if ( __nb <= 1u ) {      // single block: serial compaction

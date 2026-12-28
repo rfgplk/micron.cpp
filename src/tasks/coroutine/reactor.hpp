@@ -59,6 +59,7 @@ inline constexpr u8 __io_ud_cancel = 0x02;       // async_cancel companion cqe; 
 inline constexpr u8 __io_ud_ltimer = 0x03;       // link_timeout companion cqe; dropped
 inline constexpr u8 __io_ud_mop = 0x04;          // payload = __io_mop* (multishot recv; many cqes per op)
 inline constexpr u8 __io_ud_wop = 0x05;          // payload = __io_wop* (one staged sqe of a wave)
+inline constexpr u8 __io_ud_sleep = 0x06;
 inline constexpr u8 __io_ud_reclaim = 0xfe;      // always ignored
 
 [[gnu::always_inline]] inline constexpr u64
@@ -86,10 +87,13 @@ inline constexpr u32 __io_st_done_early = 2;
 inline constexpr u32 __io_st_resumed = 3;        // the completer took the handoff; the frame is running
 inline constexpr u32 __io_st_abandoned = 4;      // ~wave() took it; nobody resumes, the owner frees
 
+struct __wring;
+
 struct __io_op {
   __frame_base *__f = nullptr;
   micron::atomic_token<u32> __st{ __io_st_submitted };
   i32 __res = 0;
+  __wring *__ring = nullptr;
 };
 
 #if defined(MICRON_CORO_STATS)
@@ -120,7 +124,9 @@ struct __io_ring_stats {
 inline constexpr u32 __io_pb_entries = MICRON_CORO_PBUF_ENTRIES;
 inline constexpr u32 __io_pb_sz = MICRON_CORO_PBUF_SZ;
 inline constexpr u16 __io_pb_bgid = 7;
-static_assert((__io_pb_entries & (__io_pb_entries - 1)) == 0, "MICRON_CORO_PBUF_ENTRIES must be a power of two");
+static_assert(__io_pb_entries != 0 && __io_pb_entries <= 32768 && (__io_pb_entries & (__io_pb_entries - 1)) == 0,
+              "MICRON_CORO_PBUF_ENTRIES must be a power of two in 1..32768");
+static_assert(__io_pb_sz != 0 && __io_pb_entries <= __SIZE_MAX__ / __io_pb_sz, "invalid provided buffer arena dimensions");
 
 struct __io_pbuf {
   micron::uring::buf_ring *__br = nullptr;
@@ -164,6 +170,9 @@ struct __io_mop {
     const u32 __h = __qh.get(micron::memory_order_relaxed);
     if ( __qt.get(micron::memory_order_acquire) == __h ) return false;
     __out = __q[__h & (__io_mop_qcap - 1u)];
+    // NOTE: a terminal event may be followed immediately by rearming on another ring
+    if ( (__out.__fl & __io_mev_more) == 0 )
+      while ( __live.get(micron::memory_order_acquire) != 0 ) micron::cpu_pause<1>();
     __qh.store(__h + 1u, micron::memory_order_release);
     return true;
   }
@@ -230,9 +239,75 @@ struct __io_state {
   micron::atomic_token<u32> any_live{ 0 };      // >=1 ring
   micron::atomic_token<u32> futex_ok{ 0 };      // (>=6.7)
   micron::atomic_token<i32> watcher{ -1 };
+  micron::atomic_token<i32> sleeping_watcher{ -1 };
+  void (*dispatch)(__wring &, const micron::uring::cqe &) noexcept = nullptr;
 };
 
 inline __io_state __io;
+
+// NOTE: a sleeping watcher must resume polling when a worker starts work or fallback io arrives
+inline void
+__io_wake_watcher() noexcept
+{
+  const i32 __id = __io.sleeping_watcher.get(micron::memory_order_acquire);
+  if ( __id < 0 ) return;
+  auto &__epoch = __cl_park[__id].epoch;
+  __epoch.fetch_add(1, micron::memory_order_release);
+  micron::wake_futex(__epoch.ptr(), 1);
+}
+
+// NOTE: the ring completion lock serializes all producers for one receiver or wave
+template<class Submit>
+inline void
+__io_dispatch_multi(__wring &__wr, const micron::uring::cqe &__c, Submit __submit) noexcept
+{
+  const usize __payload = static_cast<usize>(__io_ud_payload(__c.user_data));
+  __frame_base *__resume = nullptr;
+  if ( __io_ud_tag(__c.user_data) == __io_ud_mop ) {
+    auto *__m = reinterpret_cast<__io_mop *>(__payload);
+    __io_mev __e{};
+    __e.__res = __c.res;
+    __e.__ring = __m->__ring;
+    if ( (__c.flags & micron::uring::cqe_f_buffer) != 0 ) {
+      __e.__bid = micron::uring::cqe_buffer_id(__c.flags);
+      __e.__fl |= __io_mev_buf;
+    }
+    if ( (__c.flags & micron::uring::cqe_f_more) != 0 ) __e.__fl |= __io_mev_more;
+    __m->__push(__e);
+    u32 __cur = __m->__st.get(micron::memory_order_seq_cst);
+    while ( __cur == __io_mop_parked || __cur == __io_mop_parking ) {
+      const u32 __next = __cur == __io_mop_parked ? __io_mop_idle : __io_mop_pending;
+      if ( __m->__st.compare_exchange_weak(__cur, __next, micron::memory_order_seq_cst, micron::memory_order_seq_cst) ) {
+        if ( __next == __io_mop_idle ) __resume = __m->__f;
+        break;
+      }
+    }
+    if ( (__e.__fl & __io_mev_more) == 0 ) {
+      __wr.__pending.sub_fetch(1, micron::memory_order_acq_rel);
+      // IMPORTANT: the owner can destroy the receiver as soon as it observes this store
+      __m->__live.store(0, micron::memory_order_release);
+    }
+  } else {
+    auto *__wp = reinterpret_cast<__io_wop *>(__payload);
+    __io_wave *__wv = __wp->__w;
+    __wp->__res = __c.res;
+    const u32 __left = __wv->__left.get(micron::memory_order_acquire);
+    if ( __left > 1 ) {
+      __wv->__left.store(__left - 1u, micron::memory_order_release);
+      return;
+    }
+    u32 __exp = __io_st_submitted;
+    if ( !__wv->__st.compare_exchange_strong(__exp, __io_st_done_early, micron::memory_order_acq_rel, micron::memory_order_acquire) ) {
+      __wr.__pending.sub_fetch(1, micron::memory_order_acq_rel);
+      __exp = __io_st_suspended;
+      if ( __wv->__st.compare_exchange_strong(__exp, __io_st_resumed, micron::memory_order_acq_rel, micron::memory_order_acquire) )
+        __resume = __wv->__f;
+    }
+    // IMPORTANT: an abandoned wave may be freed when its last result is visible
+    __wv->__left.store(0, micron::memory_order_release);
+  }
+  if ( __resume != nullptr ) __submit(__resume);
+}
 
 [[gnu::always_inline]] inline void
 __io_lock(micron::atomic_token<u32> &__l) noexcept
@@ -285,17 +360,63 @@ __io_own_ring() noexcept
 inline constexpr u32 __io_stage_max = 16;
 #endif
 
+// NOTE: registered ring indices belong to the submitting thread so foreign reapers use the descriptor
+inline void
+__io_flush_overflow(__wring &__wr) noexcept
+{
+  if ( __wr.__r.cq_overflowed() )
+    (void)micron::uring::__io_uring_enter(__wr.__r.fd, 0, 0, micron::uring::enter_getevents, nullptr, 0);
+}
+
+// NOTE: only the producer enters with a submission count and these rings never use polling submission
+inline bool
+__io_enter(__wring &__wr, u32 __current = 0) noexcept
+{
+  auto &__r = __wr.__r;
+  __wr.__staged = 0;
+  for ( u32 __retry = 0;; ) {
+    const long __rc = __r.enter(0);
+#if defined(MICRON_CORO_STATS)
+    __wr.__stat.enters.fetch_add(1, micron::memory_order_relaxed);
+#endif
+    const u32 __rest = micron::atom::load(&__r.to_submit, __ATOMIC_ACQUIRE);
+    if ( __rest == 0 ) return true;
+    if ( __rc > 0 ) continue;
+    if ( __rc == -4 ) continue;
+    if ( (__rc == -16 || __rc == -11) && __retry++ == 0 && __io.dispatch != nullptr && __io_cq_acquire(__wr) ) {
+      micron::uring::cqe __c{};
+      while ( __r.peek_cqe(&__c) ) __io.dispatch(__wr, __c);
+      __io_flush_overflow(__wr);
+      __io_unlock(__wr.__cq_lk);
+      continue;
+    }
+
+    // IMPORTANT: retract only the suffix that the kernel did not consume
+    const u32 __first = *__r.sq_tail - __rest;
+    micron::atom::store(__r.sq_tail, __first, __ATOMIC_RELEASE);
+    micron::atom::store(&__r.to_submit, 0u, __ATOMIC_RELEASE);
+    const bool __retry_current = __current != 0 && __rest >= __current;
+    const u32 __failed = __retry_current ? __rest - __current : __rest;
+    if ( __failed != 0 && __io.dispatch != nullptr ) {
+      // NOTE: previous staged operations and partial waves already own their completion credits
+      __io_lock(__wr.__cq_lk);
+      for ( u32 __i = 0; __i < __failed; ++__i ) {
+        micron::uring::cqe __c{};
+        __c.user_data = __r.sqes[(__first + __i) & *__r.sq_mask].user_data;
+        __c.res = __rc < 0 ? static_cast<i32>(__rc) : -105;
+        __io.dispatch(__wr, __c);
+      }
+      __io_unlock(__wr.__cq_lk);
+    }
+    return !__retry_current;
+  }
+}
+
 [[gnu::always_inline]] inline void
 __io_flush_staged(__wring &__wr) noexcept
 {
 #if defined(MICRON_CORO_STAGED_SUBMIT)
-  if ( __wr.__staged != 0 ) {
-    __wr.__staged = 0;
-    (void)__wr.__r.enter(0);
-#if defined(MICRON_CORO_STATS)
-    __wr.__stat.enters.fetch_add(1, micron::memory_order_relaxed);
-#endif
-  }
+  if ( __wr.__staged != 0 ) (void)__io_enter(__wr);
 #else
   (void)__wr;
 #endif
@@ -366,7 +487,9 @@ __io_pb_data(u8 __ring, u16 __bid) noexcept
 {
   if ( __ring >= __io_ring_cap || __bid >= __io_pb_entries ) [[unlikely]]
     return nullptr;
-  byte *__a = __io_rings[__ring].__pb.__arena;
+  __io_pbuf &__pb = __io_rings[__ring].__pb;
+  if ( __pb.__state.get(micron::memory_order_acquire) != 1u ) return nullptr;
+  byte *__a = __pb.__arena;
   return __a == nullptr ? nullptr : __a + static_cast<usize>(__bid) * __io_pb_sz;
 }
 
@@ -394,8 +517,7 @@ __io_pb_recycle(u8 __ring, u16 __bid) noexcept
 inline void
 __io_pb_shutdown(__wring &__wr) noexcept      // owner thread, before the ring fd closes
 {
-  if ( __wr.__pb.__state.get(micron::memory_order_acquire) != 1u ) return;
-  __wr.__pb.__state.store(0u, micron::memory_order_release);
+  if ( __wr.__pb.__state.swap(0u, micron::memory_order_acq_rel) != 1u ) return;
   __io_lock(__wr.__pb.__lk);
   __io_unlock(__wr.__pb.__lk);
   (void)__wr.__r.unregister_pbuf_ring(__io_pb_bgid);
@@ -414,7 +536,7 @@ __io_ring_flags(u32 __nworkers) noexcept
   // would break crossthread SYNC_CANCELLing
   // submission must stay single producer
   (void)__nworkers;
-  return micron::uring::setup_no_sqarray;
+  return micron::uring::setup_no_sqarray | micron::uring::setup_submit_all;
 }
 
 inline void
@@ -440,6 +562,7 @@ __io_worker_ring_shutdown(u32 __id) noexcept
 
   __wr.__live.store(0, micron::memory_order_release);
   __io_lock(__wr.__cq_lk);
+  (void)__wr.__r.unregister_ring_fd();
   __wr.__r.shutdown();
   __wr.__defer = 0;
   __wr.__bufs_reg.store(0, micron::memory_order_relaxed);
@@ -451,7 +574,7 @@ __io_worker_ring_shutdown(u32 __id) noexcept
 inline void
 __io_fb_init() noexcept
 {
-  if ( __io_fb.__r.init_best(__io_fb_entries, 0) != 0 ) return;
+  if ( __io_fb.__r.init_best(__io_fb_entries, micron::uring::setup_submit_all) != 0 ) return;
   __io_fb.__pending.store(0, micron::memory_order_relaxed);
   __io_fb.__live.store(1, micron::memory_order_release);
   __io.any_live.store(1, micron::memory_order_release);
@@ -479,8 +602,7 @@ __io_submit_own(__wring &__wr, const micron::uring::sqe &__q, u64 __ud) noexcept
 #if defined(MICRON_CORO_STATS)
     __wr.__stat.sqe_full_flushes.fetch_add(1, micron::memory_order_relaxed);
 #endif
-    __wr.__staged = 0;
-    (void)__wr.__r.enter(0);
+    (void)__io_enter(__wr);
     __s = __wr.__r.get_sqe();
     if ( __s == nullptr ) return false;
   }
@@ -488,18 +610,17 @@ __io_submit_own(__wring &__wr, const micron::uring::sqe &__q, u64 __ud) noexcept
   __s->user_data = __ud;
   __wr.__r.advance_sq();
 #if defined(MICRON_CORO_STAGED_SUBMIT)
-  if ( ++__wr.__staged < __io_stage_max ) {
+  const u8 __tag = __io_ud_tag(__ud);
+  if ( (__tag == __io_ud_op || __tag == __io_ud_sleep) && ++__wr.__staged < __io_stage_max ) {
 #if defined(MICRON_CORO_STATS)
     __wr.__stat.submits.fetch_add(1, micron::memory_order_relaxed);
 #endif
     return true;
   }
-  __wr.__staged = 0;
 #endif
-  (void)__wr.__r.enter(0);
+  if ( !__io_enter(__wr, 1) ) return false;
 #if defined(MICRON_CORO_STATS)
   __wr.__stat.submits.fetch_add(1, micron::memory_order_relaxed);
-  __wr.__stat.enters.fetch_add(1, micron::memory_order_relaxed);
 #endif
   return true;
 }
@@ -518,7 +639,7 @@ __io_submit_fb(const micron::uring::sqe &__q, u64 __ud) noexcept
 #if defined(MICRON_CORO_STATS)
     __io_fb.__stat.sqe_full_flushes.fetch_add(1, micron::memory_order_relaxed);
 #endif
-    (void)__io_fb.__r.enter(0);
+    (void)__io_enter(__io_fb);
     __s = __io_fb.__r.get_sqe();
     if ( __s == nullptr ) {
       __io_unlock(__io_fb.__sq_lk);
@@ -528,13 +649,13 @@ __io_submit_fb(const micron::uring::sqe &__q, u64 __ud) noexcept
   *__s = __q;
   __s->user_data = __ud;
   __io_fb.__r.advance_sq();
-  (void)__io_fb.__r.enter(0);
+  const bool __ok = __io_enter(__io_fb, 1);
 #if defined(MICRON_CORO_STATS)
-  __io_fb.__stat.submits.fetch_add(1, micron::memory_order_relaxed);
-  __io_fb.__stat.enters.fetch_add(1, micron::memory_order_relaxed);
+  if ( __ok ) __io_fb.__stat.submits.fetch_add(1, micron::memory_order_relaxed);
 #endif
   __io_unlock(__io_fb.__sq_lk);
-  return true;
+  if ( __ok ) __io_wake_watcher();
+  return __ok;
 }
 
 inline bool
@@ -546,8 +667,7 @@ __io_submit_own2(__wring &__wr, const micron::uring::sqe &__a, u64 __ud_a, const
 #if defined(MICRON_CORO_STATS)
     __wr.__stat.sqe_full_flushes.fetch_add(1, micron::memory_order_relaxed);
 #endif
-    __wr.__staged = 0;
-    (void)__wr.__r.enter(0);
+    (void)__io_enter(__wr);
     __s0 = __wr.__r.peek_sqe(0);
     __s1 = __wr.__r.peek_sqe(1);
     if ( __s0 == nullptr || __s1 == nullptr ) return false;      // never silently submit untimed
@@ -565,12 +685,10 @@ __io_submit_own2(__wring &__wr, const micron::uring::sqe &__a, u64 __ud_a, const
 #endif
     return true;
   }
-  __wr.__staged = 0;
 #endif
-  (void)__wr.__r.enter(0);
+  if ( !__io_enter(__wr, 2) ) return false;
 #if defined(MICRON_CORO_STATS)
   __wr.__stat.submits.fetch_add(2, micron::memory_order_relaxed);
-  __wr.__stat.enters.fetch_add(1, micron::memory_order_relaxed);
 #endif
   return true;
 }
@@ -579,24 +697,23 @@ inline bool
 __io_submit_own_n(__wring &__wr, const micron::uring::sqe *__q, u32 __k) noexcept
 {
   if ( __k == 0 ) return true;
-  for ( u32 __i = 0; __i < __k; ++__i ) {
-    if ( __wr.__r.peek_sqe(__i) == nullptr ) [[unlikely]] {
+  if ( __wr.__r.sq_space_left() < __k ) [[unlikely]] {
 #if defined(MICRON_CORO_STATS)
-      __wr.__stat.sqe_full_flushes.fetch_add(1, micron::memory_order_relaxed);
+    __wr.__stat.sqe_full_flushes.fetch_add(1, micron::memory_order_relaxed);
 #endif
-      __wr.__staged = 0;
-      (void)__wr.__r.enter(0);
-      for ( u32 __j = 0; __j < __k; ++__j )
-        if ( __wr.__r.peek_sqe(__j) == nullptr ) return false;
-      break;
-    }
+    (void)__io_enter(__wr);
+    if ( __wr.__r.sq_space_left() < __k ) return false;
   }
-  for ( u32 __i = 0; __i < __k; ++__i ) *__wr.__r.peek_sqe(__i) = __q[__i];
+  for ( u32 __i = 0; __i < __k; ++__i ) {
+    auto *__s = __wr.__r.peek_sqe(__i);
+    if ( !__s ) [[unlikely]]
+      return false;
+    *__s = __q[__i];
+  }
   __wr.__r.advance_sq(__k);
-  (void)__wr.__r.enter(0);
+  if ( !__io_enter(__wr, __k) ) return false;
 #if defined(MICRON_CORO_STATS)
   __wr.__stat.submits.fetch_add(__k, micron::memory_order_relaxed);
-  __wr.__stat.enters.fetch_add(1, micron::memory_order_relaxed);
 #endif
   return true;
 }
@@ -620,7 +737,10 @@ __io_submit_fb2(const micron::uring::sqe &__a, u64 __ud_a, const micron::uring::
   micron::uring::sqe *__s0 = __io_fb.__r.peek_sqe(0);
   micron::uring::sqe *__s1 = __io_fb.__r.peek_sqe(1);
   if ( __s0 == nullptr || __s1 == nullptr ) [[unlikely]] {
-    (void)__io_fb.__r.enter(0);
+#if defined(MICRON_CORO_STATS)
+    __io_fb.__stat.sqe_full_flushes.fetch_add(1, micron::memory_order_relaxed);
+#endif
+    (void)__io_enter(__io_fb);
     __s0 = __io_fb.__r.peek_sqe(0);
     __s1 = __io_fb.__r.peek_sqe(1);
     if ( __s0 == nullptr || __s1 == nullptr ) {
@@ -633,9 +753,13 @@ __io_submit_fb2(const micron::uring::sqe &__a, u64 __ud_a, const micron::uring::
   *__s1 = __b;
   __s1->user_data = __ud_b;
   __io_fb.__r.advance_sq(2);
-  (void)__io_fb.__r.enter(0);
+  const bool __ok = __io_enter(__io_fb, 2);
+#if defined(MICRON_CORO_STATS)
+  if ( __ok ) __io_fb.__stat.submits.fetch_add(2, micron::memory_order_relaxed);
+#endif
   __io_unlock(__io_fb.__sq_lk);
-  return true;
+  if ( __ok ) __io_wake_watcher();
+  return __ok;
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -675,14 +799,48 @@ __io_cxl_unlink(__io_cxl_node *__n) noexcept
   __io_unlock(__io_cxl_lk);
 }
 
-inline void
+inline long
 __io_sync_cancel_ud(i32 __ring_fd, u64 __ud) noexcept
 {
   micron::uring::sync_cancel_reg __sc{};
   __sc.addr = __ud;
   __sc.fd = -1;
   __sc.flags = 0;
-  (void)micron::uring::__io_uring_register(__ring_fd, micron::uring::reg_register_sync_cancel, &__sc, 1);
+  return micron::uring::__io_uring_register(__ring_fd, micron::uring::reg_register_sync_cancel, &__sc, 1);
+}
+
+inline void
+__io_abandon(__io_op &__op, u8 __tag = __io_ud_op) noexcept
+{
+  if ( __op.__st.get(micron::memory_order_relaxed) != __io_st_suspended ) return;
+  u32 __exp = __io_st_suspended;
+  if ( !__op.__st.compare_exchange_strong(__exp, __io_st_abandoned, micron::memory_order_acq_rel, micron::memory_order_acquire) ) return;
+  // IMPORTANT: both the completion cookie and the data buffer may live in the frame being destroyed
+  __wring &__wr = *__op.__ring;
+  const bool __own = __io_own_ring() == &__wr;
+  if ( __own ) __io_flush_staged(__wr);
+  const u64 __ud = __io_ud_make(__tag, micron::uring::__ptr64(&__op));
+  for ( u32 __spin = 0; __op.__st.get(micron::memory_order_acquire) != __io_st_done_early; ++__spin ) {
+    if ( (__spin & 1023u) == 0 ) {
+      const long __rc = __io_sync_cancel_ud(__wr.__r.fd, __ud);
+      if ( (__rc == -22 || __rc == -95) && (__own || &__wr == &__io_fb) ) {
+        micron::uring::sqe __q;
+        micron::uring::prep_cancel(&__q, __ud);
+        const u64 __cancel = __io_ud_make(__io_ud_cancel, 0);
+        if ( __own )
+          (void)__io_submit_own(__wr, __q, __cancel);
+        else
+          (void)__io_submit_fb(__q, __cancel);
+      }
+    }
+    if ( __io_cq_acquire(__wr) ) {
+      micron::uring::cqe __c{};
+      while ( __wr.__r.peek_cqe(&__c) ) __io.dispatch(__wr, __c);
+      __io_flush_overflow(__wr);
+      __io_unlock(__wr.__cq_lk);
+    }
+    micron::cpu_pause<1>();
+  }
 }
 
 inline void
@@ -746,6 +904,10 @@ __io_fixed_reg(__wring &__wr) noexcept
   if ( __r0 == 1 ) return true;
   if ( __r0 == 2 ) return false;
   __io_lock(__wr.__sq_lk);
+  if ( __wr.__live.get(micron::memory_order_acquire) == 0 ) [[unlikely]] {
+    __io_unlock(__wr.__sq_lk);
+    return false;
+  }
   const u32 __r1 = __wr.__bufs_reg.get(micron::memory_order_acquire);
   if ( __r1 != 0 ) [[unlikely]] {      // another thread finished while we waited
     __io_unlock(__wr.__sq_lk);
@@ -821,13 +983,15 @@ __io_slot_release(__wring &__wr, i32 __slot) noexcept
 [[nodiscard]] inline i32
 acquire_fixed() noexcept
 {
-  if ( !__io_fixed_ensure() ) return -1;
   for ( ;; ) {
     u32 __m = __io_fixed.__map.get(micron::memory_order_acquire);
     if ( __m == (1u << __io_fixed_slots) - 1u ) return -1;      // exhausted
     const u32 __i = static_cast<u32>(__builtin_ctz(~__m));
-    if ( __io_fixed.__map.compare_exchange_weak(__m, __m | (1u << __i), micron::memory_order_acq_rel, micron::memory_order_acquire) )
-      return static_cast<i32>(__i);
+    if ( __io_fixed.__map.compare_exchange_weak(__m, __m | (1u << __i), micron::memory_order_acq_rel, micron::memory_order_acquire) ) {
+      if ( __io_fixed_ensure() ) return static_cast<i32>(__i);
+      __io_fixed.__map.fetch_and(~(1u << __i), micron::memory_order_acq_rel);
+      return -1;
+    }
   }
 }
 
@@ -841,7 +1005,7 @@ release_fixed(i32 __slot) noexcept
 [[nodiscard]] inline byte *
 fixed_ptr(i32 __slot) noexcept
 {
-  if ( __slot < 0 || static_cast<u32>(__slot) >= __io_fixed_slots || __io_fixed.__base == nullptr ) return nullptr;
+  if ( __slot < 0 || static_cast<u32>(__slot) >= __io_fixed_slots || !__io_fixed.__ready.get(micron::memory_order_acquire) ) return nullptr;
   return __io_fixed.__base + static_cast<usize>(__slot) * __io_fixed_sz;
 }
 
@@ -855,10 +1019,15 @@ inline void
 __io_fixed_shutdown() noexcept
 {
   if ( __io_fixed.__ready.get(micron::memory_order_acquire) == 0 ) return;
+  // NOTE: external owners can hold slots across a runtime restart
+  u32 __empty = 0;
+  if ( !__io_fixed.__map.compare_exchange_strong(__empty, (1u << __io_fixed_slots) - 1u, micron::memory_order_acq_rel,
+                                                micron::memory_order_acquire) )
+    return;
   __io_fixed.__ready.store(0, micron::memory_order_release);
   micron::munmap(micron::ptr_cast<addr_t *>(__io_fixed.__base), __io_fixed_slots * __io_fixed_sz);
   __io_fixed.__base = nullptr;
-  __io_fixed.__map.store(0, micron::memory_order_relaxed);
+  __io_fixed.__map.store(0, micron::memory_order_release);
 }
 
 inline u64

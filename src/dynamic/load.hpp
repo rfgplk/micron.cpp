@@ -187,7 +187,6 @@ __relocate_closure(dl_module *m) noexcept
     __err_set_once("dynamic_open: relocation failed (undefined symbol, or static TLS / TLSDESC / COPY)", m->mod.path.c_str());
     return false;
   }
-  __apply_relr(m->mod);
   __apply_relro_now(m->mod);
   return true;
 }

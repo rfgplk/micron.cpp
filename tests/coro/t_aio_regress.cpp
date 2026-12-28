@@ -43,7 +43,7 @@ static void
 msleep(long ms)
 {
   micron::timespec_t ts{ ms / 1000, (ms % 1000) * 1000000l };
-  micron::syscall(SYS_nanosleep, &ts, nullptr);
+  (void)micron::nanosleep(ts);
 }
 
 static max_t
@@ -260,7 +260,7 @@ main()
     sb::check(coro::sync_wait(cio::copy(src, dst)) == static_cast<max_t>(blob.size()));
     auto a = mio::read_file<micron::vector<byte>>(dst);
     sb::require(a.is_first());
-    micron::vector<byte> got = micron::move(a);
+    const auto &got = a.cast<micron::vector<byte>>();
     sb::require(got.size() == blob.size());
     bool same = true;
     for ( usize i = 0; i < blob.size(); ++i )
@@ -321,7 +321,7 @@ main()
     sb::check(file_bytes(p) == 10);      // untouched, not 3
     auto rd = mio::read_file<micron::string>(p);
     sb::require(rd.is_first());
-    sb::check(micron::string(micron::move(rd)) == micron::string("BASEXXXYYY"));
+    sb::check(rd.cast<micron::string>() == micron::string("BASEXXXYYY"));
     // the sync-opening ctor has always agreed; parity is the contract
     max_t r2 = coro::sync_wait([](micron::io::path_t q) -> micron::task<max_t> {
       cio::file f(q, mio::modes::appendread);
@@ -340,7 +340,7 @@ main()
     sb::check(w == 4);
     auto rd2 = mio::read_file<micron::string>(p);
     sb::require(rd2.is_first());
-    sb::check(micron::string(micron::move(rd2)) == micron::string("BASEXXXYYYTAIL"));
+    sb::check(rd2.cast<micron::string>() == micron::string("BASEXXXYYYTAIL"));
     coro::stop_coroutine_runtime();
   }
   sb::end_test_case();
@@ -379,10 +379,10 @@ main()
     sb::require(mio::write_file(p, micron::string("abcdef")) == 6);
     auto res = coro::sync_wait(cio::with_file(p, [](auto &f) -> micron::task<max_t> {
       auto s = co_await f.template read<micron::string>();
-      co_return s.is_first() ? static_cast<max_t>(micron::string(micron::move(s)).size()) : -1;
+      co_return s.is_first() ? static_cast<max_t>(s.template cast<micron::string>().size()) : -1;
     }));
     sb::require(res.is_first());
-    sb::check(static_cast<max_t>(micron::move(res)) == 6);
+    sb::check(res.cast<max_t>() == 6);
     coro::stop_coroutine_runtime();
   }
   sb::end_test_case();
@@ -407,12 +407,11 @@ main()
     micron::vector<micron::io::path_t> paths;
     micron::vector<cio::write_spec> specs;
     for ( u32 i = 0; i < 24; ++i ) {
-      micron::io::path_t p(DIR);
-      p += "/pressure_";
-      p += static_cast<char>('a' + i % 26u);
-      p += static_cast<char>('a' + i / 26u);
-      p += ".dat";
-      paths.push_back(p);
+      char stem[] = "pressure_aa.dat";
+      constexpr usize digit = sizeof("pressure_") - 1;
+      stem[digit] = static_cast<char>('a' + i % 26u);
+      stem[digit + 1] = static_cast<char>('a' + i / 26u);
+      paths.push_back(mkpath(stem));
     }
     for ( u32 i = 0; i < paths.size(); ++i ) specs.push_back(cio::write_spec{ paths[i], reinterpret_cast<const byte *>(big.c_str()), N });
     auto rs = coro::sync_wait(cio::write_files(specs));
@@ -434,11 +433,11 @@ main()
     coro::start_coroutine_runtime(2);
     auto r = coro::sync_wait(cio::read_file<micron::string>(micron::io::path_t("/proc/self/maps")));
     sb::require(r.is_first());
-    micron::string got = micron::move(r);
+    const auto &got = r.cast<micron::string>();
     sb::check(got.size() > 0);
     auto oracle = mio::read_file<micron::string>(micron::io::path_t("/proc/self/maps"));
     sb::require(oracle.is_first());
-    sb::check(got.size() >= micron::string(micron::move(oracle)).size() / 2);      // same order; maps drifts between reads
+    sb::check(got.size() >= oracle.cast<micron::string>().size() / 2);      // same order; maps drifts between reads
     coro::stop_coroutine_runtime();
   }
   sb::end_test_case();
@@ -557,7 +556,7 @@ main()
       auto th = micron::solo::spawn<micron::auto_thread<>>([]() {
         while ( burst_go.get(micron::memory_order_acquire) == 0 ) {
           micron::timespec_t ts{ 0, 1000000l };
-          micron::syscall(SYS_nanosleep, &ts, nullptr);
+          (void)micron::nanosleep(ts);
         }
         for ( u32 i = 0; i < BURST_READS; ++i ) micron::syscall(SYS_write, burst_pfd[i][1], "x", 1);
       });
@@ -652,7 +651,7 @@ main()
               d->store(tot, micron::memory_order_release);
               if ( tot >= PIPE_PAYLOAD ) break;
               micron::timespec_t ts{ 0, 3000000l };      // drain slowly: ~100ms total
-              micron::syscall(SYS_nanosleep, &ts, nullptr);
+              (void)micron::nanosleep(ts);
             }
           },
           pfd[0], &drained);
