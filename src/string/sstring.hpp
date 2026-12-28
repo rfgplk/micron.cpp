@@ -1330,9 +1330,9 @@ public:
       return *this;
     }
     size_type total;
-    const bool overflow = __builtin_mul_overflow(length, n, &total);
+    const bool too_large = __builtin_mul_overflow(length, n, &total);
     if constexpr ( Sf ) {
-      if ( overflow || total >= N ) exc<except::library_error>("micron::sstring repeat() result exceeds capacity");
+      if ( too_large || total >= N ) exc<except::library_error>("micron::sstring repeat() result exceeds capacity");
     }
     __impl::__repeat_string(memory, length, total);
     length = total;
