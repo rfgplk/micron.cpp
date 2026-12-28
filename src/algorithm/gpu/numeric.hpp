@@ -17,9 +17,7 @@ template<reduction R, element T, usize W, __input<T> C>
 [[nodiscard]] i32
 reduce(workspace<T, W> &ws, const C &in, accumulator_t<T> init, accumulator_t<T> &result) noexcept
 {
-  __uploads pending;
-  if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;
-  return __par::reduce<R>(ws.work, ws.x, in.size(), init, result);
+  return ws.__query(in, result, [&](auto &out) { return __par::reduce<R>(ws.work, ws.x, in.size(), init, out); });
 }
 
 template<element T, usize W, __input<T> C>
@@ -33,7 +31,8 @@ template<element T, usize W, __input<T> C, __input<T> D>
 [[nodiscard]] i32
 inner_product(workspace<T, W> &ws, const C &in, const D &rhs, accumulator_t<T> init, accumulator_t<T> &result) noexcept
 {
-  return ws.__pair(in, rhs, [&](auto &x, auto &y) { return __par::inner_product(ws.work, x, y, in.size(), init, result); });
+  return ws.__query_pair(in, rhs, result,
+                         [&](auto &x, auto &y, auto &out) { return __par::inner_product(ws.work, x, y, in.size(), init, out); });
 }
 
 template<element T, usize W, __input<T> C, class R>
@@ -41,9 +40,7 @@ template<element T, usize W, __input<T> C, class R>
 [[nodiscard]] i32
 mean(workspace<T, W> &ws, const C &in, R &result) noexcept
 {
-  __uploads pending;
-  if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;
-  return __par::mean(ws.work, ws.x, in.size(), result);
+  return ws.__query(in, result, [&](auto &out) { return __par::mean(ws.work, ws.x, in.size(), out); });
 }
 
 #define MICRON_GPU_QUERY(NAME, TYPE, VALID)                                                                                                \
@@ -51,9 +48,7 @@ mean(workspace<T, W> &ws, const C &in, R &result) noexcept
     requires(VALID)                                                                                                                        \
   [[nodiscard]] i32 NAME(workspace<T, W> &ws, const C &in, TYPE &result) noexcept                                                          \
   {                                                                                                                                        \
-    __uploads pending;                                                                                                                     \
-    if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;                                                                      \
-    return __par::NAME(ws.work, ws.x, in.size(), result);                                                                                  \
+    return ws.__query(in, result, [&](auto &out) { return __par::NAME(ws.work, ws.x, in.size(), out); });                                  \
   }
 MICRON_GPU_QUERY(sum, accumulator_t<T>, true)
 MICRON_GPU_QUERY(min, T, true)
@@ -70,9 +65,7 @@ MICRON_GPU_QUERY(harmonicmean, T, is_floating_point_v<T>)
   template<element T, usize W, __input<T> C>                                                                                               \
   [[nodiscard]] i32 NAME(workspace<T, W> &ws, const C &in, __type_identity_t<T> value, TYPE &result) noexcept                              \
   {                                                                                                                                        \
-    __uploads pending;                                                                                                                     \
-    if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;                                                                      \
-    return __par::NAME(ws.work, ws.x, in.size(), value, result);                                                                           \
+    return ws.__query(in, result, [&](auto &out) { return __par::NAME(ws.work, ws.x, in.size(), value, out); });                           \
   }
 MICRON_GPU_FIND(find, usize)
 MICRON_GPU_FIND(find_last, usize)
@@ -84,9 +77,7 @@ MICRON_GPU_FIND(contains, bool)
   template<predicate P, element T, usize W, __input<T> C>                                                                                  \
   [[nodiscard]] i32 NAME(workspace<T, W> &ws, const C &in, __type_identity_t<T> value, TYPE &result) noexcept                              \
   {                                                                                                                                        \
-    __uploads pending;                                                                                                                     \
-    if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;                                                                      \
-    return __par::NAME<P>(ws.work, ws.x, in.size(), value, result);                                                                        \
+    return ws.__query(in, result, [&](auto &out) { return __par::NAME<P>(ws.work, ws.x, in.size(), value, out); });                        \
   }
 MICRON_GPU_PREDICATE(count_if, usize)
 MICRON_GPU_PREDICATE(find_if, usize)
@@ -106,40 +97,28 @@ equal(workspace<T, W> &ws, const C &in, const D &rhs, bool &result) noexcept
     result = false;
     return 0;
   }
-  return ws.__pair(in, rhs, [&](auto &x, auto &y) { return __par::equal(ws.work, x, y, in.size(), result); });
+  return ws.__query_pair(in, rhs, result, [&](auto &x, auto &y, auto &out) { return __par::equal(ws.work, x, y, in.size(), out); });
 }
 
 template<element T, usize W, __input<T> C, __input<T> D>
 [[nodiscard]] i32
 mismatch(workspace<T, W> &ws, const C &in, const D &rhs, usize &result) noexcept
 {
-  return ws.__pair(in, rhs, [&](auto &x, auto &y) { return __par::mismatch(ws.work, x, y, in.size(), result); });
+  return ws.__query_pair(in, rhs, result, [&](auto &x, auto &y, auto &out) { return __par::mismatch(ws.work, x, y, in.size(), out); });
 }
 
 template<element T, usize W, __input<T> C, __input<T> D>
 [[nodiscard]] i32
 search(workspace<T, W> &ws, const C &in, const D &pattern, usize &result) noexcept
 {
-  // NOTE: the result may alias an input even when the search needs no kernel
-  usize at{};
-  if ( i32 e = ws.template __pair<false>(in, pattern,
-                                         [&](auto &x, auto &y) { return __par::search(ws.work, x, y, in.size(), pattern.size(), at); }) )
-    return e;
-  result = at;
-  return 0;
+  return ws.template __query_pair<false>(
+      in, pattern, result, [&](auto &x, auto &y, auto &at) { return __par::search(ws.work, x, y, in.size(), pattern.size(), at); });
 }
 
 template<element T, usize W, __input<T> C>
 [[nodiscard]] i32
 search_n(workspace<T, W> &ws, const C &in, usize length, __type_identity_t<T> value, usize &result) noexcept
 {
-  usize at{};
-  {
-    __uploads pending;
-    if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;
-    if ( i32 err = __par::search_n(ws.work, ws.x, in.size(), length, value, at) ) return err;
-  }
-  result = at;
-  return 0;
+  return ws.__query(in, result, [&](auto &at) { return __par::search_n(ws.work, ws.x, in.size(), length, value, at); });
 }
 }      // namespace micron::gpu

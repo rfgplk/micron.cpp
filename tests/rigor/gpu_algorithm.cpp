@@ -252,12 +252,81 @@ shared_inputs(cl::device &dev)
   sb::end_test_case();
 }
 
+void
+completion(cl::device &dev)
+{
+  sb::test_case("synchronous wrappers publish counts only after all uploads complete");
+  host::workspace<usize> ws(dev);
+  micron::aggregate_array<usize, 3> input{ 5, 5, 7 };
+  micron::aggregate_array<usize, 4> output{ 9, 9, 9, 9 };
+  const auto before = dev.stats();
+  require_true(host::unique(ws, input, output, output[0]) == cl::copy_overlap);
+  require_true(host::filter<predicate::gt>(ws, input, output, 0, output[1]) == cl::copy_overlap);
+  require_true(host::where<predicate::gt>(ws, input, output, 0, output[2]) == cl::copy_overlap);
+  require_true(ws.reserve(ws.y, 3, 2) == cl::invalid_value);
+  require_true(ws.reserve(ws.y, gpu::max_count + 1, 0) == cl::invalid_value);
+  require_true(dev.stats().uploaded_bytes == before.uploaded_bytes && dev.stats().dispatches == before.dispatches);
+  for ( usize v : output ) require_true(v == 9);
+  check(host::unique(ws, input, output, output[3]));
+  require_true(output[0] == 5 && output[1] == 7 && output[2] == 9 && output[3] == 2);
+  check(host::filter<predicate::gt>(ws, input, output, 0, input[0]));
+  require_true(input[0] == 3 && output[0] == 5 && output[1] == 5 && output[2] == 7);
+  check(host::scanl(ws, input, output, 1));
+  require_true(output[0] == 1 && output[1] == 4 && output[2] == 9 && output[3] == 16);
+  check(host::count(ws, input, 5, input[1]));
+  require_true(input[1] == 1);
+  host::__uploads pending;
+  check(ws.__upload(ws.x, input, pending.first));
+  check(ws.__upload(ws.y, output, pending.second));
+  require_true(pending.first.valid() && pending.second.valid());
+  require_true(pending.finish(cl::invalid_value) == cl::invalid_value);
+  require_true(!pending.first.valid() && !pending.second.valid());
+  check(pending.finish());
+
+  // NOTE: a failing first event must still drain the second and retain the original status
+  struct event {
+    bool active{ true };
+    i32 status{};
+    usize waits{};
+
+    bool
+    valid() const
+    {
+      return active;
+    }
+
+    i32
+    wait()
+    {
+      ++waits;
+      return status;
+    }
+
+    void
+    reset()
+    {
+      active = false;
+    }
+  };
+
+  host::__pending_uploads<event> pair;
+  pair.first.status = cl::invalid_operation;
+  pair.second.status = cl::invalid_event;
+  require_true(pair.finish() == cl::invalid_operation);
+  require_true(pair.first.waits == 1 && pair.second.waits == 1);
+  pair.second.active = true;
+  require_true(pair.finish() == cl::invalid_event);
+  require_true(pair.first.waits == 1 && pair.second.waits == 2);
+  sb::end_test_case();
+}
+
 int
 main()
 {
   cl::device dev;
   open_device(dev);
   queries(dev);
+  completion(dev);
   shared_inputs(dev);
   containers(dev);
   math_ops(dev);

@@ -19,7 +19,7 @@ __select_copy(workspace<T, W> &ws, const C &in, O &out, usize k) noexcept
   __uploads pending;
   if ( i32 e = ws.reserve(ws.y, k) ) return e;
   if ( i32 e = ws.__upload(ws.x, in, pending.first) ) return e;
-  if ( i32 e = __par::__select::run<Mode>(ws.work, ws.x, ws.y, in.size(), k) ) return e;
+  if ( i32 e = pending.finish(__par::__select::run<Mode>(ws.work, ws.x, ws.y, in.size(), k)) ) return e;
   return ws.download(ws.y, out, k);
 }
 
@@ -58,6 +58,9 @@ template<element T, usize W, __output<T> C>
 [[nodiscard]] i32
 quickselect(workspace<T, W> &ws, C &values, usize k, T &result) noexcept
 {
+  if ( k >= values.size() || values.size() > __par::max_count || !values.begin() ) return cl::invalid_value;
+  auto *data = static_cast<T *>(values.begin());
+  if ( __overlap(data, values.size(), result) && &result != data + k ) return cl::copy_overlap;
   if ( i32 e = nth_element(ws, values, k) ) return e;
   result = values.begin()[k];
   return 0;

@@ -71,15 +71,15 @@ upload(workspace<T, W> &ws, view<T> v, const C &m, cl::event &done) noexcept
 
 template<real T, usize W, class O, class Fn>
 [[nodiscard]] i32
-store(workspace<T, W> &ws, view<T> v, O &out, bool accumulate, Fn fn) noexcept
+store(workspace<T, W> &ws, view<T> v, O &out, bool accumulate, micron::gpu::__uploads &inputs, Fn fn) noexcept
 {
   // NOTE: keep the gaps between rows intact on download
   micron::gpu::__uploads pending;
   if ( accumulate || (v.rows > 1 && v.ld != v.cols) ) {
-    if ( i32 e = upload(ws, v, out, pending.first) ) return e;
+    if ( i32 e = upload(ws, v, out, pending.first) ) return inputs.finish(e);
   } else if ( i32 e = ws.reserve(v.data, v.size()) )
-    return e;
-  if ( i32 e = fn() ) return e;
+    return inputs.finish(e);
+  if ( i32 e = pending.finish(inputs.finish(fn())) ) return e;
   raw_slice<T> dst(ptr(out), v.size());
   return ws.download(v.data, dst, v.size());
 }
@@ -96,11 +96,11 @@ apply(workspace<T, W> &ws, const A &a, const B &b, O &out, bool inputs, bool acc
     if ( i32 e = upload(ws, x, a, pending.first) ) return e;
     if ( ptr(a) == ptr(b) && x.size() >= y.size() ) {
       const auto shared = bind(ws.x, b);
-      return store(ws, z, out, accumulate, [&] { return fn(x, shared, z); });
+      return store(ws, z, out, accumulate, pending, [&] { return fn(x, shared, z); });
     }
-    if ( i32 e = upload(ws, y, b, pending.second) ) return e;
+    if ( i32 e = upload(ws, y, b, pending.second) ) return pending.finish(e);
   }
-  return store(ws, z, out, accumulate, [&] { return fn(x, y, z); });
+  return store(ws, z, out, accumulate, pending, [&] { return fn(x, y, z); });
 }
 }      // namespace __host
 
@@ -114,7 +114,7 @@ transpose(workspace<T, W> &ws, const A &a, O &out) noexcept
   if ( !y.size() ) return 0;
   micron::gpu::__uploads pending;
   if ( i32 e = __host::upload(ws, x, a, pending.first) ) return e;
-  return __host::store(ws, y, out, false, [&] { return transpose(ws.work, x, y); });
+  return __host::store(ws, y, out, false, pending, [&] { return transpose(ws.work, x, y); });
 }
 
 #define MICRON_MATRIX_BINARY(NAME)                                                                                                         \

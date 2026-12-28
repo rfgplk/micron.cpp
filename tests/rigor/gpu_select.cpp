@@ -100,6 +100,13 @@ host(cl::device &dev)
   namespace g = micron::gpu;
   g::workspace<i32> ws(dev);
   micron::vector<i32> input{ 5, 4, -2, 9, 0, 5 }, out(3);
+  const auto before = dev.stats();
+  require_true(g::quickselect(ws, input, 2, input[0]) == cl::copy_overlap);
+  require_true(g::quickselect(ws, input, 2, input[5]) == cl::copy_overlap);
+  require_true(input[0] == 5 && input[2] == -2 && input[5] == 5);
+  require_true(dev.stats().uploaded_bytes == before.uploaded_bytes && dev.stats().dispatches == before.dispatches);
+  check(g::quickselect(ws, input, 2, input[2]));
+  require_true(input[2] == 4);
   require_true(g::top_k(ws, input, out, 4) == cl::invalid_value);
   require_true(g::partial_sort(ws, input, 7) == cl::invalid_value);
   require_true(g::nth_element(ws, input, 6) == cl::invalid_value);

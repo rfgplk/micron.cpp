@@ -27,12 +27,10 @@ template<fixed_string Expr, element T, usize W, __input<T> C, __input<T> D, __ou
 transform(workspace<T, W> &ws, const C &in, const D &rhs, O &out, __type_identity_t<T> a = {}, __type_identity_t<T> b = {}) noexcept
 {
   const usize n = in.size();
-  if ( out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
-  return ws.__pair(in, rhs, [&](auto &x, auto &y) {
-    if ( i32 err = ws.reserve(ws.z, n) ) return err;
-    if ( i32 err = __par::transform<Expr>(ws.work, x, y, ws.z, n, a, b) ) return err;
-    return ws.download(ws.z, out, n);
-  });
+  if ( n > __par::max_count || out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
+  if ( i32 e = ws.reserve(ws.z, n) ) return e;
+  if ( i32 e = ws.__pair(in, rhs, [&](auto &x, auto &y) { return __par::transform<Expr>(ws.work, x, y, ws.z, n, a, b); }) ) return e;
+  return ws.download(ws.z, out, n);
 }
 
 template<fixed_string Expr, element T, usize W, __output<T> C>
@@ -159,12 +157,13 @@ template<element T, usize W, __input<T> C, __output<T> O, class Fn>
 __compact(workspace<T, W> &ws, const C &in, O &out, usize &count, Fn fn) noexcept
 {
   usize n = in.size();
-  if ( out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
+  if ( n > __par::max_count || out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
+  if ( __overlap(static_cast<T *>(out.begin()), n, count) ) return cl::copy_overlap;
   __uploads pending;
   if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;
-  if ( i32 err = ws.reserve(ws.y, n) ) return err;
+  if ( i32 err = ws.reserve(ws.y, n) ) return pending.finish(err);
   usize written{};
-  if ( i32 err = fn(ws.work, ws.x, ws.y, n, written) ) return err;
+  if ( i32 err = pending.finish(fn(ws.work, ws.x, ws.y, n, written)) ) return err;
   if ( i32 err = ws.download(ws.y, out, written) ) return err;
   count = written;
   return 0;
@@ -198,11 +197,10 @@ merge(workspace<T, W> &ws, const C &left, const D &right, O &out) noexcept
 {
   if ( left.size() > __par::max_count || right.size() > __par::max_count - left.size() ) return cl::invalid_value;
   const usize n = left.size() + right.size();
-  if ( out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
-  return ws.template __pair<false>(left, right, [&](auto &x, auto &y) {
-    if ( i32 err = ws.reserve(ws.z, n) ) return err;
-    if ( i32 err = __par::merge(ws.work, x, y, ws.z, left.size(), right.size()) ) return err;
-    return ws.download(ws.z, out, n);
-  });
+  if ( n > __par::max_count || out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
+  if ( i32 e = ws.reserve(ws.z, n) ) return e;
+  auto combine = [&](auto &x, auto &y) { return __par::merge(ws.work, x, y, ws.z, left.size(), right.size()); };
+  if ( i32 e = ws.template __pair<false>(left, right, combine) ) return e;
+  return ws.download(ws.z, out, n);
 }
 }      // namespace micron::gpu

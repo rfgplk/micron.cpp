@@ -19,11 +19,14 @@ __set(workspace<T, W> &ws, const A &a, const B &b, O &out, usize &count) noexcep
   if ( !__par::__sets::fits<T>(a.size(), b.size()) ) return cl::invalid_value;
   const usize n = __par::__sets::capacity<Op>(a.size(), b.size());
   if ( n > out.size() || (n && !out.begin()) ) return cl::invalid_value;
+  if ( __overlap(static_cast<T *>(out.begin()), n, count) ) return cl::copy_overlap;
   if ( i32 e = ws.reserve(ws.z, n) ) return e;
-  return ws.template __pair<false>(a, b, [&](auto &x, auto &y) {
-    if ( i32 e = __par::__sets::run<Op>(ws.work, x, y, ws.z, a.size(), b.size(), count) ) return e;
-    return ws.download(ws.z, out, count);
-  });
+  usize written{};
+  auto run = [&](auto &x, auto &y) { return __par::__sets::run<Op>(ws.work, x, y, ws.z, a.size(), b.size(), written); };
+  if ( i32 e = ws.template __pair<false>(a, b, run) ) return e;
+  if ( i32 e = ws.download(ws.z, out, written) ) return e;
+  count = written;
+  return 0;
 }
 
 #define MC_HOST_SET(name, op)                                                                                                              \
@@ -42,55 +45,62 @@ template<element T, usize W, __input<T> A, __input<T> B>
 [[nodiscard]] i32
 includes(workspace<T, W> &ws, const A &a, const B &b, bool &result) noexcept
 {
-  return ws.template __pair<false>(a, b, [&](auto &x, auto &y) { return __par::includes(ws.work, x, y, a.size(), b.size(), result); });
+  return ws.template __query_pair<false>(
+      a, b, result, [&](auto &x, auto &y, auto &out) { return __par::includes(ws.work, x, y, a.size(), b.size(), out); });
 }
 
 template<element T, usize W, __input<T> A, __input<T> B>
 [[nodiscard]] i32
 lexicographical_compare(workspace<T, W> &ws, const A &a, const B &b, bool &result) noexcept
 {
-  return ws.template __pair<false>(
-      a, b, [&](auto &x, auto &y) { return __par::lexicographical_compare(ws.work, x, y, a.size(), b.size(), result); });
+  return ws.template __query_pair<false>(
+      a, b, result, [&](auto &x, auto &y, auto &out) { return __par::lexicographical_compare(ws.work, x, y, a.size(), b.size(), out); });
 }
 
 template<predicate P, element T, usize W, __output<T> C>
 [[nodiscard]] i32
 partition(workspace<T, W> &ws, C &in, __type_identity_t<T> value, usize &count) noexcept
 {
-  return ws.__map(in, in, [&](auto &p, auto &x, auto &y, usize n) { return __par::partition<P>(p, x, y, n, value, count); });
+  if ( in.size() > __par::max_count || (in.size() && !in.begin()) ) return cl::invalid_value;
+  if ( __overlap(static_cast<T *>(in.begin()), in.size(), count) ) return cl::copy_overlap;
+  usize written{};
+  auto run = [&](auto &p, auto &x, auto &y, usize n) { return __par::partition<P>(p, x, y, n, value, written); };
+  if ( i32 e = ws.__map(in, in, run) ) return e;
+  count = written;
+  return 0;
 }
 
 template<predicate P, element T, usize W, __input<T> C>
 [[nodiscard]] i32
 partition_point(workspace<T, W> &ws, const C &in, __type_identity_t<T> value, usize &point) noexcept
 {
-  __uploads pending;
-  if ( i32 e = ws.__upload(ws.x, in, pending.first) ) return e;
-  return __par::partition_point<P>(ws.work, ws.x, in.size(), value, point);
+  return ws.__query(in, point, [&](auto &out) { return __par::partition_point<P>(ws.work, ws.x, in.size(), value, out); });
 }
 
 template<predicate P, element T, usize W, __input<T> C>
 [[nodiscard]] i32
 is_partitioned(workspace<T, W> &ws, const C &in, __type_identity_t<T> value, bool &result) noexcept
 {
-  __uploads pending;
-  if ( i32 e = ws.__upload(ws.x, in, pending.first) ) return e;
-  return __par::is_partitioned<P>(ws.work, ws.x, in.size(), value, result);
+  return ws.__query(in, result, [&](auto &out) { return __par::is_partitioned<P>(ws.work, ws.x, in.size(), value, out); });
 }
 
 template<element T, usize W, __output<T> C>
 [[nodiscard]] i32
 next_permutation(workspace<T, W> &ws, C &values, bool &advanced) noexcept
 {
-  if ( !values.size() ) advanced = false;
-  return ws.__apply(values, [&](auto &p, auto &x, usize n) { return __par::next_permutation(p, x, n, advanced); });
+  bool moved{};
+  if ( i32 e = ws.__apply(values, [&](auto &p, auto &x, usize n) { return __par::next_permutation(p, x, n, moved); }) ) return e;
+  advanced = moved;
+  return 0;
 }
 
 template<element T, usize W, __output<T> C>
 [[nodiscard]] i32
 prev_permutation(workspace<T, W> &ws, C &values, bool &advanced) noexcept
 {
-  if ( !values.size() ) advanced = false;
-  return ws.__apply(values, [&](auto &p, auto &x, usize n) { return __par::prev_permutation(p, x, n, advanced); });
+  bool moved{};
+  if ( i32 e = ws.__apply(values, [&](auto &p, auto &x, usize n) { return __par::prev_permutation(p, x, n, moved); }) ) return e;
+  advanced = moved;
+  return 0;
 }
 }      // namespace micron::gpu

@@ -249,6 +249,24 @@ host(cl::device &dev)
   require_true(answer);
   check(g::partition_point<ge>(ws, a, 0, n));
   require_true(n == 3);
+
+  g::workspace<usize> indices(dev);
+  micron::vector<usize> left{ 2, 4, 6 }, right{ 1, 3, 5 }, dst(7, 42), empty;
+  const auto before = dev.stats();
+  require_true(g::set_union(indices, left, right, dst, dst[0]) == cl::copy_overlap);
+  require_true(g::set_intersection(indices, left, right, dst, dst[1]) == cl::copy_overlap);
+  require_true(g::set_difference(indices, left, right, dst, dst[2]) == cl::copy_overlap);
+  require_true(g::set_symmetric_difference(indices, left, right, dst, dst[5]) == cl::copy_overlap);
+  require_true(g::partition<ge>(indices, left, 4, left[1]) == cl::copy_overlap);
+  require_true(dev.stats().uploaded_bytes == before.uploaded_bytes && dev.stats().dispatches == before.dispatches);
+  for ( usize v : dst ) require_true(v == 42);
+  require_true(left[0] == 2 && left[1] == 4 && left[2] == 6);
+  check(g::set_union(indices, left, right, dst, dst[6]));
+  require_true(dst[6] == 6 && dst[0] == 1 && dst[5] == 6);
+  check(g::set_union(indices, empty, right, dst, right[0]));
+  require_true(right[0] == 3 && dst[0] == 1 && dst[1] == 3 && dst[2] == 5);
+  check(g::set_difference(indices, left, empty, dst, left[1]));
+  require_true(left[1] == 3 && dst[0] == 2 && dst[1] == 4 && dst[2] == 6);
 }
 }      // namespace
 

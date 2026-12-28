@@ -23,17 +23,37 @@ template<class C, class T>
 concept __output = __input<C, T> && requires(C &c) { static_cast<T *>(c.begin()); };
 
 // NOTE: keep caller storage live through early exits including a failed kernel build
-struct __uploads {
-  cl::event first, second;
+template<class Event> struct __pending_uploads {
+  Event first, second;
 
-  ~__uploads()
+  [[nodiscard]] i32
+  finish(i32 status = 0) noexcept
   {
-    if ( second.valid() )
-      (void)second.wait();
-    else if ( first.valid() )
-      (void)first.wait();
+    auto drain = [&](Event &done) {
+      if ( !done.valid() ) return;
+      const i32 e = done.wait();
+      done.reset();
+      if ( !status ) status = e;
+    };
+    drain(first);
+    drain(second);
+    return status;
   }
+
+  ~__pending_uploads() { (void)finish(); }
 };
+
+using __uploads = __pending_uploads<cl::event>;
+
+// NOTE: compare byte offsets without ordering pointers into unrelated allocations
+template<element T, class R>
+[[nodiscard]] bool
+__overlap(const T *out, usize n, R &result) noexcept
+{
+  if ( !n ) return false;
+  const usize start = reinterpret_cast<usize>(out), addr = reinterpret_cast<usize>(&result);
+  return addr < start ? start - addr < sizeof(R) : (addr - start) / sizeof(T) < n;
+}
 
 // NOTE: staging storage grows on demand and is reused across calls
 template<element T, usize W = 128> class workspace
@@ -56,9 +76,12 @@ public:
   }
 
   [[nodiscard]] i32
-  reserve(buffer &b, usize n) noexcept
+  reserve(buffer &b, usize n, usize extra = 0) noexcept
   {
     if ( i32 err = work.check(n) ) return err;
+    // NOTE: scanl stores its seed in addition to the logical input count
+    if ( extra > 1 || n + extra > usize(-1) / sizeof(T) ) return cl::invalid_value;
+    n += extra;
     if ( n <= b.size() ) return 0;
     b.reset();
     return b.allocate(work.device(), n);
@@ -95,7 +118,7 @@ public:
       if ( i32 err = __upload(x, c, pending.first) ) return err;
     } else if ( i32 err = reserve(x, n) )
       return err;
-    if ( i32 err = fn(work, x, n) ) return err;
+    if ( i32 err = pending.finish(fn(work, x, n)) ) return err;
     return download(x, c, n);
   }
 
@@ -104,11 +127,11 @@ public:
   __map(const C &c, O &out, Fn fn, usize extra = 0) noexcept
   {
     const usize n = c.size();
-    if ( n > __par::max_count || n + extra > out.size() || ((n + extra) && !out.begin()) ) return cl::invalid_value;
+    if ( extra > 1 || n > __par::max_count || n + extra > out.size() || ((n + extra) && !out.begin()) ) return cl::invalid_value;
     __uploads pending;
     if ( i32 err = __upload(x, c, pending.first) ) return err;
-    if ( i32 err = reserve(y, n + extra) ) return err;
-    if ( i32 err = fn(work, x, y, n) ) return err;
+    if ( i32 err = reserve(y, n, extra) ) return pending.finish(err);
+    if ( i32 err = pending.finish(fn(work, x, y, n)) ) return err;
     return download(y, out, n + extra);
   }
 
@@ -125,11 +148,34 @@ public:
         if ( i32 e = __upload(x, a, pending.first) ) return e;
       } else if ( i32 e = __upload(x, b, pending.first) )
         return e;
-      return fn(x, x);
+      return pending.finish(fn(x, x));
     }
     if ( i32 e = __upload(x, a, pending.first) ) return e;
-    if ( i32 e = __upload(y, b, pending.second) ) return e;
-    return fn(x, y);
+    if ( i32 e = __upload(y, b, pending.second) ) return pending.finish(e);
+    return pending.finish(fn(x, y));
+  }
+
+  // NOTE: results can refer to an input even when a query completes without a kernel
+  template<__input<T> C, class R, class Fn>
+  [[nodiscard]] i32
+  __query(const C &in, R &result, Fn fn) noexcept
+  {
+    R staged{};
+    __uploads pending;
+    if ( i32 e = __upload(x, in, pending.first) ) return e;
+    if ( i32 e = pending.finish(fn(staged)) ) return e;
+    result = staged;
+    return 0;
+  }
+
+  template<bool SameSize = true, __input<T> C, __input<T> D, class R, class Fn>
+  [[nodiscard]] i32
+  __query_pair(const C &a, const D &b, R &result, Fn fn) noexcept
+  {
+    R staged{};
+    if ( i32 e = __pair<SameSize>(a, b, [&](auto &left, auto &right) { return fn(left, right, staged); }) ) return e;
+    result = staged;
+    return 0;
   }
 };
 }      // namespace micron::gpu
