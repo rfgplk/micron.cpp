@@ -36,6 +36,53 @@ template<class T> class task;
 namespace __task_impl
 {
 
+#if defined(__micron_compiler_gcc)
+// NOTE: gcc may use recursive calls for symmetric transfer so reserve stack for an iterative fallback
+inline thread_local usize __stack_limit = 0;
+
+[[gnu::noinline, gnu::cold]] inline std::coroutine_handle<>
+__bounded_transfer(std::coroutine_handle<> from, std::coroutine_handle<> to) noexcept
+{
+  struct __step {
+    std::coroutine_handle<> active;
+    std::coroutine_handle<> next{};
+  };
+  auto *w = coro::current_worker();
+  auto *f = micron::fiber::current();
+  if ( !w || !f || w->hot != f ) return to;
+  auto *outer = static_cast<__step *>(f->coro);
+  if ( outer && outer->active == from ) {
+    outer->next = to;
+    return std::noop_coroutine();
+  }
+  // NOTE: a manual resume inside a dispatched task still owns its inline transfers
+  __step step{ to };
+  f->coro = &step;
+  while ( step.active && step.active != std::noop_coroutine() ) {
+    step.active.resume();
+    step.active = step.next;
+    step.next = {};
+  }
+  f->coro = outer;
+  return std::noop_coroutine();
+}
+#endif
+
+[[gnu::always_inline]] inline std::coroutine_handle<>
+__transfer([[maybe_unused]] std::coroutine_handle<> from, std::coroutine_handle<> to) noexcept
+{
+#if defined(__micron_compiler_gcc)
+#if __micron_has_builtin(__builtin_stack_address)
+  const auto stack = reinterpret_cast<usize>(__builtin_stack_address());
+#else
+  const auto stack = reinterpret_cast<usize>(__builtin_frame_address(0));
+#endif
+  if ( stack < __stack_limit ) [[unlikely]]
+    return __bounded_transfer(from, to);
+#endif
+  return to;
+}
+
 template<class Promise> struct __final_awaiter {
   bool
   await_ready() const noexcept
@@ -46,7 +93,7 @@ template<class Promise> struct __final_awaiter {
   std::coroutine_handle<>
   await_suspend(std::coroutine_handle<Promise> __h) const noexcept
   {
-    return __h.promise().__on_final();
+    return __transfer(__h, __h.promise().__on_final());
   }
 
   void
@@ -348,7 +395,7 @@ public:
       await_suspend(std::coroutine_handle<> __awaiting) noexcept
       {
         __h.promise().__cont = __awaiting;
-        return __h;
+        return __task_impl::__transfer(__awaiting, __h);
       }
 
       decltype(auto)
