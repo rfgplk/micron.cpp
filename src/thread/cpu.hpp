@@ -41,7 +41,7 @@ cpu_count(void)
 inline unsigned
 which_cpu(void)
 {
-  return posix::getcpu();
+  return static_cast<unsigned>(posix::getcpu());
 }
 
 inline void
@@ -54,7 +54,7 @@ inline unsigned
 park_cpu(unsigned c = 0xFFFFFFFF)
 {
   if ( c == 0xFFFFFFFF ) {
-    c = posix::getcpu();
+    c = which_cpu();
   }
   posix::cpu_set_t set(c);
   return c < posix::cpu_setsize && posix::sched_setaffinity(0, sizeof(set), set) == 0 ? c : 0xFFFFFFFFu;
@@ -64,7 +64,7 @@ inline unsigned
 park_cpu_pid(pid_t pid, unsigned c = 0xFFFFFFFF)
 {
   if ( c == 0xFFFFFFFF ) {
-    c = posix::getcpu();
+    c = which_cpu();
   }
   posix::cpu_set_t set(c);
   return c < posix::cpu_setsize && posix::sched_setaffinity(pid, sizeof(set), set) == 0 ? c : 0xFFFFFFFFu;
@@ -219,7 +219,7 @@ public:
   unsigned
   pin(unsigned c = 0xFFFFFFFF)
   {
-    if ( c == 0xFFFFFFFF ) c = posix::getcpu();
+    if ( c == 0xFFFFFFFF ) c = which_cpu();
     if ( c >= posix::cpu_setsize ) return 0xFFFFFFFFu;
     posix::cpu_set_t next(c);
     if ( posix::sched_setaffinity(pid, sizeof(next), next) < 0 ) return 0xFFFFFFFFu;
@@ -583,7 +583,7 @@ inline void
 __fill_caches(const processor_t &raw, core_info_t *cores, int n)
 {
   for ( int j = 0; j < n; j++ ) {
-    cores[j].type = raw.core[j].type;
+    cores[j].type = static_cast<u8>(raw.core[j].type);
     cores[j].cluster = 0;
     cores[j].freq = raw.core[j].freq;
     for ( int i = 0; i < 5; i++ ) {
@@ -1015,35 +1015,35 @@ public:
   family() const
   {
     __ensure_probed();
-    return data_ ? data_->raw.family : 0;
+    return data_ ? static_cast<u8>(data_->raw.family) : 0;
   }
 
   u8
   model() const
   {
     __ensure_probed();
-    return data_ ? data_->raw.model : 0;
+    return data_ ? static_cast<u8>(data_->raw.model) : 0;
   }
 
   u8
   stepping() const
   {
     __ensure_probed();
-    return data_ ? data_->raw.stepping : 0;
+    return data_ ? static_cast<u8>(data_->raw.stepping) : 0;
   }
 
   u8
   efamily() const
   {
     __ensure_probed();
-    return data_ ? data_->raw.efamily : 0;
+    return data_ ? static_cast<u8>(data_->raw.efamily) : 0;
   }
 
   u8
   emodel() const
   {
     __ensure_probed();
-    return data_ ? data_->raw.emodel : 0;
+    return data_ ? static_cast<u8>(data_->raw.emodel) : 0;
   }
 #elif defined(__micron_arch_arm_any)
   u8
