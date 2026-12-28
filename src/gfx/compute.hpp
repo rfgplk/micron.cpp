@@ -16,7 +16,7 @@ struct compute_name: micron::aggregate_array<char, 256> {
     requires(N <= length)
   constexpr compute_name(const char (&text)[N]) noexcept
   {
-    for ( usize i = 0; i < N; ++i ) (*this)[i] = text[i];
+    for ( usize i = 0; i < N && i + 1 < length && text[i]; ++i ) (*this)[i] = text[i];
   }
 
   constexpr

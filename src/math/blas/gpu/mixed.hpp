@@ -137,14 +137,32 @@ product(compute::gpu::plan<T, W> &p, compute::gpu::batch_view<A> a, compute::gpu
 }
 
 inline constexpr char quantize[] = R"(
+// NOTE: OpenCL division may miss an exact half by several ulps. Compare
+// the residual with half an ulp to reproduce a correctly rounded quotient
+// followed by ties-to-even. Normalize the divisor to keep the residual normal.
+inline T mc_round(T x, T scale) {
+  if (isnan(x)) return 0;
+  T q=x/scale, rounded=rint(q);
+  if (fabs(q)<256 && fabs(q-rounded)>(T)0.4999f) {
+    T mid=floor(fabs(q))+(T)0.5f;
+    int e;
+    T s=frexp(scale,&e);
+    T residual=fma(-mid,s,ldexp(fabs(x),-e));
+    T threshold=ldexp(s,ilogb(mid)-(MC_BITS==32 ? 24 : 53));
+    rounded=fabs(residual)<=threshold ? rint(mid) : residual<0 ? floor(mid) : ceil(mid);
+    return copysign(rounded,x);
+  }
+  return rounded;
+}
+
 kernel void mc_quantize(global const T *x, global char *y, uint n, T scale, int zero) {
   uint i=4*get_global_id(0);
   if(i+4<=n) {
-    T4 v=vload4(0,x+i);
-    T4 q=select(rint(v/scale)+zero,(T4)zero,isnan(v));
-    vstore4(convert_char4_sat(q),0,y+i);
+    T4 v=vload4(0,x+i), q;
+    for (uint j=0;j<4;++j) q[j]=mc_round(v[j],scale);
+    vstore4(convert_char4_sat(q+zero),0,y+i);
   } else {
-    for(;i<n;++i) y[i]=isnan(x[i]) ? (char)zero : convert_char_sat(rint(x[i]/scale)+zero);
+    for(;i<n;++i) y[i]=convert_char_sat(mc_round(x[i],scale)+zero);
   }
 }
 
@@ -169,7 +187,7 @@ kernel void mc_quantize_tiny(global const U *x, global char *y, uint n, T scale,
   }
   U hidden=(U)1<<MANT;
   T units=e<2 ? (T)mag : ldexp((T)((mag&(hidden-1))|hidden),e-1);
-  y[i]=convert_char_sat(rint((raw&sign ? -units : units)/scale)+zero);
+  y[i]=convert_char_sat(mc_round(raw&sign ? -units : units,scale)+zero);
 }
 )";
 }      // namespace __mixed

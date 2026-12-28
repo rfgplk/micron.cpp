@@ -51,12 +51,26 @@ __preamble()
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
 typedef double T;
 typedef double4 T4;
+typedef ulong mc_key_t;
+#define MC_INF_KEY 0x7ff0000000000000ul
+#define MC_REPR(x) as_ulong(x)
 #else
 typedef float T;
 typedef float4 T4;
+typedef uint mc_key_t;
+#define MC_INF_KEY 0x7f800000u
+#define MC_REPR(x) as_uint(x)
 #endif
 #define MC_MIN (-(T)INFINITY)
 #define MC_MAX ((T)INFINITY)
+#define MC_NAN_KEY ((mc_key_t)~(mc_key_t)0)
+
+// NOTE: integer comparisons preserve subnormals even on devices that flush floating inputs to zero
+inline mc_key_t mc_order_key(mc_key_t x) {
+  mc_key_t sign = (mc_key_t)1 << (MC_BITS - 1);
+  mc_key_t mag = x & (sign - 1);
+  return mag > MC_INF_KEY ? MC_NAN_KEY : x & sign ? sign - mag : sign + mag;
+}
 #elif MC_BITS == 64
 #if MC_SIGNED
 typedef long T;
@@ -81,13 +95,19 @@ typedef uint4 T4;
 #define MC_MAX UINT_MAX
 #endif
 inline int mc_test(T x, T value, uint pred) {
+#if MC_FLOAT
+  mc_key_t a = mc_order_key(MC_REPR(x)), b = mc_order_key(MC_REPR(value));
+  if (a == MC_NAN_KEY || b == MC_NAN_KEY) return pred == 1;
+#else
+  T a = x, b = value;
+#endif
   switch (pred) {
-    case 0: return x == value;
-    case 1: return x != value;
-    case 2: return x < value;
-    case 3: return x <= value;
-    case 4: return x > value;
-    default: return x >= value;
+    case 0: return a == b;
+    case 1: return a != b;
+    case 2: return a < b;
+    case 3: return a <= b;
+    case 4: return a > b;
+    default: return a >= b;
   }
 }
 )"));
@@ -95,9 +115,12 @@ inline int mc_test(T x, T value, uint pred) {
 
 template<element T, usize W, const auto &Source> inline constexpr auto __source = __kernel_text(__preamble<T, W>(), fixed_string(Source));
 
+template<usize W>
+concept __valid_width = W >= 2 && W <= 256 && !(W & (W - 1));
+
 // NOTE: one plan per in order queue and submitting thread
 template<element T, usize W = 128>
-  requires(W >= 2 && W <= 256 && !(W & (W - 1)))
+  requires __valid_width<W>
 class plan
 {
   struct __module {
@@ -153,7 +176,13 @@ class plan
       module->source = nullptr;
       module->code.reset();
       __last_build = &module->code;
-      if ( i32 err = __dev.build(module->code, source, "-cl-std=CL1.2") ) return err;
+      // NOTE: query argument kinds before the first binding when the compiler exposes them
+      i32 err = __dev.build(module->code, source, "-cl-std=CL1.2 -cl-kernel-arg-info");
+      if ( err == cl::api::value::cl_invalid_build_options ) {
+        module->code.reset();
+        err = __dev.build(module->code, source, "-cl-std=CL1.2");
+      }
+      if ( err ) return err;
       module->source = source;
     }
     auto &entry = __entries[__next_kernel++ % __entries.size()];
@@ -276,7 +305,7 @@ public:
     i32 status{};
     [[maybe_unused]] u32 index{};
     if ( ((!(status = fn.set(index++, args))) && ...) ) status = __dev.enqueue(fn, grid);
-    fn.release_buffers();
+    fn.release_arguments();
     return status;
   }
 };

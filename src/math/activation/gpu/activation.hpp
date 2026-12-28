@@ -17,6 +17,11 @@ using compute::gpu::real;
 namespace __impl
 {
 inline constexpr char source[] = R"(
+#if MC_BITS == 32
+#define MC_COEFF(c) c##f
+#else
+#define MC_COEFF(c) c
+#endif
 inline T mc_logistic(T x) {
   T e = exp(-fabs(x));
   return (x < 0 ? e : (T)1) / (1 + e);
@@ -25,13 +30,14 @@ inline T mc_softplus(T x) { return fmax(x, (T)0) + log1p(exp(-fabs(x))); }
 inline T mc_gelu(T x) {
   if (x >= (MC_BITS == 32 ? 6 : 9)) return x;
   if (x < -40) return -(T)0;
-  return (T)0.5 * x * erfc(-x * (T)0.70710678118654752440);
+  return MC_COEFF(0.5) * x * erfc(-x * MC_COEFF(0.70710678118654752440));
 }
 inline T mc_approx(T x) {
   if (x > 64) return x;
   if (x < -64) return -(T)0;
-  return x * mc_logistic((T)1.5957691216057308 * (x + (T)0.044715 * x * x * x));
+  return x * mc_logistic(MC_COEFF(1.5957691216057308) * (x + MC_COEFF(0.044715) * x * x * x));
 }
+#undef MC_COEFF
 #define MC_ACTIVATE(name, expr) \
 kernel void name(global const T *src, global T *out, uint n, T a, T b) { \
   uint i = get_global_id(0); \

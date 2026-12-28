@@ -120,19 +120,40 @@ inline T4 mc_load4(global const T *src, uint i, uint n) {
   return x;
 }
 
+#if MC_FLOAT
+#if MC_BITS == 32
+typedef uint4 Keys;
+#else
+typedef ulong4 Keys;
+#endif
+inline Keys mc_keys(T4 v) {
+  return (Keys)(mc_order_key(MC_REPR(v.x)), mc_order_key(MC_REPR(v.y)),
+                mc_order_key(MC_REPR(v.z)), mc_order_key(MC_REPR(v.w)));
+}
+#endif
+
 inline uint4 mc_keep(global const T *src, uint i, T4 x, T value, uint pred, uint n) {
+  T4 y = (T4)value;
+  if (pred == 6) y = (T4)(i && i < n ? src[i - 1] : (T)0, x.s012);
+#if MC_FLOAT
+  Keys a = mc_keys(x), b = mc_keys(y);
+#else
+  T4 a = x, b = y;
+#endif
   uint4 keep;
   switch (pred) {
-    case 0: keep = convert_uint4(-(x == value)); break;
-    case 1: keep = convert_uint4(-(x != value)); break;
-    case 2: keep = convert_uint4(-(x < value)); break;
-    case 3: keep = convert_uint4(-(x <= value)); break;
-    case 4: keep = convert_uint4(-(x > value)); break;
-    case 5: keep = convert_uint4(-(x >= value)); break;
-    default:
-      keep = convert_uint4(-(x != (T4)(i && i < n ? src[i - 1] : (T)0, x.s012)));
-      if (!i) keep.s0 = 1;
+    case 0: keep = convert_uint4(-(a == b)); break;
+    case 2: keep = convert_uint4(-(a < b)); break;
+    case 3: keep = convert_uint4(-(a <= b)); break;
+    case 4: keep = convert_uint4(-(a > b)); break;
+    case 5: keep = convert_uint4(-(a >= b)); break;
+    default: keep = convert_uint4(-(a != b));
   }
+#if MC_FLOAT
+  uint4 unordered = convert_uint4((a == MC_NAN_KEY) | (b == MC_NAN_KEY));
+  keep = select(keep, (uint4)(pred == 1 || pred == 6), unordered);
+#endif
+  if (pred == 6 && !i) keep.s0 = 1;
   return keep & convert_uint4(-((i + (uint4)(0, 1, 2, 3)) < n));
 }
 

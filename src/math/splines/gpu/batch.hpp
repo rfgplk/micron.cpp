@@ -24,12 +24,33 @@ inline constexpr char source[] = R"(
 inline T fraction(T x, T lo, T hi) {
   T den=hi-lo;
   if (isfinite(den)) return (x-lo)/den;
-  return (x*(T)0.5-lo*(T)0.5)/(hi*(T)0.5-lo*(T)0.5);
+  return (x*(T)0.5f-lo*(T)0.5f)/(hi*(T)0.5f-lo*(T)0.5f);
+}
+inline T difference(T x, T y, int *exponent) {
+  T delta=x-y;
+  if (isfinite(delta)) return frexp(delta,exponent);
+  T m=frexp(x*(T)0.5f-y*(T)0.5f,exponent);
+  ++*exponent;
+  return m;
 }
 inline T blend(T x, T lo, T hi, T a, T b) {
   if (x==lo || hi<=lo) return a;
   if (x==hi) return b;
+  if (a==b) return a;
+  // NOTE: measure from the nearer endpoint to retain small displacements.
+  if (fabs(x-hi)<fabs(x-lo)) {
+    T tmp=lo; lo=hi; hi=tmp;
+    tmp=a; a=b; b=tmp;
+  }
   T t=fraction(x,lo,hi);
+  // NOTE: the ratio may overflow or underflow while the product is finite.
+  if (!isnormal(t) && isfinite(x) && isfinite(a) && isfinite(b)) {
+    int ex,ey,ew;
+    T dx=difference(x,lo,&ex), dy=difference(b,a,&ey), width=difference(hi,lo,&ew);
+    int e=ex+ey-ew;
+    if (e>0) return ldexp(fma(dx/width,dy,ldexp(a,-e)),e);
+    return a+ldexp((dx/width)*dy,e);
+  }
   if (signbit(a)!=signbit(b)) return fma(t,b,((T)1-t)*a);
   return fma(t,b-a,a);
 }

@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 #include "../gfx/compute.hpp"
+#include "../memory/mman.hpp"
 #include "registry.hpp"
 
 namespace micron::cl
@@ -54,9 +55,18 @@ struct device_info {
     constexpr usize start = sizeof(prefix) - 1;
     for ( usize i = 0; i < start; ++i )
       if ( version[i] != prefix[i] ) return false;
-    const char major = version[start], minor = version[start + 2];
-    if ( version[start + 1] != '.' || minor < '0' || minor > '9' ) return false;
-    return (major >= '2' && major <= '9') || (major == '1' && minor >= '2');
+    usize pos = start;
+    auto component = [&](u32 &number) {
+      const usize first = pos;
+      while ( pos < version.size() && version[pos] >= '0' && version[pos] <= '9' ) {
+        if ( number < 2 ) number = number * 10 + (version[pos] - '0');
+        ++pos;
+      }
+      return pos > first && pos < version.size();
+    };
+    u32 major{}, minor{};
+    if ( !component(major) || version[pos++] != '.' || !component(minor) || (version[pos] && version[pos] != ' ') ) return false;
+    return major >= 2 || (major == 1 && minor >= 2);
   }
 };
 
@@ -103,19 +113,60 @@ inline constexpr u32 start_time = api::value::cl_profiling_command_start;
 inline constexpr u32 end_time = api::value::cl_profiling_command_end;
 inline constexpr u64 profiling = api::value::cl_queue_profiling_enable;
 
-template<class T, usize N>
-inline i32
-property(device *dev, u32 key, micron::aggregate_array<T, N> &value) noexcept
-{
-  return clGetDeviceInfo(dev, key, N * sizeof(T), value.data(), nullptr);
-}
-
 template<class T>
   requires micron::is_scalar_v<T>
 inline i32
 property(device *dev, u32 key, T &value) noexcept
 {
-  return clGetDeviceInfo(dev, key, sizeof(T), &value, nullptr);
+  usize bytes{};
+  if ( i32 err = clGetDeviceInfo(dev, key, sizeof(T), &value, &bytes) ) return err;
+  return bytes == sizeof(T) ? 0 : invalid_value;
+}
+
+// OpenCL requires room for an entire result, even if the caller only needs
+// the first three axis limits or the beginning of a vendor string.
+template<class T, usize N>
+inline i32
+property(device *dev, u32 key, micron::aggregate_array<T, N> &value, usize count = N) noexcept
+{
+  constexpr bool text = micron::is_same_v<T, char>;
+  constexpr usize capacity = N * sizeof(T);
+  usize bytes{};
+  if constexpr ( text ) {
+    i32 err = clGetDeviceInfo(dev, key, capacity, value.data(), &bytes);
+    if ( !err ) return bytes && bytes <= capacity && !value[bytes - 1] ? 0 : invalid_value;
+    if ( err != invalid_value ) return err;
+    if ( (err = clGetDeviceInfo(dev, key, 0, nullptr, &count)) ) return err;
+    if ( count <= N ) return invalid_value;
+  } else {
+    if ( count < N || count > micron::numeric_limits<usize>::max() / sizeof(T) ) return invalid_value;
+    if ( count == N ) {
+      if ( i32 err = clGetDeviceInfo(dev, key, capacity, value.data(), &bytes) ) return err;
+      return bytes == capacity ? 0 : invalid_value;
+    }
+  }
+  const usize size = count * sizeof(T);
+  auto *storage = micron::mmap(nullptr, size, micron::prot_read | micron::prot_write, micron::map_private | micron::map_anonymous, -1, 0);
+  if ( !storage || micron::mmap_failed(storage) ) return out_of_host_memory;
+  i32 err = clGetDeviceInfo(dev, key, size, storage, &bytes);
+  if ( !err ) {
+    if ( bytes != size || (text && reinterpret_cast<const char *>(storage)[size - 1]) )
+      err = invalid_value;
+    else {
+      __builtin_memcpy(value.data(), storage, capacity);
+      if constexpr ( text ) value[N - 1] = 0;
+    }
+  }
+  micron::munmap(storage, size);
+  return err;
+}
+
+inline i32
+item_limits(device *dev, micron::aggregate_array<usize, 3> &limits) noexcept
+{
+  u32 axes{};
+  if ( i32 err = property(dev, dimensions, axes) ) return err;
+  return property(dev, item_sizes, limits, axes);
 }
 
 inline i32
@@ -158,30 +209,26 @@ inline i32
 limits_for(device *dev, device_info &info) noexcept
 {
   auto &limits = info.limits;
-  u32 axes{}, online{}, source{};
+  u32 online{}, source{};
   u64 queues{};
   i32 err{};
-  if ( (err = property(dev, dimensions, axes)) || (err = property(dev, group_size, limits.group_size))
+  if ( (err = item_limits(dev, limits.item_sizes)) || (err = property(dev, group_size, limits.group_size))
        || (err = property(dev, compute_units, limits.units)) || (err = property(dev, address_bits, limits.address_bits))
        || (err = property(dev, global_memory, limits.global_bytes)) || (err = property(dev, local_memory_size, limits.local_bytes))
        || (err = property(dev, allocation_size, limits.allocation_bytes)) || (err = property(dev, queue_properties, queues))
        || (err = property(dev, available, online)) || (err = property(dev, compiler, source)) || (err = property(dev, vendor, info.vendor))
        || (err = property(dev, driver_version, info.driver)) || (err = property(dev, device_version, info.version)) )
     return err;
-  micron::aggregate_array<usize, 16> sizes{};
-  if ( !axes || axes > sizes.size() ) return invalid_value;
-  if ( (err = property(dev, item_sizes, sizes)) ) return err;
-  for ( u32 i = 0; i < 3; ++i ) limits.item_sizes[i] = sizes[i];
+  if ( limits.address_bits != 32 && limits.address_bits != 64 ) return invalid_value;
   info.available = online != 0;
   info.compiler = source != 0;
   limits.profiling = (queues & profiling) != 0;
-  u64 fp{}, dot{};
-  limits.fp16 = !property(dev, half_fp, fp) && fp;
-  limits.fp64 = !property(dev, double_fp, fp) && fp;
-  if ( !property(dev, integer_dot, dot) ) {
-    limits.dot_i8x4 = (dot & api::value::cl_device_integer_dot_product_input_4x8bit) != 0;
-    limits.dot_i8x4_packed = (dot & api::value::cl_device_integer_dot_product_input_4x8bit_packed) != 0;
-  }
+  u64 half{}, full{}, dot{};
+  limits.fp16 = !property(dev, half_fp, half) && half;
+  limits.fp64 = !property(dev, double_fp, full) && full;
+  if ( property(dev, integer_dot, dot) ) dot = 0;
+  limits.dot_i8x4 = (dot & api::value::cl_device_integer_dot_product_input_4x8bit) != 0;
+  limits.dot_i8x4_packed = (dot & api::value::cl_device_integer_dot_product_input_4x8bit_packed) != 0;
   return 0;
 }
 
@@ -194,18 +241,31 @@ kernel_shape(kernel *fn, device *dev, u32 &count, usize &limit, micron::aggregat
 }
 
 inline i32
+argument_address(kernel *fn, u32 index, cl_kernel_arg_address_qualifier &address) noexcept
+{
+  i32 err = clGetKernelArgInfo(fn, index, value::cl_kernel_arg_address_qualifier, sizeof(address), &address, nullptr);
+  if ( err == value::cl_kernel_arg_info_not_available || err == invalid_operation || err == invalid_value ) {
+    address = 0;
+    return 0;
+  }
+  return err;
+}
+
+inline i32
 open_queue(platform *parent, device *dev, bool profile, context *&ctx, queue *&q) noexcept
 {
   const micron::aggregate_array<intptr_t, 3> properties{ context_platform, reinterpret_cast<intptr_t>(parent), 0 };
   i32 err{};
-  ctx = clCreateContext(properties.data(), 1, &dev, nullptr, nullptr, &err);
-  if ( err ) return err;
-  q = clCreateCommandQueue(ctx, dev, profile ? profiling : 0, &err);
-  if ( err ) {
-    clReleaseContext(ctx);
-    ctx = nullptr;
+  auto *context = clCreateContext(properties.data(), 1, &dev, nullptr, nullptr, &err);
+  if ( err || !context ) return err ? err : out_of_resources;
+  auto *commands = clCreateCommandQueue(context, dev, profile ? profiling : 0, &err);
+  if ( err || !commands ) {
+    clReleaseContext(context);
+    return err ? err : out_of_resources;
   }
-  return err;
+  ctx = context;
+  q = commands;
+  return 0;
 }
 }      // namespace __api
 
@@ -215,8 +275,10 @@ query_device(u32 index, device_info &info) noexcept
   info = {};
   __api::platform *parent{};
   __api::device *dev{};
-  if ( i32 err = __api::find(index, info.adapter, parent, dev) ) return err;
-  return __api::limits_for(dev, info);
+  i32 err = __api::find(index, info.adapter, parent, dev);
+  if ( !err ) err = __api::limits_for(dev, info);
+  if ( err ) info = {};
+  return err;
 }
 
 inline bool
@@ -224,6 +286,8 @@ compute_device(u32 index, compute_adapter &info) noexcept
 {
   __api::platform *parent{};
   __api::device *dev{};
-  return !__api::find(index, info, parent, dev);
+  if ( !__api::find(index, info, parent, dev) ) return true;
+  info = {};
+  return false;
 }
 }      // namespace micron::cl

@@ -4,12 +4,108 @@
 //  See accompanying file LICENSE_1_0.txt or copy at
 //  http://www.boost.org/LICENSE_1_0.txt
 #include "../support/gpu.hpp"
+#include <micron/parallel/gpu/elementwise.hpp>
+#include <micron/parallel/gpu/memory.hpp>
 #include <micron/parallel/gpu/ordered.hpp>
 #include <micron/parallel/gpu/scans.hpp>
 #include <micron/parallel/gpu/sort.hpp>
 
 namespace
 {
+template<class T>
+void
+comparisons(cl::device &dev)
+{
+  using U = micron::conditional_t<sizeof(T) == 4, u32, u64>;
+  constexpr auto bits = [](T v) { return __builtin_bit_cast(U, v); };
+  constexpr T tiny = __builtin_bit_cast(T, U(1)), nan = T(__builtin_nan("1"));
+  constexpr T pattern[] = { 0, tiny, -tiny, -T(0), -tiny, tiny, tiny, nan, nan };
+  constexpr usize n = 9 * 8 + 1;
+  gpu::plan<T, 2> p(dev);
+  gpu::buffer<T> data, out, other;
+  check(data.allocate(dev, n));
+  check(out.allocate(dev, n + 1));
+  check(other.allocate(dev, n));
+  T input[n]{}, got[n + 1]{};
+  for ( usize i = 0; i < n; ++i ) input[i] = pattern[i % 9];
+  check(data.write(dev, input, n));
+  check(gpu::fill(p, other, n, 0));
+  usize pos{};
+  T v{};
+  check(gpu::min_at(p, data, n, pos));
+  check(gpu::min(p, data, n, v));
+  require_true(pos == 2 && bits(v) == bits(-tiny));
+  check(gpu::max_at(p, data, n, pos));
+  check(gpu::max(p, data, n, v));
+  require_true(pos == 1 && bits(v) == bits(tiny));
+  check(gpu::reduce<gpu::binary_op::minimum>(p, data, n, 0, v));
+  require_true(bits(v) == bits(-tiny));
+  check(gpu::reduce<gpu::binary_op::maximum>(p, data, n, nan, v));
+  require_true(bits(v) == bits(tiny));
+  check(gpu::inclusive_scan<gpu::binary_op::maximum>(p, data, out, n, -T(0)));
+  check(out.read(dev, got, n));
+  require_true(bits(got[0]) == bits(-T(0)));
+  for ( usize i = 1; i < n; ++i ) require_true(bits(got[i]) == bits(tiny));
+  check(gpu::exclusive_scan<gpu::binary_op::minimum>(p, data, out, n, T(0)));
+  check(out.read(dev, got, n));
+  for ( usize i = 0; i < n; ++i ) require_true(bits(got[i]) == bits(i <= 2 ? T(0) : -tiny));
+  check(gpu::count(p, data, n, 0, pos));
+  require_true(pos == 17);
+  check(gpu::count(p, data, n, tiny, pos));
+  require_true(pos == 24);
+  check(gpu::count(p, data, n, nan, pos));
+  require_true(!pos);
+  check(gpu::find_last(p, data, n, -tiny, pos));
+  require_true(pos == 67);
+  check(gpu::mismatch(p, data, other, n, pos));
+  require_true(pos == 1);
+  check(gpu::adjacent_find(p, data, n, pos));
+  require_true(pos == 5);
+  check(other.write(dev, pattern + 1, 2));
+  check(gpu::search(p, data, other, n, 2, pos));
+  require_true(pos == 1);
+  check(gpu::search_n(p, data, n, 2, tiny, pos));
+  require_true(pos == 5);
+
+  check(gpu::fill(p, out, n + 1, 19));
+  check(gpu::unique(p, data, out, n, pos));
+  require_true(pos == n - 8);
+  check(out.read(dev, got, pos + 1));
+  usize written{};
+  for ( usize i = 0; i < n; ++i )
+    if ( i % 9 != 6 ) require_true(bits(got[written++]) == bits(input[i]));
+  require_true(written == pos && got[pos] == 19);
+  auto verify = [&]<gpu::predicate P>(T value, usize expected) {
+    check(gpu::count_if<P>(p, data, n, value, pos));
+    require_true(pos == expected);
+    check(gpu::filter<P>(p, data, out, n, value, pos));
+    require_true(pos == expected);
+    check(gpu::partition<P>(p, data, other, n, value, pos));
+    require_true(pos == expected);
+    bool partitioned{};
+    check(gpu::is_partitioned<P>(p, other, n, value, partitioned));
+    require_true(partitioned);
+    check(gpu::partition_point<P>(p, other, n, value, pos));
+    require_true(pos == expected);
+  };
+  using enum gpu::predicate;
+  verify.template operator()<eq>(tiny, 24);
+  verify.template operator()<ne>(0, n - 17);
+  verify.template operator()<lt>(0, 16);
+  verify.template operator()<le>(0, 33);
+  verify.template operator()<gt>(0, 24);
+  verify.template operator()<ge>(0, 41);
+  verify.template operator()<ne>(nan, n);
+  verify.template operator()<ge>(nan, 0);
+
+  check(gpu::clip(p, data, n, 0, tiny));
+  check(data.read(dev, got, n));
+  for ( usize i = 0; i < n; ++i ) require_true(bits(got[i]) == (bits(input[i]) == bits(-tiny) ? 0 : bits(input[i])));
+  check(gpu::sign(p, data, n));
+  check(data.read(dev, got, n));
+  for ( usize i = 0; i < n; ++i ) require_true(got[i] == T(bits(input[i]) == bits(tiny)));
+}
+
 template<usize W>
 void
 boundaries(cl::device &dev)
@@ -98,6 +194,10 @@ main()
   boundaries<64>(dev);
   boundaries<128>(dev);
   boundaries<256>(dev);
+  sb::end_test_case();
+  sb::test_case("floating comparisons distinguish subnormals, tie signed zeros and keep NaNs unordered");
+  comparisons<float>(dev);
+  if ( dev.info().limits.fp64 ) comparisons<double>(dev);
   sb::end_test_case();
   return 1;
 }

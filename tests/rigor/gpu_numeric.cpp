@@ -180,6 +180,76 @@ sweep(cl::device &dev)
 
 template<class T>
 void
+floating_means(cl::device &dev)
+{
+  using U = micron::conditional_t<sizeof(T) == 4, u32, u64>;
+  constexpr T high = micron::numeric_limits<T>::max(), tiny = __builtin_bit_cast(T, U(1));
+  constexpr T low = sizeof(T) == 4 ? T(0x1p-126f) : T(0x1p-1022);
+  constexpr T largest_power = sizeof(T) == 4 ? T(0x1p126f) : T(0x1p1022);
+  constexpr T values[] = { tiny, tiny * 7, low, largest_power, high };
+  constexpr usize counts[] = { 1, 8, 17, 4099 };
+  constexpr usize cap = 4099;
+  gpu::plan<T, 2> p(dev);
+  gpu::buffer<T> in;
+  check(in.allocate(dev, cap, cl::buffer_access::read_only));
+  auto near = [](T actual, T expected) {
+    constexpr double tolerance = sizeof(T) == 4 ? 1e-5 : 1e-12;
+    require_true(__builtin_isfinite(actual) && __builtin_fabs(double(actual) / double(expected) - 1) < tolerance);
+  };
+  T am{}, gm{}, hm{};
+  for ( T value : values ) {
+    check(dev.fill(in.storage(), value, cap * sizeof(T)));
+    for ( usize n : counts ) {
+      check(gpu::mean(p, in, n, am));
+      check(gpu::geomean(p, in, n, gm));
+      check(gpu::harmonicmean(p, in, n, hm));
+      near(am, value);
+      near(gm, value);
+      near(hm, value);
+    }
+  }
+  const T pair[] = { low, largest_power, 0, T(__builtin_inf()), T(__builtin_nan("")) };
+  check(in.write(dev, pair, 5));
+  check(gpu::mean(p, in, 2, am));
+  check(gpu::geomean(p, in, 2, gm));
+  check(gpu::harmonicmean(p, in, 2, hm));
+  near(am, largest_power / 2);
+  near(gm, 1);
+  near(hm, low * 2);
+  check(gpu::geomean(p, in, 3, gm));
+  check(gpu::harmonicmean(p, in, 3, hm));
+  require_true(!gm && !hm);
+  check(gpu::geomean(p, in, 4, gm));
+  check(gpu::harmonicmean(p, in, 5, hm));
+  require_true(__builtin_isnan(gm) && __builtin_isnan(hm));
+  const T subnormal[] = { tiny, tiny * 2 };
+  check(in.write(dev, subnormal, 2));
+  long double precise{};
+  check(gpu::mean(p, in, 2, precise));
+  if constexpr ( sizeof(T) == 4 || __LDBL_MIN_EXP__ < __DBL_MIN_EXP__ )
+    require_true(precise == static_cast<long double>(tiny) * 1.5L);
+  else
+    require_true(precise == static_cast<long double>(tiny * 2));
+  require_true(gpu::mean(p, in, cap + 1, am) == cl::invalid_value);
+  near(am, largest_power / 2);
+}
+
+template<class T>
+void
+narrow_mean(cl::device &dev)
+{
+  constexpr usize n = 65537;
+  gpu::plan<T> p(dev);
+  gpu::buffer<T> in;
+  check(in.allocate(dev, n));
+  check(dev.fill(in.storage(), T(3), n * sizeof(T)));
+  f16 result{};
+  check(gpu::mean(p, in, n, result));
+  require_true(result == 3);
+}
+
+template<class T>
+void
 large_mean(cl::device &dev)
 {
   gpu::plan<T, 2> p(dev);
@@ -297,6 +367,13 @@ main()
   large_mean<u64>(dev);
   large_mean<float>(dev);
   if ( dev.info().limits.fp64 ) large_mean<double>(dev);
+  sb::end_test_case();
+  sb::test_case("floating means across the full exponent range and narrower result types");
+  floating_means<float>(dev);
+  if ( dev.info().limits.fp64 ) floating_means<double>(dev);
+  narrow_mean<i32>(dev);
+  narrow_mean<u64>(dev);
+  narrow_mean<float>(dev);
   sb::end_test_case();
   return 1;
 }

@@ -163,8 +163,9 @@ and a device that can compile OpenCL C. Call
 `micron::cl::query_device(index, info)` to check the adapter name, GPU flag,
 compiler, memory, work-group limits, fp16, fp64 and packed or unpacked integer dot
 support. Enumeration follows loader order, up to 32 platforms with 32 devices each.
-Select the index explicitly. The existing synchronous `compute_plan` keeps its
-four-buffer interface and boolean results.
+Select the index explicitly. Long names and driver strings retain the first
+255 bytes followed by a NUL. The existing synchronous `compute_plan` keeps
+its four-buffer interface and boolean results.
 
 The device operations return zero on success and a negative OpenCL status on error.
 This example runs two kernels on the same allocation. Both enqueues precede
@@ -232,6 +233,17 @@ runs synchronously. Pass `"-cl-std=CL1.2"` as the third argument to
 driver defaults. Create kernels once, set arguments and enqueue each NDRange
 on the device queue. Replay reuses the built program.
 
+For custom source, include `-cl-kernel-arg-info` in the build options to
+let the wrapper check buffer, local-memory and by-value arguments before
+their first binding. The GPU plans request this information automatically
+and retry without it if the compiler rejects the option. When metadata is
+unavailable, the first successful binding establishes the argument kind.
+Match the kernel signature yourself, including signedness, vector widths
+and storage types. A scalar and a memory handle can have the same size.
+`kernel::release_buffers()` preserves scalar and local arguments.
+`kernel::release_arguments()` requires a fresh binding of every slot and
+returns the whole dynamic local-memory budget for reuse.
+
 For a real ICD with Micron startup, run the following from the Micron root.
 Use the same definition for the startup and application translation units.
 
@@ -242,6 +254,9 @@ RUSTICL_ENABLE=radeonsi chef batch --wait duckfiles/opencl_freestanding.duck
 ```
 
 This configuration uses a freestanding C++ host with a dynamic ELF interpreter.
+The standalone Duck in this checkout defines `MICRON_USE_LOADER_TLS=1`
+automatically for dynamic freestanding OpenCL links. Keep the explicit
+definition in recipes shared with other versions of Duck or Chef.
 The system ICD brings in libc and vendor drivers. By default Micron installs its
 own thread pointer. Replacing the interpreter's TLS can crash a shared library
 as early as device enumeration. `MICRON_USE_LOADER_TLS` preserves the
@@ -294,6 +309,9 @@ the selected platform's function lookup. A null result means the call is
 unavailable. Provisional commands require the pinned revision and the
 stable command-buffer interface requires a reported 1.x revision.
 `clSetKernelArgDevicePointerEXT` requires a 1.x revision of at least 1.0.2.
+Mutable and multi-device command-buffer lookups also check the revision of
+the base command-buffer extension. The two ICD 2.0 dispatch commands require
+a reported 2.x revision of `cl_khr_icd`.
 This avoids calling earlier incompatible signatures. Interop declarations use opaque
 foreign handles. Loader and layer exports may require their own provider.
 
@@ -322,7 +340,8 @@ recipe requires a GPU flag. The environment setting above enables Mesa's
 Radeon driver on this host. Check the printed adapter names on other systems.
 
 For the optional host ABI comparison, install the OpenCL 3.1 C headers and
-i386 multilib, then run the following commands. The first command verifies the
+i386 multilib. Install the libva development headers to include Intel VA-API
+sharing declarations. Run the following commands. The first command verifies the
 registry digest and the generated header, then writes the SDK assertions into
 `bin/`. Omit `--download` for an existing `references/opencl/cl.xml`. To regenerate
 the binding after a deliberate update, omit `--check`.
@@ -336,6 +355,35 @@ GCC and Clang compare signatures, scalar and vector layout, record members and
 constant types and values with the installed SDK. Extension comparisons cover
 the declarations present in that SDK. Device conformance testing uses the
 [Khronos CTS](https://github.com/KhronosGroup/OpenCL-CTS).
+
+### Checking an NVIDIA, Intel or AMD GPU on Linux
+
+The host uses the Linux OpenCL loader. The built-in kernels are compiled
+from OpenCL C 1.2 source on the selected device. Use the vendor's OpenCL
+driver or a compatible Mesa driver and check `clinfo -l`. A CPU device can
+pass the ordinary device tests. The following recipes require a GPU and
+print its name. Run them separately for each driver on a multi-GPU machine.
+
+```sh
+for suite in opencl_gpu gpu gpu_math gpu_extensions gpu_parallel; do
+  bin/duck batch "duckfiles/$suite.duck" || exit 1
+done
+```
+
+With the Linux ocl-icd loader, set `OCL_ICD_VENDORS` to the desired ICD
+file under `/etc/OpenCL/vendors/` before running the loop. Use the file
+installed on that system. For Mesa's Radeon driver also set
+`RUSTICL_ENABLE=radeonsi` when needed. The algorithm suites use the first
+available GPU with a compiler. The loader's index can change when a driver
+is added or removed.
+
+The default plan width is 128. Choose a power of two from 2 through 256
+that fits the work-group and local-memory limits of the device and kernel.
+Check `dev.info().limits.fp64` before using double precision. Some kernels
+also use 64-bit integers and 32-bit atomics, which can be optional on
+embedded profiles. Native device binaries are specific to a device and
+driver. Offline SPIR64 LLVM bitcode, SPIR-V and vendor binaries are
+different formats. Use source builds for the portable path.
 
 ### GPU algorithms
 
@@ -417,8 +465,8 @@ each launch. Queued work retains the buffers it uses until completion.
 |---|---|
 | `generate`, `transform`, `for_each` | Pass a trusted OpenCL C expression as a fixed string template argument. It can use the index `i`, element type `T`, and optional scalar parameters `a` and `b` (default zero). Unary maps add `x` and binary maps add `x` and `y`. For example, `gpu::transform<"a*x+y">(work, x, y, out, n, 3)` fuses a multiply and add into one dispatch. Keep expressions pure and element-local. Avoid undefined behavior such as signed overflow in custom expressions. |
 | Arithmetic, math and movement | Named functions update the input in place. Floating math uses OpenCL built-ins. Integer arithmetic wraps at element width. Integer division by zero and negative integer exponents return an error. Shifts zero vacated elements. Rotations wrap. |
-| `sum`, `reduce`, `inner_product`, means and extrema | Integer accumulators use signed or unsigned 64-bit results modulo 2⁶⁴. Floating reductions use the input precision and a parallel tree order. Arithmetic means use two-word integer totals for 64-bit inputs and retry nonfinite floating sums with scaling. Use `reduction::sum` or `reduction::product` with an explicit seed. Geometric and harmonic means use floating inputs. Use nonnegative inputs for the logarithmic geometric mean. Empty unseeded results are zero. |
-| Search, counts and comparisons | Indices are zero based. A miss returns the input length. Extrema select the first tie. `is_sorted` uses the sort order with signed zeros equal, subnormals ordered by value and NaNs last. `find_if`, `count_if`, quantifiers and filters take a template `predicate` of `eq`, `ne`, `lt`, `le`, `gt` or `ge` and a runtime comparison value. Host binary maps, dot products and mismatch require equal lengths. |
+| `sum`, `reduce`, `inner_product`, means and extrema | Integer accumulators use signed or unsigned 64-bit results modulo 2⁶⁴. Floating reductions use the input precision and a parallel tree order. Arithmetic means use two-word integer totals for 64-bit inputs. Floating means track the binary exponent separately so intermediate sums or reciprocals can exceed the input range. Use `reduction::sum` or `reduction::product` with an explicit seed. Geometric and harmonic means use floating inputs. Use nonnegative inputs for the logarithmic geometric mean. Empty unseeded results are zero. |
+| Search, counts and comparisons | Indices are zero based. A miss returns the input length. Extrema select the first tie. Floating predicates distinguish subnormal values even when the device flushes them to zero during arithmetic. Signed zeros compare equal. NaNs compare unequal in predicates and sort last in `is_sorted`. `find_if`, `count_if`, quantifiers and filters take a template `predicate` of `eq`, `ne`, `lt`, `le`, `gt` or `ge` and a runtime comparison value. Host binary maps, dot products and mismatch require equal lengths. |
 | Scans and differences | Inclusive and exclusive sums produce N values. `scanl` also emits the seed at index zero and needs N + 1 slots even on empty input. In-place prefixes and adjacent differences are supported. Floating additive scans use compensated tile summaries. Rounding can differ from a sequential scan. |
 | `filter`, `where` and `unique` | Reserve N output slots. Only the stable prefix of the returned length is written. Unique collapses adjacent equal values. Resident input and output buffers must be distinct. |
 | `sort`, `stable` and `merge` | Ascending stable merge sort preserves signed-zero ties and places NaNs last. Two-range merge requires sorted inputs and a distinct resident destination large enough for both. |
@@ -655,6 +703,8 @@ families of resident algorithms.
   The combine operation must be associative. The tree preserves input order.
   Built-in `binary_op` values are `add`, `multiply`, `minimum`, `maximum`,
   `bit_and`, `bit_or` and `bit_xor`. The bitwise forms require integers.
+  Floating `minimum` and `maximum` prefer numbers over NaNs, distinguish
+  subnormal values and keep the first tie, including signed zeros.
   Integer add and multiply wrap at element width, including the simple
   string expressions `"a+b"` and `"a*b"`. Custom expressions and projections
   must avoid undefined behavior.

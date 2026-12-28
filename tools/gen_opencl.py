@@ -186,6 +186,22 @@ inline constexpr extension extensions[]{
         rev = ext.attrib["revision"].replace(".", ", ")
         lines.append(f'{{ "{ext.attrib["name"]}", value::cl_make_version({rev}) }},')
     lines.append("};")
+    # These experimental extensions pin a minimum version of their base API.
+    # Keep the requirements separate from the public command descriptors.
+    lines += ["""struct extension_dependency {
+      const char *name, *base;
+      cl_version minimum, current;
+    };
+    inline constexpr extension_dependency extension_dependencies[]{"""]
+    for ext in extensions:
+        if ext.attrib.get("depends") != "cl_khr_command_buffer":
+            continue
+        match = re.fullmatch(r"requires (cl_\w+) (\d+\.\d+\.\d+) or later", ext.attrib["comment"])
+        base, minimum = match.groups()
+        rev = minimum.replace(".", ", ")
+        current = root.find(f"extensions/extension[@name='{base}']").attrib["revision"].replace(".", ", ")
+        lines.append(f'{{ "{ext.attrib["name"]}", "{base}", value::cl_make_version({rev}), value::cl_make_version({current}) }},')
+    lines.append("};")
     ext_count = 0
     for ext in extensions:
         for ref in ext.findall("require/command"):
@@ -197,6 +213,8 @@ inline constexpr extension extensions[]{
             version = ""
             if owner in ("cl_khr_command_buffer", "cl_ext_buffer_device_address") or (rev.startswith("0.") and rev != "0.0.0"):
                 version = f', value::cl_make_version({rev.replace(".", ", ")})'
+            if name in ("clIcdGetFunctionAddressForPlatformKHR", "clIcdSetPlatformDispatchDataKHR"):
+                version = ", value::cl_make_version(2, 0, 0)"
             if owner.startswith("cl_intel_sharing_format_query_"):
                 requirements = re.findall(r"cl_\w+", ext.find("require").attrib["comment"])
                 if not requirements or len(requirements) > 2:
@@ -225,6 +243,24 @@ def sdk_test(root):
     """Build a translation unit that uses the SDK solely as an independent ABI oracle."""
     lines = []
     extensions = root.findall("extensions/extension")
+    # Some XML typedefs are never assigned to a feature or extension, so the
+    # C header generator omits them. The ICD dispatch struct lives in cl_icd.h.
+    core_types = {item.attrib["name"] for item in root.findall("feature/require/type")}
+    core_types.add("cl_icd_dispatch")
+    for item in root.findall('types/type[@category="define"]'):
+        if not text(item).startswith("typedef"):
+            continue
+        name = item.findtext("name")
+        if name.removeprefix("cl_") in SCALARS:
+            continue
+        owners = [e.attrib["name"] for e in extensions if e.find(f"require/type[@name='{name}']") is not None]
+        if name not in core_types and not owners:
+            continue
+        if name not in core_types:
+            lines.append("#if " + " || ".join(f"defined({n})" for n in owners))
+        lines.append(f"static_assert(micron::is_same_v<reg::{name}, ::{name}>);")
+        if name not in core_types:
+            lines.append("#endif")
     for scalar in SCALARS:
         for width in ("", "2", "3", "4", "8", "16"):
             name = "cl_" + scalar + width
@@ -255,9 +291,14 @@ def sdk_test(root):
         for item in ext.findall("require/command"):
             name = item.attrib["name"]
             lines.append(f"static_assert(micron::is_same_v<sdk<reg::{name}_fn>::type, ::{name}_fn>);")
+            lines.append(f"static_assert(micron::is_same_v<decltype(micron::cl::extensions{{}}.resolve(reg::{name})), reg::{name}_fn>);")
         lines.append("#endif")
-    for item in root.findall("enums/enum"):
-        name = item.attrib["name"]
+    names = [item.attrib["name"] for item in root.findall("enums/enum")]
+    for item in root.findall('types/type[@category="define"]'):
+        if text(item).startswith("#define ") and not re.search(r"#define \w+\(", text(item)):
+            names.append(item.findtext("name"))
+    names.append("CL_ICD2_TAG_KHR")
+    for name in names:
         if name == "CL_NAN":
             lines.append("static_assert(micron::is_same_v<micron::remove_cv_t<decltype(reg::value::cl_nan)>, decltype(CL_NAN)>);")
             lines.append("static_assert(reg::value::cl_nan != reg::value::cl_nan);")

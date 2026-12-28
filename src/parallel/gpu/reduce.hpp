@@ -20,8 +20,9 @@ template<binary_op Op>
 inline constexpr auto expression = [] {
   if constexpr ( Op == binary_op::add ) return fixed_string("a+b");
   if constexpr ( Op == binary_op::multiply ) return fixed_string("a*b");
-  if constexpr ( Op == binary_op::minimum ) return fixed_string("min(a,b)");
-  if constexpr ( Op == binary_op::maximum ) return fixed_string("max(a,b)");
+  // NOTE: prefer numbers to NaNs and keep the first equivalent value, including signed zeros
+  if constexpr ( Op == binary_op::minimum ) return fixed_string("mc_test(a,b,3) || mc_test(b,b,1) ? a : b");
+  if constexpr ( Op == binary_op::maximum ) return fixed_string("mc_test(a,b,5) || mc_test(b,b,1) ? a : b");
   if constexpr ( Op == binary_op::bit_and ) return fixed_string("a&b");
   if constexpr ( Op == binary_op::bit_or ) return fixed_string("a|b");
   if constexpr ( Op == binary_op::bit_xor ) return fixed_string("a^b");

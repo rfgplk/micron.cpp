@@ -166,6 +166,66 @@ containers(cl::device &dev)
 }
 
 void
+capacities(cl::device &dev)
+{
+  sb::test_case("signed sizes are checked before early returns, staging or download");
+
+  struct view {
+    i32 data[5]{ 1, 2, 3, 4, 5 };
+    i32 capacity = -1;
+
+    i32 *
+    begin()
+    {
+      return data;
+    }
+
+    const i32 *
+    begin() const
+    {
+      return data;
+    }
+
+    i32
+    size() const
+    {
+      return capacity;
+    }
+  } out;
+
+  host::workspace<i32> ws(dev);
+  const micron::aggregate_array<i32, 2> in{ 7, 9 };
+  usize count = 15;
+  check(ws.reserve(ws.x, 2));
+  check(gpu::fill(ws.work, ws.x, 2, 77));
+  const auto before = dev.stats();
+  require_true(ws.download(ws.x, out, 2) == cl::invalid_value);
+  require_true(host::transform<"x">(ws, in, out) == cl::invalid_value);
+  require_true(host::transform<"x+y">(ws, in, in, out) == cl::invalid_value);
+  require_true(host::unique(ws, in, out, count) == cl::invalid_value);
+  require_true(host::scanl(ws, in, out) == cl::invalid_value);
+  require_true(host::merge(ws, in, in, out) == cl::invalid_value);
+  require_true(host::set_union(ws, in, in, out, count) == cl::invalid_value);
+  require_true(host::top_k(ws, in, out, 2) == cl::invalid_value);
+  view valid;
+  valid.capacity = 2;
+  bool equal = true;
+  require_true(host::partial_sort(ws, out, 0) == cl::invalid_value);
+  require_true(host::partial_sort_copy(ws, out, valid, 0) == cl::invalid_value);
+  require_true(host::top_k(ws, out, valid, 1) == cl::invalid_value);
+  require_true(host::equal(ws, out, in, equal) == cl::invalid_value && equal);
+  require_true(host::search(ws, in, out, count) == cl::invalid_value);
+  require_true(host::merge(ws, out, in, valid) == cl::invalid_value);
+  require_true(count == 15 && out.data[0] == 1 && out.data[4] == 5);
+  require_true(dev.stats().uploaded_bytes == before.uploaded_bytes && dev.stats().downloaded_bytes == before.downloaded_bytes);
+  require_true(dev.stats().dispatches == before.dispatches && dev.stats().allocations == before.allocations);
+  out.capacity = 2;
+  check(host::reverse_copy(ws, in, out));
+  require_true(out.data[0] == 9 && out.data[1] == 7 && out.data[2] == 3);
+  sb::end_test_case();
+}
+
+void
 math_ops(cl::device &dev)
 {
   sb::test_case("host floating point operations");
@@ -327,6 +387,7 @@ main()
   open_device(dev);
   queries(dev);
   completion(dev);
+  capacities(dev);
   shared_inputs(dev);
   containers(dev);
   math_ops(dev);

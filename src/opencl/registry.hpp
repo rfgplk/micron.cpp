@@ -2496,6 +2496,16 @@ inline constexpr extension extensions[]{
   { "cl_khr_cooperative_matrix", value::cl_make_version(1, 0, 0) },
   { "cl_arm_memory_controls", value::cl_make_version(0, 2, 0) },
 };
+
+struct extension_dependency {
+  const char *name, *base;
+  cl_version minimum, current;
+};
+
+inline constexpr extension_dependency extension_dependencies[]{
+  { "cl_khr_command_buffer_mutable_dispatch", "cl_khr_command_buffer", value::cl_make_version(0, 9, 8), value::cl_make_version(1, 0, 0) },
+  { "cl_khr_command_buffer_multi_device", "cl_khr_command_buffer", value::cl_make_version(0, 9, 7), value::cl_make_version(1, 0, 0) },
+};
 using clGetDeviceIDsFromD3D10KHR_t
     = cl_int(cl_platform_id platform, cl_d3d10_device_source_khr d3d_device_source, void *d3d_object,
              cl_d3d10_device_set_khr d3d_device_set, cl_uint num_entries, cl_device_id *devices, cl_uint *num_devices);
@@ -2620,12 +2630,13 @@ inline constexpr extension_command<clIcdGetPlatformIDsKHR_fn> clIcdGetPlatformID
 using clIcdGetFunctionAddressForPlatformKHR_t = void *(cl_platform_id platform, const char *func_name);
 using clIcdGetFunctionAddressForPlatformKHR_fn = clIcdGetFunctionAddressForPlatformKHR_t *;
 inline constexpr extension_command<clIcdGetFunctionAddressForPlatformKHR_fn> clIcdGetFunctionAddressForPlatformKHR{
-  "clIcdGetFunctionAddressForPlatformKHR", "cl_khr_icd"
+  "clIcdGetFunctionAddressForPlatformKHR", "cl_khr_icd", value::cl_make_version(2, 0, 0)
 };
 using clIcdSetPlatformDispatchDataKHR_t = cl_int(cl_platform_id platform, void *dispatch_data);
 using clIcdSetPlatformDispatchDataKHR_fn = clIcdSetPlatformDispatchDataKHR_t *;
 inline constexpr extension_command<clIcdSetPlatformDispatchDataKHR_fn> clIcdSetPlatformDispatchDataKHR{ "clIcdSetPlatformDispatchDataKHR",
-                                                                                                        "cl_khr_icd" };
+                                                                                                        "cl_khr_icd",
+                                                                                                        value::cl_make_version(2, 0, 0) };
 using clGetLayerInfo_t = cl_int(cl_layer_info param_name, usize param_value_size, void *param_value, usize *param_value_size_ret);
 using clGetLayerInfo_fn = clGetLayerInfo_t *;
 inline constexpr extension_command<clGetLayerInfo_fn> clGetLayerInfo{ "clGetLayerInfo", "cl_loader_layers" };

@@ -54,7 +54,8 @@ public:
   prepare(u32 index, const char *source, const char *entry, compute_grid shape) noexcept
   {
     u32 n = shape.count();
-    if ( ctx || !source || !entry || !n || shape.groups > micron::numeric_limits<usize>::max() / shape.local ) return false;
+    if ( ctx || !source || !*source || !entry || !*entry || !n || shape.groups > micron::numeric_limits<usize>::max() / shape.local )
+      return false;
     if ( !__prepare(index, source, entry, shape, n) ) {
       reset();
       return false;
@@ -67,24 +68,40 @@ private:
   __prepare(u32 index, const char *source, const char *entry, const compute_grid &shape, u32 n) noexcept
   {
     using namespace __api;
-    compute_adapter info{};
+    device_info info{};
     platform *parent{};
     __api::device *dev{};
-    if ( find(index, info, parent, dev) || open_queue(parent, dev, false, ctx, q) ) return false;
+    const compute_range range{ 1, { static_cast<usize>(shape.groups) * shape.local }, { shape.local } };
+    if ( find(index, info.adapter, parent, dev) || limits_for(dev, info) || !info.available || !info.compiler || !range.valid(info.limits) )
+      return false;
+    for ( u32 i = 0; i < n; ++i )
+      if ( shape.bytes[i] > info.limits.allocation_bytes ) return false;
+    if ( open_queue(parent, dev, false, ctx, q) ) return false;
     i32 e{};
     code = clCreateProgramWithSource(ctx, 1, &source, nullptr, &e);
-    if ( !code || e || clBuildProgram(code, 1, &dev, nullptr, nullptr, nullptr) ) return false;
+    if ( !code || e ) return false;
+    bool metadata = info.supports_1_2();
+    e = clBuildProgram(code, 1, &dev, metadata ? "-cl-kernel-arg-info" : nullptr, nullptr, nullptr);
+    if ( metadata && e == api::value::cl_invalid_build_options ) {
+      metadata = false;
+      e = clBuildProgram(code, 1, &dev, nullptr, nullptr, nullptr);
+    }
+    if ( e ) return false;
     fn = clCreateKernel(code, entry, &e);
     if ( !fn || e ) return false;
     usize group_limit{};
     micron::aggregate_array<usize, 3> required{};
-    micron::aggregate_array<usize, 16> axis_limits{};
-    u32 axes{}, args{};
+    u32 args{};
     if ( kernel_shape(fn, dev, args, group_limit, required) || args != n || shape.local > group_limit
-         || (required[0] && (required[0] != shape.local || required[1] != 1 || required[2] != 1)) || property(dev, dimensions, axes)
-         || !axes || axes > axis_limits.size() || property(dev, item_sizes, axis_limits) || shape.local > axis_limits[0] )
+         || (required[0] && (required[0] != shape.local || required[1] != 1 || required[2] != 1)) )
       return false;
     for ( u32 i = 0; i < n; ++i ) {
+      if ( metadata ) {
+        api::cl_kernel_arg_address_qualifier address{};
+        if ( argument_address(fn, i, address) ) return false;
+        if ( address && address != api::value::cl_kernel_arg_address_global && address != api::value::cl_kernel_arg_address_constant )
+          return false;
+      }
       buffers[i] = clCreateBuffer(ctx, api::value::cl_mem_read_write, shape.bytes[i], nullptr, &e);
       if ( !buffers[i] || e || clSetKernelArg(fn, i, sizeof(buffers[i]), &buffers[i]) ) return false;
     }

@@ -391,14 +391,15 @@ finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_ty
 {
   if ( conf.language == __languages::opencl ) return __kernel_config(conf, user_provided_out, user_provided_type, user_provided_opt);
   if ( conf.cl_relaxed ) duck::error("--cl-fast-relaxed-math requires a .cl source");
+  bool opencl_loader = false;
+  for ( const auto &lib : conf.bonus_libs )
+    if ( lib == "OpenCL" or lib == ":libOpenCL.so.1" or lib == ":libOpenCL.so" ) opencl_loader = true;
   if ( conf.opencl_host or conf.cl_std ) {
     if ( conf.arch == __arch::wasm32 or (conf.language != __languages::cpp and conf.language != __languages::c) )
       duck::error("--opencl requires a C or C++ host or a .cl kernel");
     if ( conf.cl_std ) conf.defines.emplace_back(conf.cl_std->host_define);
-    bool linked = false;
-    for ( const auto &lib : conf.bonus_libs )
-      if ( lib == "OpenCL" ) linked = true;
-    if ( !linked ) conf.bonus_libs.emplace_back("OpenCL");
+    if ( !opencl_loader ) conf.bonus_libs.emplace_back("OpenCL");
+    opencl_loader = true;
   }
   if ( conf.arch == __arch::wasm32 ) {
     conf.compiler = __compilers::clang;
@@ -454,6 +455,14 @@ finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_ty
         // TODO: implement shared outs
       }
     }
+  }
+
+  // The ICD and its drivers use the ELF interpreter's main-thread TLS.
+  if ( opencl_loader and conf.freestanding and conf.compile_type == __comp_type::linked and !conf.static_binary and !conf.static_pie ) {
+    bool defined_tls = false;
+    for ( const auto &d : conf.defines )
+      if ( d == "MICRON_USE_LOADER_TLS" or mc::fmt::starts_with(d, "MICRON_USE_LOADER_TLS=") ) defined_tls = true;
+    if ( !defined_tls ) conf.defines.emplace_back("MICRON_USE_LOADER_TLS=1");
   }
 
   switch ( conf.compiler ) {

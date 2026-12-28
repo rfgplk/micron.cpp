@@ -204,12 +204,14 @@ template<u32 Capacity> class kernel
   static_assert(Capacity > 0);
   friend class device;
 
+  enum class __kind : u8 { unknown, memory, local, value };
+
   struct __argument {
     __api::buffer *mem{};
     usize local{};
     u8 scalar_bytes{};
     bool bound{};
-    bool buffer_arg{};
+    __kind kind{};
   };
 
   __api::context *__ctx{};
@@ -221,6 +223,31 @@ template<u32 Capacity> class kernel
   usize __multiple{};
   u64 __free_local{};
 
+  // With -cl-kernel-arg-info, reject even the first misbinding before a
+  // pointer-sized scalar can be interpreted as a driver object handle.
+  [[nodiscard]] i32
+  __argument_kinds() noexcept
+  {
+    for ( u32 j = 0; j < __count; ++j ) {
+      api::cl_kernel_arg_address_qualifier address{};
+      if ( i32 err = __api::argument_address(__fn, j, address) ) return err;
+      if ( !address ) break;
+      switch ( address ) {
+      case api::value::cl_kernel_arg_address_global:
+      case api::value::cl_kernel_arg_address_constant:
+        __args[j].kind = __kind::memory;
+        break;
+      case api::value::cl_kernel_arg_address_local:
+        __args[j].kind = __kind::local;
+        break;
+      case api::value::cl_kernel_arg_address_private:
+        __args[j].kind = __kind::value;
+        break;
+      }
+    }
+    return 0;
+  }
+
   [[nodiscard]] i32
   __set(u32 index, usize bytes, const void *value, __api::buffer *mem, usize local) noexcept
   {
@@ -228,8 +255,8 @@ template<u32 Capacity> class kernel
     if ( index >= Capacity || index >= __count ) return invalid_arg_index;
     auto &arg = __args[index];
     if ( !bytes || local > __free_local + arg.local ) return invalid_arg_size;
-    if ( (arg.buffer_arg && !mem) || (arg.local && !local) || (arg.scalar_bytes && (mem || local || bytes != arg.scalar_bytes)) )
-      return invalid_arg_size;
+    const auto kind = mem ? __kind::memory : local ? __kind::local : __kind::value;
+    if ( (arg.kind != __kind::unknown && arg.kind != kind) || (arg.scalar_bytes && bytes != arg.scalar_bytes) ) return invalid_arg_size;
     // NOTE: the driver does not retain memory objects on behalf of kernel arguments
     if ( mem )
       if ( i32 err = __api::clRetainMemObject(mem) ) return err;
@@ -245,7 +272,7 @@ template<u32 Capacity> class kernel
     if ( arg.mem ) __api::clReleaseMemObject(arg.mem);
     if ( !arg.bound ) ++__bound;
     __free_local = __free_local + arg.local - local;
-    arg = { mem, local, static_cast<u8>(mem || local ? 0 : bytes), true, mem != nullptr };
+    arg = { mem, local, static_cast<u8>(mem || local ? 0 : bytes), true, kind };
     return 0;
   }
 
@@ -273,6 +300,7 @@ public:
     __ctx = nullptr;
     __fn = nullptr;
     __count = __bound = 0;
+    __required = {};
     __group_size = __multiple = __free_local = 0;
   }
 
@@ -294,6 +322,22 @@ public:
       if ( arg.bound ) --__bound;
       arg.bound = false;
     }
+  }
+
+  // Cached launches rebind every slot. Do not charge a new local argument
+  // for bytes reserved by later slots of the preceding launch.
+  void
+  release_arguments() noexcept
+  {
+    for ( u32 j = 0; j < __count; ++j ) {
+      auto &arg = __args[j];
+      if ( arg.mem ) __api::clReleaseMemObject(arg.mem);
+      arg.mem = nullptr;
+      __free_local += arg.local;
+      arg.local = 0;
+      arg.bound = false;
+    }
+    __bound = 0;
   }
 
   [[nodiscard]] usize
@@ -385,7 +429,7 @@ class device
                                                             : api::value::cl_mem_read_write;
     i32 err{};
     auto mem = __api::clCreateBuffer(__ctx, flags | (Host ? api::value::cl_mem_alloc_host_ptr : 0), bytes, nullptr, &err);
-    if ( err ) return err;
+    if ( err || !mem ) return err ? err : out_of_resources;
     b.__mem = mem;
     b.__ctx = __ctx;
     b.__bytes = bytes;
@@ -398,6 +442,7 @@ class device
   [[nodiscard]] i32
   __build(program &p, api::cl_program code, const char *options) const noexcept
   {
+    if ( !code ) return invalid_program;
     p.__code = code;
     p.__ctx = __ctx;
     p.__dev = __dev;
@@ -523,7 +568,7 @@ public:
     auto code = api::clCreateProgramWithBinary(__ctx, 1, &__dev, &bytes, &binary, &status, &err);
     if ( err ) return err;
     if ( status ) {
-      api::clReleaseProgram(code);
+      if ( code ) api::clReleaseProgram(code);
       return status;
     }
     return __build(p, code, options);
@@ -552,7 +597,7 @@ public:
     if ( !entry || !*entry ) return invalid_value;
     i32 err{};
     auto fn = __api::clCreateKernel(p.__code, entry, &err);
-    if ( err ) return err;
+    if ( err || !fn ) return err ? err : invalid_kernel;
     k.__fn = fn;
     auto query = [&](u32 key, auto &out) { return __api::clGetKernelWorkGroupInfo(fn, __dev, key, sizeof(out), &out, nullptr); };
     u32 count{};
@@ -567,6 +612,10 @@ public:
     k.__ctx = __ctx;
     k.__count = count;
     k.__free_local = __info.limits.local_bytes - local;
+    if ( (err = k.__argument_kinds()) ) {
+      k.reset();
+      return err;
+    }
     return 0;
   }
 

@@ -116,7 +116,7 @@ MC_SCALAR(divide,(x == MC_MIN && a == -1) ? x : x / a)
 #else
 MC_SCALAR(divide,x / a)
 #endif
-MC_UNARY(sign,(x > 0) - (x < 0))
+MC_UNARY(sign,mc_test(x,0,4) - mc_test(x,0,2))
 #if MC_FLOAT
 MC_UNARY(absolute,fabs(x))
 MC_SCALAR(pow,pow(x,a))
@@ -212,6 +212,6 @@ template<element T, usize W>
 clip(plan<T, W> &p, buffer<T> &values, usize n, __value_t<T> lo, __value_t<T> hi) noexcept
 {
   if ( hi < lo ) return cl::invalid_value;
-  return for_each<"x < a ? a : x > b ? b : x">(p, values, n, lo, hi);
+  return for_each<"mc_test(x,a,2) ? a : mc_test(x,b,4) ? b : x">(p, values, n, lo, hi);
 }
 }      // namespace micron::parallel::gpu

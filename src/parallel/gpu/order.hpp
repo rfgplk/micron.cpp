@@ -12,22 +12,10 @@ namespace micron::parallel::gpu
 namespace __order
 {
 inline constexpr fixed_string keys(R"(
-// NOTE: compare ieee bits to keep subnormals on devices that flush them to zero
 #if MC_FLOAT
-#if MC_BITS == 32
-typedef uint K;
-#define INF_BITS 0x7f800000u
-#else
-typedef ulong K;
-#define INF_BITS 0x7ff0000000000000ul
-#endif
-#define PAD ((K)~(K)0)
-
-inline K order(K x) {
-  K sign = (K)1 << (MC_BITS - 1);
-  K mag = x & (sign - 1);
-  return mag > INF_BITS ? PAD : x & sign ? sign - mag : sign + mag;
-}
+typedef mc_key_t K;
+#define PAD MC_NAN_KEY
+inline K order(K x) { return mc_order_key(x); }
 #else
 typedef T K;
 #define PAD MC_MAX

@@ -13,12 +13,33 @@ namespace host = micron::gpu;
 template<class T, usize W>
 concept has_plan = requires { typename gpu::plan<T, W>; };
 
+template<class T, usize W>
+concept has_workspace = requires { typename host::workspace<T, W>; };
+
 static_assert(has_plan<u32, 2> && has_plan<float, 256> && has_plan<i64, 64>);
 static_assert(!has_plan<u32, 0> && !has_plan<int, 3> && !has_plan<float, 512>);
 static_assert(!has_plan<bool, 128> && !has_plan<u32 *, 128>);
+static_assert(has_workspace<float, 2> && has_workspace<u32, 256>);
+static_assert(!has_workspace<u32, 0> && !has_workspace<i64, 31> && !has_workspace<float, 512>);
 static_assert(!micron::is_copy_constructible_v<host::workspace<i32>>);
 static_assert(!micron::is_copy_constructible_v<gpu::buffer<u64>>);
 static_assert(gpu::plan<float>::width == 128);
+
+template<class P, class N> struct host_view {
+  P begin() const;
+  N size() const;
+};
+
+template<class C>
+concept valid_source = requires(host::workspace<u32> &ws, const C &c, u64 &sum) { host::sum(ws, c, sum); };
+
+template<class C>
+concept valid_destination = requires(host::workspace<u32> &ws, C &c) { host::iota(ws, c); };
+
+static_assert(valid_source<host_view<const u32 *, usize>> && !valid_destination<host_view<const u32 *, usize>>);
+static_assert(valid_source<host_view<u32 *, int>> && valid_destination<host_view<u32 *, int>>);
+static_assert(!valid_source<host_view<void *, usize>> && !valid_destination<host_view<void *, usize>>);
+static_assert(!valid_source<host_view<u32 *, float>> && !valid_destination<host_view<u32 *, double>>);
 
 template<class T>
 concept has_sqrt = requires(gpu::plan<T> &p, gpu::buffer<T> &x) { gpu::sqrt(p, x, 1); };

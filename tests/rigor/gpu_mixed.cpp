@@ -137,8 +137,27 @@ rounding(cl::device &dev)
   using traits = micron::math::ieee::traits<T>;
   using U = typename traits::uint_type;
   constexpr U unit = traits::implicit_one;
+  // NOTE: a reciprocal multiply may land on the wrong side of an exact half.
+  // Check both neighbors as well as the tie, including the final scalar lanes.
+  constexpr T divisors[] = { T(3), T(13), T(0.1), T(0.3), T(0x1.6p-120), T(0x1.6p110) };
+  for ( T scale : divisors ) {
+    for ( i32 zero : { -128, 0, 127 } ) {
+      for ( usize i = 0; i < n; ++i ) {
+        const T tie = (T(i32((i / 3) % 255) - 128 - zero) + T(0.5)) * scale;
+        const U raw = __builtin_bit_cast(U, tie);
+        host[i] = __builtin_bit_cast(T, U(raw + i % 3 - 1));
+      }
+      check(x.write(dev, host.data(), n));
+      check(bg::quantize_i8(p, x, y, n, scale, zero));
+      check(y.read(dev, out.data(), n));
+      for ( usize i = 0; i < n; ++i ) require_true(out[i] == bm::quantize_i8(host[i], scale, zero));
+    }
+  }
   constexpr U scales[] = { 1, 2, 3, unit / 2, unit - 1, unit, unit + 1, 2 * unit - 1, 2 * unit };
   constexpr U edges[] = { 0, 1, unit - 1, unit, unit + 3, 2 * unit - 1, 2 * unit, 3 * unit, 9 * unit, 10 * unit, traits::exp_mask - 1 };
+  host[0] = __builtin_inf();
+  host[1] = -__builtin_inf();
+  host[2] = __builtin_nan("");
   usize pos = 3;
   for ( U bits : edges ) {
     host[pos++] = __builtin_bit_cast(T, bits);

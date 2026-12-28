@@ -15,12 +15,23 @@ using __par::predicate;
 
 template<class C, class T>
 concept __input = requires(const C &c) {
-  static_cast<const T *>(c.begin());
-  static_cast<usize>(c.size());
+  requires is_convertible_v<decltype(c.begin()), const T *>;
+  requires is_integral_v<remove_cvref_t<decltype(c.size())>> && sizeof(c.size()) <= sizeof(usize);
 };
 
 template<class C, class T>
-concept __output = __input<C, T> && requires(C &c) { static_cast<T *>(c.begin()); };
+concept __output = __input<C, T> && requires(C &c) { requires is_convertible_v<decltype(c.begin()), T *>; };
+
+// NOTE: a negative signed capacity must not promote to a large unsigned output range
+template<class C>
+[[nodiscard]] bool
+__has_output(C &c, usize n) noexcept
+{
+  const auto capacity = c.size();
+  if constexpr ( is_signed_v<decltype(capacity)> )
+    if ( capacity < 0 ) return false;
+  return n <= static_cast<usize>(capacity) && (!n || c.begin());
+}
 
 // NOTE: keep caller storage live through early exits including a failed kernel build
 template<class Event> struct __pending_uploads {
@@ -56,7 +67,9 @@ __overlap(const T *out, usize n, R &result) noexcept
 }
 
 // NOTE: staging storage grows on demand and is reused across calls
-template<element T, usize W = 128> class workspace
+template<element T, usize W = 128>
+  requires __par::__valid_width<W>
+class workspace
 {
   using buffer = __par::buffer<T>;
 
@@ -91,10 +104,11 @@ public:
   [[nodiscard]] i32
   __upload(buffer &b, const C &c, cl::event &done) noexcept
   {
-    if ( !c.size() ) return 0;
-    if ( !c.begin() ) return cl::invalid_value;
-    if ( i32 err = reserve(b, c.size()) ) return err;
-    return work.device().write_async(done, b.storage(), c.begin(), c.size() * sizeof(T));
+    const usize n = c.size();
+    if ( !n ) return 0;
+    if ( n > __par::max_count || !c.begin() ) return cl::invalid_value;
+    if ( i32 err = reserve(b, n) ) return err;
+    return work.device().write_async(done, b.storage(), c.begin(), n * sizeof(T));
   }
 
   template<__output<T> C>
@@ -102,7 +116,7 @@ public:
   download(const buffer &b, C &c, usize n) noexcept
   {
     if ( !n ) return 0;
-    if ( n > c.size() ) return cl::invalid_value;
+    if ( !__has_output(c, n) ) return cl::invalid_value;
     return b.read(work.device(), c.begin(), n);
   }
 
@@ -127,7 +141,7 @@ public:
   __map(const C &c, O &out, Fn fn, usize extra = 0) noexcept
   {
     const usize n = c.size();
-    if ( extra > 1 || n > __par::max_count || n + extra > out.size() || ((n + extra) && !out.begin()) ) return cl::invalid_value;
+    if ( extra > 1 || n > __par::max_count || !__has_output(out, n + extra) ) return cl::invalid_value;
     __uploads pending;
     if ( i32 err = __upload(x, c, pending.first) ) return err;
     if ( i32 err = reserve(y, n, extra) ) return pending.finish(err);
@@ -140,11 +154,11 @@ public:
   [[nodiscard]] i32
   __pair(const C &a, const D &b, Fn fn) noexcept
   {
-    if constexpr ( SameSize )
-      if ( a.size() != b.size() ) return cl::invalid_value;
+    const usize n = a.size(), m = b.size();
+    if ( n > __par::max_count || m > __par::max_count || (SameSize && n != m) ) return cl::invalid_value;
     __uploads pending;
     if ( static_cast<const T *>(a.begin()) == static_cast<const T *>(b.begin()) ) {
-      if ( a.size() >= b.size() ) {
+      if ( n >= m ) {
         if ( i32 e = __upload(x, a, pending.first) ) return e;
       } else if ( i32 e = __upload(x, b, pending.first) )
         return e;

@@ -27,7 +27,7 @@ template<fixed_string Expr, element T, usize W, __input<T> C, __input<T> D, __ou
 transform(workspace<T, W> &ws, const C &in, const D &rhs, O &out, __type_identity_t<T> a = {}, __type_identity_t<T> b = {}) noexcept
 {
   const usize n = in.size();
-  if ( n > __par::max_count || out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
+  if ( n > __par::max_count || !__has_output(out, n) ) return cl::invalid_value;
   if ( i32 e = ws.reserve(ws.z, n) ) return e;
   if ( i32 e = ws.__pair(in, rhs, [&](auto &x, auto &y) { return __par::transform<Expr>(ws.work, x, y, ws.z, n, a, b); }) ) return e;
   return ws.download(ws.z, out, n);
@@ -157,7 +157,7 @@ template<element T, usize W, __input<T> C, __output<T> O, class Fn>
 __compact(workspace<T, W> &ws, const C &in, O &out, usize &count, Fn fn) noexcept
 {
   usize n = in.size();
-  if ( n > __par::max_count || out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
+  if ( n > __par::max_count || !__has_output(out, n) ) return cl::invalid_value;
   if ( __overlap(static_cast<T *>(out.begin()), n, count) ) return cl::copy_overlap;
   __uploads pending;
   if ( i32 err = ws.__upload(ws.x, in, pending.first) ) return err;
@@ -195,11 +195,12 @@ template<element T, usize W, __input<T> C, __input<T> D, __output<T> O>
 [[nodiscard]] i32
 merge(workspace<T, W> &ws, const C &left, const D &right, O &out) noexcept
 {
-  if ( left.size() > __par::max_count || right.size() > __par::max_count - left.size() ) return cl::invalid_value;
-  const usize n = left.size() + right.size();
-  if ( n > __par::max_count || out.size() < n || (n && !out.begin()) ) return cl::invalid_value;
+  const usize a = left.size(), b = right.size();
+  if ( a > __par::max_count || b > __par::max_count - a ) return cl::invalid_value;
+  const usize n = a + b;
+  if ( !__has_output(out, n) ) return cl::invalid_value;
   if ( i32 e = ws.reserve(ws.z, n) ) return e;
-  auto combine = [&](auto &x, auto &y) { return __par::merge(ws.work, x, y, ws.z, left.size(), right.size()); };
+  auto combine = [&](auto &x, auto &y) { return __par::merge(ws.work, x, y, ws.z, a, b); };
   if ( i32 e = ws.template __pair<false>(left, right, combine) ) return e;
   return ws.download(ws.z, out, n);
 }

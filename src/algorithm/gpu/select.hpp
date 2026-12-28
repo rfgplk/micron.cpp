@@ -14,12 +14,13 @@ template<__par::__select::mode Mode, element T, usize W, __input<T> C, __output<
 [[nodiscard]] i32
 __select_copy(workspace<T, W> &ws, const C &in, O &out, usize k) noexcept
 {
-  if ( k > in.size() || k > out.size() || (k && !out.begin()) ) return cl::invalid_value;
+  const usize n = in.size();
+  if ( n > __par::max_count || k > n || !__has_output(out, k) ) return cl::invalid_value;
   if ( !k ) return 0;
   __uploads pending;
   if ( i32 e = ws.reserve(ws.y, k) ) return e;
   if ( i32 e = ws.__upload(ws.x, in, pending.first) ) return e;
-  if ( i32 e = pending.finish(__par::__select::run<Mode>(ws.work, ws.x, ws.y, in.size(), k)) ) return e;
+  if ( i32 e = pending.finish(__par::__select::run<Mode>(ws.work, ws.x, ws.y, n, k)) ) return e;
   return ws.download(ws.y, out, k);
 }
 
@@ -41,16 +42,18 @@ template<element T, usize W, __output<T> C>
 [[nodiscard]] i32
 partial_sort(workspace<T, W> &ws, C &values, usize k) noexcept
 {
-  if ( k > values.size() ) return cl::invalid_value;
+  const usize n = values.size();
+  if ( n > __par::max_count || k > n ) return cl::invalid_value;
   if ( !k ) return 0;
-  return ws.__apply(values, [&](auto &p, auto &x, usize n) { return __par::partial_sort(p, x, n, k); });
+  return ws.__apply(values, [&](auto &p, auto &x, usize count) { return __par::partial_sort(p, x, count, k); });
 }
 
 template<element T, usize W, __output<T> C>
 [[nodiscard]] i32
 nth_element(workspace<T, W> &ws, C &values, usize k) noexcept
 {
-  if ( k >= values.size() ) return cl::invalid_value;
+  const usize n = values.size();
+  if ( n > __par::max_count || k >= n ) return cl::invalid_value;
   return partial_sort(ws, values, k + 1);
 }
 
@@ -58,11 +61,12 @@ template<element T, usize W, __output<T> C>
 [[nodiscard]] i32
 quickselect(workspace<T, W> &ws, C &values, usize k, T &result) noexcept
 {
-  if ( k >= values.size() || values.size() > __par::max_count || !values.begin() ) return cl::invalid_value;
+  const usize n = values.size();
+  if ( n > __par::max_count || k >= n || !values.begin() ) return cl::invalid_value;
   auto *data = static_cast<T *>(values.begin());
-  if ( __overlap(data, values.size(), result) && &result != data + k ) return cl::copy_overlap;
+  if ( __overlap(data, n, result) && &result != data + k ) return cl::copy_overlap;
   if ( i32 e = nth_element(ws, values, k) ) return e;
-  result = values.begin()[k];
+  result = data[k];
   return 0;
 }
 }      // namespace micron::gpu

@@ -93,7 +93,9 @@ template<element T, usize W, __input<T> C, __input<T> D>
 [[nodiscard]] i32
 equal(workspace<T, W> &ws, const C &in, const D &rhs, bool &result) noexcept
 {
-  if ( in.size() != rhs.size() ) {
+  const usize n = in.size(), m = rhs.size();
+  if ( n > __par::max_count || m > __par::max_count ) return cl::invalid_value;
+  if ( n != m ) {
     result = false;
     return 0;
   }

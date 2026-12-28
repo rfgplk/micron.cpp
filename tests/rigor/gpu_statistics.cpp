@@ -119,6 +119,33 @@ sweep(cl::device &dev)
   check(s::gpu::histogram(p, x, 5, -high, high, out, 2));
   check(out.read(dev, counts.data(), 2));
   require_true(counts[0] == 2 && counts[1] == 2);
+
+  // Both the endpoints and the differences between normal samples can
+  // be subnormal. A half-open interval still excludes its right endpoint.
+  using U = micron::conditional_t<sizeof(T) == 4, u32, u64>;
+  constexpr T tiny = __builtin_bit_cast(T, U(1)), low = sizeof(T) == 4 ? T(0x1p-126f) : T(0x1p-1022);
+  for ( T start : { -4 * tiny, low } ) {
+    const T spacing = start == low ? low / 8 : tiny;
+    for ( i32 i = -1; i <= 8; ++i ) u[i + 1] = start + T(i) * spacing;
+    u[10] = T(__builtin_nan(""));
+    check(x.write(dev, u.data(), 11));
+    check(s::gpu::histogram(p, x, 11, start, start + 8 * spacing, out, 4));
+    check(out.read(dev, counts.data(), 4));
+    for ( usize j = 0; j < 4; ++j ) require_true(counts[j] == 2);
+  }
+
+  // With double precision the weighted significands here exceed 64 bits.
+  constexpr usize bins = 8192;
+  constexpr T ulp = sizeof(T) == 4 ? T(0x1p-23f) : T(0x1p-52);
+  const T midpoint[] = { 1, T(1.25) - ulp, T(1.25), T(1.25) + ulp, T(1.5) - ulp, T(1.5) };
+  gpu::buffer<u64> wide;
+  micron::vector<u64> observed(bins);
+  check(wide.allocate(dev, bins));
+  check(x.write(dev, midpoint, 6));
+  check(s::gpu::histogram(p, x, 6, 1, 1.5, wide, bins));
+  check(wide.read(dev, observed.data(), bins));
+  for ( usize j = 0; j < bins; ++j )
+    require_true(observed[j] == (j == bins / 2 ? 2u : j == 0 || j == bins / 2 - 1 || j == bins - 1 ? 1u : 0u));
   gpu::buffer<T> unreadable;
   check(unreadable.allocate(dev, 1, cl::buffer_access::write_only));
   require_true(s::gpu::histogram(p, unreadable, 1, 0, 1, out, 1) == cl::invalid_operation);

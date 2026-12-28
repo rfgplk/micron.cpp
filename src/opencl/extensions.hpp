@@ -105,6 +105,15 @@ class extensions
         const u32 major = api::value::cl_version_major(cmd.required_version);
         if ( !major || api::value::cl_version_major(version) != major || version < cmd.required_version ) return nullptr;
       }
+      for ( const auto &dependency : api::extension_dependencies ) {
+        usize i{};
+        while ( dependency.name[i] && dependency.name[i] == cmd.extension_name[i] ) ++i;
+        if ( dependency.name[i] || cmd.extension_name[i] ) continue;
+        const auto base = list.revision(dependency.base);
+        if ( !list.contains(dependency.base) || base < dependency.minimum
+             || api::value::cl_version_major(base) > api::value::cl_version_major(dependency.current) )
+          return nullptr;
+      }
     }
     return reinterpret_cast<Fn>(api::clGetExtensionFunctionAddressForPlatform(__platform, cmd.name));
   }

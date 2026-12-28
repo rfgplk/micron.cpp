@@ -73,6 +73,17 @@ exercise(cl::device &dev)
         verify(result);
       }
   }
+  // Overwrite the abscissae after all work groups have read them. Every
+  // prefix, including the first one in each group, must integrate exactly.
+  constexpr usize count = 32 * W + 1;
+  for ( usize i = 0; i < count; ++i ) x[i] = T(i + 8);
+  x[count] = guard;
+  check(a.write(dev, x.data(), count + 1));
+  check(dev.fill(b.storage(), T(1), count * sizeof(T)));
+  check(quad::cum_trapezoid(p, a, b, a, count));
+  check(a.read(dev, values.data(), count + 1));
+  for ( usize i = 0; i < count; ++i ) require_true(values[i] == T(i));
+  require_true(values[count] == guard);
   T result{};
   require_true(quad::cum_simpson(p, a, b, c, cap + 1) == cl::invalid_value);
   require_true(quad::trapezoid(p, b, cap + 1, dx, result) == cl::invalid_value);

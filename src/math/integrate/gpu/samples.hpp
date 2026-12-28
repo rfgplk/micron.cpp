@@ -26,12 +26,12 @@ inline T trap(global const T *x, global const T *y, uint i, T dx) {
   T sum=y[i]+y[i+1];
 #if MC_IRREGULAR
   T width=x[i+1]-x[i];
-  if (!isfinite(width)) return (x[i+1]*(T)0.5-x[i]*(T)0.5)*sum;
+  if (!isfinite(width)) return (x[i+1]*(T)0.5f-x[i]*(T)0.5f)*sum;
 #else
   T width=dx;
 #endif
-  if (!isfinite(sum)) return width*(y[i]*(T)0.5+y[i+1]*(T)0.5);
-  return fabs(width)>1 ? (width*(T)0.5)*sum : width*(sum*(T)0.5);
+  if (!isfinite(sum)) return width*(y[i]*(T)0.5f+y[i+1]*(T)0.5f);
+  return fabs(width)>1 ? (width*(T)0.5f)*sum : width*(sum*(T)0.5f);
 }
 #if MC_SIMPSON
 inline T panel(global const T *x, global const T *y, uint i, T dx) {
@@ -39,7 +39,7 @@ inline T panel(global const T *x, global const T *y, uint i, T dx) {
 #if !MC_IRREGULAR
   T sum=fma((T)4,mid,left)+right;
   if (isfinite(sum)) return fabs(dx)>1 ? (dx/(T)3)*sum : dx*(sum/(T)3);
-  return dx*((left*(T)0.125+mid*(T)0.5+right*(T)0.125)/(T)3)*8;
+  return dx*((left*(T)0.125f+mid*(T)0.5f+right*(T)0.125f)/(T)3)*8;
 #else
   T a=x[i+1]-x[i], b=x[i+2]-x[i+1], h=x[i+2]-x[i];
   if (!a || !b || !h) return 0;
@@ -50,12 +50,12 @@ inline T panel(global const T *x, global const T *y, uint i, T dx) {
   if (isfinite(h) && isfinite(sum) && isfinite(a) && isfinite(b)) return fabs(h)>1 ? (h/(T)6)*sum : h*(sum/(T)6);
   // NOTE: align the weighted terms before summation for extreme spacing or ordinates
   int ea=0, eb=0, eh=0, el=0, er=0;
-  if (!isfinite(a)) { a=x[i+1]*(T)0.5-x[i]*(T)0.5; ea=1; }
-  if (!isfinite(b)) { b=x[i+2]*(T)0.5-x[i+1]*(T)0.5; eb=1; }
-  if (!isfinite(h)) { h=x[i+2]*(T)0.5-x[i]*(T)0.5; eh=1; }
+  if (!isfinite(a)) { a=x[i+1]*(T)0.5f-x[i]*(T)0.5f; ea=1; }
+  if (!isfinite(b)) { b=x[i+2]*(T)0.5f-x[i+1]*(T)0.5f; eb=1; }
+  if (!isfinite(h)) { h=x[i+2]*(T)0.5f-x[i]*(T)0.5f; eh=1; }
   T dl=mid-left, dr=mid-right;
-  if (!isfinite(dl)) { dl=mid*(T)0.5-left*(T)0.5; el=1; }
-  if (!isfinite(dr)) { dr=mid*(T)0.5-right*(T)0.5; er=1; }
+  if (!isfinite(dl)) { dl=mid*(T)0.5f-left*(T)0.5f; el=1; }
+  if (!isfinite(dr)) { dr=mid*(T)0.5f-right*(T)0.5f; er=1; }
   int e;
   a=frexp(a,&e); ea+=e;
   b=frexp(b,&e); eb+=e;
@@ -131,7 +131,10 @@ kernel void mc_areas(global const T *x, global const T *y, global T *a, global T
 }
 kernel void mc_accumulate(global const T *a, global const T *totals, global T *out, uint n) {
   uint i = 4*get_global_id(0), g = get_group_id(0);
-  T v = g ? totals[g-1] : 0;
+  // This pass only runs with multiple groups. Keep even a speculative
+  // group-zero load in bounds on drivers that flatten the conditional.
+  T v = totals[max(g, 1u) - 1];
+  if (!g) v = 0;
   if (i+4<=n) vstore4(vload4(0,a+i)+v,0,out+i);
   else for(uint k=0;k<4;++k) if(i+k<n) out[i+k] = a[i+k]+v;
 }

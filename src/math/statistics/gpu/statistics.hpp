@@ -154,11 +154,18 @@ inline constexpr char histogram_source[] = R"(
 inline uint mc_power(ulong x) {
   return (uint)((x&((1UL<<(MC_BITS-1))-1))>>MC_FRAC);
 }
+inline int mc_tiny(T x) {
+  ulong mag=mc_bits(x)&((1UL<<(MC_BITS-1))-1);
+  return mag && mag<(1UL<<MC_FRAC);
+}
 // NOTE: keep the full weighted significand and forty additional alignment bits
 inline ulong2 mc_weight(ulong bits, uint weight, uint exponent, uint subtract) {
   uint power=mc_power(bits), d=exponent-max(1u,power);
   ulong m=(bits&((1UL<<MC_FRAC)-1)) | ((ulong)(power!=0)<<MC_FRAC);
-  ulong product=m*weight, hi=(mul_hi(m,(ulong)weight)<<40)|(product>>24), lo=product<<40;
+  // Split at bit 24 to avoid 64-bit mul_hi on Intel. The two products
+  // need at most 55 and 60 bits respectively, including the carry.
+  ulong low=(m&0xffffffUL)*weight;
+  ulong hi=(m>>24)*weight+(low>>24), lo=low<<40;
   if ((bits>>(MC_BITS-1))!=subtract) { hi=~hi+(lo==0); lo=-lo; }
   if (!d) return (ulong2)(lo,hi);
   if (d<64) return (ulong2)((lo>>d)|(hi<<(64-d)),as_ulong(as_long(hi)>>d));
@@ -178,7 +185,7 @@ inline int mc_at_least(T x, T lo, T hi, uint bins, uint k) {
 }
 inline uint mc_bin(T x, T lo, T hi, uint bins, T pos) {
   T error=(T)(16*MC_EPS)*bins;
-  if (error<(T)0.5 && isfinite(pos)) {
+  if (error<(T)0.5f && isfinite(pos)) {
     T boundary=rint(pos);
     if (fabs(pos-boundary)>error) return (uint)pos;
     uint k=(uint)boundary;
@@ -203,15 +210,21 @@ kernel void mc_histogram(global const T *x, uint n, global uint *c, uint bins, T
     barrier(CLK_LOCAL_MEM_FENCE);
   }
 #if MC_FLOAT
-  T scale=isfinite(hi-lo) ? (T)1 : (T)0.5;
+  T scale=isfinite(hi-lo) ? (T)1 : (T)0.5f;
   T start=scale*lo, width=scale*hi-start;
+  mc_key_t first=mc_order_key(MC_REPR(lo)), last=mc_order_key(MC_REPR(hi));
+  int fast=isnormal(width) && !mc_tiny(lo) && !mc_tiny(hi);
 #endif
   for(uint i=get_global_id(0);i<n;i+=get_global_size(0)) {
     T v=x[i];
 #if MC_FLOAT
-    if (!(v>=lo && v<hi)) continue;
-    T pos=((scale*v-start)/width)*bins;
-    uint j=mc_bin(v,lo,hi,bins,pos);
+    mc_key_t key=mc_order_key(MC_REPR(v));
+    if (key<first || key>=last) continue;
+    // Use the exact boundary search when a driver can flush an operand
+    // or an intermediate difference to zero.
+    T delta=scale*v-start;
+    T pos=fast && isnormal(delta) && !mc_tiny(v) ? (delta/width)*bins : (T)NAN;
+    uint j=key==first ? 0 : mc_bin(v,lo,hi,bins,pos);
 #else
     if ((ulong)v>=bins) continue;
     uint j=(uint)v;

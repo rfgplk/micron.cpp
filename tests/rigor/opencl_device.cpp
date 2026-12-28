@@ -6,6 +6,7 @@
 #include "../snowball/snowball.hpp"
 #include <micron/opencl.hpp>
 #include <micron/parallel/device.hpp>
+#include <micron/parallel/gpu/engine.hpp>
 #include <micron/vector/vector.hpp>
 
 using namespace micron::gfx;
@@ -80,6 +81,16 @@ kernel void mc_rotate(global uint *x, local uint *tile, uint shift) {
   tile[j] = x[i];
   barrier(CLK_LOCAL_MEM_FENCE);
   x[i] = tile[(j + shift) % 4];
+}
+)";
+
+constexpr char binding_source[] = R"(
+kernel void mc_bind(global uint *out, constant uint *in, local uint *a, local uint *b, uint2 ends) {
+  uint i = get_local_id(0);
+  a[ends.x - i] = in[i];
+  b[ends.y - i] = 2 * in[i] + 10;
+  barrier(CLK_LOCAL_MEM_FENCE);
+  out[i] = a[ends.x - (1 - i)] + b[ends.y - i];
 }
 )";
 
@@ -174,6 +185,71 @@ arguments(cl::device &dev, const cl::program &program, u32 index)
   other.reset();
   check(other.open(index));
   require_true(other.read(b, data, sizeof(data)) == cl::invalid_context);
+  sb::end_test_case();
+}
+
+void
+rebind(cl::device &dev)
+{
+  sb::test_case("argument metadata and cached dynamic local storage");
+  namespace api = cl::api;
+  cl::buffer a, b;
+  u32 input[]{ 3, 5 }, result[2]{};
+  check(dev.allocate(a, sizeof(input), buffer_access::read_only));
+  check(dev.allocate(b, sizeof(result), buffer_access::write_only));
+  check(dev.write(a, input, sizeof(input)));
+  cl::program code;
+  cl::kernel<5> k;
+  auto err = dev.build(code, binding_source, "-cl-std=CL1.2 -cl-kernel-arg-info");
+  if ( err == api::value::cl_invalid_build_options ) {
+    code.reset();
+    err = dev.build(code, binding_source, "-cl-std=CL1.2");
+  }
+  check(err);
+  check(dev.create(k, code, "mc_bind"));
+  api::cl_kernel_arg_address_qualifier address{};
+  if ( !api::clGetKernelArgInfo(k.native_handle(), 0, api::value::cl_kernel_arg_address_qualifier, sizeof(address), &address, nullptr) ) {
+    require_true(address == api::value::cl_kernel_arg_address_global);
+    require_true(k.set(0, usize{}) == cl::invalid_arg_size);
+    require_true(k.set(1, usize{}) == cl::invalid_arg_size);
+    require_true(k.set(2, a) == cl::invalid_arg_size);
+    require_true(k.set(4, b) == cl::invalid_arg_size && !k.ready());
+  }
+  constexpr compute_range range{ 1, { 2 }, { 2 } };
+  constexpr local_memory small{ 2 * sizeof(u32) };
+  // Each pair fits, but two large allocations would exceed the device budget.
+  const usize bytes = static_cast<usize>(dev.info().limits.local_bytes);
+  const local_memory large{ bytes / 8 * 5 };
+  const auto last = static_cast<u32>(large.bytes / sizeof(u32) - 1);
+  const api::cl_uint2 left{ { last, 1 } }, right{ { 1, last } };
+  check(k.set(0, b));
+  check(k.set(1, a));
+  check(k.set(2, small));
+  check(k.set(3, large));
+  check(k.set(4, right));
+  require_true(k.set(2, large) == cl::invalid_arg_size && k.ready());
+  k.release_buffers();
+  require_true(!k.ready() && k.set(0, usize{}) == cl::invalid_arg_size);
+  check(k.set(0, b));
+  check(k.set(1, a));
+  check(dev.enqueue(k, range));
+  k.release_arguments();
+  k.release_arguments();
+  require_true(!k.ready() && k.set(3, a) == cl::invalid_arg_size && k.set(4, 1u) == cl::invalid_arg_size);
+  check(k.set(2, large));
+  require_true(k.set(3, large) == cl::invalid_arg_size);
+  check(dev.read(b, result, sizeof(result)));
+  require_true(result[0] == 21 && result[1] == 23);
+
+  micron::parallel::gpu::plan<u32, 2> plan(dev);
+  const auto before = dev.stats().dispatches;
+  check(plan.launch<binding_source>("mc_bind", 2, b, a, small, large, right));
+  check(plan.launch<binding_source>("mc_bind", 2, b, a, large, small, left));
+  require_true(plan.launch<binding_source>("mc_bind", 2, b, a, large, large, left) == cl::invalid_arg_size);
+  check(dev.fill(b, 0u, sizeof(result)));
+  check(plan.launch<binding_source>("mc_bind", 2, b, a, small, large, right));
+  check(dev.read(b, result, sizeof(result)));
+  require_true(dev.stats().dispatches == before + 3 && result[0] == 21 && result[1] == 23);
   sb::end_test_case();
 }
 
@@ -387,9 +463,9 @@ run(u32 index, const cl::device_info &info)
   require_true(dev.build(program, "#error intentional_opencl_build_failure\n") == cl::build_failure && !program.ready());
   usize size{};
   check(program.build_log(nullptr, 0, &size));
-  char log[16384]{};
-  require_true(size > 1 && size <= sizeof(log));
-  check(program.build_log(log, sizeof(log)));
+  require_true(size > 1);
+  micron::vector<char> log(size);
+  check(program.build_log(log.data(), size));
   require_true(log[0] && log[size - 1] == 0);
   program.reset();
   check(dev.build(program, source, "-cl-std=CL1.2"));
@@ -397,6 +473,7 @@ run(u32 index, const cl::device_info &info)
   image_format(dev);
   compilation(dev, program);
   arguments(dev, program, index);
+  rebind(dev);
   replay<13, 5, 11, 7>(dev, program);
   replay<16, 8, 16, 8>(dev, program);
   check(dev.finish());

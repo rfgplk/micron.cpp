@@ -188,6 +188,21 @@ errors(cl::device &dev)
   require_true(required > 1);
   require_true(p.launch<store>("missing", 1) == cl::api::value::cl_invalid_kernel_name);
   require_true(p.launch<store>("test", 1) == cl::invalid_kernel_args);
+  cl::program probe;
+  const i32 built = dev.build(probe, gpu::__source<u32, 128, store>.data(), "-cl-std=CL1.2 -cl-kernel-arg-info");
+  if ( built != cl::api::value::cl_invalid_build_options ) {
+    check(built);
+    cl::kernel<1> fn;
+    check(dev.create(fn, probe, "test"));
+    cl::api::cl_kernel_arg_address_qualifier address{};
+    if ( !cl::api::clGetKernelArgInfo(fn.native_handle(), 0, cl::api::value::cl_kernel_arg_address_qualifier, sizeof(address), &address,
+                                      nullptr) ) {
+      require_true(address == cl::api::value::cl_kernel_arg_address_global);
+      const auto before = dev.stats().dispatches;
+      require_true(p.launch<store>("test", 1, usize{}) == cl::invalid_arg_size);
+      require_true(dev.stats().dispatches == before);
+    }
+  }
   cl::buffer scalar;
   require_true(other.allocate_host(scalar, 4) == cl::invalid_context);
   require_true(dev.allocate_host(scalar, 0) == cl::invalid_buffer_size);

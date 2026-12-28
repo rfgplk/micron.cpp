@@ -18,7 +18,7 @@ __set(workspace<T, W> &ws, const A &a, const B &b, O &out, usize &count) noexcep
 {
   if ( !__par::__sets::fits<T>(a.size(), b.size()) ) return cl::invalid_value;
   const usize n = __par::__sets::capacity<Op>(a.size(), b.size());
-  if ( n > out.size() || (n && !out.begin()) ) return cl::invalid_value;
+  if ( !__has_output(out, n) ) return cl::invalid_value;
   if ( __overlap(static_cast<T *>(out.begin()), n, count) ) return cl::copy_overlap;
   if ( i32 e = ws.reserve(ws.z, n) ) return e;
   usize written{};
@@ -61,10 +61,11 @@ template<predicate P, element T, usize W, __output<T> C>
 [[nodiscard]] i32
 partition(workspace<T, W> &ws, C &in, __type_identity_t<T> value, usize &count) noexcept
 {
-  if ( in.size() > __par::max_count || (in.size() && !in.begin()) ) return cl::invalid_value;
-  if ( __overlap(static_cast<T *>(in.begin()), in.size(), count) ) return cl::copy_overlap;
+  const usize n = in.size();
+  if ( n > __par::max_count || (n && !in.begin()) ) return cl::invalid_value;
+  if ( __overlap(static_cast<T *>(in.begin()), n, count) ) return cl::copy_overlap;
   usize written{};
-  auto run = [&](auto &p, auto &x, auto &y, usize n) { return __par::partition<P>(p, x, y, n, value, written); };
+  auto run = [&](auto &p, auto &x, auto &y, usize size) { return __par::partition<P>(p, x, y, size, value, written); };
   if ( i32 e = ws.__map(in, in, run) ) return e;
   count = written;
   return 0;

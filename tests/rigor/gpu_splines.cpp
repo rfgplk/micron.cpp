@@ -108,6 +108,23 @@ exercise(cl::device &dev)
   };
   edges(extreme);
   edges(basis);
+  // NOTE: recover small displacements near the upper knot as well as
+  // extrapolations whose normalized position exceeds the scalar range.
+  constexpr T small = T(sizeof(T) == 4 ? 0x1p-70 : 0x1p-600);
+  for ( T span : { high, small } ) {
+    T nodes[] = { -span, 0 }, samples[] = { -1, 1, high, -high, -small, small };
+    auto identity = sp::make_linear<T>({ nodes, 2 }, { nodes, 2 });
+    check(snapshot.upload(p, identity));
+    check(a.write(dev, samples, 6));
+    check(sg::evaluate(p, snapshot, a, b, 6));
+    check(b.read(dev, result.data(), 6));
+    for ( usize i = 0; i < 6; ++i ) require_true(result[i] == samples[i]);
+    identity.ys[0] = identity.ys[1] = T(7);
+    check(snapshot.upload(p, identity));
+    check(sg::evaluate(p, snapshot, a, a, 6));
+    check(a.read(dev, result.data(), 6));
+    for ( usize i = 0; i < 6; ++i ) require_true(result[i] == 7);
+  }
   constexpr T h = T(sizeof(T) == 4 ? 0x1p-42 : 0x1p-340);
   T abscissae[] = { 0, h }, ordinates[] = { 0, 1 }, points[] = { -h, 0, h / 2 };
   auto steep = sp::make_cubic<T>({ abscissae, 2 }, { ordinates, 2 }, sp::bc_kind::clamped);

@@ -16,7 +16,8 @@ enum class reduction : u32 { sum, product };
 
 namespace __numeric
 {
-enum class fold : u32 { sum, product, dot, geometric, harmonic, scaled };
+enum class fold : u32 { sum, product, dot };
+enum class average : u32 { arithmetic, geometric, harmonic };
 enum class query : u32 { first, last, count, mismatch, adjacent, unsorted, search, repeat };
 
 // NOTE: the first pass stripes input across lanes and the final pass folds only the partials
@@ -41,7 +42,7 @@ typedef T Acc;
 typedef ulong Acc;
 #endif
 
-enum { SUM, PRODUCT, DOT, GEOMETRIC, HARMONIC, SCALED };
+enum { SUM, PRODUCT, DOT };
 
 inline Acc combine(Acc a, Acc b, uint op) {
   return op == PRODUCT ? a * b : a + b;
@@ -58,34 +59,73 @@ kernel void mc_numeric(global const Acc *partials, global Acc *out, uint n, uint
     for (; i + 4 <= n; i += stride * 4) {
       T4 a = vload4(0, x + i);
       T4 b = op == DOT ? vload4(0, y + i) : (T4)1;
-#if MC_FLOAT
-      if (op == GEOMETRIC) a = log(a);
-      else if (op == HARMONIC) a = (T4)1 / a;
-      else if (op == SCALED) a *= (T)0x1p-32f;
-#endif
       for (uint k = 0; k < 4; ++k) acc = combine(acc, (Acc)a[k] * (Acc)b[k], op);
     }
     for (; i < n; ++i) {
       Acc v = (Acc)x[i];
       if (op == DOT) v *= (Acc)y[i];
-#if MC_FLOAT
-      else if (op == GEOMETRIC) v = log(v);
-      else if (op == HARMONIC) v = (T)1 / v;
-      else if (op == SCALED) v *= (T)0x1p-32f;
-#endif
       acc = combine(acc, v, op);
     }
   }
   MC_FOLD(Acc, combine);
-  if (get_num_groups(0) == 1) {
-    acc = combine(init, acc, op);
+  if (get_num_groups(0) == 1) acc = combine(init, acc, op);
+  out[get_group_id(0)] = acc;
+}
+
 #if MC_FLOAT
-    if (op == GEOMETRIC) acc = exp(acc / total);
-    if (op == HARMONIC) acc = total / acc;
+enum { ARITHMETIC, GEOMETRIC, HARMONIC };
+typedef struct { long power; T value; } Mean;
+
+// NOTE: decompose stored bits before arithmetic so even a subnormal starts with a normal significand
+inline Mean mean_term(T x, uint op) {
+  const int fraction = MC_BITS == 32 ? 23 : 52, bias = MC_BITS == 32 ? 127 : 1023;
+  const K sign = (K)1 << (MC_BITS - 1), mask = ((K)1 << fraction) - 1;
+  K raw = MC_REPR(x), mag = raw & (sign - 1);
+  if (!mag || mag >= MC_INF_KEY)
+    return (Mean){0, op == GEOMETRIC ? log2(x) : op == HARMONIC ? (T)1 / x : x};
+  int power = (int)(mag >> fraction) - bias;
+  if (power == -bias) {
+    int shift = (int)clz(mag) - (MC_BITS - 1 - fraction);
+    mag <<= shift;
+    power += 1 - shift;
+  }
+  K bits = (raw & sign) | ((K)bias << fraction) | (mag & mask);
+#if MC_BITS == 32
+  T m = as_float(bits);
+#else
+  T m = as_double(bits);
 #endif
+  if (op == GEOMETRIC) return (Mean){power, log2(m)};
+  if (op == HARMONIC) return (Mean){-power, (T)1 / m};
+  return (Mean){power, m};
+}
+
+// NOTE: align sums to the larger power before adding. Logarithms can add the exponents exactly.
+inline Mean add_mean(Mean a, Mean b, uint op) {
+  if (op == GEOMETRIC) return (Mean){a.power + b.power, a.value + b.value};
+  if (!isfinite(a.value) || !isfinite(b.value)) return (Mean){0, a.value + b.value};
+  if (!a.value) return b;
+  if (!b.value) return a;
+  if (a.power < b.power) { Mean t = a; a = b; b = t; }
+  a.value += a.power == b.power ? b.value : ldexp(b.value, (int)(b.power - a.power));
+  return a;
+}
+
+kernel void mc_means(global const Mean *partials, global Mean *out, uint n, uint total, global const T *x, uint op) {
+  Mean acc = {0, 0};
+  for (uint i = get_global_id(0); i < n; i += get_global_size(0)) {
+    Mean item = n == total ? mean_term(x[i], op) : partials[i];
+    acc = add_mean(acc, item, op);
+  }
+  MC_FOLD(Mean, add_mean);
+  if (get_num_groups(0) == 1 && op == GEOMETRIC) {
+    long whole = acc.power / (long)total;
+    acc.value = exp2((acc.value + (T)(acc.power - whole * total)) / total);
+    acc.power = whole;
   }
   out[get_group_id(0)] = acc;
 }
+#endif
 
 #if !MC_FLOAT && MC_BITS == 64
 // NOTE: a 64 bit input and at most 31 bits of count fit in two words
@@ -114,12 +154,15 @@ typedef struct { T value; uint pos; } Candidate;
 inline Candidate select_at(Candidate a, Candidate b, uint largest) {
   if (b.pos == UINT_MAX) return a;
   if (a.pos == UINT_MAX) return b;
-  if (a.value == b.value) return a.pos < b.pos ? a : b;
 #if MC_FLOAT
-  if (isnan(a.value)) return a.pos ? b : a;
-  if (isnan(b.value)) return b.pos ? a : b;
+  K left = order(MC_REPR(a.value)), right = order(MC_REPR(b.value));
+  if (left == PAD) return a.pos ? b : a;
+  if (right == PAD) return b.pos ? a : b;
+#else
+  K left = a.value, right = b.value;
 #endif
-  return ((a.value > b.value) == largest) ? a : b;
+  if (left == right) return a.pos < b.pos ? a : b;
+  return ((left > right) == largest) ? a : b;
 }
 
 kernel void mc_extreme(global const Candidate *partials, global Candidate *out, uint n, uint total,
@@ -149,19 +192,19 @@ inline int matches(global const T *x, global const T *y, uint i, uint n, uint op
                    T value, uint pred, uint length) {
   T v = x[i];
   switch (op) {
-    case MISMATCH: return v != y[i];
-    case ADJACENT: return i + 1 < n && v == x[i + 1];
+    case MISMATCH: return mc_test(v, y[i], 1);
+    case ADJACENT: return i + 1 < n && mc_test(v, x[i + 1], 0);
     case UNSORTED: {
       global const K *keys = (global const K *)x;
       return i + 1 < n && order(keys[i]) > order(keys[i + 1]);
     }
     case SEARCH:
-      if (length > n - i || v != y[0]) return 0;
-      for (uint j = 1; j < length; ++j) if (x[i + j] != y[j]) return 0;
+      if (length > n - i || mc_test(v, y[0], 1)) return 0;
+      for (uint j = 1; j < length; ++j) if (mc_test(x[i + j], y[j], 1)) return 0;
       return 1;
     case REPEAT:
-      if (length > n - i || v != value || (i && x[i - 1] == value)) return 0;
-      for (uint j = 1; j < length; ++j) if (x[i + j] != value) return 0;
+      if (length > n - i || mc_test(v, value, 1) || (i && mc_test(x[i - 1], value, 0))) return 0;
+      for (uint j = 1; j < length; ++j) if (mc_test(x[i + j], value, 1)) return 0;
       return 1;
     default: return mc_test(v, value, pred & 7) != (pred >> 3);
   }
@@ -181,7 +224,7 @@ kernel void mc_hits(global const uint *partials, global uint *out, uint n, uint 
         T4 a = op == LAST ? vload4(0, x + n - i - 4).wzyx : vload4(0, x + i);
         T4 b = op == MISMATCH ? vload4(0, y + i) : (T4)value;
         for (uint k = 0; k < 4; ++k) {
-          int hit = op == MISMATCH ? a[k] != b[k] : mc_test(a[k], b[k], pred & 7) != (pred >> 3);
+          int hit = op == MISMATCH ? mc_test(a[k], b[k], 1) : mc_test(a[k], b[k], pred & 7) != (pred >> 3);
           if (op == COUNT) acc += hit;
           else if (hit) acc = min(acc, i + k);
         }
@@ -232,6 +275,40 @@ compute(plan<T, W> &p, const buffer<T> &x, const buffer<T> &y, usize n, accumula
   }
   if ( i32 e = p.read(n, x, y) ) return e;
   return dispatch<sizeof(init)>(p, "mc_numeric", n, result, x.storage(), y.storage(), static_cast<u32>(Op), init);
+}
+
+template<average Op, element T, usize W, class R>
+[[nodiscard]] i32
+floating_mean(plan<T, W> &p, const buffer<T> &in, usize n, R &result) noexcept
+{
+  if ( !n ) {
+    result = {};
+    return 0;
+  }
+  if ( i32 e = p.read(n, in) ) return e;
+
+  struct alignas(8) {
+    i64 power;
+    T value;
+  } state{};
+
+  static_assert(sizeof(state) == 16 && __builtin_offsetof(decltype(state), value) == 8);
+  if ( i32 e = dispatch<sizeof(state)>(p, "mc_means", n, state, in.storage(), static_cast<u32>(Op)) ) return e;
+  long double value = state.value;
+  if constexpr ( Op == average::arithmetic ) value /= n;
+  if constexpr ( Op == average::harmonic ) {
+    value = n / value;
+    state.power = -state.power;
+  }
+  // NOTE: split the exponent into two normal factors even when long double has binary64 range
+  const auto factor = [](i64 power) { return __builtin_bit_cast(double, u64(1023 + power) << 52); };
+  long double scaled = value * factor(state.power / 2) * factor(state.power - state.power / 2);
+  constexpr long double limit = numeric_limits<T>::max();
+  // NOTE: finite means can round up to the next power of two. Signed reciprocal cancellation can overflow legitimately.
+  if ( __builtin_isfinite(value) && (Op != average::harmonic || __builtin_fabsl(value) <= 2) )
+    scaled = scaled > limit ? limit : scaled < -limit ? -limit : scaled;
+  result = static_cast<R>(scaled);
+  return 0;
 }
 
 template<bool Largest, bool Index, element T, usize W>
@@ -310,7 +387,9 @@ mean(plan<T, W> &p, const buffer<T> &in, usize n, R &result) noexcept
     result = {};
     return 0;
   }
-  if constexpr ( is_integral_v<T> && sizeof(T) == 8 ) {
+  if constexpr ( is_floating_point_v<T> )
+    return __numeric::floating_mean<__numeric::average::arithmetic>(p, in, n, result);
+  else if constexpr ( sizeof(T) == 8 ) {
     if ( i32 e = p.read(n, in) ) return e;
     u64 words[2]{};
     if ( i32 e = __numeric::dispatch<sizeof(words)>(p, "mc_words", n, words, in.storage()) ) return e;
@@ -319,25 +398,14 @@ mean(plan<T, W> &p, const buffer<T> &in, usize n, R &result) noexcept
       words[0] = -words[0];
       words[1] = ~words[1] + !words[0];
     }
-    const R magnitude = static_cast<R>(words[1]) * R(0x1p64) + static_cast<R>(words[0]);
-    result = (negative ? -magnitude : magnitude) / static_cast<R>(n);
+    using F = conditional_t<(sizeof(R) < sizeof(float)), float, R>;
+    const F magnitude = static_cast<F>(words[1]) * F(0x1p64) + static_cast<F>(words[0]);
+    result = static_cast<R>((negative ? -magnitude : magnitude) / static_cast<F>(n));
   } else {
     accumulator_t<T> total{};
     if ( i32 e = sum(p, in, n, total) ) return e;
-    if constexpr ( is_floating_point_v<T> ) {
-      // NOTE: retry overflow at a power of two below the reciprocal of the largest count
-      if ( !__builtin_isfinite(total) ) {
-        if ( i32 e = __numeric::compute<__numeric::fold::scaled>(p, in, in, n, 0, total) ) return e;
-        const long double avg = static_cast<long double>(total) * 0x1p32L / n;
-        constexpr long double limit = numeric_limits<T>::max();
-        result = static_cast<R>(__builtin_isfinite(total) ? (avg > limit ? limit : avg < -limit ? -limit : avg) : avg);
-        return 0;
-      }
-    }
-    if constexpr ( is_floating_point_v<T> && sizeof(T) > sizeof(R) )
-      result = static_cast<R>(total / static_cast<T>(n));
-    else
-      result = static_cast<R>(total) / static_cast<R>(n);
+    using F = conditional_t<(sizeof(R) < sizeof(float)), float, R>;
+    result = static_cast<R>(static_cast<F>(total) / static_cast<F>(n));
   }
   return 0;
 }
@@ -347,7 +415,7 @@ template<element T, usize W>
 [[nodiscard]] i32
 geomean(plan<T, W> &p, const buffer<T> &in, usize n, T &result) noexcept
 {
-  return __numeric::compute<__numeric::fold::geometric>(p, in, in, n, 0, result);
+  return __numeric::floating_mean<__numeric::average::geometric>(p, in, n, result);
 }
 
 template<element T, usize W>
@@ -355,7 +423,7 @@ template<element T, usize W>
 [[nodiscard]] i32
 harmonicmean(plan<T, W> &p, const buffer<T> &in, usize n, T &result) noexcept
 {
-  return __numeric::compute<__numeric::fold::harmonic>(p, in, in, n, 0, result);
+  return __numeric::floating_mean<__numeric::average::harmonic>(p, in, n, result);
 }
 
 template<element T, usize W>
