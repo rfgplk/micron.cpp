@@ -121,9 +121,7 @@ class fork_group
       static void *
       operator new(usize __n) noexcept
       {
-        usize __alignment = micron::fiber::__frame_align;
-        ((__alignment = alignof(Ts) > __alignment ? alignof(Ts) : __alignment), ...);
-        return micron::fiber::__frame_alloc_aligned(__n, __alignment);
+        return micron::fiber::__frame_alloc_aligned(__n, __frame_alignment<Ts...>(__n));
       }
 
       static void
