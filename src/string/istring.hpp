@@ -673,19 +673,12 @@ public:
   inline istring
   operator*(I n) const
   {
-    if ( n < 1 ) {
-      istring t(1);
-      t.memory[0] = T{ 0 };
-      t.length = 0;
-      return t;
-    }
-    const usize cnt = static_cast<usize>(n);
-    if ( __mem::length != 0 && cnt > static_cast<usize>(-1) / __mem::length )
-      exc<except::library_error>("micron::istring operator* size overflow");
-    const usize total = __mem::length * cnt;
+    if ( n < 1 || !__mem::length ) return istring(1);
+    usize total;
+    if ( __builtin_mul_overflow(__mem::length, n, &total) ) exc<except::library_error>("micron::istring operator* size overflow");
     istring t(allocation_add_or_throw(total, 1));
-    for ( usize k = 0; k < cnt; ++k ) micron::memcpy(&t.memory[k * __mem::length], &__mem::memory[0], __mem::length);
-    t.memory[total] = T{ 0 };
+    micron::memcpy(t.memory, __mem::memory, __mem::length);
+    __impl::__repeat_string(t.memory, __mem::length, total);
     t.length = total;
     return t;
   };
@@ -809,6 +802,7 @@ public:
     const usize M = strlen(data);
     if ( M != __mem::length ) return false;
     if ( M == 0 ) return true;
+    if constexpr ( sizeof(T) != 1 ) return __impl::__equal_units(__mem::memory, data, M);
     return micron::memcmp<byte>(reinterpret_cast<const byte *>(__mem::memory), reinterpret_cast<const byte *>(data), M) == 0;
   };
 
@@ -830,6 +824,7 @@ public:
   {
     if ( data.length != __mem::length ) return false;
     if ( __mem::length == 0 ) return true;
+    if constexpr ( sizeof(T) != sizeof(F) ) return __impl::__equal_units(__mem::memory, data.memory, __mem::length);
     return micron::memcmp<byte>(reinterpret_cast<const byte *>(__mem::memory), reinterpret_cast<const byte *>(data.memory),
                                 __mem::length * sizeof(T))
            == 0;

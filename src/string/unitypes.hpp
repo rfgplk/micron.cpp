@@ -13,6 +13,45 @@ namespace micron
 {
 
 static const usize npos = numeric_limits<usize>::max();
+
+namespace __impl
+{
+template<typename T, typename F>
+inline bool
+__same_code_unit(T a, F b)
+{
+  if constexpr ( sizeof(T) < sizeof(F) )
+    return static_cast<F>(a) == b;
+  else
+    return a == static_cast<T>(b);
+}
+
+template<typename T, typename F>
+inline bool
+__equal_units(const T *a, const F *b, usize n)
+{
+  for ( usize i = 0; i < n; ++i )
+    if ( !__same_code_unit(a[i], b[i]) ) return false;
+  return true;
+}
+
+template<typename S, typename F>
+inline usize
+__string_find(const S &s, const F *needle, usize n, usize pos = 0)
+{
+  using T = typename S::value_type;
+  if constexpr ( sizeof(T) == sizeof(F) ) {
+    return s.find_substr(reinterpret_cast<const T *>(needle), n, pos);
+  } else {
+    if ( !n || n > s.size() ) return npos;
+    const auto *p = s.data();
+    for ( ; pos <= s.size() - n; ++pos ) {
+      if ( __equal_units(p + pos, needle, n) ) return pos;
+    }
+    return npos;
+  }
+}
+}
 };
 
 using const_schar = const char;
