@@ -221,7 +221,6 @@ public:
     const u32 __st = __state();      // acquire: pairs with the suspend/done release for cross-thread jumps
     if ( __st == static_cast<u32>(fiber::fiber_state::done) ) return __none;
     if ( __st == static_cast<u32>(fiber::fiber_state::running) ) __builtin_trap();      // self/concurrent jump
-    __f->state.store(static_cast<u32>(fiber::fiber_state::running), micron::memory_order_relaxed);
     __spin_ctl *__prev = __cur_routine;
     __cur_routine = __c;
     fiber::resume(__f, &__c->jumper);

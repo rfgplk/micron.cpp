@@ -146,7 +146,11 @@ create_fiber(void (*entry)(fiber *), void *arg, usize stack_size = static_cast<u
 [[gnu::always_inline]] inline void
 resume(fiber *f, ar::__fiber_ctx *host = &__worker_sched_ctx) noexcept
 {
-  if ( !f || f->state.get(micron::memory_order_relaxed) == static_cast<u32>(fiber_state::done) ) return;
+  if ( !f ) return;
+  const u32 state = f->state.get(micron::memory_order_relaxed);
+  if ( state == static_cast<u32>(fiber_state::done) ) return;
+  if ( state == static_cast<u32>(fiber_state::suspended) )
+    f->state.store(static_cast<u32>(fiber_state::running), micron::memory_order_relaxed);
   fiber *prev = __current_fiber;
   if ( prev == f ) __builtin_trap();
   // NOTE: a nested resume must leave the outer scheduler context intact
@@ -163,7 +167,6 @@ suspend_to_scheduler() noexcept
   fiber *f = __current_fiber;
   f->state.store(static_cast<u32>(fiber_state::suspended), micron::memory_order_release);
   ar::__micron_swap_context(&f->ctx, f->link);
-  f->state.store(static_cast<u32>(fiber_state::running), micron::memory_order_relaxed);
 }
 
 // the currently-running fiber on this worker (nullptr if none).
