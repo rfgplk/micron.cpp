@@ -162,6 +162,11 @@ __join_suspend(__frame_base *self) noexcept
   return __pending == 0 ? self->__self : std::noop_coroutine();
 }
 
+// NOTE: a retained callable has no resume handle and outlives its child
+struct __fork_owner: __frame_base {
+  void (*__drop)(__fork_owner *) noexcept;
+};
+
 [[gnu::always_inline]] inline void
 __join_resume(__frame_base *self) noexcept
 {
@@ -170,7 +175,12 @@ __join_resume(__frame_base *self) noexcept
   self->__child_head = nullptr;
   while ( __c != nullptr ) {
     __frame_base *__next = __c->__sibling;
-    if ( __c->__self ) __c->__self.destroy();
+    if ( __c->__self ) {
+      __c->__self.destroy();
+    } else {
+      auto *__owner = static_cast<__fork_owner *>(__c);
+      __owner->__drop(__owner);
+    }
     __c = __next;
   }
 }
