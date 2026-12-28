@@ -325,10 +325,25 @@ public:
   }
 
 private:
+  // NOTE: a positive count excludes queued waiters
+  bool
+  __add_available(i64 __old, i64 __n) noexcept
+  {
+    constexpr i64 __max_count = 0x7fffffffffffffffLL;
+    while ( __old > 0 ) {
+      if ( __count.compare_exchange_weak(__old, __old > __max_count - __n ? __max_count : __old + __n, memory_order_release,
+                                         memory_order_relaxed) )
+        return true;
+    }
+    return false;
+  }
+
   void
   __post(i64 __n, bool __refund_reserved) noexcept
   {
     if ( __n <= 0 ) return;
+    if ( !__refund_reserved && __aborted.get(memory_order_acquire) ) return;
+    if ( __add_available(__count.get(memory_order_relaxed), __n) ) return;
     __lock();
     if ( !__refund_reserved && __aborted.get(memory_order_relaxed) ) {
       __unlock();
@@ -337,9 +352,12 @@ private:
 
     const i64 __initial = __count.get(memory_order_relaxed);
     if ( __initial < 0 ) {
-      const i64 __sum = __initial + __n;
-      __count.store(__sum < 0 ? __sum : 0, memory_order_release);
-      __n = __sum > 0 ? __sum : 0;
+      __n += __initial;
+      if ( __n <= 0 ) {
+        __count.store(__n, memory_order_release);
+        __unlock();
+        return;
+      }
     }
 
     __acq_awaiter *__list = __whead;
@@ -350,13 +368,12 @@ private:
     }
     __whead = *__tail;
     *__tail = nullptr;
-    if ( __n > 0 ) {
-      constexpr i64 __max_count = 0x7fffffffffffffffLL;
-      i64 __old = __count.get(memory_order_relaxed);
-      while ( !__count.compare_exchange_weak(__old, __old > __max_count - __n ? __max_count : __old + __n, memory_order_release,
-                                             memory_order_relaxed) ) {
-      }
+    // NOTE: only the lock holder can move the count from nonpositive to positive
+    if ( __n > 0 && __add_available(__initial, __n) ) {
+      __unlock();
+      return;
     }
+    __count.store(__n, memory_order_release);
     __unlock();
     __resume(__list, true);
   }
