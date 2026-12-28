@@ -30,3 +30,5 @@ test tests/rigor/format_values.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -
 test tests/rigor/rigor_format_engine.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
 test tests/rigor/rigor_format_predicates.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
 test tests/rigor/string_edits.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_fields.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
+test tests/rigor/string_porcelain.cpp --std c++23 -O2 --no-lto --timeout 300 -i . -i src -i tests -o bin/strings
