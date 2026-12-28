@@ -10,3 +10,4 @@ test tests/coro/t_executor.cpp -k --def MICRON_CORO_FIXED_DEQUE --def MICRON_COR
 test tests/coro/t_tasks_channels.cpp -k --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
 test tests/coro/t_engine_timer.cpp -k --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
 test tests/coro/t_tasks_wait.cpp -k --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_engine_transfer.cpp -k --clang --std c++23 --no-lto -O0 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
