@@ -98,7 +98,7 @@ template<class T, class Maker> struct __fork_awaitable {
     if ( __msg != nullptr ) [[unlikely]] {
       // no fork happened
       if ( __mode == __rm_eventual && __dst != nullptr ) static_cast<eventual<T> *>(__dst)->__set_error(__msg);
-      if ( __par->__first_err == nullptr ) __par->__first_err = __msg;
+      __par->__record_error(__msg);
       return __parent;
     }
     auto &__cb = __ch.promise();
@@ -346,11 +346,8 @@ struct __join_awaitable {
   {
     if ( __self != nullptr ) {
       __join_resume(__self);
-      if ( __self->__first_err != nullptr ) [[unlikely]] {
-        const char *__e = __self->__first_err;
-        __self->__first_err = nullptr;
+      if ( const char *__e = __self->__take_error() ) [[unlikely]]
         __raise_eventual(__e);
-      }
     }
   }
 };
