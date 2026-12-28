@@ -356,7 +356,7 @@ memrchr128(const T *src, u8 c, const u64 count) noexcept
   for ( u64 i = n; i > 0; i-- ) {
     const u64 m = __bits::__block_eq_mask_16(p + (i - 1) * 16, c);
     if ( m ) {
-      const u32 hi = (63u - __builtin_clzll(m)) >> 2;
+      const u32 hi = (63u - static_cast<u32>(__builtin_clzll(m))) >> 2;
       return const_cast<T *>(reinterpret_cast<const T *>(p + (i - 1) * 16 + hi));
     }
   }
@@ -415,7 +415,7 @@ memmem128(const T *hay, const u64 hlen, const T *nee, const u64 nlen) noexcept
     if ( m ) {
       u64 mm = m;
       while ( mm ) {
-        const u32 off = __builtin_ctzll(mm) >> 2;
+        const u32 off = static_cast<u32>(__builtin_ctzll(mm)) >> 2;
         const u64 cand = i + off;
         if ( cand >= limit ) return nullptr;
         if ( nbytes == 1 ) return const_cast<T *>(reinterpret_cast<const T *>(h + cand));
@@ -426,7 +426,7 @@ memmem128(const T *hay, const u64 hlen, const T *nee, const u64 nlen) noexcept
             break;
           }
         if ( match ) return const_cast<T *>(reinterpret_cast<const T *>(h + cand));
-        mm &= ~(0xFull << (__builtin_ctzll(mm) & ~3u));
+        mm &= ~(0xFull << (static_cast<u32>(__builtin_ctzll(mm)) & ~3u));
       }
     }
     i += 16;

@@ -28,7 +28,7 @@ __clang_arm_absdiff(V a, V b) noexcept
   for ( unsigned i = 0; i < n; ++i ) {
     // SABD compares signed lanes but the magnitude can span their entire unsigned range.
     const auto x = static_cast<unsigned>(a[i]), y = static_cast<unsigned>(b[i]);
-    out[i] = a[i] < b[i] ? y - x : x - y;
+    out[i] = static_cast<__typeof__(out[0])>(a[i] < b[i] ? y - x : x - y);
   }
   return out;
 }
@@ -39,7 +39,8 @@ __clang_arm_half_add(V a, V b) noexcept
 {
   V out{};
   constexpr unsigned n = sizeof(V) / sizeof(a[0]);
-  for ( unsigned i = 0; i < n; ++i ) out[i] = (static_cast<long long>(a[i]) + static_cast<long long>(b[i])) >> 1;
+  for ( unsigned i = 0; i < n; ++i )
+    out[i] = static_cast<__typeof__(out[0])>((static_cast<long long>(a[i]) + static_cast<long long>(b[i])) >> 1);
   return out;
 }
 
@@ -49,7 +50,8 @@ __clang_arm_round_half_add(V a, V b) noexcept
 {
   V out{};
   constexpr unsigned n = sizeof(V) / sizeof(a[0]);
-  for ( unsigned i = 0; i < n; ++i ) out[i] = (static_cast<unsigned long long>(a[i]) + static_cast<unsigned long long>(b[i]) + 1) >> 1;
+  for ( unsigned i = 0; i < n; ++i )
+    out[i] = static_cast<__typeof__(out[0])>((static_cast<unsigned long long>(a[i]) + static_cast<unsigned long long>(b[i]) + 1) >> 1);
   return out;
 }
 
@@ -59,7 +61,8 @@ __clang_arm_round_half_add_signed(V a, V b) noexcept
 {
   V out{};
   constexpr unsigned n = sizeof(V) / sizeof(a[0]);
-  for ( unsigned i = 0; i < n; ++i ) out[i] = (static_cast<long long>(a[i]) + static_cast<long long>(b[i]) + 1) >> 1;
+  for ( unsigned i = 0; i < n; ++i )
+    out[i] = static_cast<__typeof__(out[0])>((static_cast<long long>(a[i]) + static_cast<long long>(b[i]) + 1) >> 1);
   return out;
 }
 
@@ -69,7 +72,8 @@ __clang_arm_half_sub(V a, V b) noexcept
 {
   V out{};
   constexpr unsigned n = sizeof(V) / sizeof(a[0]);
-  for ( unsigned i = 0; i < n; ++i ) out[i] = (static_cast<long long>(a[i]) - static_cast<long long>(b[i])) >> 1;
+  for ( unsigned i = 0; i < n; ++i )
+    out[i] = static_cast<__typeof__(out[0])>((static_cast<long long>(a[i]) - static_cast<long long>(b[i])) >> 1);
   return out;
 }
 
@@ -83,7 +87,7 @@ __clang_arm_widen_absdiff(V a, V b) noexcept
   for ( unsigned i = 0; i < n; ++i ) {
     long long av = a[base + i];
     long long bv = b[base + i];
-    out[i] = av < bv ? bv - av : av - bv;
+    out[i] = static_cast<__typeof__(out[0])>(av < bv ? bv - av : av - bv);
   }
   return out;
 }
@@ -96,7 +100,7 @@ __clang_arm_widen_acc_absdiff(Acc acc, V a, V b) noexcept
   for ( unsigned i = 0; i < n; ++i ) {
     long long av = a[i];
     long long bv = b[i];
-    acc[i] += av < bv ? bv - av : av - bv;
+    acc[i] += static_cast<__typeof__(acc[0])>(av < bv ? bv - av : av - bv);
   }
   return acc;
 }
@@ -110,8 +114,8 @@ __clang_arm_narrow_sat(V v, long long low, unsigned long long high) noexcept
   for ( unsigned i = 0; i < n; ++i ) {
     long long value = v[i];
     if ( value < low ) value = low;
-    if ( value > static_cast<long long>(high) ) value = high;
-    out[i] = value;
+    if ( value > static_cast<long long>(high) ) value = static_cast<long long>(high);
+    out[i] = static_cast<__typeof__(out[0])>(value);
   }
   return out;
 }
