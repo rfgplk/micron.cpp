@@ -239,10 +239,22 @@ struct __io_state {
   micron::atomic_token<u32> any_live{ 0 };      // >=1 ring
   micron::atomic_token<u32> futex_ok{ 0 };      // (>=6.7)
   micron::atomic_token<i32> watcher{ -1 };
+  micron::atomic_token<i32> sleeping_watcher{ -1 };
   void (*dispatch)(__wring &, const micron::uring::cqe &) noexcept = nullptr;
 };
 
 inline __io_state __io;
+
+// NOTE: a sleeping watcher must resume polling when a worker starts work or fallback io arrives
+inline void
+__io_wake_watcher() noexcept
+{
+  const i32 __id = __io.sleeping_watcher.get(micron::memory_order_acquire);
+  if ( __id < 0 ) return;
+  auto &__epoch = __cl_park[__id].epoch;
+  __epoch.fetch_add(1, micron::memory_order_release);
+  micron::wake_futex(__epoch.ptr(), 1);
+}
 
 // NOTE: the ring completion lock serializes all producers for one receiver or wave
 template<class Submit>
@@ -642,6 +654,7 @@ __io_submit_fb(const micron::uring::sqe &__q, u64 __ud) noexcept
   if ( __ok ) __io_fb.__stat.submits.fetch_add(1, micron::memory_order_relaxed);
 #endif
   __io_unlock(__io_fb.__sq_lk);
+  if ( __ok ) __io_wake_watcher();
   return __ok;
 }
 
@@ -744,6 +757,7 @@ __io_submit_fb2(const micron::uring::sqe &__a, u64 __ud_a, const micron::uring::
   if ( __ok ) __io_fb.__stat.submits.fetch_add(2, micron::memory_order_relaxed);
 #endif
   __io_unlock(__io_fb.__sq_lk);
+  if ( __ok ) __io_wake_watcher();
   return __ok;
 }
 

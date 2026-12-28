@@ -141,6 +141,9 @@ struct engine {
   [[gnu::always_inline]] void
   __run(worker *w, __frame_base *cont) noexcept
   {
+#if defined(MICRON_CORO_URING)
+    __io_wake_watcher();
+#endif
     // steal accounting happens at the take sites
     micron::fiber::fiber *f = w->hot;
     if ( f == nullptr ) [[unlikely]] {
@@ -331,7 +334,18 @@ struct engine {
           if ( __io.watcher.compare_exchange_strong(__exp, static_cast<i32>(w->id), micron::memory_order_acq_rel,
                                                     micron::memory_order_acquire) ) {
             timespec_t __wts{ 0, 1000000 };
+            // NOTE: idle owners wait directly on their rings so only fallback io needs a poller
+            // NOTE: publish before checking both counters to pair with the wake after either changes
+            if ( __io.futex_ok.get(micron::memory_order_acquire) && !__io_fb.__pending.get(micron::memory_order_acquire) ) {
+              __io.sleeping_watcher.store(static_cast<i32>(w->id), micron::memory_order_seq_cst);
+              if ( __cl_sleeper_mask.fetch_or(0, micron::memory_order_seq_cst) == (~0u >> (32u - n))
+                   && !__io_fb.__pending.fetch_or(0, micron::memory_order_seq_cst) && __io.futex_ok.get(micron::memory_order_acquire) )
+                __wts.tv_nsec = 100000000;
+              else
+                __io.sleeping_watcher.store(-1, micron::memory_order_release);
+            }
             const auto __rc = micron::__futex(__cl_park[w->id].epoch.ptr(), futex_wait | futex_private_flag, __ep, &__wts, nullptr, 0);
+            __io.sleeping_watcher.store(-1, micron::memory_order_release);
             __io.watcher.store(-1, micron::memory_order_release);
             __idle_poll = !__drain_all() && __rc == -micron::error::timed_out;
             __cl_sleeper_mask.fetch_and(~__bit, micron::memory_order_acq_rel);
@@ -380,7 +394,10 @@ struct engine {
   {
     const u8 __tag = __io_ud_tag(__c.user_data);
     if ( __tag == __io_ud_park ) {
-      if ( __c.res == -22 || __c.res == -95 ) __io.futex_ok.store(0, micron::memory_order_release);
+      if ( __c.res == -22 || __c.res == -95 ) {
+        __io.futex_ok.store(0, micron::memory_order_seq_cst);
+        __io_wake_watcher();
+      }
       __wr.__park_fired.store(1, micron::memory_order_release);
       return;
     }
@@ -467,7 +484,7 @@ struct engine {
     micron::uring::sqe __q;
     micron::uring::prep_futex_wait(&__q, __cl_park[__w->id].epoch.ptr(), __ep);
     if ( !__io_submit_own(__wr, __q, __io_ud_make(__io_ud_park, __w->id)) ) {
-      timespec_t __ts{ 0, 100000000 };
+      timespec_t __ts{ 0, 1000000 };
       micron::__futex(__cl_park[__w->id].epoch.ptr(), futex_wait | futex_private_flag, __ep, &__ts, nullptr, 0);
       return;
     }
