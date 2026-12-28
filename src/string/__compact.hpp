@@ -49,7 +49,8 @@ __filter_blocks(byte *data, usize length, usize &read, usize &write, byte first,
 #if defined(__micron_x86_ssse3)
   namespace lane = micron::simd::sse;
   const auto load = [](const byte *p) { return lane::loadu_i128(reinterpret_cast<const micron::simd::i128 *>(p)); };
-  const auto a = lane::splat_i8(first), b = lane::splat_i8(last), delta = lane::splat_i8(first ^ replacement);
+  const auto a = lane::splat_i8(static_cast<char>(first)), b = lane::splat_i8(static_cast<char>(last));
+  const auto delta = lane::splat_i8(static_cast<char>(first ^ replacement));
 #else
   namespace lane = micron::simd::neon;
   const auto load = lane::load_u8;
