@@ -192,6 +192,14 @@ template<kind K, real T, usize W>
 product(plan<T, W> &p, const cl::buffer &a, const cl::buffer &b, const cl::buffer &c, usize m, usize n, usize k, tuple ld, T alpha, T beta,
         usize count = 1, tuple stride = {}, tuple offset = {}) noexcept
 {
+  if constexpr ( K == kind::general || K == kind::rank || K == kind::rank_two ) {
+    // NOTE: offset subpanels contract at most W columns
+    if ( k >= math::gemm::gpu::__impl::deep ) {
+      if constexpr ( K != kind::general ) ld.s[3] |= 32u;
+      if constexpr ( K == kind::rank_two ) ld.s[3] |= 64u;
+      return math::gemm::gpu::__impl::contract(p, a, b, c, m, n, k, ld, alpha, beta, count, stride);
+    }
+  }
   const usize gx = tiles<W>(n), gy = tiles<W>(m);
   if ( !fits<W>(m, n, count) ) return cl::invalid_value;
   const tuple dim{ { u32(m), u32(n), u32(k), u32(gx) } };
@@ -213,8 +221,12 @@ rank_update(plan<T, W> &p, view<T> a, view<T> b, view<T> c, T alpha, T beta) noe
   if ( !n ) return 0;
   if ( !k || alpha == 0 ) {
     if ( beta == 1 ) return 0;
+    if ( i32 e = beta == 0 ? c.write(p) : c.update(p) ) return e;
     return p.template launch<source>("mc_triangle_scale", n * n, c.data.storage(), u32(n), u32(c.ld), u32(upper), beta);
   }
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = b.read(p) ) return e;
+  if ( i32 e = beta == 0 ? c.write(p) : c.update(p) ) return e;
   if ( &a.data == &c.data || &b.data == &c.data ) return cl::copy_overlap;
   constexpr u32 flags = u32(upper) | (trans ? 8u : 16u);
   const tuple ld{ { u32(a.ld), u32(b.ld), u32(c.ld), flags } };
@@ -233,6 +245,8 @@ triangular(plan<T, W> &p, view<T> a, view<T> b, T alpha) noexcept
   if ( i32 e = b.check(p) ) return e;
   if ( !b.size() ) return 0;
   if ( alpha == 0 ) return math::gemm::gpu::__impl::scale_output(p, b, T{});
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = b.update(p) ) return e;
   if ( &a.data == &b.data ) return cl::copy_overlap;
   if constexpr ( Solve ) {
     constexpr bool flip = trans != right;
@@ -304,6 +318,9 @@ symm(plan<T, W> &p, view<T> a, view<T> b, view<T> c, __value_t<T> alpha = 1, __v
   if ( i32 e = c.check(p) ) return e;
   if ( !b.size() ) return 0;
   if ( alpha == 0 ) return math::gemm::gpu::__impl::scale_output(p, c, beta);
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = b.read(p) ) return e;
+  if ( i32 e = beta == 0 ? c.write(p) : c.update(p) ) return e;
   if ( &a.data == &c.data || &b.data == &c.data ) return cl::copy_overlap;
   const auto left = right ? b : a, other = right ? a : b;
   const __level3::tuple ld{ { u32(left.ld), u32(other.ld), u32(c.ld), u32(upper) | (right ? 2u : 0u) } };

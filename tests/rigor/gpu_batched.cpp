@@ -8,6 +8,10 @@
 
 namespace b = micron::math::blas::gpu;
 
+constexpr micron::math::matrix::gpu::__chunks<2> longest(b::max_count);
+static_assert(longest.blocks == 1u << 20 && longest.summaries == 512);
+static_assert(longest.groups(longest.summaries) == 1);
+
 template<class T, usize W>
 void
 sweep(cl::device &dev)
@@ -77,6 +81,22 @@ sweep(cl::device &dev)
     product.template operator()<true, false>();
     product.template operator()<true, true>();
   }
+  for ( usize step : { 4u, 5u } ) {
+    b::batch_view source(a, 3, 1, 4, 4, step), target(x, 3, 1, 4, 4, step);
+    for ( T alpha : { T(0), T(2) } )
+      for ( T beta : { T(0), T(3) } ) {
+        check(dev.fill(a.storage(), alpha ? T(4) : T(__builtin_nan("")), 15 * sizeof(T)));
+        check(dev.fill(x.storage(), beta ? T(5) : T(__builtin_nan("")), 15 * sizeof(T)));
+        check(b::axpby_batched(p, source, target, alpha, beta));
+        check(x.read(dev, out.data(), 15));
+        for ( usize j = 0; j < 15; ++j ) {
+          if ( j < step * 3 && j % step < 4 )
+            require_true(out[j] == alpha * T(4) + beta * T(5));
+          else
+            require_true(beta ? out[j] == T(5) : __builtin_isnan(out[j]));
+        }
+      }
+  }
   b::batch_view empty(a, 0, 1, 7), zero(a, 3, 1, 0), sq(a, 3, 4, 4), vec(x, 3, 1, 4), bad(x, 3, 1, 4, 4, 3);
   check(b::axpby_batched(p, empty, empty, 1, 1));
   check(b::dot_batched(p, zero, zero, z));
@@ -93,12 +113,89 @@ sweep(cl::device &dev)
   sb::end_test_case();
 }
 
+template<usize width, usize k>
+void
+deep_products(cl::device &dev)
+{
+  constexpr usize bytes = k * sizeof(float);
+  if ( dev.info().limits.allocation_bytes < bytes || dev.info().limits.global_bytes < bytes * 2 ) return;
+  sb::test_case("long single precision contractions retain unit increments");
+  sb::print("dense products K ", k, " width ", width);
+  b::plan<float, width> p(dev);
+  b::buffer<float> x, y;
+  check(x.allocate(dev, k, cl::buffer_access::read_only));
+  check(y.allocate(dev, 3, cl::buffer_access::write_only));
+  check(dev.fill(x.storage(), 1.f, bytes));
+  b::view row(x, 1, k), col(x, k, 1), result(y, 1, 1);
+  b::batch_view in(x, 1, 1, k), out(y, 1, 1, 1);
+  auto verify = [&](i32 status) {
+    check(status);
+    float v{};
+    check(y.read(dev, &v, 1));
+    require_true(v == float(k));
+    check(dev.fill(y.storage(), __builtin_nanf(""), 3 * sizeof(float)));
+  };
+  verify(b::gemm(p, row, col, result));
+  verify(b::gemv(p, row, x, y));
+  verify(b::syrk(p, row, result));
+  verify(b::syr2k(p, row, row, result, 0.5f));
+  verify(b::dot_batched(p, in, in, y));
+  verify(b::gemm_batched<false, true>(p, in, in, out));
+  b::batch_view two(x, 2, 1, k / 2), padded(y, 2, 1, 1, 1, 2);
+  check(b::gemm_batched<false, true>(p, two, two, padded));
+  float vals[3]{};
+  check(y.read(dev, vals, 3));
+  require_true(vals[0] == float(k / 2) && __builtin_isnan(vals[1]) && vals[2] == vals[0]);
+  require_true(b::gemm_batched<false, true>(p, two, two, padded, 1, 1) == cl::invalid_operation);
+  sb::end_test_case();
+}
+
+void
+deep_triangles(cl::device &dev)
+{
+  namespace op = micron::math::blas::op;
+  namespace uplo = micron::math::blas::uplo;
+  sb::test_case("split symmetric rank two updates preserve the omitted triangle and padding");
+  constexpr usize n = 3, k = 65539, lda = k + 2, ldb = k + 5, ld = 5;
+  constexpr float left[]{ 1, 2, -3 }, right[]{ -4, 3, 5 };
+  b::plan<float, 32> p(dev);
+  b::buffer<float> x, y, z;
+  check(x.allocate(dev, n * lda, cl::buffer_access::read_only));
+  check(y.allocate(dev, n * ldb, cl::buffer_access::read_only));
+  check(z.allocate(dev, n * ld));
+  micron::vector<float> a(n * lda, __builtin_nanf("")), other(n * ldb, __builtin_nanf(""));
+  for ( usize i = 0; i < n; ++i )
+    for ( usize j = 0; j < k; ++j ) {
+      a[i * lda + j] = left[i];
+      other[i * ldb + j] = right[i];
+    }
+  check(x.write(dev, a.data(), n * lda));
+  check(y.write(dev, other.data(), n * ldb));
+  b::view u(x, n, k, lda), v(y, n, k, ldb), out(z, n, n, ld);
+  float initial[n * ld]{}, result[n * ld]{};
+  for ( usize i = 0; i < n * ld; ++i ) initial[i] = float(i + 7);
+  for ( bool upper : { false, true } ) {
+    check(z.write(dev, initial, n * ld));
+    check(upper ? b::syr2k<op::none, uplo::upper>(p, u, v, out, 0.5f, -0.5f) : b::syr2k(p, u, v, out, 0.5f, -0.5f));
+    check(z.read(dev, result, n * ld));
+    for ( usize i = 0; i < n; ++i )
+      for ( usize j = 0; j < ld; ++j ) {
+        float expected = initial[i * ld + j];
+        if ( j < n && (upper ? i <= j : i >= j) ) expected = 0.5f * (float(k) * (left[i] * right[j] + right[i] * left[j]) - expected);
+        require_true(result[i * ld + j] == expected);
+      }
+  }
+  sb::end_test_case();
+}
+
+template<usize count>
 void
 large_batch(cl::device &dev)
 {
-  constexpr usize width = 128, count = b::max_count / width + 1, bytes = count * sizeof(float);
+  constexpr usize width = 128, bytes = count * sizeof(float);
   if ( dev.info().limits.allocation_bytes < bytes || dev.info().limits.global_bytes < bytes * 2 ) return;
-  sb::test_case("scalar batches beyond the one group per matrix limit");
+  sb::test_case("scalar batches with one item per matrix");
+  sb::print("scalar matrices ", count);
   b::plan<float, width> p(dev);
   b::buffer<float> x, y;
   check(x.allocate(dev, count));
@@ -109,12 +206,13 @@ large_batch(cl::device &dev)
   check(x.write(dev, &last, 1, count - 1));
   b::batch_view a(x, count, 1, 1), out(y, count, 1, 1);
   check(b::gemm_batched(p, a, a, out, 2));
-  constexpr usize chunk = 1 << 20;
+  constexpr usize chunk = count < (1u << 20) ? count : (1u << 20);
   micron::vector<float> result(chunk, 0);
   for ( usize base = 0; base < count; base += chunk ) {
-    check(y.read(dev, result.data(), chunk, base));
+    const usize length = count - base < chunk ? count - base : chunk;
+    check(y.read(dev, result.data(), length, base));
     bool valid = true;
-    for ( usize j = 0; j < chunk; ++j ) valid &= result[j] == (base + j == count - 1 ? 32.f : 18.f);
+    for ( usize j = 0; j < length; ++j ) valid &= result[j] == (base + j == count - 1 ? 32.f : 18.f);
     require_true(valid);
   }
   sb::end_test_case();
@@ -127,6 +225,12 @@ main()
   open_device(dev);
   sweep<float, 128>(dev);
   if ( dev.info().limits.fp64 ) sweep<double, 32>(dev);
-  large_batch(dev);
+  large_batch<65537>(dev);
+  deep_products<32, 131074>(dev);
+  deep_triangles(dev);
+  if ( is_cpu_device(dev) ) {
+    large_batch<b::max_count / 128 + 1>(dev);
+    deep_products<2, 1u << 25>(dev);
+  }
   return 1;
 }

@@ -66,8 +66,8 @@ template<real T, usize W>
 transpose(plan<T, W> &p, view<T> a, view<T> out) noexcept
 {
   if ( a.rows != out.cols || a.cols != out.rows ) return cl::invalid_value;
-  if ( i32 e = a.check(p) ) return e;
-  if ( i32 e = out.check(p) ) return e;
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = out.write(p) ) return e;
   if ( !a.size() ) return 0;
   if ( &a.data == &out.data ) return cl::copy_overlap;
   if ( a.cols <= 4 || a.rows <= 4 )
@@ -96,9 +96,9 @@ template<__op Op, real T, usize W>
 __binary(plan<T, W> &p, view<T> a, view<T> b, view<T> out) noexcept
 {
   if ( !__conform(a, out) || !__conform(b, out) ) return cl::invalid_value;
-  if ( i32 e = a.check(p) ) return e;
-  if ( i32 e = b.check(p) ) return e;
-  if ( i32 e = out.check(p) ) return e;
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = b.read(p) ) return e;
+  if ( i32 e = out.write(p) ) return e;
   if ( !a.size() ) return 0;
   if ( a.ld == a.cols && b.ld == a.cols && out.ld == a.cols ) {
     constexpr fixed_string expr(Op == __op::add ? "x+y" : Op == __op::subtract ? "x-y" : "x*y");

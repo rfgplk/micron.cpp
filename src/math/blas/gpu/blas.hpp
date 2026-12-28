@@ -32,6 +32,7 @@ template<real T, usize W>
 [[nodiscard]] i32
 scal(plan<T, W> &p, buffer<T> &x, usize n, __value_t<T> alpha) noexcept
 {
+  if ( alpha == 0 ) return parallel::gpu::fill(p, x, n, T{});
   return parallel::gpu::multiply(p, x, n, alpha);
 }
 
@@ -39,6 +40,7 @@ template<real T, usize W>
 [[nodiscard]] i32
 axpy(plan<T, W> &p, const buffer<T> &x, buffer<T> &y, usize n, __value_t<T> alpha) noexcept
 {
+  if ( alpha == 0 ) return p.check(n, x, y);
   return parallel::gpu::transform<"fma(a,x,y)">(p, x, y, y, n, alpha);
 }
 
@@ -46,6 +48,12 @@ template<real T, usize W>
 [[nodiscard]] i32
 axpby(plan<T, W> &p, const buffer<T> &x, buffer<T> &y, usize n, __value_t<T> alpha, __value_t<T> beta) noexcept
 {
+  if ( alpha == 0 ) {
+    if ( i32 e = p.check(n, x, y) ) return e;
+    if ( beta == 1 ) return 0;
+    return scal(p, y, n, beta);
+  }
+  if ( beta == 0 ) return parallel::gpu::transform<"a*x">(p, x, y, n, alpha);
   return parallel::gpu::transform<"fma(a,x,b*y)">(p, x, y, y, n, alpha, beta);
 }
 
@@ -176,7 +184,7 @@ __norm(plan<T, W> &p, const buffer<T> &x, usize n, T &result) noexcept
     result = T{};
     return 0;
   }
-  if ( i32 e = p.check(n, x) ) return e;
+  if ( i32 e = p.read(n, x) ) return e;
   constexpr usize stride = sizeof(T) * 2;
   const usize blocks = 1 + (n - 1) / (4 * W);
   const usize groups = blocks < 256 ? blocks : 256;
@@ -218,8 +226,14 @@ gemv(plan<T, W> &p, view<T> a, const buffer<T> &x, buffer<T> &y, __value_t<T> al
     if ( beta == 0 ) return parallel::gpu::fill(p, y, outer, T{});
     return scal(p, y, outer, beta);
   }
-  if ( i32 e = p.check(inner, x) ) return e;
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = beta == 0 ? p.write(outer, y) : p.update(outer, y) ) return e;
+  if ( i32 e = p.read(inner, x) ) return e;
   if ( &x == &y || &a.data == &y ) return cl::copy_overlap;
+  if ( inner >= math::gemm::gpu::__impl::deep ) {
+    const math::gemm::gpu::__impl::tuple ld{ { u32(a.ld), 1, 1, Transpose ? 8u : 0u } };
+    return math::gemm::gpu::__impl::contract(p, a.data.storage(), x.storage(), y.storage(), outer, 1, inner, ld, alpha, beta);
+  }
   auto run = [&](const char *entry, usize work) {
     return p.template launch<__blas_source>(entry, work, a.data.storage(), x.storage(), y.storage(), static_cast<u32>(a.rows),
                                             static_cast<u32>(a.cols), static_cast<u32>(a.ld), alpha, beta);
@@ -244,8 +258,9 @@ ger(plan<T, W> &p, view<T> a, const buffer<T> &x, const buffer<T> &y, __value_t<
 {
   if ( i32 e = a.check(p) ) return e;
   if ( !a.rows || !a.cols || alpha == 0 ) return 0;
-  if ( i32 e = p.check(a.rows, x) ) return e;
-  if ( i32 e = p.check(a.cols, y) ) return e;
+  if ( i32 e = a.update(p) ) return e;
+  if ( i32 e = p.read(a.rows, x) ) return e;
+  if ( i32 e = p.read(a.cols, y) ) return e;
   if ( &a.data == &x || &a.data == &y ) return cl::copy_overlap;
   const bool wide = a.cols % 4 == 0;
   return p.template launch<__blas_source>(wide ? "mc_ger4" : "mc_ger", a.rows * (wide ? a.cols / 4 : a.cols), a.data.storage(), x.storage(),

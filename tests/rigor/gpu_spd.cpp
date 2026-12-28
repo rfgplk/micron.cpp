@@ -99,6 +99,30 @@ sweep(cl::device &dev)
     check(la::log_det_sympd(p, input, factor, result, spd));
     require_true(!spd && result == 0);
   }
+  for ( usize n : { 2u, 17u, 33u } ) {
+    const usize ld = n + 2;
+    la::view input(a, n, n, ld), factor(l, n, n, ld), inverse(x, n, n, ld);
+    for ( usize i = 0; i < n * ld; ++i ) u[i] = i / ld == i % ld ? T(2) : T{};
+    u[(n - 1) * ld] = T(2);
+    check(a.write(dev, u.data(), n * ld));
+    check(dev.fill(x.storage(), T(-7), n * ld * sizeof(T)));
+    check(la::inv_sympd(p, input, factor, inverse, spd));
+    require_true(!spd);
+    check(x.read(dev, out.data(), n * ld));
+    for ( usize i = 0; i < n * ld; ++i ) require_true(out[i] == T(-7));
+    T value = 1;
+    check(la::log_det_sympd(p, input, input, value, spd));
+    require_true(!spd && !value);
+    u[(n - 1) * ld] = 0;
+    u[(n - 1) * (ld + 1)] = T(1e-30);
+    check(a.write(dev, u.data(), n * ld));
+    check(la::chol(p, input, factor, spd));
+    require_true(spd);
+    require_true(la::chol(p, input, factor, spd, -1) == cl::invalid_value);
+    require_true(la::chol(p, input, factor, spd, __builtin_nan("")) == cl::invalid_value);
+    check(la::chol(p, input, factor, spd, 0));
+    require_true(spd);
+  }
   la::view empty(a, 0, 0), square(a, 5, 5), rect(x, 5, 6), aux(l, 5, 5);
   check(la::chol(p, empty, empty, spd));
   require_true(spd);

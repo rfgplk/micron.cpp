@@ -87,6 +87,7 @@ void
 shapes(gpu::plan<T, W> &p)
 {
   product<A, B>(p, 1, 1, 1, 0, T(1), T(0));
+  product<A, B>(p, 2, 3, 65539, 2, T(1), T(-0.5));
   product<A, B>(p, 64, 64, 64, 0, T(1), T(0));
   product<A, B>(p, 576, 512, 16, 3, T(0.5), T(-1));
   product<A, B>(p, 513, 521, 31, 1, T(-1), T(0.5));
@@ -124,7 +125,20 @@ invalid(cl::device &dev)
   check(y.allocate(dev, 16));
   check(z.allocate(dev, 16));
   const view<float> a(x, 4, 4), b(y, 4, 4), c(z, 4, 4);
+  gpu::buffer<float> src, dst;
+  check(src.allocate(dev, 16, cl::buffer_access::read_only));
+  check(dst.allocate(dev, 16, cl::buffer_access::write_only));
+  view input(src, 4, 4), output(dst, 4, 4);
+  check(dev.fill(src.storage(), 3.f, 16 * sizeof(float)));
+  check(gemm(p, input, input, output));
+  float first{};
+  check(dst.read(dev, &first, 1));
+  require_true(first == 36.f);
   const auto before = dev.stats();
+  require_true(gemm(p, output, input, c) == cl::invalid_operation);
+  require_true(gemm(p, a, b, input) == cl::invalid_operation);
+  require_true(gemm(p, a, b, output, 1, 1) == cl::invalid_operation);
+  require_true(gemm(p, a, b, input, 0, 0) == cl::invalid_operation);
   check(gemm(p, { x, 0, 4 }, b, { z, 0, 4 }));
   check(gemm(p, a, { y, 4, 0 }, { z, 4, 0 }));
   require_true(gemm(p, a, b, a) == cl::copy_overlap && gemm(p, a, b, b) == cl::copy_overlap);

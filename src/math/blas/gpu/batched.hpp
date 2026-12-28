@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "../../../parallel/gpu/elementwise.hpp"
+#include "blas.hpp"
 #include "level3.hpp"
 
 namespace micron::math::blas::gpu
@@ -81,7 +81,8 @@ kernel void mc_batch_axpby(global const T *x, global T *y, uint count, uint n, u
   if (i >= count) return;
   uint b = i / n, j = i % n;
   y += b * sy + j;
-  *y = fma(alpha, x[b * sx + j], beta * *y);
+  T v = beta == 0 ? (T)0 : beta * *y;
+  *y = alpha == 0 ? v : fma(alpha, x[b * sx + j], v);
 }
 
 kernel void mc_long_dot(global const T *x, global const T *y, global T *out, uint n, uint sx, uint sy) {
@@ -150,11 +151,13 @@ axpby_batched(plan<T, W> &p, batch_view<T> x, batch_view<T> y, __value_t<T> alph
 {
   if ( x.cols != y.cols ) return cl::invalid_value;
   if ( i32 e = __batch::vectors(p, x, y) ) return e;
-  if ( !x.size() ) return 0;
-  if ( &x.data == &y.data && x.stride != y.stride && x.count > 1 ) return cl::copy_overlap;
+  if ( !x.size() || (alpha == 0 && beta == 1) ) return 0;
+  if ( alpha != 0 )
+    if ( i32 e = x.read(p) ) return e;
+  if ( i32 e = beta == 0 ? y.write(p) : y.update(p) ) return e;
+  if ( alpha != 0 && &x.data == &y.data && x.stride != y.stride && x.count > 1 ) return cl::copy_overlap;
   const usize n = x.cols * x.count;
-  if ( x.stride == x.cols && y.stride == y.cols )
-    return parallel::gpu::transform<"fma(a,x,b*y)">(p, x.data, y.data, y.data, n, alpha, beta);
+  if ( x.stride == x.cols && y.stride == y.cols ) return axpby(p, x.data, y.data, n, alpha, beta);
   return p.template launch<__batch::source>("mc_batch_axpby", n, x.data.storage(), y.data.storage(), u32(n), u32(x.cols), u32(x.stride),
                                             u32(y.stride), alpha, beta);
 }
@@ -165,10 +168,17 @@ dot_batched(plan<T, W> &p, batch_view<T> x, batch_view<T> y, buffer<T> &out) noe
 {
   if ( x.cols != y.cols ) return cl::invalid_value;
   if ( i32 e = __batch::vectors(p, x, y) ) return e;
-  if ( i32 e = p.check(x.count, out) ) return e;
+  if ( i32 e = x.read(p) ) return e;
+  if ( i32 e = y.read(p) ) return e;
+  if ( i32 e = p.write(x.count, out) ) return e;
   if ( !x.count ) return 0;
   if ( !x.cols ) return p.device().fill(out.storage(), T{}, x.count * sizeof(T));
   if ( &x.data == &out || &y.data == &out ) return cl::copy_overlap;
+  if ( x.cols >= math::gemm::gpu::__impl::deep ) {
+    const __level3::tuple ld{ { u32(x.ld), u32(y.ld), 1, 16 } }, stride{ { u32(x.stride), u32(y.stride), 1, 0 } };
+    return math::gemm::gpu::__impl::contract(p, x.data.storage(), y.data.storage(), out.storage(), 1, 1, x.cols, ld, T(1), T{}, x.count,
+                                             stride);
+  }
   if ( x.cols <= 12 )
     return p.template launch<__batch::source>("mc_short_dot", x.count, x.data.storage(), y.data.storage(), out.storage(), u32(x.count),
                                               u32(x.cols), u32(x.stride), u32(y.stride));
@@ -190,6 +200,9 @@ ger_batched(plan<T, W> &p, batch_view<T> a, batch_view<T> x, batch_view<T> y, __
   if ( i32 e = a.check(p) ) return e;
   if ( i32 e = __batch::vectors(p, x, y) ) return e;
   if ( !a.size() || alpha == 0 ) return 0;
+  if ( i32 e = a.update(p) ) return e;
+  if ( i32 e = x.read(p) ) return e;
+  if ( i32 e = y.read(p) ) return e;
   if ( &a.data == &x.data || &a.data == &y.data ) return cl::copy_overlap;
   const usize size = a.rows * a.cols, n = size * a.count;
   const __level3::tuple stride{ { u32(a.stride), u32(x.stride), u32(y.stride), u32(a.ld) } };
@@ -211,16 +224,21 @@ gemm_batched(plan<T, W> &p, batch_view<T> a, batch_view<T> b, batch_view<T> c, _
   if ( !c.size() ) return 0;
   if ( !k || alpha == 0 ) {
     if ( beta == 1 ) return 0;
+    if ( i32 e = beta == 0 ? c.write(p) : c.update(p) ) return e;
     const usize size = m * n, total = size * c.count;
     return p.template launch<__batch::source>("mc_batch_scale", total, c.data.storage(), u32(total), u32(n), u32(size), u32(c.ld),
                                               u32(c.stride), beta);
   }
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = b.read(p) ) return e;
+  if ( i32 e = beta == 0 ? c.write(p) : c.update(p) ) return e;
   if ( &a.data == &c.data || &b.data == &c.data ) return cl::copy_overlap;
   constexpr u32 flags = (TransA ? 8u : 0u) | (TransB ? 16u : 0u);
   const __level3::tuple ld{ { u32(a.ld), u32(b.ld), u32(c.ld), flags } };
   const __level3::tuple stride{ { u32(a.stride), u32(b.stride), u32(c.stride), 0 } };
   // NOTE: a tiled launch can exceed the work item limit even when all batch views fit
-  if ( (m <= 16 && n <= 16 && k <= 16 && (!TransB || n <= 8)) || !__level3::fits<W>(m, n, c.count) ) {
+  if ( (m <= 16 && n <= 16 && k <= 16 && (!TransB || n <= 8))
+       || (k < math::gemm::gpu::__impl::deep && !__level3::fits<W>(m, n, c.count)) ) {
     const usize size = m * n, total = size * c.count;
     const __level3::tuple dim{ { u32(total), u32(size), u32(n), u32(k) } };
     return p.template launch<__batch::source>(n % 4 ? "mc_batch_scalar" : "mc_batch_small", n % 4 ? total : total / 4, a.data.storage(),

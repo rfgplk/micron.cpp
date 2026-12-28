@@ -16,10 +16,24 @@ namespace __mixed
 // NOTE: widen stored operands only while staging the shared panels
 inline constexpr char loaders[] = R"(
 #define MC_INPUT uchar
+#if MC_FLOAT && MC_BITS == 64
+// NOTE: even the smallest BF16 subnormal is a normal binary64 number.
+// Widen the fields directly without relying on single precision denormals.
+inline double mc_bf16(ushort bits) {
+  ulong sign = (ulong)(bits & 0x8000) << 48;
+  uint e = (bits >> 7) & 255, fraction = bits & 127;
+  if (!e) return as_double(sign | as_ulong((double)fraction * 0x1p-133));
+  return as_double(sign | ((ulong)(e == 255 ? 2047 : e + 896) << 52) | ((ulong)fraction << 45));
+}
+#endif
 inline T mc_decode(global const uchar *p, uint i, uint format, int zero) {
 #if MC_FLOAT
   if (format==0) return (T)vload_half(i,(global const half *)p);
-  if (format==1) return (T)as_float((uint)((global const ushort *)p)[i]<<16);
+#if MC_BITS == 64
+  if (format==1) return mc_bf16(((global const ushort *)p)[i]);
+#else
+  if (format==1) return as_float((uint)((global const ushort *)p)[i]<<16);
+#endif
   if (format==2) return (T)((global const float *)p)[i];
   return ((global const T *)p)[i];
 #else
@@ -39,7 +53,14 @@ inline T4 mc_load(global const uchar *p, uint i, uint j, uint rows, uint cols, u
 #define MC_CAST convert_float4
 #endif
     if (format==0) return MC_CAST(vload_half4(0,(global const half *)p+offset));
-    if (format==1) return MC_CAST(as_float4(convert_uint4(vload4(0,(global const ushort *)p+offset))<<16));
+    if (format==1) {
+      ushort4 u = vload4(0,(global const ushort *)p+offset);
+#if MC_BITS == 64
+      return (T4)(mc_bf16(u.x), mc_bf16(u.y), mc_bf16(u.z), mc_bf16(u.w));
+#else
+      return as_float4(convert_uint4(u)<<16);
+#endif
+    }
     if (format==2) return MC_CAST(vload4(0,(global const float *)p+offset));
     return vload4(0,(global const T *)p+offset);
 #elif MC_BITS==64
@@ -77,7 +98,7 @@ product(compute::gpu::plan<T, W> &p, compute::gpu::batch_view<A> a, compute::gpu
   if ( a.count != 1 || b.count != 1 || c.count != 1 || (TA ? a.cols : a.rows) != m || (TB ? b.cols : b.rows) != k
        || (TB ? b.rows : b.cols) != n )
     return cl::invalid_value;
-  if ( i32 e = c.check(p) ) return e;
+  if ( i32 e = beta == 0 ? c.write(p) : c.update(p) ) return e;
   if ( !m || !n ) return 0;
   if ( !k || alpha == T(0) ) {
     if constexpr ( real<T> )
@@ -86,12 +107,21 @@ product(compute::gpu::plan<T, W> &p, compute::gpu::batch_view<A> a, compute::gpu
       return p.template launch<math::gemm::gpu::__impl::scale>("mc_gemm_scale", m * n, c.data.storage(), u32(m * n), u32(n), u32(c.ld),
                                                                T(0));
   }
-  if ( i32 e = a.check(p) ) return e;
-  if ( i32 e = b.check(p) ) return e;
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = b.read(p) ) return e;
   if constexpr ( is_same_v<A, T> )
     if ( &a.data == &c.data ) return cl::copy_overlap;
   if constexpr ( is_same_v<B, T> )
     if ( &b.data == &c.data ) return cl::copy_overlap;
+  if constexpr ( real<T> ) {
+    if ( k >= math::gemm::gpu::__impl::deep ) {
+      constexpr auto deep
+          = parallel::gpu::__kernel_text(fixed_string("#define MC_A "), format<A>(), fixed_string("#define MC_B "), format<B>(),
+                                         fixed_string(loaders), fixed_string(math::gemm::gpu::__impl::contraction));
+      const cl::api::cl_uint4 ld{ { u32(a.ld), u32(b.ld), u32(c.ld), (TA ? 8u : 0u) | (TB ? 16u : 0u) } };
+      return math::gemm::gpu::__impl::contract<deep>(p, a.data.storage(), b.data.storage(), c.data.storage(), m, n, k, ld, alpha, beta);
+    }
+  }
   auto dispatch = [&]<bool Compact>() {
     using tile = math::gemm::gpu::__impl::tile<W, Compact>;
     const usize gx = (n + tile::cols - 1) / tile::cols, gy = (m + tile::rows - 1) / tile::rows;
@@ -171,7 +201,8 @@ quantize_i8(compute::gpu::plan<T, W> &p, const compute::gpu::buffer<T> &x, compu
   using traits = ieee::traits<T>;
   const auto raw = ieee::to_bits(scale);
   if ( zero < -128 || zero > 127 || !raw || raw >= traits::exp_mask ) return cl::invalid_value;
-  if ( i32 e = p.check(n, x, out) ) return e;
+  if ( i32 e = p.read(n, x) ) return e;
+  if ( i32 e = p.write(n, out) ) return e;
   if ( !n ) return 0;
   // NOTE: at larger scales every subnormal rounds to zero before adding the zero point
   if ( raw < 2 * traits::implicit_one )

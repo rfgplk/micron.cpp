@@ -58,5 +58,29 @@ template<parallel::device_element T> struct batch_view {
     if ( !valid() ) return cl::invalid_value;
     return p.check(size(), data);
   }
+
+  template<element U, usize W>
+  [[nodiscard]] i32
+  read(const plan<U, W> &p) const noexcept
+  {
+    if ( !valid() ) return cl::invalid_value;
+    return p.read(size(), data);
+  }
+
+  template<element U, usize W>
+  [[nodiscard]] i32
+  write(const plan<U, W> &p) const noexcept
+  {
+    if ( !valid() ) return cl::invalid_value;
+    return p.write(size(), data);
+  }
+
+  template<element U, usize W>
+  [[nodiscard]] i32
+  update(const plan<U, W> &p) const noexcept
+  {
+    if ( !valid() ) return cl::invalid_value;
+    return p.update(size(), data);
+  }
 };
 }      // namespace micron::math::compute::gpu

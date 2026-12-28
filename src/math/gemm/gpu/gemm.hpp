@@ -31,9 +31,129 @@ scale_output(plan<T, W> &p, view<T> c, __value_t<T> beta) noexcept
 {
   const usize m = c.rows, n = c.cols;
   if ( beta == T(1) ) return 0;
+  if ( i32 e = beta == 0 ? c.write(p) : c.update(p) ) return e;
   if ( beta == T(0) && c.ld == n ) return p.device().fill(c.data.storage(), T(0), m * n * sizeof(T));
   return p.template launch<scale>("mc_gemm_scale", m * n, c.data.storage(), static_cast<u32>(m * n), static_cast<u32>(n),
                                   static_cast<u32>(c.ld), beta);
+}
+
+// NOTE: for deep contractions each group shares one result. Combine bounded
+// partials so a long stream of unit terms cannot stall at 2^24 in binary32.
+inline constexpr usize deep = 1u << 16;
+inline constexpr char contraction[] = R"(
+#ifndef MC_INPUT
+#define MC_INPUT T
+#define MC_A 0
+#define MC_B 0
+inline T mc_decode(global const T *p, uint i, uint format, int zero) { return p[i]; }
+#endif
+inline T mc_sum(local T *cache, T v) {
+  uint lane = get_local_id(0);
+  cache[lane] = v;
+  for (uint d = W / 2; d; d >>= 1) {
+    barrier(CLK_LOCAL_MEM_FENCE);
+    if (lane < d) cache[lane] = v += cache[lane + d];
+  }
+  barrier(CLK_LOCAL_MEM_FENCE);
+  return cache[0];
+}
+
+inline void mc_store(global T *c, uint4 dim, uint4 ld, uint4 stride, uint groups, uint group, T alpha, T beta, T sum) {
+  if (groups > 1) {
+    c[group] = sum;
+    return;
+  }
+  uint at = dim.w + group, i = at / dim.y % dim.x, j = at % dim.y, batch = at / (dim.x * dim.y);
+  global T *dst = c + batch * stride.z + i * ld.z + j;
+  *dst = beta == 0 ? alpha * sum : fma(beta, *dst, alpha * sum);
+}
+
+kernel void mc_contract(global const MC_INPUT *a, global const MC_INPUT *b, global T *c,
+                        uint4 dim, uint4 ld, uint4 stride, T alpha, T beta, uint first) {
+  local T cache[W];
+  uint group = first + get_group_id(0), lane = get_local_id(0), ta = ld.w & 8, tb = ld.w & 16;
+  uint at = dim.w + group / stride.w;
+  uint start = (group % stride.w) * (1024 * W), end = min(dim.z, start + 1024u * W);
+  uint i = at / dim.y % dim.x, j = at % dim.y, batch = at / (dim.x * dim.y);
+  // NOTE: keep the reduction barriers unconditional even for omitted triangles
+  uint active = !(ld.w & 32) || ((ld.w & 1) ? i <= j : i >= j);
+  T sum = 0;
+  for (uint pass = 0; pass < (active ? ((ld.w & 64) ? 2u : 1u) : 0u); ++pass) {
+    global const MC_INPUT *x = pass ? b : a, *y = pass ? a : b;
+    uint sx = pass ? ld.y : ld.x, sy = pass ? ld.x : ld.y;
+    uint row = batch * stride.x + (ta ? i : i * sx);
+    uint col = batch * stride.y + (tb ? j * sy : j);
+    for (uint base = start; base < end; base += W) {
+      uint k = base + lane;
+      if (k >= end) continue;
+      T u = mc_decode(x, row + k * (ta ? sx : 1), MC_A, 0);
+      T v = mc_decode(y, col + k * (tb ? 1 : sy), MC_B, 0);
+      sum = fma(u, v, sum);
+    }
+  }
+  sum = mc_sum(cache, sum);
+  if (!lane && active) mc_store(c, dim, ld, stride, stride.w, group, alpha, beta, sum);
+}
+
+kernel void mc_finish(global const T *partials, global T *c, uint4 dim, uint4 ld, uint4 stride, uint groups, T alpha, T beta) {
+  local T cache[W];
+  uint group = get_group_id(0), lane = get_local_id(0), pos = group / groups;
+  uint at = dim.w + pos, i = at / dim.y % dim.x, j = at % dim.y;
+  // NOTE: keep the reduction barriers unconditional even for omitted triangles
+  uint active = !(ld.w & 32) || ((ld.w & 1) ? i <= j : i >= j);
+  T sum = 0;
+  for (uint base = (group % groups) * W; active && base < stride.w; base += groups * W) {
+    uint k = base + lane;
+    if (k < stride.w) sum += partials[pos * stride.w + k];
+  }
+  sum = mc_sum(cache, sum);
+  if (!lane && active) mc_store(c, dim, ld, stride, groups, group, alpha, beta, sum);
+}
+)";
+
+using tuple = cl::api::cl_uint4;
+
+template<fixed_string Source = contraction, real T, usize W>
+[[nodiscard]] i32
+contract(plan<T, W> &p, const cl::buffer &a, const cl::buffer &b, const cl::buffer &c, usize m, usize n, usize k, tuple ld, T alpha, T beta,
+         usize count = 1, tuple stride = {}) noexcept
+{
+  // NOTE: validate the flattened count without multiplying untrusted dimensions
+  if ( !m || !n || !count || !k || k > matrix::gpu::max_count || m > matrix::gpu::max_count / n / count ) return cl::invalid_value;
+  const usize total = m * n * count;
+  const matrix::gpu::__chunks<W> split(k);
+  // NOTE: tile across outputs instead of capping the groups available to one long dot.
+  // At least one output always fits. Scratch holds at most 2^20 partials and 512 summaries.
+  const usize budget = (1u << 20) / W;
+  const usize window = split.blocks > budget ? 1 : budget / split.blocks;
+  const usize capacity = total < window ? total : window;
+  if ( split.blocks > 1 ) {
+    const usize extra = split.summaries > 1 ? capacity * split.summaries : 0;
+    if ( i32 e = p.reserve(capacity * split.blocks * sizeof(T), extra * sizeof(T)) ) return e;
+  }
+  for ( usize base = 0; base < total; base += window ) {
+    const usize size = total - base < window ? total - base : window;
+    const tuple dim{ { u32(m), u32(n), u32(k), u32(base) } };
+    stride.s[3] = u32(split.blocks);
+    const auto &dst = split.blocks == 1 ? c : p.scratch();
+    // NOTE: bound work per submission even if a single result spans many groups
+    const usize limit = (1u << 24) / matrix::gpu::__chunks<W>::span / (ld.s[3] & 64 ? 2 : 1);
+    const usize groups = size * split.blocks;
+    for ( usize first = 0; first < groups; first += limit ) {
+      const usize batch = groups - first < limit ? groups - first : limit;
+      if ( i32 e = p.template launch<Source>("mc_contract", batch * W, a, b, dst, dim, ld, stride, alpha, beta, u32(first)) ) return e;
+    }
+    if ( split.blocks == 1 ) continue;
+    if ( split.summaries > 1 ) {
+      if ( i32 e = p.template launch<Source>("mc_finish", size * split.summaries * W, p.scratch(), p.scratch(true), dim, ld, stride,
+                                             u32(split.summaries), alpha, beta) )
+        return e;
+      stride.s[3] = u32(split.summaries);
+    }
+    if ( i32 e = p.template launch<Source>("mc_finish", size * W, p.scratch(split.summaries > 1), c, dim, ld, stride, 1u, alpha, beta) )
+      return e;
+  }
+  return 0;
 }
 
 // NOTE: stage both panels in shared memory with the contraction dimension first
@@ -163,7 +283,15 @@ gemm(plan<T, W> &p, view<T> a, view<T> b, view<T> c, __value_t<T> alpha = T(1), 
   if ( i32 e = b.check(p) ) return e;
   if ( !m || !n ) return 0;
   if ( !k || alpha == T(0) ) return __impl::scale_output(p, c, beta);
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = b.read(p) ) return e;
+  if ( i32 e = beta == 0 ? c.write(p) : c.update(p) ) return e;
   if ( &a.data == &c.data || &b.data == &c.data ) return cl::copy_overlap;
+  if ( k >= __impl::deep ) {
+    constexpr u32 flags = (TransA ? 8u : 0u) | (TransB ? 16u : 0u);
+    const __impl::tuple ld{ { u32(a.ld), u32(b.ld), u32(c.ld), flags } };
+    return __impl::contract(p, a.data.storage(), b.data.storage(), c.data.storage(), m, n, k, ld, alpha, beta);
+  }
   auto dispatch = [&]<bool Compact>() -> i32 {
     using tile = __impl::tile<W, Compact>;
     const usize gx = (n + tile::cols - 1) / tile::cols, gy = (m + tile::rows - 1) / tile::rows;

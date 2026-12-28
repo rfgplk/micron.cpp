@@ -17,6 +17,22 @@ using micron::parallel::gpu::plan;
 template<class T>
 concept real = micron::parallel::gpu::element<T> && is_floating_point_v<T>;
 
+// NOTE: even at W = 2 a max_count reduction needs at most 2^20 partials,
+// then 512 summaries and one result. Each pass reads at most 1024 terms per lane.
+template<usize W> struct __chunks {
+  static constexpr usize span = 1024 * W;
+
+  [[nodiscard]] static constexpr usize
+  groups(usize n) noexcept
+  {
+    return n ? 1 + (n - 1) / span : 0;
+  }
+
+  const usize blocks, summaries;
+
+  constexpr explicit __chunks(usize n) noexcept : blocks(groups(n)), summaries(groups(blocks)) { }
+};
+
 // NOTE: nonowning row major view with stride in elements
 template<real T> struct view {
   using value_type = T;
@@ -44,6 +60,30 @@ template<real T> struct view {
   {
     if ( !valid() ) return cl::invalid_value;
     return p.check(size(), data);
+  }
+
+  template<usize W>
+  [[nodiscard]] i32
+  read(const plan<T, W> &p) const noexcept
+  {
+    if ( !valid() ) return cl::invalid_value;
+    return p.read(size(), data);
+  }
+
+  template<usize W>
+  [[nodiscard]] i32
+  write(const plan<T, W> &p) const noexcept
+  {
+    if ( !valid() ) return cl::invalid_value;
+    return p.write(size(), data);
+  }
+
+  template<usize W>
+  [[nodiscard]] i32
+  update(const plan<T, W> &p) const noexcept
+  {
+    if ( !valid() ) return cl::invalid_value;
+    return p.update(size(), data);
   }
 };
 }      // namespace micron::math::matrix::gpu

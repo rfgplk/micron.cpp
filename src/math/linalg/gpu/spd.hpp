@@ -20,14 +20,17 @@ namespace __spd
 inline constexpr char source[] = R"(
 #define BLOCK (W < 16 ? W : 16)
 
-kernel void mc_lower(global const T *a, global T *l, uint n, uint lda, uint ld) {
+kernel void mc_lower(global const T *a, global T *l, global T *diag, uint n, uint lda, uint ld) {
   uint at = get_global_id(0), i = at / n, j = at % n;
-  if (i < n) l[i * ld + j] = j <= i ? a[i * lda + j] : (T)0;
+  if (i >= n) return;
+  T value = j <= i ? a[i * lda + j] : (T)0;
+  if (i == j) diag[i] = value;
+  l[i * ld + j] = value;
 }
 
 // NOTE: factor a diagonal block and solve for all rows directly below it
 // NOTE: only lane zero records failed pivots across the ordered panel launches
-kernel void mc_panel(global T *l, global uint *ok, uint n, uint ld, uint base) {
+kernel void mc_panel(global T *l, global const T *diag, global uint *ok, uint n, uint ld, uint base, T rtol) {
   local T col[BLOCK][BLOCK + 1];
   uint lane = get_local_id(0), len = min((uint)BLOCK, n - base);
   l += base * ld + base;
@@ -42,7 +45,7 @@ kernel void mc_panel(global T *l, global uint *ok, uint n, uint ld, uint base) {
     for (uint j = 0; j < len; ++j) {
       if (!start) {
         if (lane == j) {
-          if (!(v[j] > 0) || !isfinite(v[j])) {
+          if (!(v[j] > rtol * fabs(diag[base + j])) || !isfinite(v[j])) {
             valid = 0;
             v[j] = 1;
           }
@@ -80,27 +83,33 @@ kernel void mc_logdet(global const T *l, global T *result, uint n, uint ld) {
   if (!lane) *result = 2 * sum;
 }
 )";
+// NOTE: a rounded Schur complement may leave a small positive pivot for a singular matrix.
+// Compare with the original diagonal so independent row scaling preserves the test.
+template<real T> inline constexpr T tolerance = T(4) * numeric_limits<T>::epsilon();
 }      // namespace __spd
 
 template<real T, usize W>
 [[nodiscard]] i32
-chol(plan<T, W> &p, view<T> a, view<T> l, bool &spd) noexcept
+chol(plan<T, W> &p, view<T> a, view<T> l, bool &spd, parallel::gpu::__value_t<T> rtol = __spd::tolerance<T>) noexcept
 {
   constexpr usize block = W < 16 ? W : 16;
   const usize n = a.rows;
   if ( a.cols != n || l.rows != n || l.cols != n ) return cl::invalid_value;
-  if ( i32 e = a.check(p) ) return e;
-  if ( i32 e = l.check(p) ) return e;
+  if ( !(rtol >= T{}) || !__builtin_isfinite(rtol) ) return cl::invalid_value;
+  if ( i32 e = a.read(p) ) return e;
+  if ( i32 e = l.update(p) ) return e;
   if ( !n ) {
     spd = true;
     return 0;
   }
   if ( &a.data == &l.data && a.ld != l.ld ) return cl::copy_overlap;
-  if ( i32 e = p.reserve(sizeof(T)) ) return e;
+  if ( i32 e = p.reserve(n * sizeof(T), sizeof(u32)) ) return e;
   auto &factor = l.data.storage();
-  if ( i32 e = p.template launch<__spd::source>("mc_lower", n * n, a.data.storage(), factor, u32(n), u32(a.ld), u32(l.ld)) ) return e;
+  if ( i32 e = p.template launch<__spd::source>("mc_lower", n * n, a.data.storage(), factor, p.scratch(), u32(n), u32(a.ld), u32(l.ld)) )
+    return e;
   for ( usize base = 0; base < n; base += block ) {
-    if ( i32 e = p.template launch<__spd::source>("mc_panel", W, factor, p.scratch(), u32(n), u32(l.ld), u32(base)) ) return e;
+    if ( i32 e = p.template launch<__spd::source>("mc_panel", W, factor, p.scratch(), p.scratch(true), u32(n), u32(l.ld), u32(base), rtol) )
+      return e;
     if ( base + block < n ) {
       // NOTE: apply the symmetric rank update to the trailing lower triangle
       const usize start = base + block, tail = n - start;
@@ -112,7 +121,7 @@ chol(plan<T, W> &p, view<T> a, view<T> l, bool &spd) noexcept
     }
   }
   u32 status{};
-  if ( i32 e = p.device().read(p.scratch(), &status, sizeof(status)) ) return e;
+  if ( i32 e = p.device().read(p.scratch(true), &status, sizeof(status)) ) return e;
   spd = status != 0;
   return 0;
 }
@@ -134,13 +143,13 @@ chol_solve(plan<T, W> &p, view<T> l, buffer<T> &x) noexcept
 
 template<real T, usize W>
 [[nodiscard]] i32
-inv_sympd(plan<T, W> &p, view<T> a, view<T> l, view<T> out, bool &spd) noexcept
+inv_sympd(plan<T, W> &p, view<T> a, view<T> l, view<T> out, bool &spd, parallel::gpu::__value_t<T> rtol = __spd::tolerance<T>) noexcept
 {
   const usize n = a.rows;
   if ( out.rows != n || out.cols != n ) return cl::invalid_value;
-  if ( i32 e = out.check(p) ) return e;
+  if ( i32 e = out.update(p) ) return e;
   if ( n && &out.data == &l.data ) return cl::copy_overlap;
-  if ( i32 e = chol(p, a, l, spd) ) return e;
+  if ( i32 e = chol(p, a, l, spd, rtol) ) return e;
   if ( !spd || !n ) return 0;
   if ( i32 e = p.template launch<__spd::source>("mc_eye", n * n, out.data.storage(), u32(n), u32(out.ld)) ) return e;
   return chol_solve(p, l, out);
@@ -148,9 +157,9 @@ inv_sympd(plan<T, W> &p, view<T> a, view<T> l, view<T> out, bool &spd) noexcept
 
 template<real T, usize W>
 [[nodiscard]] i32
-log_det_sympd(plan<T, W> &p, view<T> a, view<T> l, T &result, bool &spd) noexcept
+log_det_sympd(plan<T, W> &p, view<T> a, view<T> l, T &result, bool &spd, parallel::gpu::__value_t<T> rtol = __spd::tolerance<T>) noexcept
 {
-  if ( i32 e = chol(p, a, l, spd) ) return e;
+  if ( i32 e = chol(p, a, l, spd, rtol) ) return e;
   if ( !spd || !a.rows ) {
     result = T{};
     return 0;

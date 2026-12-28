@@ -157,6 +157,31 @@ rounding(cl::device &dev)
   require_true(bg::quantize_i8(p, x, y, n, __builtin_nan("")) == cl::invalid_value);
 }
 
+void
+widen(gpu::plan<double, 64> &p)
+{
+  auto &dev = p.device();
+  constexpr bfloat16 values[]{ bfloat16::from_bits(1), bfloat16::from_bits(0x8002), bfloat16::from_bits(127), bfloat16::from_bits(0x8080),
+                               bfloat16::from_bits(3) };
+  constexpr double scale = 0x1p133, expected[]{ 1, -2, 127, -128, 3 };
+  cg::buffer<bfloat16> x;
+  cg::buffer<double> y, z;
+  check(x.allocate(dev, 65537));
+  check(y.allocate(dev, 65537));
+  check(z.allocate(dev, 5));
+  check(x.write(dev, values, 5));
+  check(y.write(dev, &scale, 1));
+  check(bg::gemm_row(p, cg::batch_view(y, 1, 1, 1), cg::batch_view(x, 1, 1, 5), cg::batch_view(z, 1, 1, 5)));
+  double out[5]{};
+  check(z.read(dev, out, 5));
+  for ( usize i = 0; i < 5; ++i ) require_true(out[i] == expected[i]);
+  check(dev.fill(x.storage(), u16(1), 65537 * sizeof(bfloat16)));
+  check(dev.fill(y.storage(), scale, 65537 * sizeof(double)));
+  check(bg::gemm_row(p, cg::batch_view(y, 1, 1, 65537), cg::batch_view(x, 1, 65537, 1), cg::batch_view(z, 1, 1, 1)));
+  check(z.read(dev, out, 1));
+  require_true(out[0] == 65537);
+}
+
 int
 main()
 {
@@ -179,6 +204,8 @@ main()
   if ( dev.info().limits.fp64 ) {
     gpu::plan<double, 64> dp(dev);
     product<true, false, float16, double>(dp);
+    product<true, false, bfloat16, double>(dp);
+    widen(dp);
     rounding<double>(dev);
   }
   return 1;
