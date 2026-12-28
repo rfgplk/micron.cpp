@@ -115,7 +115,7 @@ struct __cancelpoint_awaiter {
   {
     const __frame_base *__f = &__h.promise();
     __c = (__f->__cancel != nullptr) && (__f->__cancel->get(micron::memory_order_acquire) != 0u);
-    return __h;
+    return __task_impl::__transfer(__h, __h);
   }
 
   bool

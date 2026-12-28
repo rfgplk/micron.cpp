@@ -167,7 +167,7 @@ template<class T, class Maker, bool Keep = false> struct __fork_awaitable {
     auto __ch = __impl::__prepare<T, Keep>(__par, __make, __dst, __mode, __msg);
     if ( !__ch ) [[unlikely]] {
       if ( __msg ) __par->__record_error(__msg);
-      return __parent;
+      return __task_impl::__transfer(__parent, __parent);
     }
     auto &__cb = __ch.promise();
     __cb.__parent = __par;
@@ -182,7 +182,7 @@ template<class T, class Maker, bool Keep = false> struct __fork_awaitable {
     } else {
       __cb.__cont = __parent;
     }
-    return __ch;      // run the child eagerly (symmetric transfer)
+    return __task_impl::__transfer(__parent, __ch);
   }
 
   void
@@ -214,9 +214,9 @@ template<class T, class Maker> struct __call_awaitable {
   await_suspend(std::coroutine_handle<P> __parent) noexcept
   {
     __h = __impl::__prepare<T, false>(&__parent.promise(), __make, __dst, __mode, __error);
-    if ( !__h ) return __parent;
+    if ( !__h ) return __task_impl::__transfer(__parent, __parent);
     __h.promise().__cont = __parent;
-    return __h;
+    return __task_impl::__transfer(__parent, __h);
   }
 
   void
@@ -389,7 +389,7 @@ struct __join_awaitable {
   await_suspend(std::coroutine_handle<P> __h) noexcept
   {
     __self = &__h.promise();
-    return __join_suspend(__self);
+    return __task_impl::__transfer(__h, __join_suspend(__self));
   }
 
   void
