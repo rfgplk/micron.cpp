@@ -15,8 +15,8 @@ main()
 
   sb::test_case("quick sort matches std::sort across sizes");
   for ( int N : { 0, 1, 2, 1024, 1025, 4096, 100000, 250003 } ) {
-    int *a = new int[N ? N : 1];
-    int *b = new int[N ? N : 1];
+    int *a = new int[N ? static_cast<usize>(N) : 1];
+    int *b = new int[N ? static_cast<usize>(N) : 1];
     for ( int i = 0; i < N; ++i ) {
       unsigned v = (unsigned)i * 0x9E3779B1u + 1234567u;
       a[i] = (int)(v % 200000u);
@@ -41,7 +41,7 @@ main()
     int *a = new int[N];
     int *b = new int[N];
     for ( int i = 0; i < N; ++i ) {
-      a[i] = (i * 48271) % 99991;
+      a[i] = static_cast<int>((static_cast<u32>(i) * 48271u) % 99991u);
       b[i] = a[i];
     }
     coro::sync_wait(par::sort::sort(a, a + N, [](int x, int y) { return x > y; }));
