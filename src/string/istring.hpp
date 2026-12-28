@@ -31,6 +31,13 @@ class istring: private Alloc, public __immutable_memory_resource<T, Alloc>
   istring
   __replicate()
   {
+    return __dup();
+  }
+
+  [[nodiscard]] inline usize
+  __required_capacity(usize additional) const
+  {
+    return allocation_add_or_throw(allocation_add_or_throw(__mem::length, additional), 1);
   }
 
   static inline constexpr __attribute__((always_inline)) usize
@@ -160,17 +167,17 @@ public:
     if ( __mem::memory ) __mem::memory[0] = T{ 0 };
   };
 
-  istring(usize cnt, T ch) : __mem(__istring_alloc_size(cnt + 1))      // +1 for the trailing NUL
+  istring(usize cnt, T ch) : __mem(allocation_add_or_throw(cnt, 1))
   {
     micron::typeset<T>(&__mem::memory[0], ch, cnt);
     _buf_set_length(cnt);
   }
 
-  constexpr istring(const char *&str) : __mem(__istring_alloc_size(micron::strlen(str)))
+  constexpr istring(const char *&str) : __mem(micron::strlen(str) + 1)
   {
-    usize end = micron::strlen(str);
-    micron::memcpy(&(__mem::memory)[0], &str[0], end);      // - 1);
-    __mem::length = end;                                    // - 1;
+    const usize end = micron::strlen(str);
+    micron::memcpy(__mem::memory, str, end);
+    _buf_set_length(end);
   };
 
   template<usize M, typename F> constexpr istring(const F (&str)[M]) : __mem(__istring_alloc_size(M))
@@ -427,7 +434,7 @@ public:
     __mem::length = 0;
   }
 
-  // doesn't zero memory, just resets the cur. pointer to 0
+  // NOTE: callers are responsible for zeroing the buffer after a length only reset
   inline void
   fast_clear()
   {
@@ -437,41 +444,26 @@ public:
   inline istring
   append(const buffer &f, usize n)
   {
-    istring t(__mem::length + n + 1);      // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],         // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-    micron::memcpy(&(t.memory)[t.length],      // null is here so, overwrite it
-                   &f[0], n);
-    t._buf_set_length(t.length + n);
-    return t;
+    if ( n > f.size() ) exc<except::library_error>("micron::istring append() buffer too short");
+    return append(f.data(), n);
   }
 
   template<typename F>
   inline istring
   append(const slice<F> &f, usize n)
   {
-    istring t(__mem::length + n + 1);      // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],         // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-    micron::memcpy(&(t.memory)[t.length],      // null is here so, overwrite it
-                   &f[0], n);
-    t._buf_set_length(t.length + n);
-    return t;
+    if ( n > f.size() ) exc<except::library_error>("micron::istring append() slice too short");
+    return append(f.data(), n);
   }
 
   template<typename F>
   inline istring
   append(const F *f, usize n)
   {
-    istring t(__mem::length + n + 1);      // +1 for the NUL terminator
-    micron::memcpy(&(t.memory)[0],         // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-    micron::memcpy(&(t.memory)[t.length],      // null is here so, overwrite it
-                   f, n);
-    t._buf_set_length(t.length + n);
+    istring t(__required_capacity(n));
+    if ( __mem::length ) micron::memcpy(t.memory, __mem::memory, __mem::length);
+    if ( n ) micron::memcpy(t.memory + __mem::length, f, n);
+    t._buf_set_length(__mem::length + n);
     return t;
   }
 
@@ -479,50 +471,28 @@ public:
   inline istring
   append(const F (&str)[M])
   {
-    istring t(__mem::length + M);       // length + (M-1) content + 1 NUL slot
-    micron::memcpy(&(t.memory)[0],      // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-    micron::memcpy(&(t.memory)[t.length],      // null is here so, overwrite it
-                   &str[0], M - 1);
-    t._buf_set_length(t.length + (M - 1));
-    return t;
+    return append(str, M - 1);
   }
 
   template<typename F = T>
   inline istring
   append(const istring<F> &o)
   {
-    istring t(__mem::length + o.size() + 1);      // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],                // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-    micron::memcpy(&(t.memory)[t.length],      // null trunc
-                   &(o.memory)[0], o.length);
-    t._buf_set_length(t.length + o.length);
-    return t;
+    return append(o.memory, o.size());
   }
 
   template<usize M, typename F = T>
   inline istring
   append(const sstring<M, F> &o)
   {
-    istring t(__mem::length + M);       // M includes the NUL slot, so length+(end<=M-1)+1 fits
-    micron::memcpy(&(t.memory)[0],      // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-    usize end = micron::strlen(o.c_str());
-    micron::memcpy(&(t.memory)[t.length], &(o.memory)[0],
-                   end);      // truncate null
-    t._buf_set_length(t.length + end);
-    return t;
+    return append(o.memory, o.size());
   }
 
   template<typename F = T>
   inline istring
   push_back(F ch)
   {
-    istring t(__mem::length + 2);       // +1 char +1 NUL
+    istring t(__required_capacity(1));
     micron::memcpy(&(t.memory)[0],      // null is here so, overwrite it
                    &__mem::memory[0], __mem::length);
     t.length += __mem::length;
@@ -535,42 +505,21 @@ public:
   inline istring
   push_back(const F (&str)[M])
   {
-    istring t(__mem::length + M);       // length + (M-1) content + 1 NUL slot
-    micron::memcpy(&(t.memory)[0],      // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-    micron::memcpy(&(t.memory)[t.length], &str[0], M - 1);
-    t._buf_set_length(t.length + (M - 1));
-    return t;
+    return append(str, M - 1);
   }
 
   template<typename F = T>
   inline istring
   push_back(const istring<F> &o)
   {
-    istring t(__mem::length + o.size() + 1);      // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],                // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-    micron::memcpy(&(t.memory)[t.length], &(o.memory)[0],
-                   o.length);      // truncate null
-    t._buf_set_length(t.length + o.length);
-    return t;
+    return append(o.memory, o.size());
   }
 
   template<usize M, typename F = T>
   inline istring
   push_back(const sstring<M, F> &o)
   {
-    usize end = micron::strlen(o.c_str());      // excludes the NUL already
-    istring t(__mem::length + end + 1);         // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],              // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-    micron::memcpy(&(t.memory)[t.length], &(o.memory)[0],
-                   end);                    // truncate null
-    t._buf_set_length(t.length + end);      // was 'end - 1' -> underflow on empty + dropped last char
-    return t;
+    return append(o.memory, o.size());
   }
 
   template<typename F = T>
@@ -578,7 +527,7 @@ public:
   insert(usize ind, F ch, usize cnt = 1)
   {
     if ( ind > __mem::length ) exc<except::library_error>("micron::istring insert() out of range");
-    istring t(__mem::length + cnt + 1);      // +1 for the trailing NUL
+    istring t(__required_capacity(cnt));
 
     micron::memcpy(t.memory, __mem::memory, ind);
     micron::typeset<T>(t.memory + ind, ch, cnt);
@@ -595,7 +544,8 @@ public:
     usize str_len = M - 1;
     if ( ind > __mem::length ) exc<except::library_error>("micron::istring insert() out of range");
 
-    istring t(__mem::length + cnt * str_len + 1);      // +1 for the trailing NUL
+    if ( !str_len ) return __dup();
+    istring t(__required_capacity(allocation_multiply_or_throw(cnt, str_len)));
 
     micron::memcpy(t.memory, __mem::memory, ind);
 
@@ -612,16 +562,11 @@ public:
   insert(usize ind, const sstring<M, F> &o)
   {
     if ( ind > __mem::length ) exc<except::library_error>("micron::istring insert() out of range");
-    usize end = micron::strlen(o.c_str());
-    istring t(__mem::length + end + 1);      // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],           // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-    // shift the [ind, length) tail right by 'end' BEFORE writing the insert (note: length - ind, not t.length - ind)
-    micron::memmove(&(t.memory)[ind + end], &(t.memory)[ind], __mem::length - ind);
-    micron::memcpy(&(t.memory)[ind], &o.memory[0], end);
-
-    t._buf_set_length(t.length + end);
+    istring t(__required_capacity(o.size()));
+    micron::memcpy(t.memory, __mem::memory, ind);
+    micron::memcpy(t.memory + ind, o.memory, o.size());
+    micron::memcpy(t.memory + ind + o.size(), __mem::memory + ind, __mem::length - ind);
+    t._buf_set_length(__mem::length + o.size());
     return t;
   }
 
@@ -635,15 +580,14 @@ public:
   inline usize
   at(const_iterator n) const
   {
-    if ( n - &__mem::memory[0] > 256 or n - &__mem::memory[0] < 0 ) exc<except::library_error>("micron:sstring at() out of range");
+    if ( n < cbegin() or n > cend() ) exc<except::library_error>("micron::istring at() iterator out of range");
     return n - &__mem::memory[0];
   };
 
   inline usize
   at(iterator n) const
   {
-    if ( n - &__mem::memory[0] > 256 or n - &__mem::memory[0] < 0 ) exc<except::library_error>("micron:sstring at() out of range");
-    return n - &__mem::memory[0];
+    return at(static_cast<const_iterator>(n));
   };
 
   inline const T &
@@ -655,86 +599,42 @@ public:
   inline istring
   operator+=(const buffer &data)
   {
-    istring t(__mem::length + data.size() + 1);      // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],                   // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-
-    micron::memcpy(&(t.memory)[t.length], &data[0], data.size());
-    t._buf_set_length(t.length + data.size());
-    return t;
+    return append(data.data(), data.size());
   };
 
   template<usize M>
   inline istring
   operator+=(const char (&data)[M])
   {
-    istring t(__mem::length + M);       // length + (M-1) content + 1 NUL slot
-    micron::memcpy(&(t.memory)[0],      // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-
-    micron::memcpy(&(t.memory)[t.length], &(data)[0], M - 1);      // append at end; drop the source NUL
-    t._buf_set_length(t.length + (M - 1));
-    return t;
+    return append(data, M - 1);
   };
 
   template<typename F = T>
   inline istring
   operator+=(const F *&data)
   {
-    usize end = micron::strlen(data);
-    istring t(__mem::length + end + 1);      // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],           // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-
-    micron::memcpy(&(t.memory)[t.length], &(data)[0], end);
-    t._buf_set_length(t.length + end);
-    return t;
+    return append(data, micron::strlen(data));
   };
 
   template<typename F, usize M>
   inline istring
   operator+=(const sstring<M, F> &data)
   {
-    istring t(__mem::length + data.size() + 1);      // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],                   // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-
-    micron::memcpy(&(t.memory)[t.length], &(data.memory)[0], data.size());
-    t._buf_set_length(t.length + data.size());
-    return t;
+    return append(data.memory, data.size());
   };
 
   template<typename F = T>
   inline istring
   operator+=(const istring<F> &data)
   {
-    istring t(__mem::length + data.size() + 1);      // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],                   // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-
-    micron::memcpy(&(t.memory)[t.length], &(data.memory)[0], data.size());
-    t._buf_set_length(t.length + data.length);
-    return t;
+    return append(data.memory, data.size());
   };
 
   template<typename F = T>
   inline istring
   operator+=(const slice<F> &data)
   {
-    if ( data.size() == 0 ) return __dup();
-    istring t(__mem::length + data.size() + 1);      // +1 for the trailing NUL
-    micron::memcpy(&(t.memory)[0],                   // null is here so, overwrite it
-                   &__mem::memory[0], __mem::length);
-    t.length += __mem::length;
-
-    micron::memcpy(&(t.memory)[t.length], &data[0], data.size());
-    t._buf_set_length(t.length + data.size());
-    return t;
+    return append(data.data(), data.size());
   };
 
   template<typename R>
@@ -783,7 +683,7 @@ public:
     if ( __mem::length != 0 && cnt > static_cast<usize>(-1) / __mem::length )
       exc<except::library_error>("micron::istring operator* size overflow");
     const usize total = __mem::length * cnt;
-    istring t(total + 1);
+    istring t(allocation_add_or_throw(total, 1));
     for ( usize k = 0; k < cnt; ++k ) micron::memcpy(&t.memory[k * __mem::length], &__mem::memory[0], __mem::length);
     t.memory[total] = T{ 0 };
     t.length = total;
@@ -804,8 +704,8 @@ public:
   operator/(const R &rhs) const
   {
     const __needle nd = __as_needle(rhs);
-    const usize total = __mem::length + nd.n;
-    istring t(total + 1);
+    const usize total = allocation_add_or_throw(__mem::length, nd.n);
+    istring t(allocation_add_or_throw(total, 1));
     if ( __mem::length ) micron::memcpy(&t.memory[0], &__mem::memory[0], __mem::length);
     if ( nd.n ) micron::memcpy(&t.memory[__mem::length], nd.p, nd.n);
     t.memory[total] = T{ 0 };
