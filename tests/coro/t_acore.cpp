@@ -58,7 +58,7 @@ empty_device()
 {
   auto r = co_await cio::read_file<micron::string>(micron::io::path_t("/dev/null"));
   if ( !r.is_first() ) co_return -1100;
-  micron::string s = micron::move(r);
+  const auto &s = r.cast<micron::string>();
   co_return s.empty() ? 0 : -1101;
 }
 

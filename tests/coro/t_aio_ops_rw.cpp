@@ -287,9 +287,9 @@ main()
 
   sb::test_case("16 concurrent positional reads on ONE fd, disjoint stripes");
   {
-    char p8[128];
-    mkpath(p8, "shared.dat");
-    long fd = micron::syscall(SYS_openat, -100, p8, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
+    char shared_path[128];
+    mkpath(shared_path, "shared.dat");
+    long fd = micron::syscall(SYS_openat, -100, shared_path, micron::posix::o_create | micron::posix::o_rdwr | micron::posix::o_trunc, 0644);
     sb::require(fd >= 0);
     static char blk[65536];
     for ( usize i = 0; i < sizeof(blk); ++i ) blk[i] = static_cast<char>(i * 131u);
