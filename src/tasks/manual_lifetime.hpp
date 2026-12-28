@@ -20,6 +20,7 @@ namespace micron
 namespace coro
 {
 
+// NOTE: defer alignment checks to the allocation body because a coroutine lambda is incomplete during overload resolution
 template<class... Ts>
 constexpr usize
 __frame_alignment(usize __n = 0) noexcept

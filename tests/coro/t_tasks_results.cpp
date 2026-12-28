@@ -77,12 +77,14 @@ void
 frame_alignment()
 {
   auto parameter_task = parameter(payload{});
+  if ( !parameter_task.valid() ) sb::error("aligned parameter task allocation failed");
   parameter_task.handle().resume();
   parameter_task.handle().resume();
   sb::require(parameter_task.done() && parameter_task.result() % alignof(payload) == 0);
 
   usize addresses[2]{};
   auto local_task = local(addresses);
+  if ( !local_task.valid() ) sb::error("aligned local task allocation failed");
   local_task.handle().resume();
   local_task.handle().resume();
   sb::require(local_task.done() && addresses[0] == addresses[1]);
@@ -97,6 +99,7 @@ void
 alignment_and_iteration()
 {
   auto result = aligned_result(7);
+  if ( !result.valid() ) sb::error("aligned result task allocation failed");
   sb::require(reinterpret_cast<usize>(result.handle().address()) % alignof(value) == 0);
   result.handle().resume();
   sb::require(result.done() && result.result().n == 7);
@@ -148,6 +151,7 @@ bindings()
 {
   int n = 0;
   auto done = number();
+  if ( !done.valid() ) sb::error("number task allocation failed");
   done.handle().resume();
   co_await coro::fork_task(&n, micron::move(done));
   co_await coro::join;
@@ -199,7 +203,7 @@ fail_void()
   co_return;
 }
 
-task<int>
+[[noreturn]] task<int>
 bad_maker()
 {
   throw 1;
@@ -209,7 +213,7 @@ struct throwing_assignment {
   throwing_assignment() = default;
   throwing_assignment(throwing_assignment &&) noexcept = default;
 
-  throwing_assignment &
+  [[noreturn]] throwing_assignment &
   operator=(throwing_assignment &&)
   {
     throw 1;
