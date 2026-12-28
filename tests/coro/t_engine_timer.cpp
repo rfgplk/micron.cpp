@@ -25,6 +25,23 @@ sleeper()
   wakes.fetch_add(1, micron::memory_order_relaxed);
 }
 
+static micron::task<void>
+nested_sleep()
+{
+  auto deadline = coro::sleep_for_ms(125).__deadline;
+  co_await coro::sleep_until(deadline);
+  micron::timespec_t now{};
+  micron::clock_gettime(micron::clock_monotonic, now);
+  if ( coro::__ts_le(deadline, now) ) wakes.fetch_add(1, micron::memory_order_relaxed);
+}
+
+static micron::task<void>
+blocking_worker()
+{
+  coro::sync_wait(nested_sleep());
+  co_return;
+}
+
 int
 main()
 {
@@ -70,6 +87,13 @@ main()
     sb::check(raised);
   }
 #endif
+  sb::end_test_case();
+
+  sb::test_case("shutdown preserves the timeout of a worker in a nested wait");
+  coro::start_coroutine_runtime(1);
+  coro::detach(blocking_worker());
+  coro::stop_coroutine_runtime();
+  sb::check(wakes.get() == 1);
   sb::end_test_case();
   sb::require(errors == 0);
   return 1;
