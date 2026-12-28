@@ -130,6 +130,12 @@ sudo python3 scripts/install_start.py
 `install_start.py` defaults to `/usr/src/mc_start_bb`. A checkout can use `--start ./start` instead;
 when using the repository's `<micron/...>` includes, also pass `-i . -i ./src`.
 
+## GPU/OpenCL
+
+This branch has no OpenCL backend. Its target profiles do not load a system OpenCL runtime or a GPU driver.
+For GPU work, build the host program from the `linux`, `bsd` (FreeBSD) or `netbsd` branch on the corresponding operating system.
+Follow the GPU/OpenCL instructions in that checkout. No GPU is supported on barebones.
+
 ## OS layer: `micron::port`
 
 `micron::port` is the only public layer that names the operating environment. Depend on the narrow

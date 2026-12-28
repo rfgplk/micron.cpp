@@ -45,3 +45,10 @@ The cross builds use the ARMv7-A and AArch64 GNU toolchains under
 /usr/gcc-linaro and /usr/gcc-linaro-aarch64. Cross execution uses QEMU
 user-mode emulation. Hosted i386 needs multilib. WebAssembly tests use
 Clang, LLD and Node.js. See tests/README.md for the Duck suite index.
+
+GPU/OpenCL
+----------
+
+Barebones has no OpenCL loader, device backend or GPU tests. Installing
+OpenCL headers alone will not enable GPU support. For a hosted program,
+use the linux, bsd (FreeBSD) or netbsd branch and follow its INSTALL file.
