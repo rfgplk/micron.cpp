@@ -1,0 +1,12 @@
+# NOTE: run the exception cases through the local freestanding runtime
+test tests/coro/t_engine_bridge.cpp -ke --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_engine_future.cpp -ke --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_engine_routine.cpp -ke --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_tasks_join.cpp -ke --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_tasks_results.cpp -ke --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+
+test tests/coro/t_engine_inbox.cpp -k --def MICRON_CORO_GLOBAL_SIGNAL --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_executor.cpp -k --def MICRON_CORO_FIXED_DEQUE --def MICRON_CORO_DEQUE_CAP=4 --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_tasks_channels.cpp -k --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_engine_timer.cpp -k --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
+test tests/coro/t_tasks_wait.cpp -k --clang --std c++23 --no-lto -O2 -s --start ./start --def MICRON_ABC_MT=1 -i . -i src -i tests --timeout 120 -o bin/coro/checks
