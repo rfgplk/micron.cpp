@@ -2,6 +2,7 @@
 batch duckfiles/test.duck
 batch duckfiles/bsd.duck
 batch duckfiles/process.duck
+batch duckfiles/coro_checks.duck
 
 # hosted libc libstdcxx and basesystem elf fixtures
 test tests/rigor/libc_interop.cpp --std c++23 --clang -O2 --no-lto -f -i . -i src -i tests --timeout 180 -o bin/bsd
@@ -39,3 +40,6 @@ test tests/coro/t_aio_splice.cpp --std c++23 --clang -O2 --no-lto -k -s --start 
 test tests/coro/t_aio_reactor.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
 test tests/coro/t_aio_file.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
 test tests/coro/t_aio_stress.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/coro/t_aio_readiness.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/coro/t_aio_reuse.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
+test tests/coro/t_select.cpp --std c++23 --clang -O2 --no-lto -k -s --start ./start -i . -i src -i tests --timeout 180 -o bin/bsd
