@@ -29,8 +29,8 @@ namespace coro
 [[gnu::always_inline]] inline void
 __resume_waiter(__frame_base *__f) noexcept
 {
-  if ( __global_engine != nullptr )
-    __global_engine->submit(__f);
+  if ( auto *__e = __atomic_load_n(&__global_engine, __ATOMIC_ACQUIRE) )
+    __e->submit(__f);
   else
     __f->__self.resume();
 }
@@ -81,6 +81,16 @@ public:
   waiter_list() noexcept = default;
   waiter_list(const waiter_list &) = delete;
   waiter_list &operator=(const waiter_list &) = delete;
+
+  template<class Fn>
+  auto
+  __under_lock(Fn __fn) noexcept
+  {
+    __lock();
+    auto __result = __fn(__head);
+    __unlock();
+    return __result;
+  }
 
   void
   push(waiter_node *__n) noexcept

@@ -78,6 +78,7 @@ public:
         __rw->__rel();
         return true;
       }
+      __node.__st.store(0, memory_order_relaxed);
       __node.__next = __rw->__rhead;
       __rw->__rhead = &__node;
       __rw->__rel();
@@ -136,6 +137,7 @@ public:
         return true;
       }
       ++__rw->__wwaiting;
+      __node.__st.store(0, memory_order_relaxed);
       __node.__next = __rw->__whead;
       __rw->__whead = &__node;
       __rw->__rel();
