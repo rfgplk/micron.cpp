@@ -2,8 +2,9 @@ Micron for FreeBSD 14.5 and 15.2
 ================================
 
 Use a full Git checkout on i386 with SSE2, amd64 or AArch64. Install Git and Python 3.10
-or newer. The native build uses the base Clang toolchain and LLD. Run
-from the repository root.
+or newer. The native build uses Clang 21 or newer and LLD. On FreeBSD
+14.5 use the compiler setup under GPU/OpenCL before building Duck.
+Run from the repository root.
 
     python3 scripts/provision_externals.py
     sh scripts/bootstap_duck.sh
@@ -46,3 +47,78 @@ bin/amd64.freebsd and bin/aarch64.freebsd to matching FreeBSD systems
 or full-system guests. Each test returns 1 for success. This freestanding
 path needs no FreeBSD sysroot. Hosted cross links need a target runtime.
 See docs/FREEBSD.md and tests/README.md for the ABI and test procedures.
+
+GPU/OpenCL
+----------
+
+OpenCL is optional. Micron supplies its own OpenCL declarations.
+You can build the bindings without a vendor SDK. To run kernels, install
+the loader and a driver with a compiler for OpenCL C 1.2 or newer.
+Run the package commands as root if you do not use sudo.
+
+On FreeBSD 14.5 use Clang 21 from ports in the current shell. Skip this
+step when the base compiler is Clang 21 or newer.
+
+    sudo pkg install llvm21
+    export MICRON_CLANGXX=/usr/local/llvm21/bin/clang++
+    export MICRON_CLANG=/usr/local/llvm21/bin/clang
+    export CXX="$MICRON_CLANGXX"
+
+Install the loader and the device utility.
+
+    sudo pkg install ocl-icd clinfo
+
+Install an OpenCL driver for the device. On amd64 with a working
+Radeon graphics driver, the Mesa Rusticl port provides OpenCL.
+
+    sudo pkg install mesa-devel
+    export RUSTICL_ENABLE=radeonsi
+
+For Intel find the package for your release. The example uses the
+LLVM 22 build of the Intel Compute Runtime.
+
+    pkg search intel-compute-runtime
+    sudo pkg install intel-compute-runtime-llvm22
+
+For a CPU test use sudo pkg install pocl. List the available devices.
+
+    clinfo -l
+
+Look for your device under the driver name. Duck searches /usr/local/lib
+for the loader. Driver registrations are in /usr/local/etc/OpenCL/vendors/.
+
+From the repository root, rebuild Duck and run the device checks.
+
+    python3 scripts/provision_externals.py
+    sh scripts/bootstap_duck.sh
+    bin/duck batch duckfiles/opencl_device.duck
+
+The device test accepts a CPU or GPU. To require a GPU, run
+
+    bin/duck batch duckfiles/opencl_gpu.duck
+
+Save the example in README.md as gpu_add.cpp. Build it with Duck or
+invoke the compiler directly.
+
+    bin/duck build gpu_add.cpp -i . --std c++23 --opencl -O2 --no-lto -o bin
+    ./bin/gpu_add
+
+    "${CXX:-clang++}" -std=c++23 -O2 -I. gpu_add.cpp -L/usr/local/lib \
+        -Wl,-rpath,/usr/local/lib -lOpenCL -pthread -o gpu_add
+    ./gpu_add
+
+Both commands should print the device name and 11 12 13 14. The example
+selects a GPU. On a CPU-only machine remove info.adapter.gpu && from
+the selection condition and rebuild.
+
+FreeBSD 14.5 amd64 was tested with PoCL on a CPU. No AMD, Intel or
+NVIDIA GPU was tested on FreeBSD.
+
+Use the hosted startup for driver code. Duck also supports dynamic
+-k and -ke links with --opencl. It exports environ and __progname,
+loads pthread before the driver and preserves the runtime linker's
+main-thread TLS.
+
+Keep OpenCL calls on the main thread in this mode. Do not combine this
+mode with MICRON_ENABLE_ATTACH. Static freestanding builds retain their
+own TLS. See tests/README.md for the loader and startup tests.
