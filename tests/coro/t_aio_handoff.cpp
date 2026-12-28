@@ -181,7 +181,7 @@ test_fixed()
   const i32 first = co::acquire_fixed();
   sb::require(first >= 0);
   byte *p = co::fixed_ptr(first);
-  sb::require(p != nullptr);
+  if ( p == nullptr ) sb::error("acquired fixed buffer has no storage");
   p[co::fixed_size() - 1] = 67;
   co::__io_fixed_shutdown();
   const i32 second = co::acquire_fixed();
