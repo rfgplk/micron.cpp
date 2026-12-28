@@ -20,6 +20,24 @@ namespace micron
 namespace coro
 {
 
+template<class... Ts>
+constexpr usize
+__frame_alignment(usize __n = 0) noexcept
+{
+  // NOTE: gcc and clang round frame sizes to a multiple of the strongest stored type alignment
+  // NOTE: a hidden local follows the resume and destroy pointers so its alignment is smaller than the frame
+  usize __align = __n & (usize{ 0 } - __n);
+  if ( __align == __n ) __align >>= 1;
+  if ( __align < 64 ) __align = 64;
+  (
+      [&]() {
+        if constexpr ( micron::is_object_v<Ts> && requires { sizeof(Ts); } )
+          if ( alignof(Ts) > __align ) __align = alignof(Ts);
+      }(),
+      ...);
+  return __align;
+}
+
 template<class T> class manual_lifetime
 {
   union {
