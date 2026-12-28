@@ -70,6 +70,23 @@ extern "C" __attribute__((weak)) void __micron_mem_init(void) noexcept;
 
 extern "C" {
 char **environ = nullptr;
+#if defined(MICRON_USE_LOADER_TLS)
+const char *__progname = "";
+#endif
+}
+
+static void
+__init_environment([[maybe_unused]] int argc, [[maybe_unused]] char **argv, char **envp) noexcept
+{
+  environ = envp;
+#if defined(MICRON_USE_LOADER_TLS)
+  // NOTE: bsd shared libraries expect the executable to supply the program name
+  if ( argc > 0 && argv && argv[0] ) {
+    __progname = argv[0];
+    for ( const char *p = argv[0]; *p; ++p )
+      if ( *p == '/' ) __progname = p + 1;
+  }
+#endif
 }
 
 #if defined(__micron_arch_x86_any) && defined(__micron_x86_sse)
@@ -133,7 +150,7 @@ __run_initializers(void (**first)(), void (**last)()) noexcept
 extern "C" __attribute__((used, visibility("default"), noreturn)) int
 __micron_startc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) noexcept
 {
-  environ = envp;
+  __init_environment(argc, argv, envp);
 
   // TLS first: thread_local storage depends on it
   micron::__tls_init(auxv);
@@ -176,7 +193,7 @@ extern "C" __attribute__((used, visibility("default"), noreturn)) int
 __micron_directc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) noexcept
 {
   // still keeping this
-  environ = envp;
+  __init_environment(argc, argv, envp);
 
   // keeping those because it's impossible to startup properly without auxv
 
@@ -203,7 +220,7 @@ __micron_directc(int argc, char **argv, char **envp, const micron::auxv_t *auxv)
 extern "C" __attribute__((used, visibility("default"), noreturn)) int
 __micron_mxc(int argc, char **argv, char **envp, const micron::auxv_t *auxv) noexcept
 {
-  environ = envp;
+  __init_environment(argc, argv, envp);
 
   micron::__tls_init(auxv);
   micron::__initial_thread = true;

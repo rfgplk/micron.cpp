@@ -121,6 +121,73 @@ ISA and package requirements before running the larger manifests. Use `bin/duck 
 to inspect commands. The checked-in benchmark results and the pinned bbench executable
 come from the original host environment. Collect new baselines on the target machine.
 
+## OpenCL compute
+
+Start with [GPU/OpenCL](../README.md#gpuopencl) for installation and a small program.
+The host interface lives in [`opencl.hpp`](../src/opencl.hpp). The existing
+`gfx/opencl.hpp` interface uses the same implementation. Rebuild consumers
+of `compute_adapter` after updating. Its name, vendor and version fields now
+use `aggregate_array` with natural alignment. Use `.data()` to pass them to C.
+
+Run these from the root of a provisioned checkout.
+
+```sh
+bin/duck batch duckfiles/opencl_loader.duck
+sh scripts/check_opencl_tls.sh
+bin/duck batch duckfiles/opencl_device.duck
+bin/duck batch duckfiles/opencl_freestanding.duck
+```
+
+The first suite supplies its own OpenCL entry points and needs no driver.
+The startup script checks both `-k` and `-ke` against the real loader. It checks
+for a message from `main` because the runtime linker can also exit with status 1.
+The device suite compiles and dispatches kernels on each available OpenCL 1.2
+or newer device with a compiler. It also checks the build log of a deliberately
+invalid kernel. A compiler diagnostic during that check is expected.
+The freestanding suite checks static TLS reinitialization, opens the system loader with
+the Micron CRT, then runs the device tests in a dynamically linked executable.
+Look for `opencl loader preserved main thread tls` and the adapter count.
+The standalone TLS check works even if the loader has no device.
+
+For a hardware run, use the following suites.
+
+```sh
+bin/duck batch duckfiles/opencl_gpu.duck
+bin/duck batch duckfiles/gpu.duck
+bin/duck batch duckfiles/gpu_math.duck
+bin/duck batch duckfiles/gpu_parallel.duck
+bin/duck batch duckfiles/gpu_extensions.duck
+```
+
+The hardware tests require a device reporting the OpenCL GPU type. The
+corresponding `gpu*_device.duck` suites also accept CPU implementations
+and include sanitizer builds that need the target Clang runtime libraries.
+For a single algorithm without sanitizers, run
+
+```sh
+bin/duck test tests/rigor/gpu_elementwise.cpp -i . --std c++23 --opencl -O2 --no-lto -o bin/gpu
+```
+
+With a dynamic `-k` or `-ke` link, Duck uses the runtime linker's main-thread
+TLS for `--opencl` and `--lib OpenCL`. Keep driver calls on that thread.
+Micron workers only receive the executable TLS template. The static and
+hosted startup paths do not need this option. Use `bin/duck splat build`
+to inspect the compiler flags before porting a command to another build tool.
+
+The optional SDK check needs recent Khronos OpenCL 3.1 headers, Python,
+and clang-format. The first command downloads and verifies the registry,
+checks the generated binding and writes the comparison file under `bin/`.
+
+```sh
+python3 tools/gen_opencl.py --download --check --sdk-test
+bin/duck batch duckfiles/opencl_sdk.duck
+```
+
+The [array storage](../duckfiles/array_storage.duck) and
+[mixed integer](../duckfiles/mixed_i8.duck) suites cover the shared host
+changes. Use the `gpu*_bench.duck` manifests for local measurements.
+Checked-in results come from the original Linux system.
+
 ## Vulkan and OpenCL compute
 
 The device test needs both loaders and a working device for each API. It checks buffer

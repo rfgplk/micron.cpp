@@ -1,0 +1,1 @@
+test tests/rigor/opencl_loader.cpp -i . --std c++23 --def MICRON_ABC_STATS=1 -O2 --no-lto -k -s --start ./start -o bin/opencl/loader --timeout 120

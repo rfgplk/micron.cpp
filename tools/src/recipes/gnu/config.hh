@@ -58,7 +58,7 @@ __isa_march(u32 isa)
   }
 }
 
-enum __languages : u32 { cpp = 0, c, lasm, gas };
+enum __languages : u32 { cpp = 0, c, lasm, gas, opencl };
 
 enum __opt_modes : u32 { optimized = 0, debug };
 
@@ -69,6 +69,14 @@ constexpr const string_type __compiler_clang = "/usr/bin/clang";
 constexpr const string_type __compiler_gpp = "/usr/local/bin/g++";
 constexpr const string_type __compiler_clangpp = "/usr/bin/clang++";
 constexpr const string_type __assembler_nasm = "/usr/local/bin/nasm";
+
+inline string_type
+__clang_driver(bool cpp)
+{
+  const char *path = mc::env_get(cpp ? "MICRON_CLANGXX" : "MICRON_CLANG");
+  if ( path && *path ) return string_type{ path };
+  return cpp ? __compiler_clangpp : __compiler_clang;
+}
 
 #if defined(__micron_arch_arm64)
 constexpr u32 __native_arch = __arch::arm64;
@@ -129,12 +137,27 @@ constexpr std_entry std_table[] = { { gcc::__standard_c90.addr(), gcc::__standar
                                     { gcc::__standard_c2x.addr(), gcc::__standard_c2x.begin() + 5 },
                                     { gcc::__standard_gnu2x.addr(), gcc::__standard_gnu2x.begin() + 5 } };
 
+struct cl_standard {
+  const char *name;
+  const char *compiler_flag;
+  const char *host_define;
+};
+
+inline constexpr cl_standard cl_standards[] = { { "CL1.0", "-cl-std=CL1.0", "CL_TARGET_OPENCL_VERSION=100" },
+                                                { "CL1.1", "-cl-std=CL1.1", "CL_TARGET_OPENCL_VERSION=110" },
+                                                { "CL1.2", "-cl-std=CL1.2", "CL_TARGET_OPENCL_VERSION=120" },
+                                                { "CL2.0", "-cl-std=CL2.0", "CL_TARGET_OPENCL_VERSION=200" },
+                                                { "CL3.0", "-cl-std=CL3.0", "CL_TARGET_OPENCL_VERSION=300" } };
+
 struct config_t {
   string_type compiler_path;
   string_type target;
   string_type target_out;
   string_type bin_dir;
   string_type standard;
+  const cl_standard *cl_std = nullptr;
+  bool opencl_host = false;
+  bool cl_relaxed = false;
   string_type start_dir;      // --start <dir> / MICRON_START; empty until finalize_and_infer resolves it
   string_type wasm_runner{ "src/bits/wasm/node.mjs" };
   u32 wasm_initial_memory = 16 * 1024 * 1024;
@@ -206,7 +229,7 @@ inline bool
 __flag_takes_value(const char *a)
 {
   return mc::strcmp(a, "-o") == 0 or mc::strcmp(a, "-i") == 0 or mc::strcmp(a, "-l") == 0 or mc::strcmp(a, "--lib") == 0
-         or mc::strcmp(a, "--def") == 0 or mc::strcmp(a, "--std") == 0 or mc::strcmp(a, "--isa") == 0 or mc::strcmp(a, "-j") == 0
+         or mc::strcmp(a, "--cl-std") == 0 or mc::strcmp(a, "--def") == 0 or mc::strcmp(a, "--std") == 0 or mc::strcmp(a, "--isa") == 0 or mc::strcmp(a, "-j") == 0
          or mc::strcmp(a, "--timeout") == 0 or mc::strcmp(a, "--start") == 0 or mc::strcmp(a, "--mtp") == 0
          or mc::strcmp(a, "--wasm-initial-memory") == 0 or mc::strcmp(a, "--wasm-max-memory") == 0
          or mc::strcmp(a, "--wasm-stack-size") == 0 or mc::strcmp(a, "--wasm-runner") == 0;
@@ -275,7 +298,11 @@ __determine_source(config_t &conf, string_type &&str)
     return true;
   } else {
     auto sstr = str.substr(itr);
-    if ( sstr == ".bin" or sstr == ".wasm" ) {
+    if ( conf.language == __languages::opencl ) {
+      if ( sstr != ".bc" and sstr != ".ll" and sstr != ".i" ) mc::cerror("expected an OpenCL output name ending in .bc, .ll or .i");
+      conf.target_out = str;
+      return true;
+    } else if ( sstr == ".bin" or sstr == ".wasm" ) {
       conf.target_out = str;
       return true;
     } else if ( sstr == ".o" ) {
@@ -301,6 +328,8 @@ __make_name(config_t &conf)
       conf.language = __languages::cpp;
     else if ( sstr == ".c" or sstr == ".i" )
       conf.language = __languages::c;
+    else if ( sstr == ".cl" )
+      conf.language = __languages::opencl;
     else if ( sstr == ".s" or sstr == ".S" ) {
       // GNU as syntax - assembled (and linked) through the gcc driver, arch/cross aware
       conf.language = __languages::gas;
@@ -317,9 +346,61 @@ __make_name(config_t &conf)
   conf.target_out = string_type{ itr_2, itr };
 }
 
+inline bool
+__kernel_option(const char *arg)
+{
+  constexpr const char *options[]{ "-cl", "--opencl", "--cl-std", "--cl-fast-relaxed-math", "--clang", "-d", "-g", "-w",
+                                    "--obj", "--raw-obj", "--asm", "--pp", "--def", "-i", "-o", "-j", "--recursive",
+                                    "--perf", "--unroll", "-O0", "-O1", "-O2", "-O3", "-Oz", "-Ofast" };
+  for ( auto option : options )
+    if ( mc::strcmp(option, arg) == 0 ) return true;
+  return false;
+}
+
+inline void
+__kernel_config(config_t &conf, bool named, bool explicit_type, bool explicit_opt)
+{
+  conf.compiler = __compilers::clang;
+  conf.compiler_path = __clang_driver(false);
+  conf.standard = conf.cl_std ? conf.cl_std->compiler_flag : "-cl-std=CL1.2";
+  using O = gcc::opt_flags::flags;
+  if ( !explicit_opt ) conf.opt_mode = conf.mode == __opt_modes::debug ? O::optimize_zero : O::optimize_three;
+  if ( conf.opt_mode == O::optimize_fast ) {
+    conf.cl_relaxed = true;
+    conf.opt_mode = O::optimize_three;
+  }
+  if ( !explicit_type ) conf.compile_type = __comp_type::object;
+  if ( named ) {
+    auto dot = mc::format::find_reverse(conf.target_out, conf.target_out.end() - 1, ".");
+    if ( dot ) {
+      const auto suffix = conf.target_out.substr(dot);
+      const auto type = suffix == ".ll" ? __comp_type::assembly : suffix == ".i" ? __comp_type::preprocessed : __comp_type::object;
+      if ( explicit_type and conf.compile_type != type ) mc::cerror("OpenCL output suffix conflicts with the requested format");
+      conf.compile_type = type;
+    }
+  } else {
+    conf.target_out.append(conf.compile_type == __comp_type::assembly       ? ".ll"
+                           : conf.compile_type == __comp_type::preprocessed ? ".i"
+                                                                            : ".bc");
+  }
+  conf.target_out.insert(conf.target_out.begin(), conf.bin_dir);
+}
+
 inline void
 finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_type, bool user_provided_opt)
 {
+  if ( conf.language == __languages::opencl ) return __kernel_config(conf, user_provided_out, user_provided_type, user_provided_opt);
+  if ( conf.cl_relaxed ) mc::cerror("--cl-fast-relaxed-math requires a .cl source");
+  bool opencl_loader = false;
+  for ( const auto &lib : conf.bonus_libs )
+    if ( lib == "OpenCL" or lib == ":libOpenCL.so.1" or lib == ":libOpenCL.so" ) opencl_loader = true;
+  if ( conf.opencl_host or conf.cl_std ) {
+    if ( conf.arch == __arch::wasm32 or (conf.language != __languages::cpp and conf.language != __languages::c) )
+      mc::cerror("--opencl requires a C or C++ host or a .cl kernel");
+    if ( conf.cl_std ) conf.defines.emplace_back(conf.cl_std->host_define);
+    if ( !opencl_loader ) conf.bonus_libs.emplace_back("OpenCL");
+    opencl_loader = true;
+  }
   if ( conf.arch == __arch::wasm32 ) {
     conf.compiler = __compilers::clang;
     conf.width = 32;
@@ -378,6 +459,22 @@ finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_ty
 
   if ( conf.arch == __arch::arm || (conf.arch == __arch::arm64 && conf.width != 64) )
     mc::cerror("FreeBSD requires --i386 or --x86 -64 or --arm64");
+  if ( opencl_loader && conf.compile_type == __comp_type::linked ) {
+    conf.opencl_host = true;
+    bool found = false;
+    for ( const auto &path : conf.lib_path )
+      if ( path == "/usr/local/lib" ) found = true;
+    if ( !found ) conf.lib_path.emplace_back("/usr/local/lib");
+  }
+
+  // NOTE: keep the runtime linker in charge of shared library tls
+  if ( opencl_loader and conf.freestanding and conf.compile_type == __comp_type::linked and !conf.static_binary and !conf.static_pie ) {
+    bool defined_tls = false;
+    for ( const auto &d : conf.defines )
+      if ( d == "MICRON_USE_LOADER_TLS" or mc::fmt::starts_with(d, "MICRON_USE_LOADER_TLS=") ) defined_tls = true;
+    if ( !defined_tls ) conf.defines.emplace_back("MICRON_USE_LOADER_TLS=1");
+  }
+
   switch ( conf.compiler ) {
   case __compilers::nasm:
     conf.compiler_path = __assembler_nasm;
@@ -389,10 +486,10 @@ finalize_and_infer(config_t &conf, bool user_provided_out, bool user_provided_ty
     break;
   case __compilers::clang:
     if ( conf.language == __languages::c or conf.language == __languages::gas ) {
-      conf.compiler_path = __compiler_clang;
+      conf.compiler_path = __clang_driver(false);
       if ( conf.language == __languages::c ) conf.standard = gcc::__standard_c11;
     } else if ( conf.language == __languages::cpp )
-      conf.compiler_path = __compiler_clangpp;
+      conf.compiler_path = __clang_driver(true);
     break;
   }
 
@@ -476,6 +573,8 @@ parse_config(config_t &conf, int argc, char **argv, int source_index)
 
   for ( int i = 0; i < argc; ++i ) {
     if ( i == source_index ) continue;
+    if ( conf.language == __languages::opencl and __is_flag(argv[i]) and !__kernel_option(argv[i]) )
+      mc::cerror("unsupported OpenCL kernel flag '", argv[i], "'");
     if ( mc::strcmp(argv[i], "-d") == 0 or mc::strcmp(argv[i], "-g") == 0 ) {
       conf.mode = __opt_modes::debug;
     } else if ( mc::strcmp(argv[i], "-o") == 0 ) {
@@ -724,6 +823,16 @@ parse_config(config_t &conf, int argc, char **argv, int source_index)
     } else if ( mc::strcmp(argv[i], "-Oz") == 0 ) {
       conf.opt_mode = gcc::opt_flags::flags::optimize_z;
       user_provided_opt = true;
+    } else if ( mc::strcmp(argv[i], "--opencl") == 0 or mc::strcmp(argv[i], "-cl") == 0 ) {
+      conf.opencl_host = true;
+    } else if ( mc::strcmp(argv[i], "--cl-std") == 0 ) {
+      if ( ++i >= argc ) mc::cerror("--cl-std requires an OpenCL C standard");
+      conf.cl_std = nullptr;
+      for ( const auto &entry : cl_standards )
+        if ( mc::strcmp(argv[i], entry.name) == 0 ) conf.cl_std = &entry;
+      if ( !conf.cl_std ) mc::cerror("--cl-std expects CL1.0, CL1.1, CL1.2, CL2.0 or CL3.0");
+    } else if ( mc::strcmp(argv[i], "--cl-fast-relaxed-math") == 0 ) {
+      conf.cl_relaxed = true;
     } else if ( mc::strcmp(argv[i], "-gl") == 0 ) {
       // link with shared libs that micron::gfx::gl host_dso looks up
       // using literal names so it works cross platform
@@ -765,7 +874,7 @@ __match_source_ext(const string_type &file)
   if ( itr == nullptr ) return false;
   auto sstr = file.substr(itr);
   return sstr == ".cpp" or sstr == ".cc" or sstr == ".cxx" or sstr == ".c++" or sstr == ".c" or sstr == ".C" or sstr == ".i"
-         or sstr == ".ii" or sstr == ".cp" or sstr == ".s" or sstr == ".S" or sstr == ".asm" or sstr == ".ASM";
+         or sstr == ".cl" or sstr == ".ii" or sstr == ".cp" or sstr == ".s" or sstr == ".S" or sstr == ".asm" or sstr == ".ASM";
 }
 
 inline void
@@ -779,7 +888,7 @@ __reject_output_collisions(const mc::vector<config_t> &confs)
 }
 
 inline __attribute__((always_inline)) mc::vector<config_t>
-parse_argv_build(int argc, char **argv)
+parse_argv_build(int argc, char **argv, bool execute = false)
 {
   const int si = __find_source(argc, argv);
   if ( si < 0 ) mc::cerror("no source file or directory given");
@@ -821,6 +930,7 @@ parse_argv_build(int argc, char **argv)
 
     // parse flags and finalize
     parse_config(conf, argc, argv, si);
+    if ( execute and conf.language == __languages::opencl ) mc::cerror("OpenCL kernels require a host program to run tests");
     confs.move_back(mc::move(conf));
   }
 
@@ -846,6 +956,7 @@ parse_argv_build_single(int argc, char **argv)
   conf.lib_path.push_back("./libs/");
 
   parse_config(conf, argc, argv, si);
+  if ( conf.language == __languages::opencl ) mc::cerror("OpenCL kernels require a host program to run");
   return conf;
 }
 };      // namespace gnu

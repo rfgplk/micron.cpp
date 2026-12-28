@@ -4,6 +4,7 @@
 
 #include "../float16.hpp"
 #include "../ieee.hpp"
+#include "bits/i8.hpp"
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // Explicit mixed storage and widened products; caller owns every input/output buffer
@@ -105,6 +106,17 @@ gemm_i8_row(bool ta, bool tb, usize m, usize n, usize k, const i8 *a, usize lda,
   if ( !c || !__impl::__layout(m, n, ldc)
        || (k && (!a || !b || !__impl::__layout(ta ? k : m, ta ? m : k, lda) || !__impl::__layout(tb ? n : k, tb ? k : n, ldb))) )
     return status::bad_dimension;
+#if !defined(__micron_simd_generic) && !defined(MICRON_NO_SIMD) && (defined(__micron_x86_avx2) || defined(__micron_arm_neon))
+  if !consteval {
+    if ( !ta && tb && k >= __impl::__i8_dot::width && k <= max_i8_terms<i32> ) {
+      if ( zero_a || zero_b )
+        __impl::__i8_rows<true>(m, n, k, a, lda, zero_a, b, ldb, zero_b, c, ldc);
+      else
+        __impl::__i8_rows<false>(m, n, k, a, lda, 0, b, ldb, 0, c, ldc);
+      return status::ok;
+    }
+  }
+#endif
   for ( usize i = 0; i < m; ++i )
     for ( usize j = 0; j < n; ++j ) {
       Acc sum{};

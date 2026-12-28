@@ -1,0 +1,3 @@
+test tests/build/crt_tls_reinit.cpp -k -s --start ./start --def MICRON_USE_LOADER_TLS=1 -i . --std c++23 -O2 --no-lto -o bin/opencl/static --timeout 120
+test tests/build/opencl_tls.cpp -k --start ./start -i . --std c++23 --opencl -O2 --no-lto -o bin/opencl/tls --timeout 120
+test tests/rigor/opencl_device.cpp -k --start ./start -i . --std c++23 --opencl -O2 --no-lto -o bin/opencl/freestanding --timeout 180
