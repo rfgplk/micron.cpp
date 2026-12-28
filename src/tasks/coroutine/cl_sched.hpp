@@ -266,6 +266,9 @@ struct engine {
     u32 seed = id * 2654435761u + 1u;
 #if defined(MICRON_CORO_URING)
     __io_worker_ring_init(id, n);
+    bool __idle_poll = false;
+#else
+    constexpr bool __idle_poll = false;
 #endif
     // NOTE: recycling a segment immediately puts the same segment at the head of the free list
     micron::fiber::destroy_fiber(micron::fiber::create_fiber(&__cl_hot_entry, nullptr, static_cast<usize>(small_stack_size)));
@@ -280,7 +283,11 @@ struct engine {
       }
       w->active.store(1, micron::memory_order_release);
       __frame_base *cont = __find(w, seed);
-      if ( cont == nullptr ) cont = __search(w, seed);      // bounded pre-park spin (capped searchers)
+      // NOTE: an idle watcher timeout needs both queue checks but no speculative spin
+      if ( cont == nullptr && !__idle_poll ) cont = __search(w, seed);
+#if defined(MICRON_CORO_URING)
+      __idle_poll = false;
+#endif
       if ( cont != nullptr ) {
         __run(w, cont);
         continue;
@@ -324,9 +331,9 @@ struct engine {
           if ( __io.watcher.compare_exchange_strong(__exp, static_cast<i32>(w->id), micron::memory_order_acq_rel,
                                                     micron::memory_order_acquire) ) {
             timespec_t __wts{ 0, 1000000 };
-            micron::__futex(__cl_park[w->id].epoch.ptr(), futex_wait | futex_private_flag, __ep, &__wts, nullptr, 0);
+            const auto __rc = micron::__futex(__cl_park[w->id].epoch.ptr(), futex_wait | futex_private_flag, __ep, &__wts, nullptr, 0);
             __io.watcher.store(-1, micron::memory_order_release);
-            __drain_all();
+            __idle_poll = !__drain_all() && __rc == -micron::error::timed_out;
             __cl_sleeper_mask.fetch_and(~__bit, micron::memory_order_acq_rel);
             continue;
           }
