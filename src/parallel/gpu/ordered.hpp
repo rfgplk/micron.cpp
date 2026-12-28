@@ -92,8 +92,9 @@ template<operation Op, element T, usize W>
 bounds(plan<T, W> &p, const buffer<T> &data, const buffer<T> &queries, buffer<u32> &out, buffer<u32> &last, usize n, usize count) noexcept
 {
   if ( !count ) return 0;
-  if ( i32 e = p.check(n, data) ) return e;
-  if ( i32 e = p.check(count, queries, out, last) ) return e;
+  if ( i32 e = p.read(n, data) ) return e;
+  if ( i32 e = p.read(count, queries) ) return e;
+  if ( i32 e = p.write(count, out, last) ) return e;
   if constexpr ( Op == operation::range )
     if ( &out == &last ) return cl::copy_overlap;
   if constexpr ( is_same_v<T, u32> )
@@ -133,13 +134,14 @@ template<predicate P, element T, usize W, __order::count_result R>
 partition_copy(plan<T, W> &p, const buffer<T> &in, buffer<T> &yes, buffer<T> &no, usize n, __value_t<T> value, R &count) noexcept
 {
   if constexpr ( is_same_v<R, buffer<u32>> ) {
-    if ( i32 e = p.check(1, count) ) return e;
+    if ( i32 e = p.write(1, count) ) return e;
     if constexpr ( is_same_v<T, u32> )
       if ( &count == &in || &count == &yes || &count == &no ) return cl::copy_overlap;
   }
   if ( !n ) return __order::constant(p, count, 0);
   if ( &in == &yes || &in == &no || &yes == &no ) return cl::copy_overlap;
-  if ( i32 e = p.check(n, in, yes, no) ) return e;
+  if ( i32 e = p.read(n, in) ) return e;
+  if ( i32 e = p.write(n, yes, no) ) return e;
   constexpr u32 pred = static_cast<u32>(P);
   const u32 length = static_cast<u32>(n), blocks = __scan::__groups<W>(length);
   if ( i32 e = __scan::__tally(p, in, length, value, pred, blocks) ) return e;
@@ -156,12 +158,13 @@ template<predicate P, element T, usize W, __order::count_result R>
 partition(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n, __value_t<T> value, R &count) noexcept
 {
   if constexpr ( is_same_v<R, buffer<u32>> ) {
-    if ( i32 e = p.check(1, count) ) return e;
+    if ( i32 e = p.write(1, count) ) return e;
     if constexpr ( is_same_v<T, u32> )
       if ( &count == &in || &count == &out ) return cl::copy_overlap;
   }
   if ( !n ) return __order::constant(p, count, 0);
-  if ( i32 e = p.check(n, in, out) ) return e;
+  if ( i32 e = p.read(n, in) ) return e;
+  if ( i32 e = p.write(n, out) ) return e;
   constexpr u32 pred = static_cast<u32>(P);
   const u32 length = u32(n), blocks = (length + 4 * W - 1) / (4 * W);
   const bool inplace = &in == &out;
@@ -193,12 +196,12 @@ partition_point(plan<T, W> &p, const buffer<T> &in, usize n, __value_t<T> value,
 {
   constexpr bool resident = is_same_v<R, buffer<u32>>;
   if constexpr ( resident ) {
-    if ( i32 e = p.check(1, point) ) return e;
+    if ( i32 e = p.write(1, point) ) return e;
     if constexpr ( is_same_v<T, u32> )
       if ( &point == &in ) return cl::copy_overlap;
   }
   if ( !n ) return __order::constant(p, point, 0);
-  if ( i32 e = p.check(n, in) ) return e;
+  if ( i32 e = p.read(n, in) ) return e;
   auto launch = [&](const cl::buffer &out) {
     return p.template launch<__ordered::source>("mc_partition_point", W, in.storage(), out, u32(n), value, u32(P));
   };
@@ -215,7 +218,7 @@ template<predicate P, element T, usize W>
 [[nodiscard]] i32
 is_partitioned(plan<T, W> &p, const buffer<T> &in, usize n, __value_t<T> value, bool &result) noexcept
 {
-  if ( i32 e = p.check(n, in) ) return e;
+  if ( i32 e = p.read(n, in) ) return e;
   u32 valid = 1;
   if ( n > 1 ) {
     if ( i32 e = p.reserve(0, sizeof(u32)) ) return e;
@@ -232,8 +235,8 @@ template<element T, usize W>
 [[nodiscard]] i32
 lexicographical_compare(plan<T, W> &p, const buffer<T> &a, const buffer<T> &b, usize na, usize nb, bool &result) noexcept
 {
-  if ( i32 e = p.check(na, a) ) return e;
-  if ( i32 e = p.check(nb, b) ) return e;
+  if ( i32 e = p.read(na, a) ) return e;
+  if ( i32 e = p.read(nb, b) ) return e;
   const usize n = na < nb ? na : nb;
   u32 first = ~0u;
   if ( n && &a != &b ) {

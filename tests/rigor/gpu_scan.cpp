@@ -137,6 +137,40 @@ exercise(cl::device &dev)
   sb::end_test_case();
 }
 
+template<class T>
+void
+continuity(cl::device &dev)
+{
+  constexpr usize cap = 4097;
+  constexpr T big = sizeof(T) == 4 ? T(0x1p25) : T(0x1p54);
+  gpu::plan<T, 2> p(dev);
+  gpu::buffer<T> in, out;
+  check(in.allocate(dev, cap + 1));
+  check(out.allocate(dev, cap + 1));
+  micron::vector<T> input(cap + 1, T{}), result(cap + 1);
+  constexpr usize lengths[] = { 64, 65, 521, cap };
+  for ( usize n : lengths ) {
+    input[0] = big;
+    input[8] = -big;
+    input[9] = 1;
+    auto verify = [&](const gpu::buffer<T> &buf, usize count, bool exclusive) {
+      check(buf.read(dev, result.data(), count));
+      for ( usize i = 0; i < count; ++i ) {
+        const usize consumed = i + !exclusive;
+        const T expected = !consumed ? T{} : consumed <= 8 ? big : consumed == 9 ? T{} : T{ 1 };
+        require_true(result[i] == expected);
+      }
+    };
+    check(in.write(dev, input.data(), n));
+    check(gpu::scan(p, in, out, n));
+    verify(out, n, false);
+    check(gpu::exclusive_scan(p, in, out, n, 0));
+    verify(out, n, true);
+    check(gpu::scanl(p, in, in, n, 0));
+    verify(in, n + 1, true);
+  }
+}
+
 int
 main()
 {
@@ -189,6 +223,10 @@ main()
   check(input.read(dev, data, n));
   require_true(data[0] == limit && data[2] == limit && data[1] == 0);
   for ( usize i = 3; i < n; ++i ) require_true(data[i] == 0);
+  sb::end_test_case();
+  sb::test_case("floating cancellation survives recursive tile boundaries and seeded tails");
+  continuity<float>(dev);
+  if ( dev.info().limits.fp64 ) continuity<double>(dev);
   sb::end_test_case();
   exercise<u32, 128>(dev);
   exercise<i32, 2>(dev);

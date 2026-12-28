@@ -9,26 +9,66 @@
 
 namespace micron::parallel::gpu
 {
+enum class binary_op : u32 { add, multiply, minimum, maximum, bit_and, bit_or, bit_xor };
+
 namespace __reduce
 {
-template<fixed_string Op> inline constexpr bool is_sum = Op.size() == 3 && Op[0] == 'a' && Op[1] == '+' && Op[2] == 'b';
+template<binary_op Op, class T>
+concept supported = Op <= binary_op::maximum || (Op <= binary_op::bit_xor && is_integral_v<T>);
 
-// NOTE: use unsigned intermediates for the default integer sum
+template<binary_op Op>
+inline constexpr auto expression = [] {
+  if constexpr ( Op == binary_op::add ) return fixed_string("a+b");
+  if constexpr ( Op == binary_op::multiply ) return fixed_string("a*b");
+  if constexpr ( Op == binary_op::minimum ) return fixed_string("min(a,b)");
+  if constexpr ( Op == binary_op::maximum ) return fixed_string("max(a,b)");
+  if constexpr ( Op == binary_op::bit_and ) return fixed_string("a&b");
+  if constexpr ( Op == binary_op::bit_or ) return fixed_string("a|b");
+  if constexpr ( Op == binary_op::bit_xor ) return fixed_string("a^b");
+}();
+
+// NOTE: recognize plain commutative arithmetic in legacy expressions with optional parentheses and whitespace
+template<fixed_string Op>
+inline constexpr char arithmetic = [] {
+  usize depth{}, used{};
+  char tokens[3]{};
+  for ( usize i = 0; i < Op.size(); ++i ) {
+    const char c = Op[i];
+    if ( c == ' ' || (c >= '\t' && c <= '\r') ) continue;
+    if ( c == '(' && !(used & 1) )
+      ++depth;
+    else if ( c == ')' && (used & 1) && depth )
+      --depth;
+    else if ( used < 3 )
+      tokens[used++] = c;
+    else
+      return char{};
+  }
+  if ( depth || used != 3 ) return char{};
+  if ( (tokens[0] == 'a' && tokens[2] == 'b') || (tokens[0] == 'b' && tokens[2] == 'a') ) return tokens[1];
+  return char{};
+}();
+
+template<fixed_string Op> inline constexpr bool is_sum = arithmetic<Op> == '+';
+
+// NOTE: unsigned intermediate values give signed addition and multiplication defined wrapping
 template<fixed_string Op>
 inline constexpr auto combine = [] {
-  if constexpr ( __reduce::is_sum<Op> )
-    return fixed_string(R"(
+  if constexpr ( is_sum<Op> || arithmetic<Op> == '*' ) {
+    constexpr fixed_string op(is_sum<Op> ? "+" : "*");
+    return __kernel_text(fixed_string("#define MC_JOIN "), op, fixed_string(R"(
 inline T join(T a, T b) {
 #if MC_FLOAT || !MC_SIGNED
-  return a + b;
+  return a MC_JOIN b;
 #elif MC_BITS == 32
-  return as_int(as_uint(a) + as_uint(b));
+  return as_int(as_uint(a) MC_JOIN as_uint(b));
 #else
-  return as_long(as_ulong(a) + as_ulong(b));
+  return as_long(as_ulong(a) MC_JOIN as_ulong(b));
 #endif
 }
-)");
-  else
+#undef MC_JOIN
+)"));
+  } else
     return __kernel_text(fixed_string("inline T join(T a, T b) { return ("), Op, fixed_string("); }\n"));
 }();
 
@@ -75,14 +115,14 @@ run(plan<T, W> &p, const buffer<T> &x, const buffer<T> &y, usize n, T init, R &r
 {
   constexpr bool resident = is_same_v<R, buffer<T>>;
   if constexpr ( resident ) {
-    if ( i32 e = p.check(1, result) ) return e;
+    if ( i32 e = p.write(1, result) ) return e;
     if ( !n ) return p.device().fill(result.storage(), init, sizeof(T));
     if ( &x == &result || &y == &result ) return cl::copy_overlap;
   } else if ( !n ) {
     result = init;
     return 0;
   }
-  if ( i32 e = p.check(n, x, y) ) return e;
+  if ( i32 e = p.read(n, x, y) ) return e;
   constexpr usize tile = 4 * W;
   // NOTE: a longer final fold saves a launch and scratch storage for small partial arrays
   constexpr auto group_count
@@ -117,6 +157,7 @@ run(plan<T, W> &p, const buffer<T> &x, const buffer<T> &y, usize n, T init, R &r
 }      // namespace __reduce
 
 // NOTE: map uses x y and i and the associative operation uses a and b in trusted opencl c
+// NOTE: custom expressions must avoid undefined behavior including signed overflow
 template<fixed_string Map, fixed_string Op = "a+b", element T, usize W, class R>
   requires(is_same_v<R, T> || is_same_v<R, buffer<T>>)
 [[nodiscard]] i32
@@ -135,6 +176,30 @@ transform_reduce(plan<T, W> &p, const buffer<T> &x, const buffer<T> &y, usize n,
 
 template<fixed_string Op, element T, usize W, class R>
   requires(is_same_v<R, T> || is_same_v<R, buffer<T>>)
+[[nodiscard]] i32
+reduce(plan<T, W> &p, const buffer<T> &x, usize n, __value_t<T> init, R &result) noexcept
+{
+  return transform_reduce<"x", Op>(p, x, n, init, result);
+}
+
+template<fixed_string Map, binary_op Op, element T, usize W, class R>
+  requires(__reduce::supported<Op, T> && (is_same_v<R, T> || is_same_v<R, buffer<T>>))
+[[nodiscard]] i32
+transform_reduce(plan<T, W> &p, const buffer<T> &x, usize n, __value_t<T> init, R &result) noexcept
+{
+  return __reduce::run<Map, __reduce::expression<Op>, false>(p, x, x, n, init, result);
+}
+
+template<fixed_string Map, binary_op Op, element T, usize W, class R>
+  requires(__reduce::supported<Op, T> && (is_same_v<R, T> || is_same_v<R, buffer<T>>))
+[[nodiscard]] i32
+transform_reduce(plan<T, W> &p, const buffer<T> &x, const buffer<T> &y, usize n, __value_t<T> init, R &result) noexcept
+{
+  return __reduce::run<Map, __reduce::expression<Op>, true>(p, x, y, n, init, result);
+}
+
+template<binary_op Op, element T, usize W, class R>
+  requires(__reduce::supported<Op, T> && (is_same_v<R, T> || is_same_v<R, buffer<T>>))
 [[nodiscard]] i32
 reduce(plan<T, W> &p, const buffer<T> &x, usize n, __value_t<T> init, R &result) noexcept
 {

@@ -23,6 +23,7 @@ class buffer
   __api::context *__ctx{};
   __api::buffer *__mem{};
   usize __bytes{};
+  buffer_access __access{};
 
 public:
   buffer() = default;
@@ -37,6 +38,24 @@ public:
     return __mem;
   }
 
+  [[nodiscard]] api::cl_context
+  native_context() const noexcept
+  {
+    return __ctx;
+  }
+
+  [[nodiscard]] bool
+  readable() const noexcept
+  {
+    return __mem && __access != buffer_access::write_only;
+  }
+
+  [[nodiscard]] bool
+  writable() const noexcept
+  {
+    return __mem && __access != buffer_access::read_only;
+  }
+
   void
   reset() noexcept
   {
@@ -44,6 +63,7 @@ public:
     __mem = nullptr;
     __ctx = nullptr;
     __bytes = 0;
+    __access = {};
   }
 
   [[nodiscard]] usize
@@ -189,6 +209,7 @@ template<u32 Capacity> class kernel
     usize local{};
     u8 scalar_bytes{};
     bool bound{};
+    bool buffer_arg{};
   };
 
   __api::context *__ctx{};
@@ -207,7 +228,7 @@ template<u32 Capacity> class kernel
     if ( index >= Capacity || index >= __count ) return invalid_arg_index;
     auto &arg = __args[index];
     if ( !bytes || local > __free_local + arg.local ) return invalid_arg_size;
-    if ( (arg.mem && !mem) || (arg.local && !local) || (arg.scalar_bytes && (mem || local || bytes != arg.scalar_bytes)) )
+    if ( (arg.buffer_arg && !mem) || (arg.local && !local) || (arg.scalar_bytes && (mem || local || bytes != arg.scalar_bytes)) )
       return invalid_arg_size;
     // NOTE: the driver does not retain memory objects on behalf of kernel arguments
     if ( mem )
@@ -224,7 +245,7 @@ template<u32 Capacity> class kernel
     if ( arg.mem ) __api::clReleaseMemObject(arg.mem);
     if ( !arg.bound ) ++__bound;
     __free_local = __free_local + arg.local - local;
-    arg = { mem, local, static_cast<u8>(mem || local ? 0 : bytes), true };
+    arg = { mem, local, static_cast<u8>(mem || local ? 0 : bytes), true, mem != nullptr };
     return 0;
   }
 
@@ -259,6 +280,20 @@ public:
   argument_count() const noexcept
   {
     return __count;
+  }
+
+  // NOTE: enqueued commands keep their own references until completion
+  void
+  release_buffers() noexcept
+  {
+    for ( u32 j = 0; j < __count; ++j ) {
+      auto &arg = __args[j];
+      if ( !arg.mem ) continue;
+      __api::clReleaseMemObject(arg.mem);
+      arg.mem = nullptr;
+      if ( arg.bound ) --__bound;
+      arg.bound = false;
+    }
   }
 
   [[nodiscard]] usize
@@ -354,6 +389,7 @@ class device
     b.__mem = mem;
     b.__ctx = __ctx;
     b.__bytes = bytes;
+    b.__access = access;
     ++__stats.allocations;
     __stats.allocated_bytes += bytes;
     return 0;

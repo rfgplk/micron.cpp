@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "engine.hpp"
+#include "order.hpp"
 
 namespace micron::parallel::gpu
 {
@@ -16,12 +16,12 @@ enum class reduction : u32 { sum, product };
 
 namespace __numeric
 {
-enum class fold : u32 { sum, product, dot, geometric, harmonic };
+enum class fold : u32 { sum, product, dot, geometric, harmonic, scaled };
 enum class query : u32 { first, last, count, mismatch, adjacent, unsorted, search, repeat };
 
 // NOTE: the first pass stripes input across lanes and the final pass folds only the partials
 // NOTE: unsigned arithmetic gives integer reductions a defined wraparound
-inline constexpr char source[] = R"(
+inline constexpr auto source = __kernel_text(__order::keys, fixed_string(R"(
 #define MC_FOLD(type, join)                                         \
   local type tile[W];                                               \
   uint lane = get_local_id(0);                                      \
@@ -41,7 +41,7 @@ typedef T Acc;
 typedef ulong Acc;
 #endif
 
-enum { SUM, PRODUCT, DOT, GEOMETRIC, HARMONIC };
+enum { SUM, PRODUCT, DOT, GEOMETRIC, HARMONIC, SCALED };
 
 inline Acc combine(Acc a, Acc b, uint op) {
   return op == PRODUCT ? a * b : a + b;
@@ -61,6 +61,7 @@ kernel void mc_numeric(global const Acc *partials, global Acc *out, uint n, uint
 #if MC_FLOAT
       if (op == GEOMETRIC) a = log(a);
       else if (op == HARMONIC) a = (T4)1 / a;
+      else if (op == SCALED) a *= (T)0x1p-32f;
 #endif
       for (uint k = 0; k < 4; ++k) acc = combine(acc, (Acc)a[k] * (Acc)b[k], op);
     }
@@ -70,6 +71,7 @@ kernel void mc_numeric(global const Acc *partials, global Acc *out, uint n, uint
 #if MC_FLOAT
       else if (op == GEOMETRIC) v = log(v);
       else if (op == HARMONIC) v = (T)1 / v;
+      else if (op == SCALED) v *= (T)0x1p-32f;
 #endif
       acc = combine(acc, v, op);
     }
@@ -84,6 +86,28 @@ kernel void mc_numeric(global const Acc *partials, global Acc *out, uint n, uint
   }
   out[get_group_id(0)] = acc;
 }
+
+#if !MC_FLOAT && MC_BITS == 64
+// NOTE: a 64 bit input and at most 31 bits of count fit in two words
+inline ulong2 add_words(ulong2 a, ulong2 b, uint op) {
+  ulong lo = a.x + b.x;
+  return (ulong2)(lo, a.y + b.y + (lo < a.x));
+}
+
+kernel void mc_words(global const ulong2 *partials, global ulong2 *out, uint n, uint total, global const T *x) {
+  uint op = 0;
+  ulong2 acc = (ulong2)0;
+  for (uint i = get_global_id(0); i < n; i += get_global_size(0)) {
+    if (n != total) acc = add_words(acc, partials[i], op);
+    else {
+      T v = x[i];
+      acc = add_words(acc, (ulong2)((ulong)v, MC_SIGNED && v < 0 ? ULONG_MAX : 0UL), op);
+    }
+  }
+  MC_FOLD(ulong2, add_words);
+  out[get_group_id(0)] = acc;
+}
+#endif
 
 typedef struct { T value; uint pos; } Candidate;
 
@@ -127,7 +151,10 @@ inline int matches(global const T *x, global const T *y, uint i, uint n, uint op
   switch (op) {
     case MISMATCH: return v != y[i];
     case ADJACENT: return i + 1 < n && v == x[i + 1];
-    case UNSORTED: return i + 1 < n && v > x[i + 1];
+    case UNSORTED: {
+      global const K *keys = (global const K *)x;
+      return i + 1 < n && order(keys[i]) > order(keys[i + 1]);
+    }
     case SEARCH:
       if (length > n - i || v != y[0]) return 0;
       for (uint j = 1; j < length; ++j) if (x[i + j] != y[j]) return 0;
@@ -174,7 +201,7 @@ kernel void mc_hits(global const uint *partials, global uint *out, uint n, uint 
   if (get_num_groups(0) == 1 && op == LAST && acc != total) acc = total - 1 - acc;
   out[get_group_id(0)] = acc;
 }
-)";
+)"));
 
 // NOTE: keep the final fold short until each lane has more than sixteen input values
 template<usize Stride, usize Offset = 0, element T, usize W, class R, class... Args>
@@ -203,7 +230,7 @@ compute(plan<T, W> &p, const buffer<T> &x, const buffer<T> &y, usize n, accumula
     result = init;
     return 0;
   }
-  if ( i32 e = p.check(n, x, y) ) return e;
+  if ( i32 e = p.read(n, x, y) ) return e;
   return dispatch<sizeof(init)>(p, "mc_numeric", n, result, x.storage(), y.storage(), static_cast<u32>(Op), init);
 }
 
@@ -215,7 +242,7 @@ extreme(plan<T, W> &p, const buffer<T> &in, usize n, micron::conditional_t<Index
     result = {};
     return 0;
   }
-  if ( i32 e = p.check(n, in) ) return e;
+  if ( i32 e = p.read(n, in) ) return e;
   micron::conditional_t<Index, u32, T> scalar{};
   if ( i32 e = dispatch<2 * sizeof(T), Index ? sizeof(T) : 0>(p, "mc_extreme", n, scalar, in.storage(), static_cast<u32>(Largest)) )
     return e;
@@ -231,16 +258,16 @@ hits(plan<T, W> &p, const buffer<T> &x, const buffer<T> &y, usize n, usize &resu
     result = 0;
     return 0;
   }
-  if ( i32 e = p.check(n, x) ) return e;
+  if ( i32 e = p.read(n, x) ) return e;
   if constexpr ( Op == query::mismatch )
-    if ( i32 e = p.check(n, y) ) return e;
+    if ( i32 e = p.read(n, y) ) return e;
   if constexpr ( Op == query::repeat || Op == query::search ) {
     if ( !length || length > n ) {
       result = length ? n : 0;
       return 0;
     }
     if constexpr ( Op == query::search )
-      if ( i32 e = p.check(length, y) ) return e;
+      if ( i32 e = p.read(length, y) ) return e;
   }
   constexpr u32 pred = static_cast<u32>(P) | (Invert ? 8u : 0u);
   u32 scalar{};
@@ -279,9 +306,39 @@ template<element T, usize W, class R>
 [[nodiscard]] i32
 mean(plan<T, W> &p, const buffer<T> &in, usize n, R &result) noexcept
 {
-  accumulator_t<T> total{};
-  if ( i32 e = sum(p, in, n, total) ) return e;
-  result = n ? static_cast<R>(total) / static_cast<R>(n) : R{};
+  if ( !n ) {
+    result = {};
+    return 0;
+  }
+  if constexpr ( is_integral_v<T> && sizeof(T) == 8 ) {
+    if ( i32 e = p.read(n, in) ) return e;
+    u64 words[2]{};
+    if ( i32 e = __numeric::dispatch<sizeof(words)>(p, "mc_words", n, words, in.storage()) ) return e;
+    const bool negative = is_signed_v<T> && (words[1] >> 63);
+    if ( negative ) {
+      words[0] = -words[0];
+      words[1] = ~words[1] + !words[0];
+    }
+    const R magnitude = static_cast<R>(words[1]) * R(0x1p64) + static_cast<R>(words[0]);
+    result = (negative ? -magnitude : magnitude) / static_cast<R>(n);
+  } else {
+    accumulator_t<T> total{};
+    if ( i32 e = sum(p, in, n, total) ) return e;
+    if constexpr ( is_floating_point_v<T> ) {
+      // NOTE: retry overflow at a power of two below the reciprocal of the largest count
+      if ( !__builtin_isfinite(total) ) {
+        if ( i32 e = __numeric::compute<__numeric::fold::scaled>(p, in, in, n, 0, total) ) return e;
+        const long double avg = static_cast<long double>(total) * 0x1p32L / n;
+        constexpr long double limit = numeric_limits<T>::max();
+        result = static_cast<R>(__builtin_isfinite(total) ? (avg > limit ? limit : avg < -limit ? -limit : avg) : avg);
+        return 0;
+      }
+    }
+    if constexpr ( is_floating_point_v<T> && sizeof(T) > sizeof(R) )
+      result = static_cast<R>(total / static_cast<T>(n));
+    else
+      result = static_cast<R>(total) / static_cast<R>(n);
+  }
   return 0;
 }
 

@@ -95,6 +95,50 @@ main()
   cl::device dev;
   open_device(dev);
   sb::test_case("custom and segmented prefixes across recursive boundaries");
+  gpu::plan<float, 2> p(dev);
+  gpu::buffer<float> x, y;
+  gpu::buffer<u32> flags;
+  constexpr usize n = 521;
+  check(x.allocate(dev, n));
+  check(y.allocate(dev, n));
+  check(flags.allocate(dev, n));
+  float data[n]{}, got[n]{};
+  u32 heads[n]{};
+  for ( usize i = 0; i + 9 < n; i += 64 ) {
+    heads[i] = 1;
+    data[i] = 0x1p25f;
+    data[i + 8] = -0x1p25f;
+    data[i + 9] = 1;
+  }
+  check(x.write(dev, data, n));
+  check(flags.write(dev, heads, n));
+  auto verify = [&](bool exclusive) {
+    check(y.read(dev, got, n));
+    double acc{};
+    for ( usize i = 0; i < n; ++i ) {
+      if ( heads[i] ) acc = 0;
+      require_true(got[i] == float(exclusive ? acc : acc + data[i]));
+      acc += data[i];
+    }
+  };
+  check(gpu::segmented_inclusive_scan<gpu::binary_op::add>(p, x, flags, y, n));
+  verify(false);
+  check(gpu::segmented_exclusive_scan<"a + b">(p, x, flags, y, n));
+  verify(true);
+  gpu::plan<i32, 2> signed_plan(dev);
+  gpu::buffer<i32> ints;
+  check(ints.allocate(dev, 3));
+  constexpr i32 limit = micron::numeric_limits<i32>::max();
+  const i32 src[] = { limit, 2, 1 };
+  i32 values[3]{};
+  check(ints.write(dev, src, 3));
+  check(gpu::inclusive_scan<gpu::binary_op::multiply>(signed_plan, ints, ints, 3, 1));
+  check(ints.read(dev, values, 3));
+  require_true(values[0] == limit && values[1] == -2 && values[2] == -2);
+  check(ints.write(dev, src, 3));
+  check(gpu::exclusive_scan<"a + b">(signed_plan, ints, ints, 3, 0));
+  check(ints.read(dev, values, 3));
+  require_true(values[0] == 0 && values[1] == limit && values[2] == -limit);
   sweep<u32, 128>(dev);
   sweep<i64, 2>(dev);
   sweep<float, 32>(dev);

@@ -69,6 +69,19 @@ sweep(cl::device &dev)
     check(a.write(dev, ends, 4));
     check(gpu::reduce<"a+b">(p, a, 4, 0, got));
     require_true(got == micron::numeric_limits<T>::min());
+    check(gpu::reduce<"( b + (a) )">(p, a, 4, 0, got));
+    require_true(got == micron::numeric_limits<T>::min());
+    check(gpu::reduce<gpu::binary_op::add>(p, a, 4, 0, got));
+    require_true(got == micron::numeric_limits<T>::min());
+    check(gpu::transform_reduce<"x", gpu::binary_op::multiply>(p, a, 2, 2, got));
+    require_true(got == -2);
+    check(gpu::transform_reduce<"x&y", gpu::binary_op::bit_xor>(p, a, a, 2, 0, out));
+    check(out.read(dev, &got, 1));
+    require_true(got == (ends[0] ^ ends[1]));
+    check(gpu::reduce<gpu::binary_op::bit_and>(p, a, 2, -1, got));
+    require_true(got == 1);
+    check(gpu::reduce<gpu::binary_op::bit_or>(p, a, 2, 0, got));
+    require_true(got == ends[0]);
   }
   start = dev.stats();
   check(gpu::reduce<"a">(p, a, cap, 9, got));

@@ -14,7 +14,7 @@ template<element T, usize W>
 fill(plan<T, W> &p, buffer<T> &out, usize n, __value_t<T> value) noexcept
 {
   if ( !n ) return 0;
-  if ( i32 err = p.check(n, out) ) return err;
+  if ( i32 err = p.write(n, out) ) return err;
   return p.device().fill(out.storage(), value, n * sizeof(T));
 }
 
@@ -23,7 +23,8 @@ template<element T, usize W>
 copy_n(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n) noexcept
 {
   if ( !n ) return 0;
-  if ( i32 err = p.check(n, in, out) ) return err;
+  if ( i32 err = p.read(n, in) ) return err;
+  if ( i32 err = p.write(n, out) ) return err;
   return &in == &out ? 0 : in.copy_to(p.device(), out, n);
 }
 
@@ -40,7 +41,7 @@ template<element T, usize W>
 set_n(plan<T, W> &p, buffer<T> &out, u8 value, usize bytes) noexcept
 {
   if ( !bytes ) return 0;
-  if ( i32 err = p.check(0) ) return err;
+  if ( i32 err = p.write(1, out) ) return err;
   return p.device().fill(out.storage(), value, bytes);
 }
 
@@ -106,8 +107,7 @@ template<element T, usize W>
 swap_n(plan<T, W> &p, buffer<T> &a, buffer<T> &b, usize bytes) noexcept
 {
   if ( !bytes ) return 0;
-  if ( i32 err = p.check(bytes) ) return err;
-  if ( bytes > a.storage().size() || bytes > b.storage().size() ) return cl::invalid_value;
+  if ( i32 err = p.update(bytes, a.storage(), b.storage()) ) return err;
   if ( &a == &b ) return 0;
   return p.template launch<__memory_source>("mc_swap", (bytes + 15) / 16, a.storage(), b.storage(), static_cast<u32>(bytes));
 }
@@ -117,7 +117,7 @@ template<element T, usize W>
 reverse(plan<T, W> &p, buffer<T> &values, usize n) noexcept
 {
   if ( !n ) return 0;
-  if ( i32 err = p.check(n, values) ) return err;
+  if ( i32 err = p.update(n, values) ) return err;
   if ( n == 1 ) return 0;
   return p.template launch<__memory_source>("mc_reverse", n / 2, values.storage(), static_cast<u32>(n));
 }
@@ -128,7 +128,8 @@ reverse_copy(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n) noexce
 {
   if ( !n ) return 0;
   if ( &in == &out ) return reverse(p, out, n);
-  if ( i32 err = p.check(n, in, out) ) return err;
+  if ( i32 err = p.read(n, in) ) return err;
+  if ( i32 err = p.write(n, out) ) return err;
   return p.template launch<__memory_source>("mc_reverse_copy", n, in.storage(), out.storage(), static_cast<u32>(n));
 }
 
@@ -137,7 +138,8 @@ template<bool Right, bool Rotate, element T, usize W>
 __shift(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n, usize k) noexcept
 {
   if ( !n ) return 0;
-  if ( i32 err = p.check(n, in, out) ) return err;
+  if ( i32 err = p.read(n, in) ) return err;
+  if ( i32 err = p.write(n, out) ) return err;
   if constexpr ( Rotate ) k %= n;
   if ( !k ) return copy_n(p, in, out, n);
   if ( k >= n ) return fill(p, out, n, T{});

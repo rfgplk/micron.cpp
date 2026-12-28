@@ -61,6 +61,20 @@ static_assert(requires(host::workspace<u32> &ws, micron::aggregate_array<u32, 8>
   host::nth_element(ws, x, 0);
 });
 
+template<class T>
+concept bit_reducible = requires(gpu::plan<T> &p, gpu::buffer<T> &x, T &v) {
+  gpu::reduce<gpu::binary_op::bit_xor>(p, x, 1, 0, v);
+  gpu::inclusive_scan<gpu::binary_op::bit_or>(p, x, x, 1, 0);
+};
+static_assert(bit_reducible<u64> && !bit_reducible<float>);
+static_assert(requires(gpu::plan<i32> &p, gpu::buffer<i32> &x, gpu::buffer<u32> &heads, i32 &v) {
+  gpu::transform_reduce<"x", gpu::binary_op::multiply>(p, x, 1, 1, v);
+  gpu::transform_reduce<"x^y", gpu::binary_op::bit_and>(p, x, x, 1, -1, x);
+  gpu::exclusive_scan<gpu::binary_op::maximum>(p, x, x, 1, 0);
+  gpu::segmented_exclusive_scan<gpu::binary_op::minimum>(p, x, heads, x, 1, 0);
+  gpu::segmented_inclusive_scan<gpu::binary_op::add>(p, x, heads, x, 1);
+});
+
 int
 main()
 {

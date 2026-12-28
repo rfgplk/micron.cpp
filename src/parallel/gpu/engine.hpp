@@ -120,6 +120,16 @@ class plan
   usize __next_program{}, __next_kernel{};
   const cl::program *__last_build{};
 
+  template<class B>
+  [[nodiscard]] static const cl::buffer &
+  __storage(const B &b) noexcept
+  {
+    if constexpr ( is_same_v<B, cl::buffer> )
+      return b;
+    else
+      return b.storage();
+  }
+
   [[nodiscard]] i32
   __lookup(const char *source, const char *name, __entry *&result) noexcept
   {
@@ -180,7 +190,32 @@ public:
   {
     if ( !__ctx || __dev.native_context() != __ctx ) return cl::invalid_context;
     if ( n > max_count || ((n > buffers.size()) || ...) ) return cl::invalid_value;
+    if ( n && ((__storage(buffers).native_context() != __ctx) || ...) ) return cl::invalid_context;
     return 0;
+  }
+
+  template<class... B>
+  [[nodiscard]] i32
+  read(usize n, const B &...buffers) const noexcept
+  {
+    if ( i32 e = check(n, buffers...) ) return e;
+    return n && ((!__storage(buffers).readable()) || ...) ? cl::invalid_operation : 0;
+  }
+
+  template<class... B>
+  [[nodiscard]] i32
+  write(usize n, const B &...buffers) const noexcept
+  {
+    if ( i32 e = check(n, buffers...) ) return e;
+    return n && ((!__storage(buffers).writable()) || ...) ? cl::invalid_operation : 0;
+  }
+
+  template<class... B>
+  [[nodiscard]] i32
+  update(usize n, const B &...buffers) const noexcept
+  {
+    if ( i32 e = read(n, buffers...) ) return e;
+    return n && ((!__storage(buffers).writable()) || ...) ? cl::invalid_operation : 0;
   }
 
   [[nodiscard]] const cl::buffer &
@@ -240,8 +275,9 @@ public:
     if ( fn.argument_count() != sizeof...(Args) ) return cl::invalid_kernel_args;
     i32 status{};
     [[maybe_unused]] u32 index{};
-    if ( !((!(status = fn.set(index++, args))) && ...) ) return status;
-    return __dev.enqueue(fn, grid);
+    if ( ((!(status = fn.set(index++, args))) && ...) ) status = __dev.enqueue(fn, grid);
+    fn.release_buffers();
+    return status;
   }
 };
 }      // namespace micron::parallel::gpu

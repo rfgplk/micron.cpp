@@ -38,7 +38,7 @@ template<fixed_string Expr, element T, usize W>
 generate(plan<T, W> &p, buffer<T> &out, usize n, __value_t<T> a = {}, __value_t<T> b = {}) noexcept
 {
   if ( !n ) return 0;
-  if ( i32 err = p.check(n, out) ) return err;
+  if ( i32 err = p.write(n, out) ) return err;
   return p.template launch<__transform_source<Expr, 0>>("mc_map", n, out.storage(), static_cast<u32>(n), a, b);
 }
 
@@ -47,7 +47,8 @@ template<fixed_string Expr, element T, usize W>
 transform(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n, __value_t<T> a = {}, __value_t<T> b = {}) noexcept
 {
   if ( !n ) return 0;
-  if ( i32 err = p.check(n, in, out) ) return err;
+  if ( i32 err = p.read(n, in) ) return err;
+  if ( i32 err = p.write(n, out) ) return err;
   return p.template launch<__transform_source<Expr, 1>>("mc_map", n, in.storage(), out.storage(), static_cast<u32>(n), a, b);
 }
 
@@ -57,7 +58,8 @@ transform(plan<T, W> &p, const buffer<T> &in, const buffer<T> &rhs, buffer<T> &o
           __value_t<T> b = {}) noexcept
 {
   if ( !n ) return 0;
-  if ( i32 err = p.check(n, in, rhs, out) ) return err;
+  if ( i32 err = p.read(n, in, rhs) ) return err;
+  if ( i32 err = p.write(n, out) ) return err;
   return p.template launch<__transform_source<Expr, 2>>("mc_map", n, in.storage(), rhs.storage(), out.storage(), static_cast<u32>(n), a, b);
 }
 
@@ -160,7 +162,7 @@ MC_SCALAR(pow,mc_power(x,a))
     if ( !n ) return 0;                                                                                                                    \
     if constexpr ( is_integral_v<T> )                                                                                                      \
       if ( INVALID ) return cl::invalid_value;                                                                                             \
-    if ( i32 err = p.check(n, values) ) return err;                                                                                        \
+    if ( i32 err = p.update(n, values) ) return err;                                                                                       \
     return p.template launch<__arith_source>("mc_" #NAME, n, values.storage(), static_cast<u32>(n), a);                                    \
   }
 MICRON_GPU_SCALAR(add, false)
@@ -176,7 +178,7 @@ MICRON_GPU_SCALAR(pow, a < 0)
   [[nodiscard]] i32 NAME(plan<T, W> &p, buffer<T> &values, usize n) noexcept                                                               \
   {                                                                                                                                        \
     if ( !n ) return 0;                                                                                                                    \
-    if ( i32 err = p.check(n, values) ) return err;                                                                                        \
+    if ( i32 err = p.update(n, values) ) return err;                                                                                       \
     return p.template launch<__arith_source>("mc_" #NAME, n, values.storage(), static_cast<u32>(n));                                       \
   }
 MICRON_GPU_UNARY(absolute, true)

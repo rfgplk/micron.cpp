@@ -74,13 +74,14 @@ run(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n, usize k) noexce
   constexpr bool preserve = Mode == mode::inplace;
   constexpr usize tile = W * 4;
   if ( k > n ) return cl::invalid_value;
-  if ( i32 e = p.check(n, in) ) return e;
+  if ( i32 e = p.read(n, in) ) return e;
   if ( !k ) return 0;
   if constexpr ( preserve ) {
+    if ( i32 e = p.write(n, out) ) return e;
     if ( n <= tile || k >= n / 2 ) return sort(p, out, n);
   } else {
     if ( &in == &out ) return cl::copy_overlap;
-    if ( i32 e = p.check(k, out) ) return e;
+    if ( i32 e = p.write(k, out) ) return e;
     if ( n == 1 ) return in.copy_to(p.device(), out, 1);
     if ( n <= tile || k <= tile / 8 ) return tiles<Mode>(p, in, out, n, k);
   }

@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-#include "engine.hpp"
+#include "prefix.hpp"
 
 namespace micron::parallel::gpu
 {
@@ -45,6 +45,10 @@ kernel void PREFIX(global const V *src, global V *dst, global const V *totals, u
     if (lane == W - 1) previous = carry + x.s3;
     if (mode) x = (V4)(lane ? (V)0 : seed, x.s012);
     if (lane) x += carry;
+#if MC_FLOAT
+    if (!mode && lane == W - 1 && get_group_id(0) + 1 < get_num_groups(0))
+      x.s3 = totals[next + get_group_id(0)];
+#endif
     if (i + 4 <= m) vstore4(x, 0, dst + base + i);
     else for (uint j = 0; j < 4; ++j) if (i + j < m) dst[base + i + j] = x[j];
     if (get_num_groups(0) > 1 || start + 4 * W >= m) break;
@@ -230,29 +234,6 @@ kernel void mc_difference_inplace(global Prefix *data, global const Prefix *prev
 }
 )"));
 
-enum class __mode : u32 { inclusive, exclusive, seeded };
-
-// NOTE: processing up to eight tiles in one group avoids two extra launches for small ranges
-template<usize W>
-constexpr u32
-__groups(u32 n) noexcept
-{
-  return n <= 32 * W ? 1 : (n + 4 * W - 1) / (4 * W);
-}
-
-// NOTE: all levels of the prefix tree share one allocation
-template<usize W>
-constexpr usize
-__space(u32 n) noexcept
-{
-  usize entries = 0;
-  while ( n > 32 * W ) {
-    n = __groups<W>(n) - 1;
-    entries += n;
-  }
-  return entries;
-}
-
 template<bool Counts, element T, usize W, class U>
 [[nodiscard]] i32
 __level(plan<T, W> &p, const cl::buffer &in, const cl::buffer &out, const cl::buffer &totals, u32 n, u32 base, u32 next, U init,
@@ -277,12 +258,15 @@ __run(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n, T init) noexc
   constexpr bool seeded = Mode == __mode::seeded;
   if ( !n ) {
     if constexpr ( seeded ) {
-      if ( i32 e = p.check(1, out) ) return e;
+      if ( i32 e = p.write(1, out) ) return e;
       return p.device().fill(out.storage(), init, sizeof(T));
     }
     return 0;
   }
-  if ( i32 e = p.check(n, in, out) ) return e;
+  if constexpr ( is_floating_point_v<T> )
+    return __scans::run<"a+b", Mode != __mode::inclusive, false, seeded>(p, in, nullptr, out, n, init);
+  if ( i32 e = p.read(n, in) ) return e;
+  if ( i32 e = p.write(n, out) ) return e;
   if ( seeded && out.size() <= n ) return cl::invalid_value;
   const usize bytes = __space<W>(static_cast<u32>(n) + seeded) * sizeof(T);
   if ( bytes )
@@ -312,7 +296,8 @@ __compact(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n, T value, 
     return 0;
   }
   if ( &in == &out ) return cl::copy_overlap;
-  if ( i32 e = p.check(n, in, out) ) return e;
+  if ( i32 e = p.read(n, in) ) return e;
+  if ( i32 e = p.write(n, out) ) return e;
   const u32 length = static_cast<u32>(n), blocks = __groups<W>(length);
   if ( i32 e = __tally(p, in, length, value, pred, blocks) ) return e;
   const auto &totals = p.scratch();
@@ -357,7 +342,8 @@ template<element T, usize W>
 adjacent_difference(plan<T, W> &p, const buffer<T> &in, buffer<T> &out, usize n) noexcept
 {
   if ( !n ) return 0;
-  if ( i32 e = p.check(n, in, out) ) return e;
+  if ( i32 e = p.read(n, in) ) return e;
+  if ( i32 e = p.write(n, out) ) return e;
   const u32 length = static_cast<u32>(n);
   if ( &in != &out ) return p.template launch<__scan::__source>("mc_difference", n, in.storage(), out.storage(), length);
   const usize boundaries = (n - 1) / W;

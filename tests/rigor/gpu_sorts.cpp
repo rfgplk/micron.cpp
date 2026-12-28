@@ -9,6 +9,47 @@
 
 namespace
 {
+constexpr usize tile_min = gpu::__sorts::tile_size<2>;
+constexpr usize max_bins = ((gpu::max_count + tile_min - 1) / tile_min) * 16;
+static_assert(max_bins + gpu::__scan::__space<2>(max_bins) <= gpu::max_count);
+
+void
+projections(cl::device &dev)
+{
+  gpu::plan<u32, 4> p(dev);
+  gpu::buffer<u32> data, payload;
+  constexpr usize n = 67;
+  check(data.allocate(dev, n));
+  check(payload.allocate(dev, n));
+  u32 values[n]{}, keys[n]{}, ids[n]{};
+  values[0] = 0x80000000u;
+  values[1] = 1;
+  check(data.write(dev, values, 2));
+  check(gpu::radix<"(ulong)x*2">(p, data, 2));
+  check(data.read(dev, keys, 2));
+  require_true(keys[0] == 1 && keys[1] == 0x80000000u);
+  for ( usize i = 0; i < n; ++i ) values[i] = (i * 13 % 11) * 0x20000001u;
+  auto verify = [&]<micron::fixed_string Key>(auto project) {
+    for ( usize i = 0; i < n; ++i ) ids[i] = i;
+    check(data.write(dev, values, n));
+    check(payload.write(dev, ids, n));
+    check(gpu::radix_by_key<Key>(p, data, payload, n));
+    check(payload.read(dev, ids, n));
+    check(data.read(dev, keys, n));
+    bool seen[n]{};
+    for ( usize i = 0; i < n; ++i ) {
+      require_true(ids[i] < n && !seen[ids[i]] && keys[i] == values[ids[i]]);
+      seen[ids[i]] = true;
+      if ( !i ) continue;
+      const auto a = project(keys[i - 1]), b = project(keys[i]);
+      require_true(a < b || (a == b && ids[i - 1] < ids[i]));
+    }
+  };
+  verify.template operator()<"-(long)x">([](u32 x) { return -i64(x); });
+  verify.template operator()<"as_int(x)">([](u32 x) { return i32(x); });
+  verify.template operator()<"(ulong)(x&3)<<62">([](u32 x) { return u64(x & 3) << 62; });
+}
+
 u32 seed = 0x875321e9;
 
 u32
@@ -137,6 +178,7 @@ main()
   cl::device dev;
   open_device(dev);
   sb::test_case("stable radix permutations projected integer keys dense histograms and wide spans");
+  projections(dev);
   sweep<u32, 128>(dev);
   sweep<i32, 32>(dev);
   sweep<u64, 2>(dev);

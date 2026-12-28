@@ -47,3 +47,11 @@ open_device(cl::device &dev)
     return;
   }
 }
+
+[[nodiscard]] inline bool
+is_cpu_device(const cl::device &dev)
+{
+  cl::api::cl_device_type type{};
+  check(cl::api::clGetDeviceInfo(dev.native_device(), cl::api::value::cl_device_type, sizeof(type), &type, nullptr));
+  return (type & cl::api::value::cl_device_type_cpu) && !(type & cl::api::value::cl_device_type_gpu);
+}

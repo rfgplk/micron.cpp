@@ -165,6 +165,7 @@ math_ops(cl::device &dev)
 }
 
 inline constexpr char store[] = "kernel void test(global T *out) { if (!get_global_id(0)) out[0] = W; }";
+inline constexpr char pair_store[] = "kernel void test(global T *out, global T *in) { if (!get_global_id(0)) out[0] = in[0]; }";
 inline constexpr char failure[] = "#error deliberate_failure\n";
 
 void
@@ -198,11 +199,53 @@ errors(cl::device &dev)
   open_device(other);
   gpu::buffer<u32> foreign;
   check(foreign.allocate(other, 1));
+  require_true(p.check(1, out, foreign) == cl::invalid_context);
+  check(p.check(0, foreign));
   require_true(p.launch<store>("test", 1, foreign.storage()) == cl::invalid_context);
+  gpu::buffer<u32> input, output;
+  check(input.allocate(dev, 1, cl::buffer_access::read_only));
+  check(output.allocate(dev, 1, cl::buffer_access::write_only));
+  require_true(input.storage().native_context() == dev.native_context());
+  require_true(input.storage().readable() && !input.storage().writable());
+  require_true(!output.storage().readable() && output.storage().writable());
+  check(p.read(1, input, out));
+  check(p.write(1, output, out));
+  check(p.update(1, out));
+  check(p.update(0, input, output));
+  require_true(p.read(1, output) == cl::invalid_operation);
+  require_true(p.write(1, input) == cl::invalid_operation);
+  require_true(p.update(1, input) == cl::invalid_operation);
+  require_true(p.update(1, output) == cl::invalid_operation);
+  const auto stats = dev.stats();
+  require_true(gpu::iota(p, input, 1) == cl::invalid_operation);
+  require_true(gpu::transform<"x">(p, output, out, 1) == cl::invalid_operation);
+  require_true(gpu::add(p, output, 1, 1) == cl::invalid_operation);
+  require_true(gpu::swap_n(p, out, input, 1) == cl::invalid_operation);
+  require_true(gpu::swap_n(p, out, foreign, 1) == cl::invalid_context);
+  require_true(gpu::reverse_copy(p, output, out, 1) == cl::invalid_operation);
+  require_true(dev.stats().dispatches == stats.dispatches);
+  const u32 src = 7;
+  check(input.write(dev, &src, 1));
+  check(gpu::transform<"x+1">(p, input, output, 1));
+  u32 copy{};
+  check(output.read(dev, &copy, 1));
+  require_true(copy == 8);
+  const auto refs = [&] {
+    u32 count{};
+    check(
+        cl::api::clGetMemObjectInfo(out.storage().native_handle(), cl::api::value::cl_mem_reference_count, sizeof(count), &count, nullptr));
+    return count;
+  };
+  const u32 before = refs();
+  require_true(p.launch<pair_store>("test", 1, out.storage(), foreign.storage()) == cl::invalid_context);
+  require_true(refs() == before);
   check(p.launch<store>("test", 1, out.storage()));
   u32 v{};
   check(out.read(dev, &v, 1));
   require_true(v == p.width);
+  check(dev.finish());
+  require_true(refs() == before);
+  require_true(p.launch<store>("test", 1, u64{}) == cl::invalid_arg_size);
   check(p.reserve(512, 16));
   const auto allocations = dev.stats().allocations;
   check(p.reserve(3, 8));

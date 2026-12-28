@@ -5,6 +5,9 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #include "../support/gpu.hpp"
 #include <micron/parallel/gpu/ordered.hpp>
+#include <micron/parallel/gpu/permutation.hpp>
+#include <micron/parallel/gpu/select.hpp>
+#include <micron/parallel/gpu/sets.hpp>
 
 namespace
 {
@@ -134,6 +137,51 @@ main()
 {
   cl::device dev;
   open_device(dev);
+  sb::test_case("validate every output before the first write");
+  cl::device other;
+  open_device(other);
+  gpu::plan<u32> p(dev);
+  gpu::buffer<u32> x, y, a, b, foreign, in, out;
+  check(x.allocate(dev, 2));
+  check(y.allocate(dev, 2));
+  check(a.allocate(dev, 4));
+  check(b.allocate(dev, 2));
+  check(foreign.allocate(other, 2));
+  check(in.allocate(dev, 2, cl::buffer_access::read_only));
+  check(out.allocate(dev, 2, cl::buffer_access::write_only));
+  const u32 data[] = { 7, 2 };
+  check(x.write(dev, data, 2));
+  check(a.write(dev, data, 2));
+  check(in.write(dev, data, 2));
+  const auto before = dev.stats();
+  constexpr auto lt = gpu::predicate::lt;
+  require_true(gpu::partition<lt>(p, x, 2, 5, foreign) == cl::invalid_context);
+  require_true(gpu::partition_copy<lt>(p, x, a, b, 2, 5, foreign) == cl::invalid_context);
+  require_true(gpu::set_union(p, x, y, a, 2, 2, foreign) == cl::invalid_context);
+  require_true(gpu::merge_by_key(p, x, y, b, in, a, foreign, 2, 0) == cl::invalid_context);
+  require_true(gpu::equal_range(p, y, x, a, foreign, 0, 2) == cl::invalid_context);
+  require_true(gpu::partition<lt>(p, x, 2, 5, in) == cl::invalid_operation);
+  require_true(gpu::partition_copy<lt>(p, out, a, b, 2, 5, x) == cl::invalid_operation);
+  require_true(gpu::set_union(p, x, y, a, 2, 2, in) == cl::invalid_operation);
+  require_true(gpu::merge_by_key(p, x, y, b, out, a, in, 2, 0) == cl::invalid_operation);
+  require_true(gpu::equal_range(p, y, x, a, in, 0, 2) == cl::invalid_operation);
+  require_true(gpu::next_permutation(p, in, 2, out) == cl::invalid_operation);
+  require_true(gpu::partial_sort(p, in, 2, 1) == cl::invalid_operation);
+  require_true(gpu::top_k(p, out, b, 2, 1) == cl::invalid_operation);
+  require_true(gpu::sort(p, in, 2) == cl::invalid_operation);
+  require_true(gpu::merge(p, x, y, in, 1, 1) == cl::invalid_operation);
+  require_true(before.dispatches == dev.stats().dispatches && before.copied_bytes == dev.stats().copied_bytes);
+  u32 got[2]{};
+  check(x.read(dev, got, 2));
+  require_true(got[0] == 7 && got[1] == 2);
+  check(a.read(dev, got, 2));
+  require_true(got[0] == 7 && got[1] == 2);
+  check(gpu::partition<lt>(p, in, a, 2, 5, out));
+  check(a.read(dev, got, 2));
+  require_true(got[0] == 2 && got[1] == 7);
+  check(out.read(dev, got, 1));
+  require_true(got[0] == 1);
+  sb::end_test_case();
   sb::test_case("batch bounds and stable complementary outputs");
   sweep<u32, 128>(dev);
   sweep<i64, 2>(dev);

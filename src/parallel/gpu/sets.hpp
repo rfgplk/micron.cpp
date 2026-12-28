@@ -130,18 +130,18 @@ template<operation Op, element T, usize W, __order::count_result R>
 [[nodiscard]] i32
 run(plan<T, W> &p, const buffer<T> &a, const buffer<T> &b, buffer<T> &out, usize na, usize nb, R &count) noexcept
 {
-  if ( i32 e = p.check(na, a) ) return e;
-  if ( i32 e = p.check(nb, b) ) return e;
+  if ( i32 e = p.read(na, a) ) return e;
+  if ( i32 e = p.read(nb, b) ) return e;
   if ( !fits<T>(na, nb) ) return cl::invalid_value;
   const usize n = na + nb, limit = capacity<Op>(na, nb);
   if constexpr ( is_same_v<R, buffer<u32>> ) {
-    if ( i32 e = p.check(1, count) ) return e;
+    if ( i32 e = p.write(1, count) ) return e;
     if constexpr ( is_same_v<T, u32> )
       if ( &count == &a || &count == &b || &count == &out ) return cl::copy_overlap;
   }
   if ( !limit ) return __order::constant(p, count, 0);
   if ( &out == &a || &out == &b ) return cl::copy_overlap;
-  if ( i32 e = p.check(limit, out) ) return e;
+  if ( i32 e = p.write(limit, out) ) return e;
   if ( !na || !nb ) {
     if ( i32 e = (na ? a : b).copy_to(p.device(), out, n) ) return e;
     return __order::constant(p, count, u32(n));
@@ -176,8 +176,8 @@ template<element T, usize W>
 [[nodiscard]] i32
 includes(plan<T, W> &p, const buffer<T> &a, const buffer<T> &b, usize na, usize nb, bool &result) noexcept
 {
-  if ( i32 e = p.check(na, a) ) return e;
-  if ( i32 e = p.check(nb, b) ) return e;
+  if ( i32 e = p.read(na, a) ) return e;
+  if ( i32 e = p.read(nb, b) ) return e;
   u32 valid = na >= nb;
   if ( valid && nb && &a != &b ) {
     if ( i32 e = p.reserve(0, sizeof(u32)) ) return e;
@@ -196,13 +196,13 @@ merge_by_key(plan<T, W> &p, const buffer<T> &a, const buffer<u32> &ta, const buf
              buffer<u32> &tags, usize na, usize nb) noexcept
 {
   if ( !na && !nb ) return 0;
-  if ( i32 e = p.check(na, a, ta) ) return e;
-  if ( i32 e = p.check(nb, b, tb) ) return e;
+  if ( i32 e = p.read(na, a, ta) ) return e;
+  if ( i32 e = p.read(nb, b, tb) ) return e;
   if ( &out == &a || &out == &b || &tags == &ta || &tags == &tb ) return cl::copy_overlap;
   if constexpr ( is_same_v<T, u32> )
     if ( &out == &tags || &out == &ta || &out == &tb || &tags == &a || &tags == &b ) return cl::copy_overlap;
   const usize n = na + nb;
-  if ( i32 e = p.check(n, out, tags) ) return e;
+  if ( i32 e = p.write(n, out, tags) ) return e;
   if ( !na || !nb ) {
     if ( i32 e = (na ? a : b).copy_to(p.device(), out, n) ) return e;
     return (na ? ta : tb).copy_to(p.device(), tags, n);

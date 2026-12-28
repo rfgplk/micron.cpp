@@ -107,10 +107,10 @@ merge(plan<T, W> &p, const buffer<T> &left, const buffer<T> &right, buffer<T> &o
 {
   if ( !left_n && !right_n ) return 0;
   if ( &out == &left || &out == &right ) return cl::copy_overlap;
-  if ( i32 e = p.check(left_n, left) ) return e;
-  if ( i32 e = p.check(right_n, right) ) return e;
+  if ( i32 e = p.read(left_n, left) ) return e;
+  if ( i32 e = p.read(right_n, right) ) return e;
   const usize n = left_n + right_n;
-  if ( i32 e = p.check(n, out) ) return e;
+  if ( i32 e = p.write(n, out) ) return e;
   if ( !left_n ) return right.copy_to(p.device(), out, n);
   if ( !right_n ) return left.copy_to(p.device(), out, n);
   return p.template launch<__sort_source>("mc_merge_runs", (n + 3) / 4, left.storage(), right.storage(), out.storage(), static_cast<u32>(n),
@@ -122,7 +122,7 @@ template<element T, usize W>
 sort(plan<T, W> &p, buffer<T> &values, usize n) noexcept
 {
   if ( !n ) return 0;
-  if ( i32 e = p.check(n, values) ) return e;
+  if ( i32 e = p.update(n, values) ) return e;
   if ( n == 1 ) return 0;
   constexpr usize tile = W * 4;
   if ( n > tile )

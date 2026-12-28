@@ -178,6 +178,42 @@ sweep(cl::device &dev)
                && dev.stats().downloaded_bytes == before.downloaded_bytes + sizeof(u32));
 }
 
+template<class T>
+void
+large_mean(cl::device &dev)
+{
+  gpu::plan<T, 2> p(dev);
+  gpu::buffer<T> in;
+  constexpr usize n = 257;
+  check(in.allocate(dev, n));
+  constexpr T limit = micron::numeric_limits<T>::max();
+  check(dev.fill(in.storage(), limit, n * sizeof(T)));
+  double mean{};
+  constexpr usize counts[] = { 2, n };
+  for ( usize count : counts ) {
+    check(gpu::mean(p, in, count, mean));
+    require_true(__builtin_isfinite(mean) && mean / double(limit) > 0.99999 && mean <= double(limit));
+  }
+  if constexpr ( micron::is_floating_point_v<T> ) {
+    const T edge[] = { limit, limit, -limit, -limit, T(__builtin_inf()), T(-__builtin_inf()) };
+    check(in.write(dev, edge, 6));
+    check(gpu::mean(p, in, 4, mean));
+    require_true(mean == 0);
+    check(gpu::mean(p, in, 5, mean));
+    require_true(mean == __builtin_inf());
+    check(gpu::mean(p, in, 6, mean));
+    require_true(__builtin_isnan(mean));
+  } else if constexpr ( micron::is_signed_v<T> ) {
+    constexpr T low = micron::numeric_limits<T>::min();
+    const T edge[] = { low, low, limit, limit };
+    check(in.write(dev, edge, 4));
+    check(gpu::mean(p, in, 2, mean));
+    require_true(mean == double(low));
+    check(gpu::mean(p, in, 4, mean));
+    require_true(mean == -0.5);
+  }
+}
+
 void
 edge_cases(cl::device &dev)
 {
@@ -225,7 +261,18 @@ edge_cases(cl::device &dev)
   require_true(at == 1);
   check(gpu::find_last_if_not<ge>(pf, b, 7, 0, at));
   require_true(at == 5);
+  bool sorted{};
+  const float tiny = 0x1p-149f;
+  const float ordered[] = { -tiny, 0, -0.0f, tiny, __builtin_inff(), nan, -nan };
+  check(b.write(dev, ordered, 7));
+  check(gpu::is_sorted(pf, b, 7, sorted));
+  require_true(sorted);
+  check(b.write(dev, &tiny, 1));
+  check(gpu::is_sorted(pf, b, 7, sorted));
+  require_true(!sorted);
   check(b.write(dev, &nan, 1));
+  check(gpu::is_sorted(pf, b, 7, sorted));
+  require_true(!sorted);
   check(gpu::max_at(pf, b, 7, at));
   require_true(at == 0);
 }
@@ -246,6 +293,10 @@ main()
   sb::end_test_case();
   sb::test_case("integer wraparound floating means unordered inputs and ties");
   edge_cases(dev);
+  large_mean<i64>(dev);
+  large_mean<u64>(dev);
+  large_mean<float>(dev);
+  if ( dev.info().limits.fp64 ) large_mean<double>(dev);
   sb::end_test_case();
   return 1;
 }

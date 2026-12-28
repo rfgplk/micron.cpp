@@ -93,7 +93,7 @@ template<bool Previous, element T, usize W, result R>
 [[nodiscard]] i32
 run(plan<T, W> &p, buffer<T> &values, usize n, R &advanced) noexcept
 {
-  if ( i32 e = p.check(n, values) ) return e;
+  if ( i32 e = p.update(n, values) ) return e;
   auto launch = [&](const cl::buffer &out) {
     const u32 groups = n > 32 * W ? (n - 1 + 4 * W - 1) / (4 * W) : 0;
     const auto &blocks = groups ? p.scratch() : out;
@@ -106,7 +106,7 @@ run(plan<T, W> &p, buffer<T> &values, usize n, R &advanced) noexcept
     return p.template launch<source>("mc_suffix", n / 2, values.storage(), u32(n), blocks);
   };
   if constexpr ( is_same_v<R, buffer<u32>> ) {
-    if ( i32 e = p.check(1, advanced) ) return e;
+    if ( i32 e = p.write(1, advanced) ) return e;
     if constexpr ( is_same_v<T, u32> )
       if ( &values == &advanced ) return cl::copy_overlap;
     if ( n < 2 ) return __order::constant(p, advanced, 0);
