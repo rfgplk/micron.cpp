@@ -363,55 +363,8 @@ struct engine {
       __wr.__park_fired.store(1, micron::memory_order_release);
       return;
     }
-    if ( __tag == __io_ud_mop ) {
-      __io_mop *__m = reinterpret_cast<__io_mop *>(__io_ud_payload(__c.user_data));
-      __io_mev __e;
-      __e.__res = __c.res;
-      __e.__ring = __m->__ring;
-      __e.__fl = 0;
-      if ( (__c.flags & micron::uring::cqe_f_buffer) != 0 ) {
-        __e.__bid = micron::uring::cqe_buffer_id(__c.flags);
-        __e.__fl |= __io_mev_buf;
-      }
-      if ( (__c.flags & micron::uring::cqe_f_more) != 0 )
-        __e.__fl |= __io_mev_more;
-      else {
-        __m->__live.store(0, micron::memory_order_release);
-        __wr.__pending.sub_fetch(1, micron::memory_order_acq_rel);
-      }
-      __m->__push(__e);
-      // three state park handoff
-      u32 __cur = __m->__st.get(micron::memory_order_seq_cst);
-      for ( ;; ) {
-        if ( __cur == __io_mop_parked ) {
-          if ( !__m->__st.compare_exchange_weak(__cur, __io_mop_idle, micron::memory_order_seq_cst, micron::memory_order_seq_cst) )
-            continue;
-          __frame_base *__fb = __m->__f;      // lst read of *__m
-          __submit_io(__fb);
-          break;
-        }
-        if ( __cur == __io_mop_parking ) {
-          if ( !__m->__st.compare_exchange_weak(__cur, __io_mop_pending, micron::memory_order_seq_cst, micron::memory_order_seq_cst) )
-            continue;
-          break;
-        }
-        break;
-      }
-      return;
-    }
-    if ( __tag == __io_ud_wop ) {
-      __io_wop *__wp = reinterpret_cast<__io_wop *>(__io_ud_payload(__c.user_data));
-      __wp->__res = __c.res;
-      __io_wave *__wv = __wp->__w;
-      if ( __wv->__left.sub_fetch(1, micron::memory_order_acq_rel) != 0 ) return;
-      u32 __exp = __io_st_submitted;
-      if ( __wv->__st.compare_exchange_strong(__exp, __io_st_done_early, micron::memory_order_acq_rel, micron::memory_order_acquire) )
-        return;
-      __wr.__pending.sub_fetch(1, micron::memory_order_acq_rel);
-      u32 __sus = __io_st_suspended;
-      if ( !__wv->__st.compare_exchange_strong(__sus, __io_st_resumed, micron::memory_order_acq_rel, micron::memory_order_acquire) )
-        return;      // the owner is tearing the wave down and frees it itself
-      __submit_io(__wv->__f);
+    if ( __tag == __io_ud_mop || __tag == __io_ud_wop ) {
+      __io_dispatch_multi(__wr, __c, [this](__frame_base *__f) { __submit_io(__f); });
       return;
     }
     if ( __tag != __io_ud_op ) return;      // cancel / ltimer / reclaim
@@ -420,7 +373,11 @@ struct engine {
     u32 __exp = __io_st_submitted;
     if ( __op->__st.compare_exchange_strong(__exp, __io_st_done_early, micron::memory_order_acq_rel, micron::memory_order_acquire) ) return;
     __wr.__pending.sub_fetch(1, micron::memory_order_acq_rel);
-    __submit_io(__op->__f);
+    __exp = __io_st_suspended;
+    if ( __op->__st.compare_exchange_strong(__exp, __io_st_resumed, micron::memory_order_acq_rel, micron::memory_order_acquire) )
+      __submit_io(__op->__f);
+    else
+      __op->__st.store(__io_st_done_early, micron::memory_order_release);
   }
 
   bool
@@ -433,6 +390,7 @@ struct engine {
       __any = true;
       __dispatch_cqe(__wr, __c);
     }
+    __io_flush_overflow(__wr);
     __io_unlock(__wr.__cq_lk);
     return __any;
   }
@@ -450,7 +408,6 @@ struct engine {
       if ( __own.__pending.get(micron::memory_order_relaxed) != 0 ) __any |= __drain_ring(__own);
     }
     if ( __io_fb.__pending.get(micron::memory_order_relaxed) != 0 ) {
-      if ( __io_fb.__r.cq_overflowed() ) (void)__io_fb.__r.enter2(0, 0, micron::uring::enter_getevents, nullptr, 0);
       __any |= __drain_ring(__io_fb);
     }
     if ( n > 1 ) {
@@ -676,10 +633,11 @@ start_coroutine_runtime(u32 nworkers = 0) noexcept
   e->workers = new worker[nworkers];
   for ( u32 i = 0; i < nworkers; ++i ) e->workers[i].id = i;
 #if defined(MICRON_CORO_URING)
+  __io.dispatch = +[](__wring &__wr, const micron::uring::cqe &__c) noexcept { __global_engine->__dispatch_cqe(__wr, __c); };
   __io_fb_init();      // worker rings init on their own threads (single_issuer)
   __io.futex_ok.store(micron::kernel::has(micron::kernel::feature::uring_futex) ? 1u : 0u, micron::memory_order_relaxed);
   __io.watcher.store(-1, micron::memory_order_relaxed);
-  __io_cancel_hook = &__io_cancel_walker;      // cancellation_source::cancel() reaches in-flight ops
+  __atomic_store_n(&__io_cancel_hook, &__io_cancel_walker, __ATOMIC_RELEASE);      // cancellation_source::cancel() reaches in-flight ops
 #endif
   __global_engine = e;
   for ( u32 i = 0; i < nworkers; ++i )
@@ -802,7 +760,7 @@ stop_coroutine_runtime() noexcept
   for ( u32 i = 0; i < e->n; ++i ) e->threads[i].reset();
   micron::fiber::drain_seg_pool();      // segments parked by crossworker finalize
 #if defined(MICRON_CORO_URING)
-  __io_cancel_hook = nullptr;
+  __atomic_store_n(&__io_cancel_hook, nullptr, __ATOMIC_RELEASE);
   __io_fb_shutdown();
   __io_fixed_shutdown();
   __io.any_live.store(0, micron::memory_order_release);
@@ -1337,6 +1295,8 @@ struct [[nodiscard]] __sleep_awaiter {
 #if defined(MICRON_CORO_URING)
   __io_op __op{};
   micron::uring::ktimespec __kts{};
+
+  ~__sleep_awaiter() { __io_abandon(__op); }
 #endif
 
   bool
@@ -1354,6 +1314,7 @@ struct [[nodiscard]] __sleep_awaiter {
 #if defined(MICRON_CORO_URING)
     if ( __io.any_live.get(micron::memory_order_acquire) != 0 ) {
       __op.__f = &__h.promise();
+      __op.__st.store(__io_st_submitted, micron::memory_order_relaxed);
       __kts = { static_cast<i64>(__deadline.tv_sec), static_cast<i64>(__deadline.tv_nsec) };
       micron::uring::sqe __q;
       micron::uring::prep_timeout(&__q, &__kts, micron::uring::timeout_abs);
@@ -1368,6 +1329,7 @@ struct [[nodiscard]] __sleep_awaiter {
         __ok = __io_submit_fb(__q, micron::uring::__ptr64(&__op));
       }
       if ( __ok ) {
+        __op.__ring = __r;
         u32 __exp = __io_st_submitted;
         if ( __op.__st.compare_exchange_strong(__exp, __io_st_suspended, micron::memory_order_acq_rel, micron::memory_order_acquire) )
           return true;
