@@ -11,9 +11,10 @@
 
 #include "../defs.hpp"
 #include "../except.hpp"
-#include "../new.hpp"
 #include "../type_traits.hpp"
 #include "../types.hpp"
+
+#include "manual_lifetime.hpp"
 
 namespace micron
 {
@@ -25,18 +26,35 @@ public:
     micron::remove_reference_t<T> *__value = nullptr;
     const char *__err = nullptr;
 
-    static constexpr auto __align = static_cast<std::align_val_t>(alignof(T) > 64 ? alignof(T) : 64);
+    static void *
+    __allocate(usize __n, usize __align)
+    {
+      if ( __n > static_cast<usize>(-1) - __align ) [[unlikely]]
+        micron::exc<except::memory_error_new_scalar>("micron::generator: frame size overflow");
+      auto *__raw = static_cast<byte *>(::operator new(__n + __align));
+      auto *__p = reinterpret_cast<byte *>(reinterpret_cast<usize>(__raw + __align) & ~(__align - 1));
+      *micron::ptr_cast<byte **>(__p - sizeof(void *)) = __raw;
+      return __p;
+    }
 
     static void *
     operator new(usize __n)
     {
-      return ::operator new(__n, __align);
+      return __allocate(__n, coro::__frame_alignment<micron::remove_reference_t<T>>(__n));
+    }
+
+    template<class... Args>
+      requires(coro::__frame_alignment<Args...>() > 64)
+    static void *
+    operator new(usize __n, Args &...)
+    {
+      return __allocate(__n, coro::__frame_alignment<micron::remove_reference_t<T>, Args...>(__n));
     }
 
     static void
     operator delete(void *__p, usize) noexcept
     {
-      ::operator delete(__p, __align);
+      ::operator delete(*micron::ptr_cast<byte **>(static_cast<byte *>(__p) - sizeof(void *)));
     }
 
     generator

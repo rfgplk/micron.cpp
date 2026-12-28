@@ -152,7 +152,15 @@ template<class T> struct __task_promise: coro::__frame_base {
   static void *
   operator new(usize __n) noexcept
   {
-    return micron::fiber::__frame_alloc_aligned(__n, alignof(T));
+    return micron::fiber::__frame_alloc_aligned(__n, coro::__frame_alignment<T>(__n));
+  }
+
+  template<class... Args>
+    requires(coro::__frame_alignment<Args...>() > micron::fiber::__frame_align)
+  static void *
+  operator new(usize __n, Args &...) noexcept
+  {
+    return micron::fiber::__frame_alloc_aligned(__n, coro::__frame_alignment<T, Args...>(__n));
   }
 
   static void
@@ -228,7 +236,15 @@ template<> struct __task_promise<void>: coro::__frame_base {
   static void *
   operator new(usize __n) noexcept
   {
-    return micron::fiber::__frame_alloc(__n);
+    return micron::fiber::__frame_alloc_aligned(__n, coro::__frame_alignment<>(__n));
+  }
+
+  template<class... Args>
+    requires(coro::__frame_alignment<Args...>() > micron::fiber::__frame_align)
+  static void *
+  operator new(usize __n, Args &...) noexcept
+  {
+    return micron::fiber::__frame_alloc_aligned(__n, coro::__frame_alignment<Args...>(__n));
   }
 
   static void
