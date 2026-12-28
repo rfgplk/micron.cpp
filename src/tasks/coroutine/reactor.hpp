@@ -26,7 +26,7 @@ inline int __timer_queue = -1;
 inline void
 __open_timer_queue() noexcept
 {
-  const int fd = micron::syscall(SYS_kqueuex, 1 /* KQUEUE_CLOEXEC */);
+  const int fd = static_cast<int>(micron::syscall(SYS_kqueuex, 1 /* KQUEUE_CLOEXEC */));
   if ( fd < 0 ) return;
   posix::kevent_t user{};
   user.filter = posix::evfilt_user;
@@ -56,14 +56,14 @@ struct __io_wait {
 
   bool arm() const noexcept
   {
-    if ( __timer_queue < 0 ) return false;
+    if ( __timer_queue < 0 || event.fd < 0 ) return false;
     posix::kevent_t changes[2]{};
     int n = 0;
     constexpr int masks[] = { posix::poll_in | posix::poll_read_normal, posix::poll_out };
     for ( int mask : masks ) {
       if ( !(event.events & mask) ) continue;
       auto &ev = changes[n++];
-      ev.ident = event.fd;
+      ev.ident = static_cast<uintptr_t>(event.fd);
       ev.filter = mask == posix::poll_out ? posix::evfilt_write : posix::evfilt_read;
       ev.flags = posix::ev_add | posix::ev_oneshot;
     }

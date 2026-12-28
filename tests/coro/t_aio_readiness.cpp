@@ -13,6 +13,25 @@ namespace io = micron::coro::io;
 namespace px = micron::posix;
 
 static micron::task<i32>
+check_limits()
+{
+  constexpr i64 limit = __INT32_MAX__;
+  const i32 largest = co_await io::operation{ [](int) -> i64 { return limit; } };
+  const i32 smallest = co_await io::operation{ [](int) -> i64 { return -limit - 1; } };
+  if ( largest != limit || smallest != -limit - 1 ) co_return -1;
+  const i32 over = co_await io::operation{ [](int) -> i64 { return limit + 1; } };
+  const i32 under = co_await io::operation{ [](int) -> i64 { return -limit - 2; } };
+  if ( over != -micron::error::overflow || under != -micron::error::overflow ) co_return -2;
+
+  constexpr u64 too_large = u64{ 1 } << 63;
+  const i32 off = co_await io::fallocate(-1, 0, too_large, 1);
+  const i32 len = co_await io::fallocate(-1, 0, 0, too_large);
+  const i32 advise = co_await io::fadvise(-1, too_large, 0, 0);
+  if ( off != -micron::error::invalid_arg || len != -micron::error::invalid_arg || advise != -micron::error::invalid_arg ) co_return -3;
+  co_return 0;
+}
+
+static micron::task<i32>
 check_socket(int stream, int peer)
 {
   u32 value = 0;
@@ -22,6 +41,10 @@ check_socket(int stream, int peer)
   const u32 message = 0x95ace00d;
   const i32 sent = co_await io::send(peer, &message, sizeof(message), dontwait);
   if ( sent != sizeof(message) ) co_return -2;
+
+  auto wide = io::operation{ [](int) -> i64 { return i64{ 1 } << 32; }, stream, static_cast<i16>(px::poll_in) };
+  const i32 over = co_await (micron::move(wide) | io::after(1000000000));
+  if ( over != -micron::error::overflow ) co_return -5;
 
   // NOTE: readiness is advisory and a transient failure must leave the original deadline intact
   u32 calls = 0;
@@ -57,6 +80,7 @@ main()
   int pair[2];
   sb::require(micron::syscall(SYS_socketpair, 1, 1, 0, pair) == 0);
   co::start_coroutine_runtime(1);
+  sb::require(co::sync_wait(check_limits()) == 0);
   sb::require(co::sync_wait(check_socket(pair[0], pair[1])) == 0);
   sb::require(co::io_pending() == 0);
   co::stop_coroutine_runtime();
