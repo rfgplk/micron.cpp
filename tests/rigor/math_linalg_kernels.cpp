@@ -241,5 +241,25 @@ main()
         require_true(micron::math::fabs(c * y - s * x) < 1e-14 && c * x + s * y >= 0);
       }
   sb::end_test_case();
+  sb::test_case("modified gram schmidt preserves scaled orthogonal columns");
+  for ( f64 scale : { 0x1p600, 1.0, 0x1p-600 } ) {
+    mat<f64, 8, 5> a{};
+    for ( usize i = 0; i < 8; ++i )
+      for ( usize j = 0; j < 5; ++j ) a.at(i, j) = scale * (i == j ? 8 : (i32(g.next() >> 48) - 32768) * 0x1p-15);
+    const auto qr = dc::qr(a);
+    for ( usize i = 0; i < 8; ++i )
+      for ( usize j = 0; j < 5; ++j ) {
+        f64 sum = 0;
+        for ( usize k = 0; k < 5; ++k ) sum += qr.Q.at(i, k) * (qr.R.at(k, j) / scale);
+        require_true(micron::math::fabs(sum - a.at(i, j) / scale) < 1e-12);
+      }
+    for ( usize i = 0; i < 5; ++i )
+      for ( usize j = 0; j < 5; ++j ) {
+        f64 sum = 0;
+        for ( usize k = 0; k < 8; ++k ) sum += qr.Q.at(k, i) * qr.Q.at(k, j);
+        require_true(micron::math::fabs(sum - f64(i == j)) < 1e-12);
+      }
+  }
+  sb::end_test_case();
   return 1;
 }

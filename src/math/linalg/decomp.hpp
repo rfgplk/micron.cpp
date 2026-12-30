@@ -112,15 +112,18 @@ qr(const mat<F, R_, C_> &A) noexcept
   for ( usize j = 0; j < C_; ++j )
     for ( usize i = 0; i < R_; ++i ) q[j].data[i] = A.data[i * C_ + j];
 
+  // NOTE: keep only one pair of columns live while projecting
+#pragma GCC unroll 1
   for ( usize j = 0; j < C_; ++j ) {
-    F nj = math::hw::sqrt(ops::dot(q[j], q[j]));
+    const F nj = ops::norm(q[j]);
     r.R.data[j * C_ + j] = nj;
     if ( nj > F(0) ) {
       F inv = F(1) / nj;
       for ( usize i = 0; i < R_; ++i ) q[j].data[i] *= inv;
     }
+#pragma GCC unroll 1
     for ( usize k = j + 1; k < C_; ++k ) {
-      F p = ops::dot(q[j], q[k]);
+      const F p = ops::__dot4(q[j], q[k]);
       r.R.data[j * C_ + k] = p;
       for ( usize i = 0; i < R_; ++i ) q[k].data[i] -= p * q[j].data[i];
     }
