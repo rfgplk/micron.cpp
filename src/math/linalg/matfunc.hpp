@@ -300,28 +300,32 @@ expm(const mat<F, N, N> &A) noexcept
     for ( usize i = 0; i < N * N; ++i ) V.data[i] = v_mid.data[i] + b[6] * B6.data[i] + b[4] * B4.data[i] + b[2] * B2.data[i];
     for ( usize i = 0; i < N; ++i ) V.data[i * N + i] += b[0];
 
-    mat<F, N, N> VU_minus{}, VU_plus{};
-    for ( usize i = 0; i < N * N; ++i ) {
-      VU_minus.data[i] = V.data[i] - U.data[i];
-      VU_plus.data[i] = V.data[i] + U.data[i];
-    }
-    auto VU_inv = inv<F, N>(VU_minus);
-    if ( ieee::is_nan(VU_inv.data[0]) ) {
+    // NOTE: solve the pade system directly with all right hand sides together
+    mat<F, N, N> denominator{};
+    for ( usize i = 0; i < N * N; ++i ) denominator.data[i] = V.data[i] - U.data[i];
+    const auto lu = decomp::lu_pivot(denominator);
+    if ( lu.singular ) {
       r.finite = false;
       __impl_matfunc::nan_fill<F, N>(r.X);
       return r;
     }
-    auto R_mat = ops::gemm(VU_inv, VU_plus);
+    for ( usize i = 0; i < N; ++i )
+      for ( usize j = 0; j < N; ++j ) r.X.at(i, j) = V.at(lu.perm[i], j) + U.at(lu.perm[i], j);
+    decomp::detail::__solve_rows<false>(lu.LU.data, N, r.X.data, N, N);
+    if ( !ieee::is_finite(r.X.data[0]) ) {
+      r.finite = false;
+      __impl_matfunc::nan_fill<F, N>(r.X);
+      return r;
+    }
 
     for ( int i = 0; i < s; ++i ) {
-      R_mat = ops::gemm(R_mat, R_mat);
-      if ( !ieee::is_finite(R_mat.data[0]) ) {
+      r.X = ops::gemm(r.X, r.X);
+      if ( !ieee::is_finite(r.X.data[0]) ) {
         r.finite = false;
         __impl_matfunc::nan_fill<F, N>(r.X);
         return r;
       }
     }
-    r.X = R_mat;
     return r;
   }
 }
