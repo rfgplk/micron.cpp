@@ -109,6 +109,36 @@ export async function checkHostLifecycle(source, options = {}) {
     require(mismatch.status === 'rejected' && /oracle negative control/.test(mismatch.reason.message), 'Result oracle accepted corruption');
     ++result.negativeControls;
   });
+  await run('internal-exports', () => withRuntime(async runtime => {
+    for (const name of ['__micron_wasm_shutdown', '__micron_wasm_prepare', '__micron_wasm_initialize',
+                        '__micron_wasm_run_main', '__micron_wasm_worker_entry', '__micron_wasm_worker_cleanup',
+                        '__micron_wasm_worker_failed', '__wasm_call_ctors', '__wasm_init_tls']) {
+      refused(await observe(() => runtime.call(name)), name, -38);
+    }
+    refused(await observe(() => runtime.call(['__micron_wasm_shutdown'])), 'Coerced export name', -38);
+    require(await runtime.runMain() === 1, 'Internal call changed runtime state');
+    await runtime.shutdown();
+  }));
+  await run('shutdown-inside-call', async () => {
+    let current, close;
+    await withRuntime(async runtime => {
+      current = runtime;
+      const address = runtime.call('lifecycle_finalized');
+      require(runtime.call('lifecycle_write_byte', 65, 1) === 1, 'Write failed');
+      refused(await close, 'Shutdown during active export', -16);
+      require(new DataView(runtime.memory.buffer).getUint32(address, true) === 0, 'Finalized during export');
+      require(runtime.runMain() === 1, 'Failed shutdown stopped the runtime');
+      runtime.shutdown();
+      await finalizedOnce(runtime, address);
+      refused(await observe(() => runtime.initialize()), 'Reinitialization after shutdown');
+    }, {onWrite() { close = observe(() => current.shutdown()); }});
+  }, !threads);
+  await run('write-failure', () => withRuntime(async runtime => {
+    const row = await observe(() => runtime.call('lifecycle_write_byte', 65, 1));
+    refused(row, 'Output callback failure');
+    require(/deliberate write failure/.test(row.reason.message), 'Output callback error was lost');
+    await stopped(runtime);
+  }, {onWrite() { throw new Error('deliberate write failure'); }}));
   for (const [name, mode] of [['shutdown-trap', 1], ['shutdown-panic', 2]]) await run(name, () => withRuntime(async runtime => {
     const address = await runtime.call('lifecycle_finalized');
     const expectedPanic = mode === 2 ? await panicStatus(runtime) : 0;

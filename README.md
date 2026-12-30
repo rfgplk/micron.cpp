@@ -126,7 +126,69 @@ Pass `--wasm32` to `duck` to build freestanding `wasm32-unknown-unknown` modules
 bin/duck test tests/wasm/runtime.cpp --wasm32 --std c++23 --start start -i . -i src -O2
 ```
 
-For browser integration and build profiles, see the [WebAssembly reference](docs/reference/modules/wasm.html).
+In a browser, serve [host.mjs](src/bits/wasm/host.mjs) and [worker.mjs](src/bits/wasm/worker.mjs)
+together as ES modules. The browser loads the Wasm binary directly. Duck's command-line runner
+and test tools use Node.js.
+
+| Host options | Duck build | Execution |
+| --- | --- | --- |
+| `{}` | `--wasm32` | Synchronous calls on the caller's thread. |
+| `{dedicatedWorker: true}` | `--wasm32` | One module worker with private memory. No cross-origin isolation required. |
+| `{threads: true, poolSize: 2}` | `--wasm32 --wasm-threads` | One primary worker and two pool workers. Requires shared memory and cross-origin isolation. |
+
+Use `await createMicron("/app.wasm", {dedicatedWorker: true})` for a single build. To ship
+multiple builds, list them in preference order. Add `--wasm-simd128` or `-ke` to individual
+builds as needed. The host skips unavailable worker profiles and tries the next build on a
+WebAssembly compilation error. Fetch, link and startup failures propagate to the caller.
+
+```js
+import {createMicronFromVariants} from "/src/bits/wasm/host.mjs";
+
+const runtime = await createMicronFromVariants([
+  {source: "/app-threads.wasm", threads: true, poolSize: 2},
+  {source: "/app.wasm", dedicatedWorker: true},
+  {source: "/app.wasm"}
+]);
+try {
+  const status = await runtime.runMain();
+  await runtime.shutdown();
+  console.log(status);
+} catch (error) {
+  await runtime.terminate();
+  throw error;
+}
+```
+
+Both worker profiles return promises for `runMain`, `call`, `shutdown` and `terminate`.
+The dedicated worker copies bytes with `await runtime.readMemory(offset, length)` and
+`await runtime.writeMemory(offset, uint8Array)`. Local and threaded instances expose
+`memory` and `view(offset, length)`. Refresh views after growth. Only the threaded build
+supports blocking sleeps and C++ threads. Join threads before shutdown. Forced termination
+can interrupt cleanup.
+
+For application imports, supply a synchronous `hostImports(memory)` factory locally. In either
+worker profile, pass `workerImports: new URL("./imports.mjs", import.meta.url)`. Each worker
+loads that module's named `hostImports` export. The factory returns namespaces of synchronous
+functions, for example `{app: {value: () => 42}}`. Worker code has no access to the page DOM.
+
+For a threaded page, serve `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` over HTTPS or localhost. On memory-constrained
+devices, match `initialPages` and `maximumPages` to Duck's `--wasm-initial-memory` and
+`--wasm-max-memory` in bytes (65,536 bytes per page). The defaults are 16 MiB initial and
+512 MiB maximum. Budget for each worker stack (`--wasm-stack-size`) and TLS. Freeing C++
+objects permits reuse within the instance. Linear memory retains its peak size.
+
+To check the host, run the following from the repository root with Node.js, Playwright and
+its Chromium, Firefox and WebKit binaries available. Set `MICRON_PLAYWRIGHT_MODULE` to
+Playwright's `index.mjs` if it lives outside `bin/wasm-tools/node_modules/playwright`.
+The browser suite serves isolated and ordinary pages on loopback.
+
+```sh
+python3 tests/wasm/suite.py --select host_probe,runtime_lifecycle,runtime_cancel,fuzz_chrono
+node tests/wasm/browser.mjs --engines=chromium,firefox,webkit
+```
+
+See the [WebAssembly reference](docs/reference/modules/wasm.html) for the host ABI.
 
 ###### Freestanding builds
 

@@ -86,6 +86,24 @@ clock_nanosleep(clockid_t id, int flags, const timespec_t &ts, timespec_t *rem =
   if ( flags == timer_abstime ) ns -= now.tv_sec * 1000000000LL + now.tv_nsec;
   if ( rem ) *rem = {};
   if ( ns <= 0 ) return 0;
+#if defined(__micron_wasm_threads)
+  // NOTE: waiting on the cancellation flag also catches a request just before the wait
+  if ( auto *cancel = wasm::__sleep_cancel ) {
+    const i64 start = __micron_wasm_host_clock(1);
+    if ( start < 0 ) return static_cast<ssize_t>(start);
+    i64 elapsed = 0;
+    do {
+      const int r = wasm::wait32(cancel, 0, ns - elapsed);
+      if ( __atomic_load_n(cancel, __ATOMIC_ACQUIRE) ) __micron_wasm_host_thread_exit();
+      if ( r == -110 ) return 0;
+      if ( r < 0 ) return r;
+      const i64 current = __micron_wasm_host_clock(1);
+      if ( current < 0 ) return static_cast<ssize_t>(current);
+      elapsed = current > start ? current - start : 0;
+    } while ( elapsed < ns );
+    return 0;
+  }
+#endif
   const auto wait = wasm::wait32(&__wasm_sleep_word, 0, ns);
   return wait == -110 ? 0 : wait;
 }

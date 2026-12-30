@@ -11,6 +11,7 @@ inline thread_local unsigned __thread_id = 0;
 inline thread_local unsigned __stack_begin = 0;
 inline thread_local unsigned __stack_bytes = 0;
 inline thread_local bool __can_wait = false;
+inline thread_local unsigned *__sleep_cancel = nullptr;
 inline unsigned __runtime_state = 0;      // 0 uninitialized, 1 initializing, 2 ready, 3 shutting down, 4 stopped
 
 inline void *

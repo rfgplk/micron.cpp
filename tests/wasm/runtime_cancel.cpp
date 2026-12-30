@@ -157,7 +157,7 @@ struct task {
         if ( outer_guard() != 82 ) __atomic_fetch_add(&failures, 1u, __ATOMIC_RELAXED);
       } else if ( work->sleeping ) {
         publish(work->ready, 1);
-        while ( !__atomic_load_n(&work->gate, __ATOMIC_ACQUIRE) ) micron::sleep_for(1);
+        micron::sleep_for(30000);
       } else {
         constexpr unsigned depth = MICRON_WASM_STACK_SIZE / 16384 < 16 ? MICRON_WASM_STACK_SIZE / 16384 : 16;
         descend(*work, depth);
@@ -209,7 +209,21 @@ main()
   {
     micron::thread<> thread{ task(sleeping) };
     await(sleeping.ready, 1);
+    auto *word = &micron::wasm::__threads[thread.native_handle().slot].cancelled;
+    // NOTE: confirm the worker is asleep and an unrelated wake does not end its sleep
+    for ( unsigned i = 0; i < 2; ++i ) {
+      while ( !micron::wasm::wake32(word, 1) ) {
+        if ( !thread.alive() ) return 6;
+        unsigned delay = 0;
+        (void)micron::wasm::wait32(&delay, 0, 100000);
+      }
+    }
+    // NOTE: allow the worker to resume waiting and require cancellation well before timeout
+    unsigned delay = 0;
+    (void)micron::wasm::wait32(&delay, 0, 1000000);
+    const auto start = micron::chrono::mono_ns();
     if ( thread.cancel() || thread.alive() || thread.native_handle().slot ) return 6;
+    if ( micron::chrono::mono_ns() - start >= 15000000000LL ) return 6;
   }
   if ( tls_destroyed != 3 || packet_destroyed != 3 || hooks != 3 || dynamic_hooks != 3 || returned || caught || failures
        || stack_destroyed )

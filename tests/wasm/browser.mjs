@@ -89,6 +89,7 @@ try {
                 await checkUtf8(runtime, output, entry.threads);
               }
               if (entry.lifecycle) {
+                await import('/tests/wasm/runtime_host.mjs');
                 const {checkLifecycle} = await import('/tests/wasm/runtime_lifecycle.mjs');
                 await checkLifecycle(runtime, entry.threads);
               }
@@ -131,6 +132,25 @@ try {
         } catch (error) {
           failed++; results.push({engine, name: entry.name, status: 'FAIL', error: String(error)});
           console.error(`FAIL ${engine} ${entry.name}: ${error.message}`);
+        } finally { await page.close(); }
+      }
+      for (const entry of manifest.modules.filter(x => x.hostProbe && !x.threads)) {
+        const page = await browser.newPage();
+        try {
+          await page.goto(origin + '/unisolated');
+          await deadline(page.evaluate(async file => {
+            if (crossOriginIsolated) throw new Error('Dedicated worker test requires a nonisolated page');
+            const {createMicronFromVariants} = await import('/src/bits/wasm/host.mjs');
+            const selected = await createMicronFromVariants([{source: '/missing.wasm', threads: true},
+                                                             {source: '/' + file, dedicatedWorker: true}]);
+            try {
+              if (!selected.readMemory || await selected.runMain() !== 1) throw new Error('Failed to skip unavailable threads');
+              await selected.shutdown();
+            } finally { await selected.terminate(); }
+            const {checkDedicated} = await import('/tests/wasm/runtime_dedicated.mjs');
+            await checkDedicated('/' + file);
+          }, entry.file), 30);
+          results.push({engine, name: entry.name + '/dedicated', status: 'PASS', isolated: false});
         } finally { await page.close(); }
       }
       const shared = manifest.modules.find(x => x.threads);
