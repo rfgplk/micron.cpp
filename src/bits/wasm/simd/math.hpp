@@ -4,6 +4,7 @@
 #pragma once
 #include "../../../math/bits/sqrt.hpp"
 #include "../../../math/generic.hpp"
+#include "../math/packed_numeric.hpp"
 #include "types.hpp"
 
 namespace micron::simd
@@ -41,11 +42,11 @@ __wasm_math_mask(B src, M mask, B value) noexcept
   return __wasm_pack<B>(out);
 }
 
-#define __MC_WASM_MATH1(NAME, BODY)                                                                                                        \
+#define __MC_WASM_EVAL1(NAME, BODY)                                                                                                        \
   template<__wasm_real_packet B> inline B NAME(B value) noexcept                                                                           \
   {                                                                                                                                        \
     using F = typename __wasm_packet_traits<B>::element;                                                                                   \
-    return __wasm_math_map<F>(value, [](F x) { return BODY; });                                                                            \
+    return BODY;                                                                                                                           \
   }                                                                                                                                        \
   template<__wasm_real_packet B, typename M> inline B mask_##NAME(B src, M k, B value) noexcept                                            \
   {                                                                                                                                        \
@@ -55,20 +56,23 @@ __wasm_math_mask(B src, M mask, B value) noexcept
   {                                                                                                                                        \
     return __wasm_math_mask<typename __wasm_packet_traits<B>::element>(B{}, k, NAME(value));                                               \
   }
+#define __MC_WASM_MATH1(NAME, BODY) __MC_WASM_EVAL1(NAME, __wasm_math_map<F>(value, [](F x) { return BODY; }))
+#define __MC_WASM_NUMERIC(NAME, NS)                                                                                                        \
+  __MC_WASM_EVAL1(NAME, wasm::math::__numeric<wasm::math::__op::NAME>(value, [](F x) { return math::mkbits::NS::NAME<F>(x); }))
 __MC_WASM_MATH1(sqrt, math::mkbits::sqrt_ns::sqrt<F>(x))
 __MC_WASM_MATH1(cbrt, math::mkbits::sqrt_ns::cbrt<F>(x))
 __MC_WASM_MATH1(invsqrt, F(1) / math::mkbits::sqrt_ns::sqrt<F>(x))
 __MC_WASM_MATH1(invcbrt, F(1) / math::mkbits::sqrt_ns::cbrt<F>(x))
 __MC_WASM_MATH1(rcp14, F(1) / x)
 __MC_WASM_MATH1(rsqrt14, F(1) / math::mkbits::sqrt_ns::sqrt<F>(x))
-__MC_WASM_MATH1(exp, math::mkbits::exp_ns::exp<F>(x))
-__MC_WASM_MATH1(exp2, math::mkbits::exp_ns::exp2<F>(x))
-__MC_WASM_MATH1(exp10, math::mkbits::exp_ns::exp10<F>(x))
-__MC_WASM_MATH1(expm1, math::mkbits::exp_ns::expm1<F>(x))
-__MC_WASM_MATH1(log, math::mkbits::log_ns::log<F>(x))
-__MC_WASM_MATH1(log2, math::mkbits::log_ns::log2<F>(x))
-__MC_WASM_MATH1(log10, math::mkbits::log_ns::log10<F>(x))
-__MC_WASM_MATH1(log1p, math::mkbits::log_ns::log1p<F>(x))
+__MC_WASM_NUMERIC(exp, exp_ns)
+__MC_WASM_NUMERIC(exp2, exp_ns)
+__MC_WASM_NUMERIC(exp10, exp_ns)
+__MC_WASM_NUMERIC(expm1, exp_ns)
+__MC_WASM_NUMERIC(log, log_ns)
+__MC_WASM_NUMERIC(log2, log_ns)
+__MC_WASM_NUMERIC(log10, log_ns)
+__MC_WASM_NUMERIC(log1p, log_ns)
 __MC_WASM_MATH1(logb, math::mkbits::manip::logb<F>(x))
 __MC_WASM_MATH1(ceil, math::mkbits::round_ns::ceil<F>(x))
 __MC_WASM_MATH1(floor, math::mkbits::round_ns::floor<F>(x))
@@ -80,6 +84,8 @@ __MC_WASM_MATH1(svml_ceil, math::mkbits::round_ns::ceil<F>(x))
 __MC_WASM_MATH1(svml_floor, math::mkbits::round_ns::floor<F>(x))
 __MC_WASM_MATH1(svml_round, math::mkbits::round_ns::round<F>(x))
 #undef __MC_WASM_MATH1
+#undef __MC_WASM_NUMERIC
+#undef __MC_WASM_EVAL1
 #define __MC_WASM_MATH2(NAME, BODY)                                                                                                        \
   template<__wasm_real_packet B> inline B NAME(B a, B b) noexcept                                                                          \
   {                                                                                                                                        \
