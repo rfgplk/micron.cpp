@@ -105,8 +105,7 @@ template<ieee754_floating F = f64, rng_concept Rng>
 uniform_real(Rng &g) noexcept
 {
   if constexpr ( sizeof(F) == 8 ) {
-    const u64 r = rng::__impl::next64(g);
-    return F(static_cast<double>(r >> 11) * 0x1.0p-53);
+    return F(rng::__impl::unit_f64(rng::__impl::next64(g)));
   } else {
     const u32 r = rng::__impl::next32(g);
     return F(static_cast<float>(r >> 8) * 0x1.0p-24f);
@@ -127,11 +126,10 @@ template<ieee754_floating F = f64, rng_concept Rng>
 uniform_open_real(Rng &g) noexcept
 {
   if constexpr ( sizeof(F) == 8 ) {
-    const u64 odd = ((rng::__impl::next64(g) >> 12) << 1) | 1ULL;
-    return F(odd * 0x1.0p-53);
+    return F(rng::__impl::open_unit_f64(rng::__impl::next64(g)));
   } else {
-    const u32 odd = ((rng::__impl::next32(g) >> 9) << 1) | 1u;
-    return F(odd * 0x1.0p-24f);
+    const u32 odd = (rng::__impl::next32(g) >> 8) | 1u;
+    return F(f32(odd) * 0x1.0p-24f);
   }
 }
 
