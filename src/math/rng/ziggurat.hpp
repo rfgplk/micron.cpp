@@ -5,13 +5,8 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-// 256-layer ziggurat tables generated at compile time
-//   .. region 0 is the base strip + tail (boundary x = R, density floor f[0]=1);
-//   .. regions 1..254 are the equal-area rectangles, x increasing toward 0;
-//   .. region 255 is the smallest box at the peak;
-//   .. f[i] = exp(-x[i]^2/2) is DECREASING with i (f[0]=1, f[255]=f(R));
-//   .. w[i] = x[i]/2^53 (region 0 uses the area-based width q = V/f(R));
-//   .. k[i] = floor( (x[i]/x[i-1]) * 2^53 ) is the fast-accept threshold
+// NOTE: strip zero covers the base and tail
+// NOTE: strip widths increase from the peak at index one to the tail boundary at index 255
 
 #include "../../concepts.hpp"
 #include "../../types.hpp"
@@ -38,7 +33,7 @@ namespace mkbits
 struct ziggurat_tables {
   f64 w[256];      // x[i] / 2^53  (region 0: area-based width q/2^53)
   f64 f[256];      // exp(-x[i]^2 / 2)
-  u64 k[256];      // floor((x[i]/x[i-1]) * 2^53)  fast-accept thresholds
+  u64 k[256];      // NOTE: thresholds scale the previous width by the inverse current width and the draw range
 
   static constexpr f64 R = 3.6541528853610088;
   static constexpr f64 V = 0.00492867323399;
@@ -67,7 +62,6 @@ build_ziggurat() noexcept
   t.w[0] = q / M;
   t.f[0] = 1.0;
 
-  // the topmost (smallest, peak) box uses x = R as its scale seed
   t.w[255] = R / M;
   t.f[255] = fR;
   t.k[1] = 0;
@@ -102,52 +96,51 @@ inline constinit const ziggurat_tables ziggurat = build_ziggurat();
 
 };      // namespace mkbits
 
+namespace __impl
+{
+
+// NOTE: keep the slow paths independent of engine state so callers can retain it in registers
+[[nodiscard, gnu::noinline]] inline f64
+__zig_tail(u64 first, u64 second) noexcept
+{
+  constexpr f64 R = mkbits::ziggurat_tables::R;
+  const f64 x = -math::mkbits::log_ns::log_f64(rng::__impl::open_unit_f64(first)) / R;
+  const f64 y = -math::mkbits::log_ns::log_f64(rng::__impl::open_unit_f64(second));
+  return y + y < x * x ? 0.0 : R + x;
+}
+
+[[nodiscard, gnu::noinline]] inline bool
+__zig_accept(usize i, f64 x, u64 word) noexcept
+{
+  const auto &f = mkbits::ziggurat.f;
+  const f64 u = rng::__impl::unit_f64(word);
+  return f[i] + u * (f[i - 1] - f[i]) < math::mkbits::exp_ns::exp_f64(-x * x * 0.5);
+}
+
+};
+
 template<ieee754_floating F = f64, rng_concept Rng>
-[[nodiscard]] inline F
+[[nodiscard, gnu::always_inline]] inline F
 normal_ziggurat(Rng &g, F mu = F(0), F sigma = F(1)) noexcept
 {
-  const f64 *__restrict__ wt = mkbits::ziggurat.w;
-  const f64 *__restrict__ ft = mkbits::ziggurat.f;
-  const u64 *__restrict__ kt = mkbits::ziggurat.k;
-  const f64 R = mkbits::ziggurat_tables::R;
-
-  u64 u = rng::__impl::next64(g);
-  i64 hz = i64(u >> 11);
-  const i64 sign = -i64(u & 1ULL);
-  hz = (hz ^ sign) - sign;
-  u64 iz = (u >> 1) & 0xFFULL;
-  u64 ahz = u64(hz < 0 ? -hz : hz);
-
-  if ( ahz < kt[iz] ) [[likely]]
-    return F(mu + sigma * F(f64(hz) * wt[iz]));
-
   for ( ;; ) {
-    f64 x = f64(hz) * wt[iz];
-    if ( iz == 0 ) {
-      f64 xt;
-      f64 yt;
-      do {
-        const f64 u1 = rng::__impl::open_unit_f64(rng::__impl::next64(g));
-        const f64 u2 = rng::__impl::open_unit_f64(rng::__impl::next64(g));
-        xt = -math::mkbits::log_ns::log_f64(u1) / R;
-        yt = -math::mkbits::log_ns::log_f64(u2);
-      } while ( yt + yt < xt * xt );
-      f64 v = (hz > 0) ? (R + xt) : -(R + xt);
-      return F(mu + sigma * F(v));
+    const u64 word = rng::__impl::next64(g);
+    const u64 magnitude = word >> 11;
+    const usize i = (word >> 1) & 255;
+    const i64 sign = -i64(word & 1);
+    const i64 hz = (i64(magnitude) ^ sign) - sign;
+    f64 x = f64(hz) * mkbits::ziggurat.w[i];
+    if ( magnitude >= mkbits::ziggurat.k[i] ) [[unlikely]] {
+      if ( i == 0 ) {
+        do {
+          const u64 first = rng::__impl::next64(g);
+          x = __impl::__zig_tail(first, rng::__impl::next64(g));
+        } while ( x == 0.0 );
+        if ( sign ) x = -x;
+      } else if ( !__impl::__zig_accept(i, x, rng::__impl::next64(g)) )
+        continue;
     }
-    const f64 u1 = rng::__impl::unit_f64(rng::__impl::next64(g));
-    f64 fy = ft[iz] + u1 * (ft[iz - 1] - ft[iz]);
-    f64 ax = x < 0 ? -x : x;
-    f64 phi_x = math::mkbits::exp_ns::exp_f64(-ax * ax * 0.5);
-    if ( fy < phi_x ) return F(mu + sigma * F(x));
-
-    u = rng::__impl::next64(g);
-    hz = i64(u >> 11);
-    const i64 retry_sign = -i64(u & 1ULL);
-    hz = (hz ^ retry_sign) - retry_sign;
-    iz = (u >> 1) & 0xFFULL;
-    ahz = u64(hz < 0 ? -hz : hz);
-    if ( ahz < kt[iz] ) return F(mu + sigma * F(f64(hz) * wt[iz]));
+    return F(mu + sigma * F(x));
   }
 }
 
