@@ -21,6 +21,28 @@ __micron_math_precise_begin namespace micron::math::linalg::decomp
 
   namespace detail
   {
+  struct __never_cancel {
+    constexpr bool operator()() const noexcept { return false; }
+  };
+
+  // NOTE: reuse an exact power of two unless the shift needs multiple multiplies
+  template<ieee754_floating F> struct __scale {
+    int shift;
+    F factor;
+
+    explicit __scale(int value) noexcept : shift(value), factor(0)
+    {
+      constexpr int bias = ieee::traits<F>::exp_bias;
+      if ( value >= 1 - bias && value <= bias ) factor = mkbits::manip::scalbn(F(1), value);
+    }
+
+    F operator()(F x) const noexcept
+    {
+      if ( factor ) return x * factor;
+      return mkbits::manip::scalbn(x, shift);
+    }
+  };
+
   // Apply a single stored reflector without constructing a temporary matrix.
   template<ieee754_floating F>
   inline void
@@ -71,15 +93,43 @@ __micron_math_precise_begin namespace micron::math::linalg::decomp
         if ( x > scale ) scale = x;
       }
     const int exponent = scale ? ilogb(scale) : 0;
-    if ( exponent )
+    if ( exponent ) {
+      const detail::__scale<F> normalize(-exponent);
       for ( usize i = 0; i < m; ++i )
         for ( usize j = 0; j < n; ++j ) {
           F &entry = a.at(i, j);
-          const F scaled = scalbn(entry, -exponent);
+          const F scaled = normalize(entry);
           if ( !scaled && entry && method <= solve_method::full_lu ) return { .status = solve_status::nonfinite };
           entry = scaled;
         }
+    }
     const F tolerance = scalbn(scalbn(scale, -exponent) * F(m > n ? m : n), -ieee::traits<F>::mant_bits);
+    const auto prepare = [&](F *rhs, usize stride, const usize *rows, usize j, int &power) {
+      F peak = 0;
+      for ( usize i = 0; i < m; ++i ) {
+        const F x = math::fabs(b.at(i, j));
+        if ( !ieee::is_finite(x) ) return false;
+        if ( x > peak ) peak = x;
+      }
+      power = peak ? ilogb(peak) : 0;
+      const detail::__scale<F> normalize(-power);
+      for ( usize i = 0; i < m; ++i ) {
+        const F entry = b.at(rows ? rows[i] : i, j);
+        const F scaled = normalize(entry);
+        if ( !scaled && entry ) return false;
+        rhs[i * stride] = scaled;
+      }
+      return true;
+    };
+    const auto finish = [&](dynmat<F> &result, const F *rhs, usize stride, const usize *cols, usize j, int power) {
+      const detail::__scale<F> restore(power - exponent);
+      for ( usize i = 0; i < n; ++i ) {
+        const F value = restore(rhs[i * stride]);
+        if ( !ieee::is_finite(value) ) return false;
+        result.at(cols ? cols[i] : i, j) = value;
+      }
+      return true;
+    };
     const auto apply = [&](usize rank, const usize *rows, const usize *cols, const auto &column) -> linear_solution<F> {
       if ( cancel() ) return { .status = solve_status::cancelled };
       if ( !b.cols ) return { .rank = rank };
@@ -88,31 +138,33 @@ __micron_math_precise_begin namespace micron::math::linalg::decomp
       F *const rhs = workspace.data();
       for ( usize j = 0; j < b.cols; ++j ) {
         if ( cancel() ) return { .status = solve_status::cancelled };
-        F peak = 0;
-        for ( usize i = 0; i < m; ++i ) {
-          const F x = math::fabs(b.at(i, j));
-          if ( !ieee::is_finite(x) ) return { .status = solve_status::nonfinite };
-          if ( x > peak ) peak = x;
-        }
-        const int power = peak ? ilogb(peak) : 0;
-        for ( usize i = 0; i < m; ++i ) {
-          const F entry = b.at(rows ? rows[i] : i, j);
-          rhs[i] = scalbn(entry, -power);
-          if ( !rhs[i] && entry ) return { .status = solve_status::nonfinite };
-        }
+        int power;
+        if ( !prepare(rhs, 1, rows, j, power) ) return { .status = solve_status::nonfinite };
         column(rhs);
-        for ( usize i = 0; i < n; ++i ) {
-          const F value = scalbn(rhs[i], power - exponent);
-          if ( !ieee::is_finite(value) ) return { .status = solve_status::nonfinite };
-          result.at(cols ? cols[i] : i, j) = value;
-        }
+        if ( !finish(result, rhs, 1, cols, j, power) ) return { .status = solve_status::nonfinite };
       }
       return { micron::move(result), rank };
     };
-    const auto lu = [&](const dynmat<F> &factors, const usize *rows, const usize *cols) {
+    const auto lu = [&](const dynmat<F> &factors, const usize *rows, const usize *cols) -> linear_solution<F> {
+      // NOTE: preserve cancellation between columns and use the result as workspace when rows need no final permutation
+      if constexpr ( micron::is_same_v<Cancel, detail::__never_cancel> ) {
+        if ( !cols && b.cols > 1 ) {
+          dynmat<F> result(n, b.cols);
+          dynvec<int> powers(b.cols);
+          for ( usize j = 0; j < b.cols; ++j )
+            if ( !prepare(result.data() + j, b.cols, rows, j, powers[j]) ) return { .status = solve_status::nonfinite };
+          detail::__solve_rows<false>(factors.data(), factors.ld, result.data(), n, b.cols);
+          for ( usize j = 0; j < b.cols; ++j )
+            if ( !finish(result, result.data() + j, b.cols, nullptr, j, powers[j]) ) return { .status = solve_status::nonfinite };
+          return { micron::move(result), n };
+        }
+      }
       return apply(n, rows, cols, [&](F *rhs) {
-        for ( usize i = 0; i < n; ++i )
-          for ( usize k = 0; k < i; ++k ) rhs[i] = math::fma<F>(-factors.at(i, k), rhs[k], rhs[i]);
+        for ( usize i = 0; i < n; ++i ) {
+          F sum = rhs[i];
+          for ( usize k = 0; k < i; ++k ) sum = math::fma<F>(-factors.at(i, k), rhs[k], sum);
+          rhs[i] = sum;
+        }
         detail::back_substitute(factors, n, rhs);
       });
     };
@@ -163,7 +215,7 @@ __micron_math_precise_begin namespace micron::math::linalg::decomp
 
   template<ieee754_floating F> [[nodiscard]] inline linear_solution<F> solve(dynmat<F> a, const dynmat<F> &b, solve_method method) noexcept
   {
-    return solve(micron::move(a), b, method, [] { return false; });
+    return solve(micron::move(a), b, method, detail::__never_cancel{});
   }
 
 }      // namespace micron::math::linalg::decomp
