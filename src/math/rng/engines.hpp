@@ -541,7 +541,8 @@ struct mwc64 {
   {
     u32 value = u32(state);
     const u32 carry = u32(state >> 32) % u32(multiplier);
-    if ( value == 0 && carry == 0 ) value = 1;
+    // NOTE: neither fixed point produces a changing word
+    if ( (value == 0 && carry == 0) || (value == ~u32(0) && carry == multiplier - 1) ) value = 1;
     return (u64(carry) << 32) | value;
   }
 

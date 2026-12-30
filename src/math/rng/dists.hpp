@@ -790,16 +790,22 @@ public:
   operator()(Rng &g) const noexcept
   {
     if ( __p >= F(1) ) return I(0);
-    if ( __p <= F(0) ) return numeric_limits<I>::max();
+    constexpr I limit = numeric_limits<I>::max();
+    if ( !(__p > F(0)) ) return limit;
     if ( __half ) {
       I count = 0;
       for ( ;; ) {
         const u64 bits = rng::__impl::next64(g);
-        if ( bits != 0 ) return count + I(__builtin_ctzll(bits));
+        if ( bits != 0 ) {
+          const I zeros = I(__builtin_ctzll(bits));
+          return count > limit - zeros ? limit : I(count + zeros);
+        }
+        if ( count > limit - I(64) ) return limit;
         count += I(64);
       }
     }
-    return I(mk::round_ns::floor<F>(mk::log_ns::log<F>(dist::uniform_open_real<F>(g)) * __inv_log_q));
+    const F count = mk::log_ns::log<F>(dist::uniform_open_real<F>(g)) * __inv_log_q;
+    return count < F(limit) ? I(count) : limit;
   }
 
   [[nodiscard]] constexpr F
