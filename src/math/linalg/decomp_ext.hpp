@@ -601,63 +601,11 @@ eigen_sym_qr(const dynmat<F> &A) noexcept
   micron::vector<F, micron::allocator_serial<>, false> w(N);
   for ( usize k = 0; k + 2 < N; ++k ) {
 
-    for ( usize i = 0; i < N; ++i ) v.data()[i] = F(0);
-    F *col_buf = v.data();
-    F xmax = F(0);
-    for ( usize i = k + 1; i < N; ++i ) {
-      F a = math::fabs(H.at(i, k));
-      if ( a > xmax ) xmax = a;
-    }
-    if ( xmax == F(0) ) continue;
-    F sum = F(0);
-    F inv_xmax = F(1) / xmax;
-    for ( usize i = k + 1; i < N; ++i ) {
-      F s = H.at(i, k) * inv_xmax;
-      sum = math::fma<F>(s, s, sum);
-    }
-    F norm_x = xmax * math::fsqrt(sum);
-    F xk = H.at(k + 1, k);
-    F sign_xk = (xk >= F(0)) ? F(1) : F(-1);
-    F alpha = -sign_xk * norm_x;
-    col_buf[k + 1] = xk - alpha;
-    for ( usize i = k + 2; i < N; ++i ) col_buf[i] = H.at(i, k);
-    F vv = col_buf[k + 1] * col_buf[k + 1];
-    for ( usize i = k + 2; i < N; ++i ) vv = math::fma<F>(col_buf[i], col_buf[i], vv);
-    F beta = (vv > F(0)) ? F(2) / vv : F(0);
+    const F beta = __impl_decomp::__reflector(H.data() + k, H.ld, N, k + 1, v.data());
     if ( beta == F(0) ) continue;
-
-    for ( usize j = 0; j < N; ++j ) w.data()[j] = F(0);
-    for ( usize i = k + 1; i < N; ++i ) {
-      F vi = col_buf[i];
-      if ( vi == F(0) ) continue;
-      for ( usize j = 0; j < N; ++j ) w.data()[j] = math::fma<F>(vi, H.at(i, j), w.data()[j]);
-    }
-    for ( usize i = k + 1; i < N; ++i ) {
-      F vi = col_buf[i];
-      if ( vi == F(0) ) continue;
-      F bvi = beta * vi;
-      for ( usize j = 0; j < N; ++j ) H.at(i, j) -= bvi * w.data()[j];
-    }
-
-    for ( usize i = 0; i < N; ++i ) {
-      F acc = F(0);
-      for ( usize j = k + 1; j < N; ++j ) acc = math::fma<F>(H.at(i, j), col_buf[j], acc);
-      w.data()[i] = acc;
-    }
-    for ( usize i = 0; i < N; ++i ) {
-      F bwi = beta * w.data()[i];
-      for ( usize j = k + 1; j < N; ++j ) H.at(i, j) -= bwi * col_buf[j];
-    }
-
-    for ( usize i = 0; i < N; ++i ) {
-      F acc = F(0);
-      for ( usize j = k + 1; j < N; ++j ) acc = math::fma<F>(r.vectors.at(i, j), col_buf[j], acc);
-      w.data()[i] = acc;
-    }
-    for ( usize i = 0; i < N; ++i ) {
-      F bwi = beta * w.data()[i];
-      for ( usize j = k + 1; j < N; ++j ) r.vectors.at(i, j) -= bwi * col_buf[j];
-    }
+    __impl_decomp::__left(H.data() + k, N, N - k, H.ld, v.data(), beta, k + 1, w.data());
+    __impl_decomp::apply_householder_right_dyn(H.data(), N, N, H.ld, v.data(), beta, k + 1);
+    __impl_decomp::apply_householder_right_dyn(r.vectors.data(), N, N, r.vectors.ld, v.data(), beta, k + 1);
 
     for ( usize i = k + 2; i < N; ++i ) H.at(i, k) = F(0);
   }

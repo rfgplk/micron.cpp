@@ -769,15 +769,14 @@ qr_householder(const mat<F, R_, C_> &A) noexcept
   qr_householder_result<F, R_, C_> r{ mat<F, R_, R_>::identity(), A };
   constexpr usize K = (R_ < C_) ? R_ : C_;
   for ( usize k = 0; k < K; ++k ) {
-    vec<F, R_> x{};
-    for ( usize i = 0; i < R_; ++i ) x.data[i] = F(0);
-    for ( usize i = k; i < R_; ++i ) x.data[i] = r.R.data[i * C_ + k];
-    auto h = householder_reflector<F, R_>(x, k);
+    householder_t<F, R_> h{};
+    h.beta = __impl_decomp::__reflector(r.R.data + k, C_, R_, k, h.v.data);
     if ( h.beta == F(0) ) continue;
     apply_householder_left<F, R_, C_>(r.R, h.v, h.beta, k);
-    apply_householder_right<F, R_, R_>(r.Q, h.v, h.beta, k);
+    apply_householder_left<F, R_, R_>(r.Q, h.v, h.beta, k);
     for ( usize i = k + 1; i < R_; ++i ) r.R.data[i * C_ + k] = F(0);
   }
+  r.Q = ops::transpose(r.Q);
   return r;
 }
 
@@ -794,17 +793,22 @@ qr_householder(const dynmat<F> &A) noexcept
   const usize R = A.rows;
   const usize C = A.cols;
   const usize K = (R < C) ? R : C;
-  micron::vector<F, micron::allocator_serial<>, false> x(R);
+  micron::vector<F, micron::allocator_serial<>, false> w(R > C ? R : C);
   micron::vector<F, micron::allocator_serial<>, false> v(R);
   for ( usize k = 0; k < K; ++k ) {
-    for ( usize i = 0; i < R; ++i ) x.data()[i] = F(0);
-    for ( usize i = k; i < R; ++i ) x.data()[i] = r.R.at(i, k);
-    F beta = __impl_decomp::householder_reflector_dyn<F>(x.data(), R, k, v.data());
+    const F beta = __impl_decomp::__reflector(r.R.data() + k, r.R.ld, R, k, v.data());
     if ( beta == F(0) ) continue;
-    __impl_decomp::apply_householder_left_dyn<F>(r.R.data(), R, C, r.R.ld, v.data(), beta, k);
-    __impl_decomp::apply_householder_right_dyn<F>(r.Q.data(), R, R, r.Q.ld, v.data(), beta, k);
+    __impl_decomp::__left(r.R.data() + k, R, C - k, r.R.ld, v.data(), beta, k, w.data());
+    // NOTE: accumulate the transpose so both updates stream contiguous rows
+    __impl_decomp::__left(r.Q.data(), R, R, r.Q.ld, v.data(), beta, k, w.data());
     for ( usize i = k + 1; i < R; ++i ) r.R.at(i, k) = F(0);
   }
+  for ( usize i = 0; i < R; ++i )
+    for ( usize j = 0; j < i; ++j ) {
+      const F tmp = r.Q.at(i,j);
+      r.Q.at(i,j) = r.Q.at(j,i);
+      r.Q.at(j,i) = tmp;
+    }
   return r;
 }
 
@@ -1018,6 +1022,56 @@ struct qr_colpiv_result {
   usize rank;
 };
 
+namespace detail
+{
+template<ieee754_floating F>
+inline F
+__square_scale(F peak) noexcept
+{
+  using mkbits::manip::ilogb;
+  using mkbits::manip::scalbn;
+  if ( !peak || !ieee::is_finite(peak) ) return F(1);
+  constexpr int limit = ieee::traits<F>::exp_bias;
+  const int shift = -ilogb(peak);
+  if ( shift >= -limit / 3 && shift <= limit / 3 ) return F(1);
+  return scalbn(F(1), shift > limit ? limit : shift);
+}
+
+template<ieee754_floating F>
+inline F
+__column_norms(const F *__restrict__ a, usize rows, usize cols, usize ld, F *__restrict__ norms) noexcept
+{
+  for ( usize j = 0; j < cols; ++j ) norms[j] = F(0);
+  for ( usize i = 0; i < rows; ++i )
+    for ( usize j = 0; j < cols; ++j ) {
+      const F x = a[i * ld + j];
+      norms[j] = math::fma<F>(x, x, norms[j]);
+    }
+  F peak = F(0);
+  for ( usize j = 0; j < cols; ++j )
+    if ( norms[j] > peak ) peak = norms[j];
+  if ( ieee::is_normal(peak) ) return F(1);
+
+  // NOTE: recover the ordering when all norms underflow or the largest overflows
+  peak = F(0);
+  for ( usize i = 0; i < rows; ++i )
+    for ( usize j = 0; j < cols; ++j ) {
+      const F x = math::fabs(a[i * ld + j]);
+      if ( x > peak ) peak = x;
+    }
+  const F scale = __square_scale(peak);
+  for ( usize j = 0; j < cols; ++j ) {
+    F sum = F(0);
+    for ( usize i = 0; i < rows; ++i ) {
+      const F x = a[i * ld + j] * scale;
+      sum = math::fma<F>(x, x, sum);
+    }
+    norms[j] = sum;
+  }
+  return scale;
+}
+}
+
 template<ieee754_floating F, usize R_, usize C_>
   requires(R_ >= 2)
 [[nodiscard]] inline qr_colpiv_result<F, R_, C_>
@@ -1033,14 +1087,8 @@ qr_householder_colpiv(const mat<F, R_, C_> &A, F tol = F(0)) noexcept
   for ( usize k = 0; k < K; ++k ) r.Q.betas[k] = F(0);
 
   F c[C_];
-  for ( usize j = 0; j < C_; ++j ) {
-    F s = F(0);
-    for ( usize i = 0; i < R_; ++i ) {
-      const F v = r.R.data[i * C_ + j];
-      s = math::fma<F>(v, v, s);
-    }
-    c[j] = s;
-  }
+  const F scale = detail::__column_norms(r.R.data, R_, C_, C_, c);
+  tol = (tol * scale) * scale;
 
   for ( usize k = 0; k < K; ++k ) {
     usize p = k;
@@ -1068,10 +1116,8 @@ qr_householder_colpiv(const mat<F, R_, C_> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    vec<F, R_> x{};
-    for ( usize i = 0; i < R_; ++i ) x.data[i] = F(0);
-    for ( usize i = k; i < R_; ++i ) x.data[i] = r.R.data[i * C_ + k];
-    auto h = householder_reflector<F, R_>(x, k);
+    householder_t<F, R_> h{};
+    h.beta = __impl_decomp::__reflector(r.R.data + k, C_, R_, k, h.v.data);
     if ( h.beta == F(0) ) break;
     apply_householder_left<F, R_, C_>(r.R, h.v, h.beta, k);
     for ( usize i = k + 1; i < R_; ++i ) r.R.data[i * C_ + k] = F(0);
@@ -1080,13 +1126,13 @@ qr_householder_colpiv(const mat<F, R_, C_> &A, F tol = F(0)) noexcept
     r.rank = k + 1;
 
     for ( usize j = k + 1; j < C_; ++j ) {
-      const F akj = r.R.data[k * C_ + j];
+      const F akj = r.R.data[k * C_ + j] * scale;
       F nc = c[j] - akj * akj;
       // A nearly exhausted column can lose its entire residual to cancellation.
       if ( nc <= c[j] * F(0.125) ) {
         nc = F(0);
         for ( usize i = k + 1; i < R_; ++i ) {
-          const F entry = r.R.data[i * C_ + j];
+          const F entry = r.R.data[i * C_ + j] * scale;
           nc = math::fma<F>(entry, entry, nc);
         }
       }
@@ -1124,16 +1170,10 @@ qr_householder_colpiv(const dynmat<F> &A, F tol = F(0)) noexcept
   r.Q.betas = micron::vector<F, micron::allocator_serial<>, false>(K, F(0));
 
   micron::vector<F, micron::allocator_serial<>, false> c(C, F(0));
-  for ( usize j = 0; j < C; ++j ) {
-    F s = F(0);
-    for ( usize i = 0; i < R; ++i ) {
-      const F v = r.R.at(i, j);
-      s = math::fma<F>(v, v, s);
-    }
-    c.data()[j] = s;
-  }
+  const F scale = detail::__column_norms(r.R.data(), R, C, r.R.ld, c.data());
+  tol = (tol * scale) * scale;
 
-  micron::vector<F, micron::allocator_serial<>, false> x(R, F(0));
+  micron::vector<F, micron::allocator_serial<>, false> w(C);
   micron::vector<F, micron::allocator_serial<>, false> v(R, F(0));
   for ( usize k = 0; k < K; ++k ) {
     usize p = k;
@@ -1161,24 +1201,22 @@ qr_householder_colpiv(const dynmat<F> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    for ( usize i = 0; i < R; ++i ) x.data()[i] = F(0);
-    for ( usize i = k; i < R; ++i ) x.data()[i] = r.R.at(i, k);
-    F beta = __impl_decomp::householder_reflector_dyn<F>(x.data(), R, k, v.data());
+    const F beta = __impl_decomp::__reflector(r.R.data() + k, r.R.ld, R, k, v.data());
     if ( beta == F(0) ) break;
-    __impl_decomp::apply_householder_left_dyn<F>(r.R.data(), R, C, r.R.ld, v.data(), beta, k);
+    __impl_decomp::__left(r.R.data() + k, R, C - k, r.R.ld, v.data(), beta, k, w.data());
     for ( usize i = k + 1; i < R; ++i ) r.R.at(i, k) = F(0);
-    for ( usize i = 0; i < R; ++i ) r.Q.V.at(i, k) = v.data()[i];
+    for ( usize i = k; i < R; ++i ) r.Q.V.at(i, k) = v.data()[i];
     r.Q.betas.data()[k] = beta;
     r.rank = k + 1;
 
     for ( usize j = k + 1; j < C; ++j ) {
-      const F akj = r.R.at(k, j);
+      const F akj = r.R.at(k, j) * scale;
       F nc = c.data()[j] - akj * akj;
       // A nearly exhausted column can lose its entire residual to cancellation.
       if ( nc <= c.data()[j] * F(0.125) ) {
         nc = F(0);
         for ( usize i = k + 1; i < R; ++i ) {
-          const F entry = r.R.at(i, j);
+          const F entry = r.R.at(i, j) * scale;
           nc = math::fma<F>(entry, entry, nc);
         }
       }
@@ -1308,10 +1346,8 @@ qr_householder_fullpiv(const mat<F, R_, C_> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    vec<F, R_> x{};
-    for ( usize i = 0; i < R_; ++i ) x.data[i] = F(0);
-    for ( usize i = k; i < R_; ++i ) x.data[i] = r.R.data[i * C_ + k];
-    auto h = householder_reflector<F, R_>(x, k);
+    householder_t<F, R_> h{};
+    h.beta = __impl_decomp::__reflector(r.R.data + k, C_, R_, k, h.v.data);
     if ( h.beta == F(0) ) break;
     apply_householder_left<F, R_, C_>(r.R, h.v, h.beta, k);
     for ( usize i = k + 1; i < R_; ++i ) r.R.data[i * C_ + k] = F(0);
@@ -1354,7 +1390,7 @@ qr_householder_fullpiv(const dynmat<F> &A, F tol = F(0)) noexcept
   r.Q.V = dynmat<F>::zero(R, K);
   r.Q.betas = micron::vector<F, micron::allocator_serial<>, false>(K, F(0));
 
-  micron::vector<F, micron::allocator_serial<>, false> x(R, F(0));
+  micron::vector<F, micron::allocator_serial<>, false> w(C);
   micron::vector<F, micron::allocator_serial<>, false> v(R, F(0));
   for ( usize k = 0; k < K; ++k ) {
     usize pi = k, pj = k;
@@ -1394,13 +1430,11 @@ qr_householder_fullpiv(const dynmat<F> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    for ( usize i = 0; i < R; ++i ) x.data()[i] = F(0);
-    for ( usize i = k; i < R; ++i ) x.data()[i] = r.R.at(i, k);
-    F beta = __impl_decomp::householder_reflector_dyn<F>(x.data(), R, k, v.data());
+    const F beta = __impl_decomp::__reflector(r.R.data() + k, r.R.ld, R, k, v.data());
     if ( beta == F(0) ) break;
-    __impl_decomp::apply_householder_left_dyn<F>(r.R.data(), R, C, r.R.ld, v.data(), beta, k);
+    __impl_decomp::__left(r.R.data() + k, R, C - k, r.R.ld, v.data(), beta, k, w.data());
     for ( usize i = k + 1; i < R; ++i ) r.R.at(i, k) = F(0);
-    for ( usize i = 0; i < R; ++i ) r.Q.V.at(i, k) = v.data()[i];
+    for ( usize i = k; i < R; ++i ) r.Q.V.at(i, k) = v.data()[i];
     r.Q.betas.data()[k] = beta;
     r.rank = k + 1;
   }
@@ -1520,7 +1554,7 @@ cod(const dynmat<F> &A, F tol = F(0)) noexcept
     for ( usize j = 0; j < C; ++j ) B.at(j, i) = qr.R.at(i, j);
 
   // Phase 2: QR of B
-  micron::vector<F, micron::allocator_serial<>, false> x(C, F(0));
+  micron::vector<F, micron::allocator_serial<>, false> w(K);
   micron::vector<F, micron::allocator_serial<>, false> v(C, F(0));
   r.Z.R = C;
   r.Z.K = K;
@@ -1528,13 +1562,11 @@ cod(const dynmat<F> &A, F tol = F(0)) noexcept
   r.Z.betas = micron::vector<F, micron::allocator_serial<>, false>(K, F(0));
 
   for ( usize k = 0; k < K; ++k ) {
-    for ( usize i = 0; i < C; ++i ) x.data()[i] = F(0);
-    for ( usize i = k; i < C; ++i ) x.data()[i] = B.at(i, k);
-    F beta = __impl_decomp::householder_reflector_dyn<F>(x.data(), C, k, v.data());
+    const F beta = __impl_decomp::__reflector(B.data() + k, B.ld, C, k, v.data());
     if ( beta == F(0) ) continue;
-    __impl_decomp::apply_householder_left_dyn<F>(B.data(), C, K, B.ld, v.data(), beta, k);
+    __impl_decomp::__left(B.data() + k, C, K - k, B.ld, v.data(), beta, k, w.data());
     for ( usize i = k + 1; i < C; ++i ) B.at(i, k) = F(0);
-    for ( usize i = 0; i < C; ++i ) r.Z.V.at(i, k) = v.data()[i];
+    for ( usize i = k; i < C; ++i ) r.Z.V.at(i, k) = v.data()[i];
     r.Z.betas.data()[k] = beta;
   }
 
