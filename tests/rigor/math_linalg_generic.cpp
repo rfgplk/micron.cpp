@@ -123,13 +123,13 @@ main()
       fixed.at(1, 0) = -4 * scale;
       const auto matrix = dynmat<f64>::from(fixed);
       require_true(near(frobenius_norm(fixed) / scale, 5) && near(frobenius_norm(matrix) / scale, 5));
-      require_true(near(norm_p_mat(fixed, 2.) / scale, 5) && near(norm_p_mat(matrix, 2.) / scale, 5));
-      require_true(near(norm_p_mat(matrix, 1.) / scale, 7));
-      require_true(near(norm_p_mat(matrix, 3.) / scale, 4.497941445275415, 1e-10));
+      require_true(near(norm_p_mat(fixed, f64(2)) / scale, 5) && near(norm_p_mat(matrix, f64(2)) / scale, 5));
+      require_true(near(norm_p_mat(matrix, f64(1)) / scale, 7));
+      require_true(near(norm_p_mat(matrix, f64(3)) / scale, 4.497941445275415, 1e-10));
     }
     const auto zero = dynmat<f32>::zero(3, 5);
-    require_true(norm_p_mat(zero, 3.f) == 0.f && frobenius_norm(zero) == 0.f);
-    require_true(math::ieee::is_nan(norm_p_mat(zero, 0.f)) && math::ieee::is_nan(norm_p_mat(zero, -1.f)));
+    require_true(norm_p_mat(zero, f32(3)) == 0.f && frobenius_norm(zero) == 0.f);
+    require_true(math::ieee::is_nan(norm_p_mat(zero, f32(0))) && math::ieee::is_nan(norm_p_mat(zero, f32(-1))));
     require_true(math::ieee::is_nan(trace(zero)));
     const dynmat<f64> empty;
     require_true(trace(empty) == 0 && norm_inf_mat(empty) == 0 && norm_l1_mat(empty) == 0 && frobenius_norm(empty) == 0);
@@ -146,7 +146,7 @@ main()
       a.at(1, 1) = 4;
       a[2] = a[5] = 1000;
       require_true(trace(a) == 5 && norm_inf_mat(a) == 7 && norm_l1_mat(a) == 6);
-      require_true(near(frobenius_norm(a), 5.477225575051661) && norm_p_mat(a, 1.) == 10);
+      require_true(near(frobenius_norm(a), 5.477225575051661) && norm_p_mat(a, f64(1)) == 10);
       auto b = dynmat<f64>::with_ld(3, width, width + 1);
       auto out = dynmat<f64>::with_ld(6, width * 2, width * 2 + 3);
       for ( usize i = 0; i < out.size(); ++i ) out[i] = -10001;
