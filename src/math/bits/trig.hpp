@@ -435,6 +435,53 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     }
   }
 
+  template<bool Single>
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  __atan_unit(f64 t) noexcept
+  {
+    // NOTE: fit the cubic remainder over the full octant to avoid a second coordinate transformation
+    // NOTE: combine adjacent pairs first so independent fused operations can issue together
+    using hw::__madd_sd;
+    const f64 z = t * t;
+    const f64 w = z * z;
+    const f64 v = w * w;
+    const f64 u = v * v;
+    if constexpr ( Single ) {
+      const f64 p0_0 = __madd_sd(z, 0x1.999955947a191p-3, -0x1.55555529fed15p-2);
+      const f64 p0_1 = __madd_sd(z, 0x1.c62cd9aa62ae5p-4, -0x1.2489515c587b6p-3);
+      const f64 p0_2 = __madd_sd(z, 0x1.2006f71525126p-4, -0x1.6dd8fdf061e31p-4);
+      const f64 p0_3 = __madd_sd(z, 0x1.aefb2bdf4b25ap-6, -0x1.9115a3d155a2fp-5);
+      const f64 p0_4 = __madd_sd(z, 0x1.86406cc5c4982p-10, -0x1.2ba6b6e0bd288p-7);
+      const f64 p1_0 = __madd_sd(w, p0_1, p0_0);
+      const f64 p1_1 = __madd_sd(w, p0_3, p0_2);
+      const f64 p2_0 = __madd_sd(v, p1_1, p1_0);
+      const f64 p3_0 = __madd_sd(u, p0_4, p2_0);
+      return __madd_sd(t * z, p3_0, t);
+    } else {
+      const f64 s = u * u;
+      const f64 p0_0 = __madd_sd(z, 0x1.9999999999620p-3, -0x1.5555555555555p-2);
+      const f64 p0_1 = __madd_sd(z, 0x1.c71c71bb00a6cp-4, -0x1.24924924753ecp-3);
+      const f64 p0_2 = __madd_sd(z, 0x1.3b1399d1dcdc7p-4, -0x1.745d15ee35819p-4);
+      const f64 p0_3 = __madd_sd(z, 0x1.e1d0239d392a6p-5, -0x1.110fff599e4d2p-4);
+      const f64 p0_4 = __madd_sd(z, 0x1.841dcf603a209p-5, -0x1.aebbb1647a168p-5);
+      const f64 p0_5 = __madd_sd(z, 0x1.3328700bb8169p-5, -0x1.5d02278205cc7p-5);
+      const f64 p0_6 = __madd_sd(z, 0x1.843f4bca23369p-6, -0x1.00390504e9f2fp-5);
+      const f64 p0_7 = __madd_sd(z, 0x1.123baedb61abdp-7, -0x1.fd0e4de8fed90p-7);
+      const f64 p0_8 = __madd_sd(z, 0x1.1325b2f8964bep-10, -0x1.ca3677db66678p-9);
+      const f64 p0_9 = __madd_sd(z, 0x1.2f07811f9f6e9p-16, -0x1.a359b96a4eee4p-13);
+      const f64 p1_0 = __madd_sd(w, p0_1, p0_0);
+      const f64 p1_1 = __madd_sd(w, p0_3, p0_2);
+      const f64 p1_2 = __madd_sd(w, p0_5, p0_4);
+      const f64 p1_3 = __madd_sd(w, p0_7, p0_6);
+      const f64 p1_4 = __madd_sd(w, p0_9, p0_8);
+      const f64 p2_0 = __madd_sd(v, p1_1, p1_0);
+      const f64 p2_1 = __madd_sd(v, p1_3, p1_2);
+      const f64 p3_0 = __madd_sd(u, p2_1, p2_0);
+      const f64 p4_0 = __madd_sd(s, p1_4, p3_0);
+      return __madd_sd(t * z, p4_0, t);
+    }
+  }
+
   template<typename F>
   [[nodiscard, gnu::always_inline]] inline constexpr F
   __atan2(F y, F x) noexcept
@@ -454,28 +501,12 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     if ( ay == 0.0 ) [[unlikely]]
       return manip::copysign(F(left ? 4.0 * quarter : 0.0), y);
     const bool swap = ieee::to_bits(ay) > ieee::to_bits(ax);
-    f64 a = ax < ay ? ax : ay;
-    f64 b = ax < ay ? ay : ax;
-    if constexpr ( !single ) {
-      // NOTE: scale both coordinates together to keep their sum finite and the larger coordinate normal
-      if ( b >= 0x1p1023 ) [[unlikely]] {
-        a *= 0.5;
-        b *= 0.5;
-      } else if ( b < 0x1p-970 ) [[unlikely]] {
-        a *= 0x1p54;
-        b *= 0x1p54;
-      }
-    }
-
-    // NOTE: rotate by a quarter pi before division to keep the slope below the tangent of an eighth pi
-    const bool rotate = a > 0x1.a827999fcef32p-2 * b;
-    const u64 mask = u64(0) - u64(rotate);
-    const f64 num = a - ieee::from_bits<f64>(ieee::to_bits(b) & mask);
-    const f64 den = b + ieee::from_bits<f64>(ieee::to_bits(a) & mask);
-    const f64 t = num / den;
-    const int octant = rotate ? 1 : 2 * int(swap);
-    const f64 k = left ? 4 - octant : octant;
-    const f64 angle = __atan_poly<single>(t);
+    const f64 a = ax < ay ? ax : ay;
+    const f64 b = ax < ay ? ay : ax;
+    // NOTE: the smaller magnitude belongs in the numerator even for subnormal pairs
+    const f64 t = a / b;
+    const f64 k = swap ? 2 : 4 * int(left);
+    const f64 angle = __atan_unit<single>(t);
     const f64 delta = ieee::from_bits<f64>(ieee::to_bits(angle) ^ (u64(swap != left) << 63));
     return manip::copysign(F(k * quarter + hw::__madd_sd(k, tail, delta)), y);
   }
@@ -488,18 +519,14 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     if ( ieee::is_nan(x) ) [[unlikely]]
       return x;
     const f64 a = manip::fabs(x);
+    // NOTE: reciprocal reduction needs no coordinate swap and keeps the reduced argument below the tangent of an eighth pi
+    if ( a > 0x1.3504f333f9de6p+1 ) {
+      const f64 delta = __atan_poly<single>(-1.0 / a);
+      return manip::copysign(F(0x1.921fb54442d18p+0 + (0x1.1a62633145c07p-54 + delta)), x);
+    }
     if ( a < 0x1.a827999fcef32p-2 ) return manip::copysign(F(__atan_poly<single>(a)), x);
-    if ( a >= 0x1p54 ) [[unlikely]]
-      return manip::copysign(F(0x1.921fb54442d18p+0), x);
-
-    // NOTE: select the quarter pi or half pi transformation before the single division
-    const bool middle = a < 0x1.3504f333f9de6p+1;
-    const u64 mask = u64(0) - u64(middle);
-    const f64 num = ieee::from_bits<f64>(ieee::to_bits(a) & mask) - 1.0;
-    const f64 den = a + ieee::from_bits<f64>(ieee::to_bits(f64(1)) & mask);
-    const f64 delta = __atan_poly<single>(num / den);
-    const f64 k = 2 - int(middle);
-    return manip::copysign(F(k * 0x1.921fb54442d18p-1 + hw::__madd_sd(k, 0x1.1a62633145c07p-55, delta)), x);
+    const f64 delta = __atan_poly<single>((a - 1.0) / (a + 1.0));
+    return manip::copysign(F(0x1.921fb54442d18p-1 + (0x1.1a62633145c07p-55 + delta)), x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f64
