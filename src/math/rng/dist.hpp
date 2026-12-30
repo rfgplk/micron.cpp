@@ -135,39 +135,48 @@ uniform_open_real(Rng &g) noexcept
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 // uniform_int via Lemire
+namespace __impl
+{
+
+template<typename U> using __word = micron::conditional_t<(sizeof(U) <= 4), u32, u64>;
+
+template<typename U>
+[[nodiscard, gnu::always_inline]] inline constexpr __word<U>
+__threshold(U range) noexcept
+{
+  using W = __word<U>;
+  return W((W(0) - W(range)) % range);
+}
+
+template<bool Cached, typename U, rng_concept Rng>
+[[nodiscard, gnu::always_inline]] inline U
+__bounded(Rng &g, U range, __word<U> threshold = 0) noexcept
+{
+  using W = __word<U>;
+  const auto product = [&]() {
+    if constexpr ( sizeof(U) <= 4 )
+      return u64(rng::__impl::next32(g)) * u64(range);
+    else
+      return u128(rng::__impl::next64(g)) * u128(range);
+  };
+  auto m = product();
+  // NOTE: defer division for a single draw until rejection is possible
+  if ( Cached || W(m) < range ) {
+    if constexpr ( !Cached ) threshold = __threshold(range);
+    while ( W(m) < threshold ) m = product();
+  }
+  return U(m >> (8 * sizeof(W)));
+}
+
+};
+
 template<typename U, rng_concept Rng>
   requires(micron::is_unsigned_v<U> && micron::is_integral_v<U>)
 [[nodiscard, gnu::always_inline]] inline U
 uniform_uint_below(Rng &g, U range) noexcept
 {
   if ( range == 0 ) return 0;
-  if constexpr ( sizeof(U) <= 4 ) {
-    u32 x = rng::__impl::next32(g);
-    u64 m = u64(x) * u64(range);
-    u32 l = u32(m);
-    if ( l < range ) {
-      u32 t = u32(-range) % range;
-      while ( l < t ) {
-        x = rng::__impl::next32(g);
-        m = u64(x) * u64(range);
-        l = u32(m);
-      }
-    }
-    return U(m >> 32);
-  } else {
-    u64 x = rng::__impl::next64(g);
-    u128 m = u128(x) * u128(range);
-    u64 l = u64(m);
-    if ( l < range ) {
-      u64 t = u64(0 - range) % range;
-      while ( l < t ) {
-        x = rng::__impl::next64(g);
-        m = u128(x) * u128(range);
-        l = u64(m);
-      }
-    }
-    return U(u64(m >> 64));
-  }
+  return __impl::__bounded<false>(g, range);
 }
 
 template<typename T, rng_concept Rng>
