@@ -45,48 +45,6 @@
 
 Include the headers you need from `src/`. Keep `external/` alongside it for the CPU and SIMD dispatch headers. On NetBSD, multithreaded code can use the **hosted** default that links the system `pthread` library or micron's freestanding backend. See *Threading & Concurrency* below. For examples, check out the `examples/` directory.
 
-##### Math in Micron 1.12.1
-
-The regular trig, inverse trig, hyperbolic, exponential, logarithmic and power functions keep their existing APIs. WebAssembly has scalar and SIMD128 builds. The internal `ksin_f64` and `kcos_f64` kernels remain available for angles already reduced to the central quadrant. Both are deprecated. New code can include `<micron/math/mk.hpp>` and call `micron::math::sincos` on the original angle.
-
-The [single precision follow-up](benches/results/trig_f32.json) compares regular f32 operations with the first 1.12.1 build at `cd9424cc`. On Haswell, scalar sine, cosine and tangent ran 1.53×, 1.39× and 1.93× faster respectively on inputs from −8 to 8 radians. The AVX2 and FMA kernels ran 1.58× to 2.00× faster per lane. The report also includes WebAssembly measurements, hardware counters and instruction counts for Haswell and Zen 4.
-
-For every finite f32 bit pattern, the native scalar results stayed within one ULP of the system double precision result rounded to f32 in round-to-nearest mode. Paired sine and cosine matched separate calls bit for bit. The portable tests check directly rounded reference values around zeros, poles and reduction boundaries at compile time and runtime.
-
-For approximate results, include `<micron/math/quick.hpp>`. The `micron::math::quick_` functions accept `float` and `double` as well as `f32` and `f64`. Available suffixes are `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `exp2`, `log` and `log2`. Array calls accept identical or disjoint ranges.
-
-```cpp
-#include <micron/math/quick.hpp>
-
-int main()
-{
-  double angle = micron::math::quick_atan(0.75);
-  float samples[] = { 0.25f, 0.5f, 1.0f };
-  micron::math::quick_sin(samples, samples, 3);
-  return angle > 0 && samples[0] > 0 ? 0 : 1;
-}
-```
-
-On the [initial Haswell run](benches/results/math_vs_haswell.json), regular throughput improved by a median 2.08× over 1.12.0 across 22 operations and two precisions. The quick scalar median was 3.12× over 1.12.0, with eight cases below 3×. For 1,024 inputs the quick arrays ran 3.33× to 19.30× faster per element than the regular scalar functions in that run. The largest sampled quick error was 3.58 parts per million using `abs(result - reference) / max(1, abs(reference))`. This measures absolute error near zero. Use regular functions when small relative errors near zeros or poles matter. The comments above each overload compare throughput with the 1.12.0 scalar baseline on the benchmark inputs.
-
-Use the matching Linux amd64 checkout for the hosted comparison with Chef, GCC, Python 3, Git, CMake, taskset and optionally perf. The fetch script stages pinned AOCL-LibM and fdlibm builds in `bin/`. Only the benchmark links those libraries.
-
-```sh
-chef batch duckfiles/math_transcendentals.duck
-scripts/fetch_vs_math.py
-scripts/run_vs_math.py sin cos tan --perf
-scripts/run_vs_math.py --lanes 4 --perf
-scripts/run_vs_math.py --lanes 8 --perf
-scripts/run_vs_math.py --perf --json --output bin/math.jsonl
-scripts/run_vs_math.py --asm
-```
-
-The `--lanes` runs measure packed f32 sine, cosine and tangent per element on AVX2 and FMA hardware. To repeat the entire finite scalar sweep, run `chef batch duckfiles/math_transcendentals_extended.duck` followed by `bin/math-extended/math_trig_f32_sweep --all`. Without `--all`, the test samples every exponent and checks both signs of the three floats nearest each positive multiple of half pi below 2²⁰. The test returns 1 for success and 6 for failure.
-
-Use `--baseline PATH` for another Micron checkout or `--impl micron --impl quick --impl quick_batch` to skip external libraries. Speedups use the first implementation in each group. The JSON Lines output includes the input ranges, repeated timings, error and optional counters. Each perf run counts warmed passes. On Haswell the tables include estimated front-end and back-end stalls, per-port execution, cache misses and replacements. Requests for ownership and hits on modified peer lines indicate coherence traffic. They cannot count every invalidation. Concurrent work on a sibling thread can affect these estimates.
-
-The assembly command emits `bin/functions_haswell.s` and `bin/functions_znver4.s`. The [native results](benches/results/math_vs_haswell.json) include instruction counts for each target. Only Haswell was timed on hardware. The [WebAssembly results](benches/results/wasm_transcendentals.json) include build and Node commands for the scalar and SIMD128 checks. Use `chef batch duckfiles/math_transcendentals_extended.duck` for additional Linux math suites or `chef batch duckfiles/math_transcendentals_cross.duck` with the cross toolchains, QEMU and Node.
-
 ##### Installation
 
 Use a full checkout of the `netbsd` branch. On a build host with Chef, Clang, LLD and Python 3.10 or later, run the following from the checkout root.
