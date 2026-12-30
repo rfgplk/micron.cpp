@@ -145,41 +145,40 @@ template<ieee754_floating F>
 [[nodiscard]] inline eigen_result2<F>
 eigen_sym2(const mat<F, 2, 2> &A) noexcept
 {
-  F a = A.data[0], b = A.data[1], c = A.data[3];
-  F tr = a + c;
-  F det = a * c - b * b;
-  // discriminant can dip slightly negative through cancellation; clamp before sqrt.
-  // (under -Ofast the in-fsqrt NaN guard is folded away, so this explicit clamp is mandatory.)
-  F arg = tr * tr * F(0.25) - det;
-  if ( arg < F(0) ) arg = F(0);
-  F disc = math::fsqrt(arg);
-  F l1 = tr * F(0.5) + disc;
-  F l2 = tr * F(0.5) - disc;
-
+  const F a = A.data[0], b = A.data[1], d = A.data[3];
+  const bool swap = a < d;
+  const F hi = swap ? d : a, lo = swap ? a : d;
   eigen_result2<F> r{};
-  r.values.data[0] = l1;
-  r.values.data[1] = l2;
-
-  // eigenvectors
+  F c = F(1), s = F(0), shift = F(0);
   if ( b != F(0) ) {
-    F v1y = b;
-    F v1x = l1 - c;
-    F n1 = math::fsqrt(v1x * v1x + v1y * v1y);
-    r.vectors.data[0] = v1x / n1;
-    r.vectors.data[2] = v1y / n1;
-    F v2y = b;
-    F v2x = l2 - c;
-    F n2 = math::fsqrt(v2x * v2x + v2y * v2y);
-    r.vectors.data[1] = v2x / n2;
-    r.vectors.data[3] = v2y / n2;
-  } else {
-    // already diagonal
-    r.vectors.data[0] = F(1);
-    r.vectors.data[1] = F(0);
-    r.vectors.data[2] = F(0);
-    r.vectors.data[3] = F(1);
+    // NOTE: use a bounded tangent to avoid cancellation for nearly equal eigenvalues
+    const F delta = hi * F(0.5) - lo * F(0.5);
+    const F mag = math::fabs(b);
+    const bool large = delta > mag;
+    const F z = (large ? mag : delta) / (large ? delta : mag);
+    const F root = math::fsqrt(F(1) + z * z);
+    const F t = (large ? z : F(1)) / (root + (large ? F(1) : z));
+    shift = t * mag;
+    c = F(1) / math::fsqrt(F(1) + t * t);
+    s = (b < F(0) ? -t : t) * c;
   }
+  r.values.data[0] = hi + shift;
+  r.values.data[1] = lo - shift;
+  r.vectors.data[0] = swap ? s : c;
+  r.vectors.data[2] = swap ? c : s;
+  r.vectors.data[1] = -r.vectors.data[2];
+  r.vectors.data[3] = r.vectors.data[0];
   return r;
+}
+
+namespace detail
+{
+template<ieee754_floating F>
+inline F
+__jacobi_t(F theta) noexcept
+{
+  return (theta < F(0) ? F(-1) : F(1)) / (math::fabs(theta) + math::fsqrt(F(1) + theta * theta));
+}
 }
 
 template<ieee754_floating F>
@@ -203,12 +202,7 @@ eigen_sym3(const mat<F, 3, 3> &A) noexcept
       const F dd = math::fabs(app) + math::fabs(aqq);
       if ( math::fabs(apq) + dd == dd ) continue;
       ++rotations;
-      F theta = (aqq - app) / (F(2) * apq);
-      F t;
-      if ( theta >= F(0) )
-        t = F(1) / (theta + math::fsqrt(F(1) + theta * theta));
-      else
-        t = F(1) / (theta - math::fsqrt(F(1) + theta * theta));
+      const F t = detail::__jacobi_t((aqq - app) / (F(2) * apq));
       F c = F(1) / math::fsqrt(F(1) + t * t);
       F s = t * c;
 
@@ -219,18 +213,10 @@ eigen_sym3(const mat<F, 3, 3> &A) noexcept
       M.data[p * 3 + q] = F(0);
       M.data[q * 3 + p] = F(0);
 
-      // update remaining off-diagonals
-      for ( int r = 0; r < 3; ++r ) {
-        if ( r == p || r == q ) continue;
-        F arp = M.data[r * 3 + p];
-        F arq = M.data[r * 3 + q];
-        F new_arp = c * arp - s * arq;
-        F new_arq = s * arp + c * arq;
-        M.data[r * 3 + p] = new_arp;
-        M.data[p * 3 + r] = new_arp;
-        M.data[r * 3 + q] = new_arq;
-        M.data[q * 3 + r] = new_arq;
-      }
+      const int other = 3 - p - q;
+      const F arp = M.data[other * 3 + p], arq = M.data[other * 3 + q];
+      M.data[other * 3 + p] = M.data[p * 3 + other] = c * arp - s * arq;
+      M.data[other * 3 + q] = M.data[q * 3 + other] = s * arp + c * arq;
       // update eigenvector matrix V
       for ( int r = 0; r < 3; ++r ) {
         F vrp = V.data[r * 3 + p];
