@@ -17,6 +17,7 @@
 
 #include "../../concepts.hpp"
 #include "../../types.hpp"
+#include "../discrete_distributions.hpp"
 #include "../generic.hpp"
 #include "../log.hpp"
 #include "../mk.hpp"
@@ -38,6 +39,8 @@ template<ieee754_floating F, rng_concept Rng> [[nodiscard]] inline F uniform_ope
 namespace __impl
 {
 
+inline constexpr usize __factorial_count = 128;
+
 struct __poisson_cache {
   f64 lambda;
   f64 cutoff;
@@ -51,7 +54,7 @@ struct __poisson_cache {
 
   constexpr explicit __poisson_cache(f64 rate) noexcept
       : lambda(rate), cutoff(0.0), log_lambda(0.0), b(0.0), a(0.0), inv_alpha(0.0), vr(0.0),
-        valid(rate > 0.0 && math::ieee::is_finite(rate)), small(rate < 10.0)
+        valid(rate > 0.0 && rate < 0x1p63 && math::ieee::is_finite(rate)), small(rate < 10.0)
   {
     if ( !valid ) return;
     if ( small ) {
@@ -59,13 +62,38 @@ struct __poisson_cache {
       return;
     }
     const f64 root = math::fsqrt(rate);
-    log_lambda = math::flog(rate);
+    if ( rate < __factorial_count ) log_lambda = math::flog(rate);
     b = 0.931 + 2.53 * root;
     a = -0.059 + 0.02483 * b;
     inv_alpha = 1.1239 + 1.1328 / (b - 3.4);
     vr = 0.9277 - 3.6224 / (b - 2.0);
   }
 };
+
+[[nodiscard, gnu::noinline]] inline bool
+__poisson_accept(i64 k, f64 us, f64 v, const __poisson_cache &p) noexcept
+{
+  struct log_factorials {
+    f64 values[__factorial_count]{};
+  };
+
+  static constexpr auto table = [] consteval {
+    log_factorials result;
+    f64 factorial = 1.0;
+    for ( usize i = 2; i < __factorial_count; ++i ) {
+      factorial *= f64(i);
+      result.values[i] = math::mkbits::log_ns::log_f64(factorial);
+    }
+    return result;
+  }();
+
+  // NOTE: combine the positive ratio before taking one logarithm
+  // NOTE: use the deviance formula when large terms could cancel near the mode
+  const f64 square = us * us;
+  const f64 lhs = math::flog(v * p.inv_alpha * square / (p.a + p.b * square));
+  if ( u64(k) < __factorial_count && p.lambda < __factorial_count ) return lhs <= -p.lambda + f64(k) * p.log_lambda - table.values[k];
+  return lhs <= math::statistics::detail::poisson_log_mass(u64(k), p.lambda);
+}
 
 template<typename I, rng_concept Rng>
 [[nodiscard]] inline I
@@ -86,13 +114,12 @@ __poisson_cached(Rng &g, const __poisson_cache &p) noexcept
     const f64 u = uniform_open_real<f64>(g) - 0.5;
     const f64 v = uniform_open_real<f64>(g);
     const f64 us = 0.5 - (u < 0.0 ? -u : u);
-    const i64 k = i64(math::ffloor((2.0 * p.a / us + p.b) * u + p.lambda + 0.43));
-    if ( k < 0 ) continue;
-    if ( us >= 0.07 && v <= p.vr ) return I(k);
     if ( us < 0.013 && v > us ) continue;
-    const f64 lhs = math::flog(v) + math::flog(p.inv_alpha) - math::flog(p.a / (us * us) + p.b);
-    const f64 rhs = -p.lambda + f64(k) * p.log_lambda - math::mk::special::lgamma<f64>(f64(k + 1));
-    if ( lhs <= rhs ) return I(k);
+    const f64 candidate = (2.0 * p.a / us + p.b) * u + p.lambda + 0.43;
+    if ( !(candidate >= 0.0 && candidate < 0x1p63) ) continue;
+    const i64 k = i64(candidate);
+    if ( us >= 0.07 && v <= p.vr ) return I(k);
+    if ( __poisson_accept(k, us, v, p) ) return I(k);
   }
 }
 
