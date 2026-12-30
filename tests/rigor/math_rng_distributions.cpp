@@ -73,6 +73,42 @@ struct scripted_draws {
   }
 };
 
+template<typename T, typename Engine>
+bool
+check_integer_fill(Engine g, T lo, T hi) noexcept
+{
+  auto scalar = g;
+  T out[260];
+  for ( usize n = 0; n <= 257; ++n ) {
+    out[0] = T(19);
+    out[n + 1] = T(23);
+    fill::fill_uniform_int(out + 1, n, g, lo, hi);
+    if ( out[0] != T(19) || out[n + 1] != T(23) ) return false;
+    for ( usize i = 0; i < n; ++i )
+      if ( out[i + 1] != dist::uniform_int(scalar, lo, hi) ) return false;
+    if ( g.next() != scalar.next() ) return false;
+  }
+  return true;
+}
+
+template<class F, typename Engine>
+bool
+check_normal_fill(Engine g) noexcept
+{
+  auto scalar = g;
+  F out[260];
+  for ( usize n = 0; n <= 257; ++n ) {
+    out[0] = F(19);
+    out[n + 1] = F(23);
+    fill::fill_normal(out + 1, n, g, F(2), F(0.5));
+    if ( out[0] != F(19) || out[n + 1] != F(23) ) return false;
+    for ( usize i = 0; i < n; ++i )
+      if ( out[i + 1] != dist::normal<F>(scalar, F(2), F(0.5)) ) return false;
+    if ( g.next() != scalar.next() ) return false;
+  }
+  return true;
+}
+
 [[nodiscard]] bool
 poisson_histogram() noexcept
 {
@@ -222,6 +258,24 @@ main()
       (void)x;
     }
     require_true(ok);
+  }
+  end_test_case();
+
+  test_case("bulk draws preserve scalar order and the next engine word");
+  {
+    auto g32 = xoshiro128ss::from_seed(0xb22db6489ee13c8aULL);
+    auto g64 = xoshiro256ss::from_seed(0xd8bc55abba9a5c2dULL);
+    require_true(check_integer_fill<u8>(g64, 19, 215));
+    require_true(check_integer_fill<i16>(g32, -32768, 32767));
+    require_true(check_integer_fill<i32>(g64, -9, -10));
+    require_true(check_integer_fill<i32>(g64, 42, 42));
+    require_true(check_integer_fill<u32>(g32, 0, 0x7fffffffu));
+    require_true(check_integer_fill<u32>(g64, 0, 0x80000000u));
+    require_true(check_integer_fill<i64>(g32, numeric_limits<i64>::min(), numeric_limits<i64>::max()));
+    require_true(check_integer_fill<i64>(g64, -7, numeric_limits<i64>::max()));
+    require_true(check_integer_fill<u64>(g32, 0, ~u64(1)));
+    require_true(check_normal_fill<f32>(g32));
+    require_true(check_normal_fill<f64>(g64));
   }
   end_test_case();
 
