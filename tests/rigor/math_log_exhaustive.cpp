@@ -946,17 +946,19 @@ main()
   }
   end_test_case();
 
-  test_case("(FAILS) log f64 — log(1+eps) accuracy (catastrophic cancellation)");
+  test_case("log and log1p f64 near unity");
   {
-
-    bool any = false;
     for ( double eps = 1e-15; eps <= 1e-8; eps *= 1.5 ) {
-      const double got = micron::math::log<double>(1.0 + eps);
-      const double ref = __builtin_log1p(eps);
-      const double r = adouble(got - ref) / (adouble(ref) + 1e-300);
-      if ( r > 1e-7 ) any = true;
+      const double offsets[] = { eps, -eps };
+      for ( double delta : offsets ) {
+        // NOTE: adding one rounds the input before log sees it
+        const double x = micron::math::hw::fp_barrier(1.0 + delta);
+        const auto log_error = micron::math::ieee::ulp_distance(micron::math::log<double>(x), __builtin_log1p(x - 1.0));
+        const auto log1p_error = micron::math::ieee::ulp_distance(micron::math::log1p<double>(delta), __builtin_log1p(delta));
+        require_true(log_error >= 0 && log_error <= 2);
+        require_true(log1p_error >= 0 && log1p_error <= 2);
+      }
     }
-    soft_check(!any, "log(1+eps) within 1e-7 relative of log1p(eps) for eps ≥ 1e-15");
   }
   end_test_case();
 

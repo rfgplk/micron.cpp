@@ -372,8 +372,12 @@ template<mk::packed_real V>
 [[gnu::always_inline]] inline void
 sincos(V x, V &s, V &c) noexcept
 {
+#if defined(__micron_arch_wasm_any)
+  mk::sincos_cordic(x, &s, &c);
+#else
   s = mk::sin_cordic(x);
   c = mk::cos_cordic(x);
+#endif
 }
 #endif
 };      // namespace cordic
@@ -981,8 +985,12 @@ template<mk::packed_real V>
 [[gnu::always_inline]] inline void
 sincos(V x, V &s, V &c) noexcept
 {
+#if defined(__micron_arch_wasm_any)
+  mk::sincos(x, &s, &c);
+#else
   s = mk::sin(x);
   c = mk::cos(x);
+#endif
 }
 };      // namespace trig
 

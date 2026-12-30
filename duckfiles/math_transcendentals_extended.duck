@@ -1,0 +1,10 @@
+test tests/rigor/math_trig_sweep.cpp --std c++23 -O3 --no-lto --lib m -i . -i src -i tests --timeout 180 -o bin/math-extended
+test tests/rigor/math_trig_vs_libm.cpp --std c++23 -O3 --no-lto --lib m -i . -i src -i tests --timeout 180 -o bin/math-extended
+test tests/rigor/math_trig_exhaustive.cpp --std c++23 -O3 --no-lto --lib m -i . -i src -i tests --timeout 180 -o bin/math-extended
+test tests/rigor/math_log_vs_libm.cpp --std c++23 -O3 --no-lto --lib m -i . -i src -i tests --timeout 180 -o bin/math-extended
+test tests/rigor/math_log_exhaustive.cpp --std c++23 -O3 --no-lto --lib m -i . -i src -i tests --timeout 180 -o bin/math-extended
+test tests/rigor/math_cr.cpp --std c++23 -O3 --no-lto --lib m -i . -i src -i tests --timeout 180 -o bin/math-extended
+test tests/rigor/math_defects_elem_kernels.cpp --std c++23 -O3 --no-lto --lib m -i . -i src -i tests --timeout 180 -o bin/math-extended
+test tests/rigor/math_kern.cpp --std c++23 -O3 --no-lto --lib m -i . -i src -i tests --timeout 180 -o bin/math-extended
+test tests/rigor/math_portable.cpp --std c++23 -O3 --no-lto --lib m -i . -i src -i tests --timeout 180 -o bin/math-extended
+test tests/rigor/math_defects_packed.cpp --std c++23 -O3 --no-lto --lib m -i . -i src -i tests --timeout 180 -o bin/math-extended

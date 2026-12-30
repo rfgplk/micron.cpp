@@ -223,13 +223,12 @@ is_special(F x) noexcept
   return u == 0 || (u & T::exp_mask) == T::exp_mask || (u & T::exp_mask) == 0;
 }
 
-// A known nonfinite return value lets Clang discard the entire error
-// branch under -ffast-math, including bounds checks preceding a load.
+// NOTE: hide nonfinite return values from finite math folding
 template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 __special_value(typename traits<F>::uint_type bits) noexcept
 {
-#if defined(__micron_compiler_clang) && defined(__micron_fast_math)
+#if defined(__micron_fast_math)
   if !consteval {
     if constexpr ( __has_bits<F> ) asm("" : "+r"(bits));
   }
