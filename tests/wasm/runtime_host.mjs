@@ -61,6 +61,13 @@ if (typeof Response !== 'undefined')
 await rejects(() => createMicron(application, {workerImports}), /requires a worker/);
 await rejects(() => createMicron(application, {dedicatedWorker: true, workerImports: new URL('../../src/bits/wasm/host.mjs', import.meta.url)}),
               /must export hostImports/);
+await rejects(() => createMicron(application, {dedicatedWorker: true, workerImports: new URL('#boot', workerImports)}),
+              /Micron worker failed/);
+const failing = await createMicron(application, {dedicatedWorker: true, workerImports: new URL('#call', workerImports)});
+try {
+  await rejects(() => failing.runMain(), /worker import failed/);
+  await rejects(() => failing.runMain(), /stopped/);
+} finally { await failing.terminate(); }
 for (const options of [{dedicatedWorker: true}, {threads: true, poolSize: 1}]) {
   const r = await createMicron(application, {...options, initialPages: 3, maximumPages: 4, workerImports});
   try {

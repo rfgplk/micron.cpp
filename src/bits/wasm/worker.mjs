@@ -1,16 +1,28 @@
 // Copyright (c) 2026- David Lucius Severus
 // Distributed under the Boost Software License, Version 1.0.
-import {createLocal, MicronStateError} from "./host.mjs";
+import {createLocal, MicronExit, MicronStateError} from "./host.mjs";
 const node = typeof process !== "undefined" && Boolean(process.versions?.node);
 const port = node ? (await import("node:worker_threads")).parentPort : globalThis;
 const send = (message, transfer = []) => port.postMessage(message, transfer);
 let runtime, scheduler, memory, active, busy = false;
-function report(error, id, recoverable = false) {
-  // NOTE: webkit stacks can omit the error message
-  const reason = String(error);
-  const stack = error?.stack;
-  const detail = stack ? (stack.includes(reason) ? stack : reason + "\n" + stack) : reason;
-  send({type: recoverable ? "reply" : "failed", id, error: detail, name: error?.name, code: error?.code});
+function report(error, id, copy = false) {
+  // NOTE: application imports can throw values that cannot be printed or cloned
+  const message = {type: "failed", id, error: "Micron worker failed"};
+  try {
+    const reason = String(error);
+    if (reason) message.error = reason;
+    // NOTE: webkit stacks can omit the error message
+    const stack = error?.stack;
+    if (typeof stack === "string" && stack) message.error = stack.includes(reason) ? stack : reason + "\n" + stack;
+    if (error instanceof MicronExit) message.name = "MicronExit";
+    if (id !== undefined && (error instanceof MicronStateError || (copy && error instanceof RangeError))) {
+      message.type = "reply";
+      message.name = copy ? "RangeError" : "MicronStateError";
+    }
+    const code = error?.code;
+    if (typeof code === "number") message.code = code;
+  } catch {}
+  send(message);
 }
 function exitWorker() {
   if (!active || !busy) throw new Error("Invalid Micron worker exit state");
@@ -74,8 +86,7 @@ async function receive(message) {
         send({type: "reply", id, result});
       }
     } catch (error) {
-      const recoverable = error instanceof MicronStateError || (copy && error instanceof RangeError);
-      report(error, id, recoverable);
+      report(error, id, copy);
     }
   }
 }
