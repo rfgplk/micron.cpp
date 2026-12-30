@@ -3,6 +3,7 @@
 //  distributed under the boost software license version one point zero
 //  see the accompanying license file
 import {createLocal} from '../../src/bits/wasm/host.mjs';
+import {readSync, writeSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import os from 'node:os';
 
@@ -10,7 +11,7 @@ const ranges = {
   sin: [-100, 100], cos: [-100, 100], tan: [-100, 100],
   exp: [-20, 20], exp2: [-32, 32], exp10: [-8, 8], expm1: [-10, 10],
   log: [0.125, 100], log2: [0.125, 100], log10: [0.125, 100], log1p: [-0.9, 8],
-  asin: [-1, 1], acos: [-1, 1], atan: [-8, 8],
+  asin: [-1, 1], acos: [-1, 1], atan: [-8, 8], atan2: [-8, 8], pow: [0.25, 4],
   sinh: [-8, 8], cosh: [-8, 8], tanh: [-8, 8],
   asinh: [-8, 8], acosh: [1, 8], atanh: [-1, 1],
 };
@@ -23,6 +24,15 @@ function fill(input, [lo, hi]) {
   }
 }
 
+function control(command) {
+  if (process.env.VS_CTL === undefined) return;
+  const ack = Buffer.alloc(1);
+  writeSync(Number(process.env.VS_CTL), command + '\n');
+  do {
+    if (!readSync(Number(process.env.VS_ACK), ack)) throw Error('missing perf acknowledgement');
+  } while (ack[0] !== 10);
+}
+
 const threadClock = typeof process.threadCpuUsage === 'function';
 function time(fn, n) {
   const start = threadClock ? process.threadCpuUsage() : process.hrtime.bigint();
@@ -32,7 +42,7 @@ function time(fn, n) {
   return 1000 * (elapsed.user + elapsed.system);
 }
 
-function check(fn, name, input, output) {
+function check(fn, name, input, second, output) {
   const single = input.BYTES_PER_ELEMENT === 4;
   const ref = name === 'exp2' ? x => 2**x : name === 'exp10' ? x => 10**x : Math[name];
   const bits = single ? new Uint32Array(2) : new BigUint64Array(2);
@@ -66,13 +76,13 @@ function check(fn, name, input, output) {
         input[i] = pass % 2 ? 2 ** (t * (single ? 127 : 1023)) : 1 + t;
         if (name === 'log1p') input[i] -= 1;
       } else {
-        input[i] = name === 'acosh' ? 1 + Math.abs(t) : t;
+        input[i] = name === 'acosh' ? 1 + Math.abs(t) : name === 'pow' ? 1 + t : t;
       }
     }
     fn();
     for (let i = 0; i < input.length; ++i) {
       const x = input[i], actual = output[i];
-      const expected = single ? Math.fround(ref(x)) : ref(x);
+      const expected = single ? Math.fround(ref(x, second[i])) : ref(x, second[i]);
       if (Object.is(expected, actual)) continue;
       const sameClass = Number.isFinite(actual) && Number.isFinite(expected) &&
         Math.sign(actual) === Math.sign(expected) && actual !== 0;
@@ -106,21 +116,27 @@ for (const file of files) {
   for (const width of [32, 64]) {
     const Type = width === 32 ? Float32Array : Float64Array;
     const input = new Type(memory.buffer, e['input'+width](), 1024);
+    const second = new Type(memory.buffer, e['second'+width](), 1024);
+    fill(second, [-4, 4]);
     const output = new Type(memory.buffer, e['output'+width](), 1024);
     for (const [name, range] of Object.entries(ranges)) {
       const key = name + '_f' + width;
       if (only && key !== only) continue;
       const fn = e[name+width];
       if (!bench) {
-        results[key] = check(fn, name, input, output);
+        results[key] = check(fn, name, input, second, output);
         continue;
       }
       fill(input, range);
       time(fn, 4);
-      const n = Math.min(1024, Math.ceil(2000000/time(fn, 1)));
+      // NOTE: amortize clock granularity and exclude compilation from the hardware counters
+      let n = 1;
+      while (n < 16384 && time(fn, n) < 8000000) n *= 2;
+      control('enable');
       const samples = Array.from({length: report.samples}, () => time(fn, n) / (input.length * n));
+      control('disable');
       samples.sort((a,b)=>a-b);
-      if (!Number.isFinite(output.reduce((a,b)=>a+b))) throw Error(name+width);
+      if (!(samples[3] > 0) || !Number.isFinite(output.reduce((a,b)=>a+b))) throw Error(name+width);
       results[key] = +samples[3].toFixed(3);
     }
   }
