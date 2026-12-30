@@ -35,6 +35,7 @@
 #include "math/mk.hpp"
 #include "math/numeric.hpp"
 #include "math/policy.hpp"
+#include "math/quick.hpp"
 #include "math/reduce.hpp"
 #include "math/rng.hpp"
 #include "math/round_decimal.hpp"
@@ -55,6 +56,20 @@ using math::cos;
 using math::sin;
 using math::sincos;
 using math::tan;
+
+using math::quick_acos;
+using math::quick_asin;
+using math::quick_atan;
+using math::quick_cos;
+using math::quick_cosh;
+using math::quick_exp;
+using math::quick_exp2;
+using math::quick_log;
+using math::quick_log2;
+using math::quick_sin;
+using math::quick_sinh;
+using math::quick_tan;
+using math::quick_tanh;
 
 // CORDIC trig
 using math::acos_cordic;
