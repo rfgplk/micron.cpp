@@ -5,7 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-// NOTE: reduce by half pi with a fixed point fallback for large arguments and near cancellation
+// NOTE: reduce by pi for single precision and by half pi for double precision
 
 #include "../../bits.hpp"
 #include "../../bits/__int128.hpp"
@@ -157,9 +157,8 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     return int(N & 3);
   }
 
-  template<bool Single>
   [[nodiscard, gnu::always_inline]] inline constexpr int
-  __reduce(f64 x, f64 *r) noexcept
+  reduce_pio2(f64 x, f64 *r) noexcept
   {
 #if defined(__micron_x86_fma) || defined(__micron_arm_fma) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon))
     constexpr bool fused = true;
@@ -178,25 +177,16 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
       // NOTE: fused subtraction retains the low bits near poles beyond the exact product range
       const f64 a = hw::__madd_sd(n, -0x1.921fb54442d18p+0, x);
       const f64 b = hw::__madd_sd(n, -0x1.1a62633145c07p-54, a);
-      *r = Single ? b : hw::__madd_sd(n, 0x1.f1976b7ed8fbcp-110, b);
+      *r = hw::__madd_sd(n, 0x1.f1976b7ed8fbcp-110, b);
     } else {
       // NOTE: the leading product is exact for twenty bit multipliers
       if ( manip::fabs(x) >= 0x1p20 ) return __paynehanek::payne_hanek(x, r);
       const f64 a = hw::fp_barrier(x - n * pio2_hi);
       const f64 b = a - n * 0x1.0b4611a626331p-34;
-      if constexpr ( !Single ) {
-        if ( manip::fabs(b) < 0x1p-12 && n != 0 ) [[unlikely]]
-          return __paynehanek::payne_hanek(x, r);
-      }
+      if ( manip::fabs(b) < 0x1p-12 && n != 0 ) [[unlikely]] return __paynehanek::payne_hanek(x, r);
       *r = b;
     }
     return int(ieee::to_bits(rounded) & 3);
-  }
-
-  [[nodiscard, gnu::always_inline]] inline constexpr int
-  reduce_pio2(f64 x, f64 *r) noexcept
-  {
-    return __reduce<false>(x, r);
   }
 
   [[nodiscard, gnu::flatten]] inline constexpr int
@@ -244,7 +234,6 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     return dd::add(one_minus_hz, dd::mul(z2, p));
   }
 
-  template<bool Single>
   [[nodiscard, gnu::always_inline]] inline constexpr f64
   __wave(f64 r, int q) noexcept
   {
@@ -256,22 +245,12 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     const int parity = q & 1;
     const u64 mask = u64(0) - u64(parity);
     const f64 base = ieee::from_bits<f64>((ieee::to_bits(r) & ~mask) | (ieee::to_bits(f64(1)) & mask));
-    f64 p;
-    if constexpr ( Single ) {
-      // NOTE: four and five term chebyshev fits on the square of the reduced interval
-      static constexpr f64 c[2][5]
-          = { { -0x1.555555545e0acp-3, 0x1.11110def2e1c9p-7, -0x1.a013a793b98cep-13, 0x1.6dbe0838a06e9p-19, 0.0 },
-              { -0x1.fffffffffe697p-2, 0x1.555555514f774p-5, -0x1.6c16bae5ef6d4p-10, 0x1.a01298d866458p-16, -0x1.2474e1a97d143p-22 } };
-      const auto &a = c[parity];
-      p = __madd_sd(w, __madd_sd(w, a[4], __madd_sd(z, a[3], a[2])), __madd_sd(z, a[1], a[0]));
-    } else {
-      // NOTE: independent coefficient pairs feed two parallel chains of fused operations
-      static constexpr f64 c[2][7] = { { S1, S2, S3, S4, S5, S6, 0.0 }, { -0.5, C1, C2, C3, C4, C5, C6 } };
-      const auto &a = c[parity];
-      const f64 lo = __madd_sd(w, __madd_sd(z, a[3], a[2]), __madd_sd(z, a[1], a[0]));
-      const f64 hi = __madd_sd(w, a[6], __madd_sd(z, a[5], a[4]));
-      p = __madd_sd(w * w, hi, lo);
-    }
+    // NOTE: independent coefficient pairs feed two parallel chains of fused operations
+    static constexpr f64 c[2][7] = { { S1, S2, S3, S4, S5, S6, 0.0 }, { -0.5, C1, C2, C3, C4, C5, C6 } };
+    const auto &a = c[parity];
+    const f64 lo = __madd_sd(w, __madd_sd(z, a[3], a[2]), __madd_sd(z, a[1], a[0]));
+    const f64 hi = __madd_sd(w, a[6], __madd_sd(z, a[5], a[4]));
+    const f64 p = __madd_sd(w * w, hi, lo);
     const f64 v = __madd_sd(z * base, p, base);
     return ieee::from_bits<f64>(ieee::to_bits(v) ^ (u64(q & 2) << 62));
   }
@@ -280,47 +259,44 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   [[deprecated("use micron::math::sincos with the original angle"), nodiscard, gnu::always_inline]] inline constexpr f64
   ksin_f64(f64 r) noexcept
   {
-    return __wave<false>(r, 0);
+    return __wave(r, 0);
   }
 
   [[deprecated("use micron::math::sincos with the original angle"), nodiscard, gnu::always_inline]] inline constexpr f64
   kcos_f64(f64 r) noexcept
   {
-    return __wave<false>(r, 1);
+    return __wave(r, 1);
   }
 
-  template<typename F, bool Cosine>
-  [[nodiscard, gnu::always_inline]] inline constexpr F
-  __single_wave(F x) noexcept
+  template<bool Cosine>
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  __single_wave(f64 x) noexcept
   {
-    constexpr bool single = sizeof(F) == sizeof(f32);
     if ( !ieee::is_finite(x) ) [[unlikely]]
-      return ieee::is_nan(x) ? x : ieee::qnan_v<F>();
-    if ( manip::fabs(x) < F(single ? 0x1p-13 : 0x1p-27) ) [[unlikely]]
-      return Cosine ? F(1) : x;
+      return ieee::is_nan(x) ? x : ieee::qnan_v<f64>();
+    if ( manip::fabs(x) < 0x1p-27 ) [[unlikely]]
+      return Cosine ? 1.0 : x;
     f64 r;
-    const int q = __rr::__reduce<single>(x, &r);
-    return F(__wave<single>(r, q + Cosine));
+    const int q = __rr::reduce_pio2(x, &r);
+    return __wave(r, q + Cosine);
   }
 
-  template<typename F>
   [[gnu::always_inline]] inline constexpr void
-  __sincos(F x, f64 *s, f64 *c) noexcept
+  __sincos(f64 x, f64 *s, f64 *c) noexcept
   {
-    constexpr bool single = sizeof(F) == sizeof(f32);
     if ( !ieee::is_finite(x) ) [[unlikely]] {
       *s = *c = ieee::qnan_v<f64>();
       return;
     }
-    if ( manip::fabs(x) < F(single ? 0x1p-13 : 0x1p-27) ) [[unlikely]] {
+    if ( manip::fabs(x) < 0x1p-27 ) [[unlikely]] {
       *s = x;
-      *c = F(1);
+      *c = 1.0;
       return;
     }
     f64 r;
-    const int q = __rr::__reduce<single>(x, &r);
-    const f64 a = __wave<single>(r, 0);
-    const f64 b = __wave<single>(r, 1);
+    const int q = __rr::reduce_pio2(x, &r);
+    const f64 a = __wave(r, 0);
+    const f64 b = __wave(r, 1);
     // NOTE: odd quadrants exchange the results before the independent sign corrections
     const u64 mask = u64(0) - u64(q & 1);
     const u64 swap = (ieee::to_bits(a) ^ ieee::to_bits(b)) & mask;
@@ -328,16 +304,14 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     *c = ieee::from_bits<f64>(ieee::to_bits(b) ^ swap ^ (u64((q + 1) & 2) << 62));
   }
 
-  template<typename F>
-  [[nodiscard, gnu::always_inline]] inline constexpr F
-  __tan(F x) noexcept
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  __tan(f64 x) noexcept
   {
-    if ( !ieee::is_finite(x) ) [[unlikely]] return ieee::qnan_v<F>();
-    if ( manip::fabs(x) < F(0x1p-28) ) [[unlikely]] return x;
-    // NOTE: divide before narrowing to preserve single precision near poles
+    if ( !ieee::is_finite(x) ) [[unlikely]] return ieee::qnan_v<f64>();
+    if ( manip::fabs(x) < 0x1p-28 ) [[unlikely]] return x;
     f64 s, c;
     __sincos(x, &s, &c);
-    return F(s / c);
+    return s / c;
   }
 
   template<bool Single>
@@ -545,13 +519,13 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   [[nodiscard, gnu::always_inline]] inline constexpr f64
   sin_f64(f64 x) noexcept
   {
-    return __single_wave<f64, false>(x);
+    return __single_wave<false>(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f64
   cos_f64(f64 x) noexcept
   {
-    return __single_wave<f64, true>(x);
+    return __single_wave<true>(x);
   }
 
   [[gnu::always_inline]] inline constexpr void
@@ -590,38 +564,190 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     return __atan2(y, x);
   }
 
+  namespace __half_wave
+  {
+  inline constexpr f64 half_pi = 0x1.921fb54442d18p+0;
+  inline constexpr f64 tail = 0x1.1a62633145c07p-54;
+  inline constexpr u32 tiny = ieee::to_bits(f32(0x1p-13));
+  inline constexpr u32 infinity = 0x7f800000u;
+#if defined(__micron_hw_fma)
+  inline constexpr bool fused = true;
+#else
+  inline constexpr bool fused = false;
+#endif
+
+  struct __angle {
+    f64 r;
+    u64 sign;
+  };
+
+  [[nodiscard, gnu::always_inline]] inline constexpr __angle
+  __large(u32 bits) noexcept
+  {
+    // NOTE: each exponent selects one parity bit and sixty three fraction bits of the quotient by pi
+    static constexpr auto table = [] {
+      using __rr::__paynehanek::ipio2;
+      struct __windows {
+        u64 hi[108];
+        u32 lo[108];
+      } t{};
+      for ( unsigned e = 20; e <= 127; ++e ) {
+        const unsigned i = (e + 39) / 24;
+        const unsigned k = (e + 39) % 24;
+        u64 hi = (u64(ipio2[i - 2]) << 24) | ipio2[i - 1];
+        if ( i >= 3 ) hi |= u64(ipio2[i - 3]) << 48;
+        t.hi[e - 20] = (hi << k) | (ipio2[i] >> (24 - k));
+        t.lo[e - 20] = ((ipio2[i] << k) | (ipio2[i + 1] >> (24 - k))) & 0xffffffu;
+      }
+      return t;
+    }();
+    // NOTE: twenty four guard bits cover the entire significand
+    const u64 m = (bits & 0x7fffffu) | 0x800000u;
+    const unsigned idx = ((bits >> 23) & 255u) - 147;
+    u64 v = table.hi[idx] * m + ((table.lo[idx] * m) >> 24);
+    if ( bits >> 31 ) v = -v;
+    // NOTE: shifting out parity centers the signed remainder before conversion
+    return { f64(i64(v << 1)) * 0x1.921fb54442d18p-63, (v + (u64(1) << 62)) & (u64(1) << 63) };
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr __angle
+  __reduce(f32 x) noexcept
+  {
+    using hw::__madd_sd;
+    // NOTE: keep the half wave centered independently of the active rounding mode
+    constexpr f64 inv_pi = 0x1.45f306dc9c883p-2;
+#if defined(__micron_arch_wasm_any) && !defined(__micron_fast_math)
+    // NOTE: fixed nearest rounding lets the biased quotient supply parity without a saturating conversion
+    const f64 biased = f64(x) * inv_pi + 0x1.8p52;
+    const f64 n = biased - 0x1.8p52;
+    const u64 sign = ieee::to_bits(biased) << 63;
+#else
+    f64 n;
+#if ( defined(__micron_x86_sse4_1) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon)) )                                       \
+    && __micron_has_builtin(__builtin_roundeven)
+    if ( !__builtin_is_constant_evaluated() )
+      n = __builtin_roundeven(f64(x) * inv_pi);
+    else
+#endif
+      n = f64(i32(__madd_sd(f64(x), inv_pi, __builtin_copysign(0.5, f64(x)))));
+    const u64 sign = u64(i32(n)) << 63;
+#endif
+    if ( fused && !__builtin_is_constant_evaluated() ) {
+      const f64 a = __madd_sd(n, -2 * half_pi, x);
+      return { __madd_sd(n, -2 * tail, a), sign };
+    }
+    // NOTE: split pi so the leading product is exact without fused operations
+    f64 a = f64(x) - n * 0x1.921fb54400000p+1;
+#if defined(__micron_fast_math)
+    a = hw::fp_barrier(a);
+#endif
+    return { a - n * 0x1.0b4611a626331p-33, sign };
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  __pole_factor(f64 r) noexcept
+  {
+    // NOTE: retain the low bits of the product of distances to both poles
+    if ( fused && !__builtin_is_constant_evaluated() ) return hw::__madd_sd(-r, r, 0x1.3bd3cc9be45dep+1) + 0x1.692b71366cc04p-53;
+    return ((half_pi - r) + tail) * ((half_pi + r) + tail);
+  }
+
+  inline constexpr f64 sin_coeff[6] = { 0x1.ffffffffda706p-1,   -0x1.5555554434636p-3, 0x1.11110c001fb1ep-7,
+                                        -0x1.a017cff6f55c1p-13, 0x1.71701b5f183edp-19, -0x1.9a69e40361ed8p-26 };
+  inline constexpr f64 cos_coeff[6] = { 0x1.9f02f622271c5p-2,   -0x1.3a76a46cb1b0ap-5, 0x1.5c7a7fc0edcc6p-10,
+                                        -0x1.94e6415741651p-16, 0x1.22318a010e580p-22, -0x1.0fbf466c10afbp-29 };
+  inline constexpr f64 tan_num[4] = { 0x1.3bd3cc9be5d6cp+1, -0x1.44ced264ad802p-2, 0x1.caa08b28a5dcdp-8, -0x1.42401742d1319p-16 };
+  inline constexpr f64 tan_den[3] = { 1.0, -0x1.cfb10b86d7547p-5, 0x1.13527d3c4f91cp-11 };
+
+  template<bool Cosine>
+  [[nodiscard, gnu::always_inline]] inline constexpr f32
+  __wave(f64 r, u64 sign) noexcept
+  {
+    using hw::__madd_sd;
+    // NOTE: evaluate three coefficient pairs in parallel over the entire half wave
+    const f64 z = r * r;
+    const f64 w = z * z;
+    const auto &coeff = Cosine ? cos_coeff : sin_coeff;
+    const f64 a = __madd_sd(z, coeff[1], coeff[0]);
+    const f64 b = __madd_sd(z, coeff[3], coeff[2]);
+    const f64 c = __madd_sd(z, coeff[5], coeff[4]);
+    const f64 scale = Cosine ? __pole_factor(r) : r;
+    const f64 factor = ieee::from_bits<f64>(ieee::to_bits(scale) ^ sign);
+    return f32(factor * __madd_sd(w, __madd_sd(w, c, b), a));
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f32
+  __tan(f64 r) noexcept
+  {
+    using hw::__madd_sd;
+    const f64 z = r * r;
+    // NOTE: factor out both poles so two short independent polynomials suffice
+    const f64 lo = __madd_sd(z, tan_num[1], tan_num[0]);
+    const f64 hi = __madd_sd(z, tan_num[3], tan_num[2]);
+    const f64 p = __madd_sd(z * z, hi, lo);
+    const f64 q = __madd_sd(z, __madd_sd(z, tan_den[2], tan_den[1]), tan_den[0]);
+    const f64 d = __pole_factor(r);
+    return f32((r * p) / (d * q));
+  }
+
+  enum class __op { sin, cos, tan, both };
+
+  template<__op Op>
+  [[gnu::always_inline]] inline constexpr f32
+  __eval(f32 x, f32 *cosine = nullptr) noexcept
+  {
+    const u32 bits = ieee::__classification_bits(x);
+    const u32 ax = bits & 0x7fffffffu;
+    // NOTE: keep the integer quotient in range and the unfused leading product exact
+    u32 limit = ieee::to_bits(f32(0x1p20));
+    if ( fused && !__builtin_is_constant_evaluated() ) limit = ieee::to_bits(f32(0x1p32));
+    __angle a;
+    // NOTE: combine tiny and exceptional arguments with the large reduction branch
+    if ( ax - tiny >= limit - tiny ) [[unlikely]] {
+      if ( ax < tiny ) {
+        if constexpr ( Op == __op::both ) *cosine = 1;
+        return Op == __op::cos ? f32(1) : x;
+      }
+      if ( ax >= infinity ) {
+        if constexpr ( Op == __op::both ) *cosine = ieee::qnan_v<f32>();
+        if constexpr ( Op == __op::sin || Op == __op::cos )
+          if ( ax > infinity ) return x;
+        return ieee::qnan_v<f32>();
+      }
+      a = __large(bits);
+    } else {
+      a = __reduce(x);
+    }
+    if constexpr ( Op == __op::tan ) return __tan(a.r);
+    if constexpr ( Op == __op::both ) *cosine = __wave<true>(a.r, a.sign);
+    return __wave<Op == __op::cos>(a.r, a.sign);
+  }
+  }
+
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   sin_f32(f32 x) noexcept
   {
-    return __single_wave<f32, false>(x);
+    return __half_wave::__eval<__half_wave::__op::sin>(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   cos_f32(f32 x) noexcept
   {
-    return __single_wave<f32, true>(x);
+    return __half_wave::__eval<__half_wave::__op::cos>(x);
   }
 
   [[gnu::always_inline]] inline constexpr void
   sincos_f32(f32 x, f32 *s, f32 *c) noexcept
   {
-#if defined(__micron_fast_math)
-    if ( manip::fabs(x) < 0x1p-13f ) [[unlikely]] {
-      *s = x;
-      *c = 1;
-      return;
-    }
-#endif
-    f64 ss, cc;
-    __sincos(x, &ss, &cc);
-    *s = f32(ss);
-    *c = f32(cc);
+    f32 cc;
+    *s = __half_wave::__eval<__half_wave::__op::both>(x, &cc);
+    *c = cc;
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   tan_f32(f32 x) noexcept
   {
-    return __tan(x);
+    return __half_wave::__eval<__half_wave::__op::tan>(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
