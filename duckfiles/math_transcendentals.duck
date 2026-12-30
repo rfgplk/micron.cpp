@@ -1,18 +1,24 @@
 test tests/rigor/math_trig_opt.cpp --std c++23 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-native
+test tests/rigor/math_trig_f32.cpp --std c++23 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-native
 test tests/rigor/math_hyp_opt.cpp --std c++23 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-native
 test tests/rigor/math_quick.cpp --std c++23 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-native
 test tests/rigor/math_trig_opt.cpp --std c++23 --isa base -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base
+test tests/rigor/math_trig_f32.cpp --std c++23 --isa base -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base
 test tests/rigor/math_hyp_opt.cpp --std c++23 --isa base -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base
 test tests/rigor/math_quick.cpp --std c++23 --isa base -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base
 test tests/rigor/math_trig_opt.cpp --std c++23 -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-fast
+test tests/rigor/math_trig_f32.cpp --std c++23 -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-fast
 test tests/rigor/math_hyp_opt.cpp --std c++23 -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-fast
 test tests/rigor/math_quick.cpp --std c++23 -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-fast
 test tests/rigor/math_trig_opt.cpp --std c++23 --clang -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang
+test tests/rigor/math_trig_f32.cpp --std c++23 --clang -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang
 test tests/rigor/math_hyp_opt.cpp --std c++23 --clang -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang
 test tests/rigor/math_quick.cpp --std c++23 --clang -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang
 test tests/rigor/math_trig_opt.cpp --std c++23 --isa base -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base-fast
+test tests/rigor/math_trig_f32.cpp --std c++23 --isa base -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base-fast
 test tests/rigor/math_hyp_opt.cpp --std c++23 --isa base -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base-fast
 test tests/rigor/math_quick.cpp --std c++23 --isa base -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base-fast
 test tests/rigor/math_trig_opt.cpp --std c++23 --clang --isa base -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang-fast
+test tests/rigor/math_trig_f32.cpp --std c++23 --clang --isa base -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang-fast
 test tests/rigor/math_hyp_opt.cpp --std c++23 --clang --isa base -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang-fast
 test tests/rigor/math_quick.cpp --std c++23 --clang --isa base -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang-fast
