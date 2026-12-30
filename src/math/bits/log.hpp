@@ -5,9 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// log log2 log10 log1p live here
-
 #include "../../bits.hpp"
 #include "../../concepts.hpp"
 #include "../../types.hpp"
@@ -34,207 +31,141 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   namespace log_ns
   {
 
-  [[nodiscard, gnu::flatten]] inline constexpr f64
+  // NOTE: reduce the significand into the interval from eleven sixteenths to eleven eighths
+  // NOTE: the largest absolute residual in the table is one over one hundred twenty eight
+  template<bool Single, bool Split = false, bool Binary = false>
+  [[nodiscard, gnu::always_inline]] inline constexpr dd64
+  __positive(u64 bits, f64 correction = 0.0) noexcept
+  {
+#if defined(__micron_compiler_clang)
+#pragma clang fp reassociate(off)
+#endif
+    using namespace coeff::log_f64_data;
+    constexpr u64 origin = 0x3fe6000000000000ULL;
+    const u64 t = bits - origin;
+    const f64 k = f64(i32(i64(t) >> 52));
+    const u64 m_bits = origin + (t & ieee::traits<f64>::mant_mask);
+    const f64 m = ieee::from_bits<f64>(m_bits);
+    const auto &entry = __log_table[(t >> 45) & 127];
+    const f64 inv = entry.inv;
+    f64 r;
+#if defined(__micron_x86_fma) || defined(__micron_arm_fma) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon))
+    if ( !__builtin_is_constant_evaluated() ) {
+      r = hw::__madd_sd(m, inv, -1.0);
+    } else
+#endif
+    {
+      // NOTE: split the significand so both products are exact on unfused targets
+      const f64 high = ieee::from_bits<f64>(m_bits & ~u64(255));
+      r = dd::__keep(high * inv - 1.0) + dd::__keep(m - high) * inv;
+    }
+
+    const f64 z = r * r;
+    const f64 p = hw::__madd_sd(r, 1.0 / 3.0, -0.5);
+    const f64 q = hw::__madd_sd(r, 0.2, -0.25);
+    const f64 a = Binary ? entry.hi : hw::__madd_sd(k, ln2_hi, entry.hi);
+    const f64 b = Binary ? entry.lo : hw::__madd_sd(k, ln2_lo, entry.lo);
+    if constexpr ( Single ) {
+      const f64 low = hw::__madd_sd(z, hw::__madd_sd(z, q, p), b);
+      if constexpr ( Binary ) return { hw::__madd_sd(a + (r + low), 0x1.71547652b82fep+0, k), 0.0 };
+      return { a, dd::__keep(r + low) };
+    } else {
+      const f64 h = hw::__madd_sd(r, 1.0 / 7.0, -1.0 / 6.0);
+      const f64 u = hw::__madd_sd(z, -0.125, h);
+      const f64 poly = hw::__madd_sd(z * z, u, hw::__madd_sd(z, q, p));
+      const f64 low = hw::__madd_sd(z, poly, b + correction);
+      if constexpr ( Binary ) return { hw::__madd_sd(a + (r + low), 0x1.71547652b82fep+0, k), 0.0 };
+      if constexpr ( Split ) {
+        const auto sum = dd::fast_two_sum(a, r);
+        return dd::fast_two_sum(sum.hi, sum.lo + low);
+      }
+      return { a, dd::__keep(r + low) };
+    }
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr u64
+  __normalize(u64 bits) noexcept
+  {
+    if ( bits < (u64(1) << 52) ) [[unlikely]]
+      return ieee::to_bits(f64(bits)) - (u64(1074) << 52);
+    return bits;
+  }
+
+  template<int Base, bool PlusOne = false, typename F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __log(F x) noexcept
+  {
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    constexpr u64 unit = u64(1) << 52;
+    constexpr u64 infinity = ieee::traits<f64>::exp_mask;
+    f64 u = f64(x);
+    f64 c = 0.0;
+    if constexpr ( PlusOne ) {
+      if ( manip::fabs(x) < (single ? 0x1p-25 : 0x1p-54) ) [[unlikely]] return x;
+      u = hw::fp_barrier(1.0 + f64(x));
+    }
+    u64 bits = ieee::to_bits(u);
+    if ( bits - unit >= infinity - unit ) [[unlikely]] {
+      if ( ieee::is_nan(x) || bits == infinity ) return x;
+      if ( (bits << 1) == 0 ) return ieee::inf_v<F>(1);
+      if ( bits >> 63 ) return ieee::qnan_v<F>();
+      bits = __normalize(bits);
+    }
+    if constexpr ( PlusOne && !single ) {
+      const f64 error = x > 1.0 ? 1.0 - hw::fp_barrier(u - x) : x - hw::fp_barrier(u - 1.0);
+      c = error / u;
+    }
+    const auto value = __positive<single, false, Base == 2>(bits, c);
+    if constexpr ( Base == 10 ) return F(value.to_double() * 0x1.bcb7b1526e50ep-2);
+    return F(value.to_double());
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
   log_f64(f64 x) noexcept
   {
-    using namespace coeff::log_f64_data;
-
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( x < 0 ) [[unlikely]]
-      return ieee::qnan_v<f64>();
-    if ( x == 0 ) [[unlikely]]
-      return ieee::inf_v<f64>(1);
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return x;
-
-    int k;
-    f64 m = manip::frexp<f64>(x, &k);
-    if ( m < 0x1.6a09e667f3bcdp-1 ) {
-      m = m + m;
-      k -= 1;
-    }
-
-    f64 f = m - 1.0;
-    f64 s = f / (2.0 + f);
-    f64 z = s * s;
-    f64 w = z * z;
-
-    // odd
-    f64 t1 = hw::fmadd_sd(Lg6, w, Lg4);
-    t1 = hw::fmadd_sd(t1, w, Lg2);
-    t1 = t1 * w;
-    // even
-    f64 t2 = hw::fmadd_sd(Lg7, w, Lg5);
-    t2 = hw::fmadd_sd(t2, w, Lg3);
-    t2 = hw::fmadd_sd(t2, w, Lg1);
-    t2 = t2 * z;
-    f64 R = t1 + t2;
-
-    f64 hfsq = 0.5 * f * f;
-    f64 log_m = s * (hfsq + R) + (f - hfsq);
-
-    // log(x) = k * ln2 + log_m
-    f64 fk = f64(k);
-    return hw::fmadd_sd(fk, ln2_hi, hw::fmadd_sd(fk, ln2_lo, log_m));
+    return __log<0>(x);
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f32
+  [[nodiscard, gnu::always_inline]] inline constexpr f32
   log_f32(f32 x) noexcept
   {
-    using namespace coeff::log_f32_data;
-
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( x < 0 ) [[unlikely]]
-      return ieee::qnan_v<f32>();
-    if ( x == 0 ) [[unlikely]]
-      return ieee::inf_v<f32>(1);
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return x;
-
-    int k;
-    f32 m = manip::frexp<f32>(x, &k);
-    if ( m < 0x1.6a09e6p-1f ) {
-      m = m + m;
-      k -= 1;
-    }
-
-    f32 f = m - 1.0f;
-    f32 s = f / (2.0f + f);
-    f32 z = s * s;
-    f32 w = z * z;
-    f32 t1 = hw::fmadd_ss(Lg4, w, Lg2);
-    t1 = t1 * w;
-    f32 t2 = hw::fmadd_ss(Lg3, w, Lg1);
-    t2 = t2 * z;
-    f32 R = t1 + t2;
-    f32 hfsq = 0.5f * f * f;
-    f32 log_m = s * (hfsq + R) + (f - hfsq);
-
-    f32 fk = f32(k);
-    return hw::fmadd_ss(fk, ln2_hi, hw::fmadd_ss(fk, ln2_lo, log_m));
+    return __log<0>(x);
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f64
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
   log1p_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( x == -1.0 ) [[unlikely]]
-      return ieee::inf_v<f64>(1);
-    if ( x < -1.0 ) [[unlikely]]
-      return ieee::qnan_v<f64>();
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return x;
-    if ( manip::fabs(x) < 0x1.0p-54 ) [[unlikely]]
-      return x;
-    // Retain the rounding error of 1+x even when reassociation is enabled.
-    const f64 u = hw::fp_barrier(1.0 + x);
-    const f64 c = hw::fp_barrier(u - 1.0) - x;
-    return log_f64(u) - c / u;
+    return __log<0, true>(x);
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f32
+  [[nodiscard, gnu::always_inline]] inline constexpr f32
   log1p_f32(f32 x) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( x == -1.0f ) [[unlikely]]
-      return ieee::inf_v<f32>(1);
-    if ( x < -1.0f ) [[unlikely]]
-      return ieee::qnan_v<f32>();
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return x;
-    if ( manip::fabs(x) < 0x1.0p-25f ) [[unlikely]]
-      return x;
-    const f32 u = hw::fp_barrier(1.0f + x);
-    const f32 c = hw::fp_barrier(u - 1.0f) - x;
-    return log_f32(u) - c / u;
+    return __log<0, true>(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f64
   log2_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( x < 0 ) [[unlikely]]
-      return ieee::qnan_v<f64>();
-    if ( x == 0 ) [[unlikely]]
-      return ieee::inf_v<f64>(1);
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return x;
-
-    // A positive binary power has an exact integer logarithm, including
-    // subnormals with a single significand bit. Avoid rounding via ln(x).
-    const auto fraction = ieee::mantissa_of(x);
-    if ( !fraction ) return f64(ieee::exponent_of(x));
-    if ( !ieee::exponent_raw(x) && !(fraction & (fraction - 1)) ) return f64(manip::ilogb(x));
-
-    constexpr f64 inv_ln2_hi = 0x1.71547652b82fep+0;
-    constexpr f64 inv_ln2_lo = 0x1.777d0ffda0d24p-56;
-    f64 lx = log_f64(x);
-    return hw::fmadd_sd(lx, inv_ln2_hi, lx * inv_ln2_lo);
+    return __log<2>(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   log2_f32(f32 x) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( x < 0 ) [[unlikely]]
-      return ieee::qnan_v<f32>();
-    if ( x == 0 ) [[unlikely]]
-      return ieee::inf_v<f32>(1);
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return x;
-
-    // A positive binary power has an exact integer logarithm, including
-    // subnormals with a single significand bit. Avoid rounding via ln(x).
-    const auto fraction = ieee::mantissa_of(x);
-    if ( !fraction ) return f32(ieee::exponent_of(x));
-    if ( !ieee::exponent_raw(x) && !(fraction & (fraction - 1)) ) return f32(manip::ilogb(x));
-
-    constexpr f32 inv_ln2_hi = 0x1.715476p+0f;
-    constexpr f32 inv_ln2_lo = 0x1.4ae0bep-26f;
-    const f32 lx = log_f32(x);
-    return hw::fmadd_ss(lx, inv_ln2_hi, lx * inv_ln2_lo);
+    return __log<2>(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f64
   log10_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( x < 0 ) [[unlikely]]
-      return ieee::qnan_v<f64>();
-    if ( x == 0 ) [[unlikely]]
-      return ieee::inf_v<f64>(1);
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return x;
-
-    constexpr f64 inv_ln10_hi = 0x1.bcb7b1526e50ep-2;
-    constexpr f64 inv_ln10_lo = 0x1.95355baaafad3p-57;
-    f64 lx = log_f64(x);
-    return hw::fmadd_sd(lx, inv_ln10_hi, lx * inv_ln10_lo);
+    return __log<10>(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   log10_f32(f32 x) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( x < 0 ) [[unlikely]]
-      return ieee::qnan_v<f32>();
-    if ( x == 0 ) [[unlikely]]
-      return ieee::inf_v<f32>(1);
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return x;
-
-    constexpr f32 inv_ln10_hi = 0x1.bcb7b2p-2f;
-    constexpr f32 inv_ln10_lo = -0x1.5b235ep-29f;
-    const f32 lx = log_f32(x);
-    return hw::fmadd_ss(lx, inv_ln10_hi, lx * inv_ln10_lo);
+    return __log<10>(x);
   }
 
   template<ieee754_floating F>

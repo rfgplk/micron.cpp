@@ -5,9 +5,6 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// trig hyperbolics live here
-
 #include "../../bits.hpp"
 #include "../../concepts.hpp"
 #include "../../types.hpp"
@@ -31,153 +28,187 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   namespace hyp_ns
   {
 
-  // NOTE: small x via expm1, large via (exp(x) - exp(-x))/2
-  [[nodiscard, gnu::flatten]] inline constexpr f64
+  // NOTE: apply the factor of one half to the exponent before reconstruction near overflow
+  template<bool Odd, typename F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __sinh_cosh(F x) noexcept
+  {
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    const F ax = manip::fabs(x);
+    f64 result;
+    if ( ieee::to_bits(ax) >= ieee::to_bits(F(single ? 10 : 20)) ) [[unlikely]] {
+      if ( ieee::is_nan(x) ) return x;
+      if ( ax >= (single ? 89.41598629223294 : 0x1.633ce8fb9f87ep+9) ) {
+        result = ieee::inf_v<f64>(0);
+      } else {
+        auto parts = exp_ns::__reduce<0, single>(ax);
+        parts.scale -= u64(1) << 52;
+        result = exp_ns::__finish<single>(parts);
+      }
+    } else {
+      const auto parts = exp_ns::__reduce<0, single>(ax);
+      if constexpr ( Odd ) {
+        const f64 t = exp_ns::__finish<true, true>(parts);
+        result = 0.5 * (t + t / (1.0 + t));
+      } else {
+        const f64 t = exp_ns::__finish<true>(parts);
+        result = 0.5 * (t + 1.0 / t);
+      }
+    }
+    if constexpr ( Odd ) return manip::copysign(F(result), x);
+    return F(result);
+  }
+
+  template<typename F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __tanh(F x) noexcept
+  {
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    const F ax = manip::fabs(x);
+    if ( ieee::to_bits(ax) >= ieee::to_bits(F(single ? 10 : 20)) ) [[unlikely]]
+      return ieee::is_nan(x) ? x : manip::copysign(F(1), x);
+    const auto parts = exp_ns::__reduce<0, single>(2.0 * ax);
+    const f64 t = exp_ns::__finish<true, true>(parts);
+    return manip::copysign(F(t / (t + 2.0)), x);
+  }
+
+  // NOTE: the inverse hyperbolic functions supply positive normal arguments to the logarithm
+  template<bool Single>
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  __log_positive(f64 u) noexcept
+  {
+    return log_ns::__positive<Single>(ieee::to_bits(u)).to_double();
+  }
+
+  template<typename F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __asinh(F x) noexcept
+  {
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    const f64 ax = manip::fabs(x);
+    if ( ieee::to_bits(ax) >= ieee::to_bits(f64(0x1p28)) ) [[unlikely]] {
+      if ( ieee::is_nan(x) || ieee::is_inf(x) ) return x;
+      const f64 r = __log_positive<single>(ax) + 0x1.62e42fefa39efp-1;
+      return manip::copysign(F(r), x);
+    }
+    if ( ax < (single ? 0x1p-12 : 0x1p-27) ) return x;
+    const f64 s = hw::sqrt_sd(hw::__madd_sd(ax, ax, 1.0));
+    if constexpr ( !single ) {
+      if ( ax < 1.0 ) return manip::copysign(F(log_ns::log1p_f64(ax + ax * ax / (1.0 + s))), x);
+    }
+    return manip::copysign(F(__log_positive<single>(ax + s)), x);
+  }
+
+  template<typename F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __acosh(F x) noexcept
+  {
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    const f64 a = x;
+    if ( ieee::to_bits(a) - ieee::to_bits(f64(1.0)) >= (u64(28) << 52) ) [[unlikely]] {
+      if ( ieee::is_nan(x) ) return x;
+      if ( x < 1 ) return ieee::qnan_v<F>();
+      if ( ieee::is_inf(x) ) return x;
+      return F(__log_positive<single>(a) + 0x1.62e42fefa39efp-1);
+    }
+    const f64 t = a - 1.0;
+    const f64 s = hw::sqrt_sd(t * (a + 1.0));
+    if constexpr ( !single ) {
+      if ( t < 0.5 ) return F(log_ns::log1p_f64(t + s));
+    }
+    return F(__log_positive<single>(a + s));
+  }
+
+  template<typename F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __atanh(F x) noexcept
+  {
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    const f64 ax = manip::fabs(x);
+    if ( ieee::to_bits(ax) >= ieee::to_bits(f64(1.0)) ) [[unlikely]] {
+      if ( ieee::is_nan(x) ) return x;
+      if ( ax == 1.0 ) return manip::copysign(ieee::inf_v<F>(0), x);
+      return ieee::qnan_v<F>();
+    }
+    if ( ax < (single ? 0x1p-12 : 0x1p-28) ) return x;
+    const f64 t = ax + ax;
+    if constexpr ( !single ) {
+      if ( ax < 0.5 ) return manip::copysign(F(0.5 * log_ns::log1p_f64(t + t * ax / (1.0 - ax))), x);
+    }
+    const f64 u = 1.0 + t / (1.0 - ax);
+    return manip::copysign(F(0.5 * __log_positive<single>(u)), x);
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
   sinh_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) ) return x;
-    f64 ax = manip::fabs(x);
-    if ( ax < 0x1.0p-28 ) return x;
-    if ( ax > 710.5 ) return manip::copysign<f64>(ieee::inf_v<f64>(0), x);
-    if ( ax <= 1.0 ) {
-      // (expm1(x)*(2 + expm1(x))) / (2 * (1 + expm1(x)))
-      f64 t = exp_ns::expm1_f64(ax);
-      f64 r = 0.5 * (t + t / (1.0 + t));
-      return manip::copysign<f64>(r, x);
-    }
-    if ( ax < 22.0 ) {
-      f64 t = exp_ns::exp_f64(ax);
-      f64 r = 0.5 * (t - 1.0 / t);
-      return manip::copysign<f64>(r, x);
-    }
-    // 1/exp(ax) is below ulp(exp(ax)/2)
-    f64 r = exp_ns::exp_f64(ax - 0x1.62e42fefa39efp-1);
-    return manip::copysign<f64>(r, x);
+    return __sinh_cosh<true>(x);
   }
 
-  // uses sqrt-stable form for small x
-  [[nodiscard, gnu::flatten]] inline constexpr f64
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
   cosh_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) ) return x;
-    f64 ax = manip::fabs(x);
-    if ( ax > 710.5 ) return ieee::inf_v<f64>(0);
-    if ( ax < 0x1.0p-28 ) return 1.0;
-    if ( ax < 0.5 ) {
-      // cosh(y) - 1 = expm1(y)**2 / (2 * (1 + expm1(y)))
-      f64 t = exp_ns::expm1_f64(ax);
-      return 1.0 + (t * t) / (2.0 * (1.0 + t));
-    }
-    if ( ax < 22.0 ) {
-      f64 t = exp_ns::exp_f64(ax);
-      return 0.5 * (t + 1.0 / t);
-    }
-    return exp_ns::exp_f64(ax - 0x1.62e42fefa39efp-1);
+    return __sinh_cosh<false>(x);
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f64
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
   tanh_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) ) return x;
-    f64 ax = manip::fabs(x);
-    if ( ax < 0x1.0p-28 ) return x;
-    if ( ax > 22.0 ) return manip::copysign<f64>(1.0, x);
-    if ( ax < 1.0 ) {
-      // tanh(x) = expm1(2x) / (expm1(2x) + 2)
-      f64 t = exp_ns::expm1_f64(2.0 * ax);
-      f64 r = t / (t + 2.0);
-      return manip::copysign<f64>(r, x);
-    }
-    f64 t = exp_ns::expm1_f64(-2.0 * ax);
-    f64 r = -t / (t + 2.0);
-    return manip::copysign<f64>(r, x);
+    return __tanh(x);
   }
 
-  // log(x + sqrt(x**2 + 1))
-  [[nodiscard, gnu::flatten]] inline constexpr f64
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
   asinh_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) || ieee::is_inf(x) ) return x;
-    f64 ax = manip::fabs(x);
-    if ( ax < 0x1.0p-28 ) return x;
-    f64 r;
-    if ( ax > 0x1.0p28 ) {
-      r = log_ns::log_f64(ax) + 0.6931471805599453;      // log(2*ax) ~ log(ax) + ln2
-    } else if ( ax > 2.0 ) {
-      r = log_ns::log_f64(2.0 * ax + 1.0 / (sqrt_ns::sqrt<f64>(x * x + 1.0) + ax));
-    } else {
-      f64 t = ax * ax;
-      r = log_ns::log1p_f64(ax + t / (1.0 + sqrt_ns::sqrt<f64>(1.0 + t)));
-    }
-    return manip::copysign<f64>(r, x);
+    return __asinh(x);
   }
 
-  // log(x + sqrt(x**2 - 1)) domain x >= 1
-  [[nodiscard, gnu::flatten]] inline constexpr f64
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
   acosh_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) ) return x;
-    if ( x < 1.0 ) return ieee::qnan_v<f64>();
-    if ( x == 1.0 ) return 0.0;
-    if ( x > 0x1.0p28 ) return log_ns::log_f64(x) + 0.6931471805599453;
-    if ( x > 2.0 ) return log_ns::log_f64(2.0 * x - 1.0 / (x + sqrt_ns::sqrt<f64>(x * x - 1.0)));
-    f64 t = x - 1.0;
-    return log_ns::log1p_f64(t + sqrt_ns::sqrt<f64>(2.0 * t + t * t));
+    return __acosh(x);
   }
 
-  // 0.5 * log((1+x)/(1-x))
-  [[nodiscard, gnu::flatten]] inline constexpr f64
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
   atanh_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) ) return x;
-    f64 ax = manip::fabs(x);
-    if ( ax > 1.0 ) return ieee::qnan_v<f64>();
-    if ( ax == 1.0 ) return manip::copysign<f64>(ieee::inf_v<f64>(0), x);
-    if ( ax < 0x1.0p-28 ) return x;
-    f64 r;
-    if ( ax < 0.5 ) {
-      f64 t = ax + ax;
-      r = 0.5 * log_ns::log1p_f64(t + t * ax / (1.0 - ax));
-    } else {
-      r = 0.5 * log_ns::log1p_f64(2.0 * (ax / (1.0 - ax)));
-    }
-    return manip::copysign<f64>(r, x);
+    return __atanh(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   sinh_f32(f32 x) noexcept
   {
-    return f32(sinh_f64(f64(x)));
+    return __sinh_cosh<true>(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   cosh_f32(f32 x) noexcept
   {
-    return f32(cosh_f64(f64(x)));
+    return __sinh_cosh<false>(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   tanh_f32(f32 x) noexcept
   {
-    return f32(tanh_f64(f64(x)));
+    return __tanh(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   asinh_f32(f32 x) noexcept
   {
-    return f32(asinh_f64(f64(x)));
+    return __asinh(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   acosh_f32(f32 x) noexcept
   {
-    return f32(acosh_f64(f64(x)));
+    return __acosh(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   atanh_f32(f32 x) noexcept
   {
-    return f32(atanh_f64(f64(x)));
+    return __atanh(x);
   }
 
   template<ieee754_floating F>

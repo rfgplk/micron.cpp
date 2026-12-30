@@ -70,7 +70,6 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
 
   };      // namespace __impl
 
-  // NOTE: full IEEE 754-2019
   template<ieee754_floating F>
   [[nodiscard, gnu::flatten]] inline constexpr F
   pow(F x, F y) noexcept
@@ -78,66 +77,67 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
 #if defined(__micron_arch_wasm_any)
     if constexpr ( sizeof(F) == 16 ) return micron::wasm::math::pow(x, y);
 #endif
-    if ( y == F(0) ) return F(1);
-    if ( x == F(1) ) return F(1);
+    if ( y == F(0) || x == F(1) ) return F(1);
     if ( ieee::is_nan(x) || ieee::is_nan(y) ) return ieee::qnan_v<F>();
-
-    int yint = __impl::classify_integer(y);
-    bool x_neg = manip::signbit(x);
-    F ax = manip::fabs(x);
-
-    if ( ieee::is_inf(y) ) {
+    const F ax = manip::fabs(x);
+    const F ay = manip::fabs(y);
+    if ( ieee::is_inf(y) ) [[unlikely]] {
       if ( ax == F(1) ) return F(1);
-      bool y_pos = !manip::signbit(y);
-      bool x_lt_1 = (ax < F(1));
-      return (y_pos == x_lt_1) ? F(0) : ieee::inf_v<F>(0);
+      return (y > F(0)) == (ax < F(1)) ? F(0) : ieee::inf_v<F>(0);
     }
 
-    if ( x == F(0) ) {
-      bool y_neg = manip::signbit(y);
-      if ( yint == 2 ) {
-        if ( y_neg ) return ieee::inf_v<F>(x_neg ? 1 : 0);
-        return x;
-      }
-      if ( y_neg ) return ieee::inf_v<F>(0);
-      return F(0);
+    bool odd = false;
+    if ( manip::signbit(x) ) [[unlikely]] {
+      const int kind = __impl::classify_integer(y);
+      if ( kind == 0 && ax != F(0) && !ieee::is_inf(ax) ) return ieee::qnan_v<F>();
+      odd = kind == 2;
+    }
+    if ( ax == F(0) || ieee::is_inf(ax) ) [[unlikely]] {
+      if ( (ax == F(0)) == (y < F(0)) ) return ieee::inf_v<F>(odd ? 1 : 0);
+      return odd ? F(-0.0) : F(0);
+    }
+    if ( ax == F(1) ) return odd ? F(-1) : F(1);
+    if ( y == F(0.5) ) return hw::sqrt(x);
+    if ( ay <= F(8) && F(i32(y)) == y ) {
+      if ( y == F(1) ) return x;
+      if ( y == F(2) ) return x * x;
+      if ( y == F(-1) ) return F(1) / x;
+      if ( y > F(0) || ax < F(0x1p15) ) return __impl::pow_int(x, i32(y));
     }
 
-    if ( ieee::is_inf(x) ) {
-      bool y_neg = manip::signbit(y);
-      if ( x_neg ) {
-        if ( yint == 2 ) {
-          return y_neg ? F(-0.0) : ieee::inf_v<F>(1);
-        }
-        return y_neg ? F(0) : ieee::inf_v<F>(0);
-      }
-      return y_neg ? F(0) : ieee::inf_v<F>(0);
-    }
+    // NOTE: the closest representable base to unity already overflows or underflows here
+    if ( ay >= F(0x1p63) ) [[unlikely]]
+      return (y > F(0)) == (ax < F(1)) ? F(0) : ieee::inf_v<F>(0);
 
-    if ( x_neg && yint == 0 ) return ieee::qnan_v<F>();
-
-    if ( yint != 0 ) {
-      constexpr F int_path_max = F(2147483648.0);
-      if ( manip::fabs(y) <= int_path_max ) {
-        long long n = static_cast<long long>(y);
-        F r = __impl::pow_int<F>(ax, n);
-        return (x_neg && yint == 2) ? F(-r) : r;
-      }
-    }
-
-    F r;
-    if constexpr ( sizeof(F) == 8 ) {
-      f64 lx = log_ns::log_f64(f64(ax));
-      auto p = dd::two_prod(f64(y), lx);
-      f64 ehi = exp_ns::exp_f64(f64(p.hi));
-      r = (ieee::is_inf(ehi) || ehi == f64(0)) ? F(ehi) : F(hw::fmadd_sd(ehi, f64(p.lo), ehi));
+    const u64 bits = log_ns::__normalize(ieee::to_bits(f64(ax)));
+    f64 r;
+    if constexpr ( sizeof(F) == sizeof(f32) ) {
+      const f64 p = f64(y) * log_ns::__positive<false>(bits).to_double();
+      if ( p < -105.0 ) r = 0.0;
+      else if ( p > 90.0 ) r = ieee::inf_v<f64>(0);
+      else r = exp_ns::__finish<true>(exp_ns::__reduce<0, true>(p));
     } else {
-      f64 lx = f64(log_ns::log_f32(f32(ax)));
-      auto p = dd::two_prod(f64(y), lx);
-      f64 ehi = exp_ns::exp_f64(f64(p.hi));
-      r = (ieee::is_inf(ehi) || ehi == f64(0)) ? F(ehi) : F(hw::fmadd_sd(ehi, f64(p.lo), ehi));
+      const dd64 l = log_ns::__positive<false, true>(bits);
+      // NOTE: retain the product error through exponential range reduction
+#if defined(__micron_x86_fma) || defined(__micron_arm_fma) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon))
+      const auto p = dd::two_prod(f64(y), l.hi);
+#else
+      // NOTE: the bounded exponent and logarithm make both splits safe from overflow
+      const f64 ah = ieee::from_bits<f64>(ieee::to_bits(f64(y)) & ~u64(0x7ffffff));
+      const dd64 a{ ah, dd::__keep(f64(y) - ah) };
+      const f64 bh = ieee::from_bits<f64>(ieee::to_bits(l.hi) & ~u64(0x7ffffff));
+      const dd64 b{ bh, dd::__keep(l.hi - bh) };
+      const f64 product = dd::__keep(f64(y) * l.hi);
+      const dd64 p{ product, (((a.hi * b.hi - product) + a.hi * b.lo) + a.lo * b.hi) + a.lo * b.lo };
+#endif
+      if ( p.hi < -746.0 ) r = 0.0;
+      else if ( p.hi > 710.0 ) r = ieee::inf_v<f64>(0);
+      else {
+        const f64 tail = hw::__madd_sd(f64(y), l.lo, p.lo);
+        r = exp_ns::__finish<false>(exp_ns::__reduce<0, false, true>(p.hi, tail));
+      }
     }
-    return (x_neg && yint == 2) ? F(-r) : r;
+    return odd ? F(-r) : F(r);
   }
 
   };      // namespace pow_ns
