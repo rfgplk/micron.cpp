@@ -1,0 +1,2586 @@
+{
+  "metadata": {
+    "version": "1.12.1",
+    "baseline": "cd9424cc",
+    "cpu": "Intel Core i7 5960X Haswell",
+    "compiler": "g++ (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)",
+    "options": "chef build --std c++23 --perf --fp --no-ssp --no-lto",
+    "cpu_affinity": 0,
+    "environment": "shared host with simultaneous multithreading and concurrent jobs",
+    "external": {
+      "aocl": "155b5ab00879dd0d4fcf89aa602415ced5546218",
+      "fdlibm": "61c059fed98e2ed8d26ca39617321134b33e535a"
+    },
+    "unit": "ns per scalar result or packed lane",
+    "reference": "rounded long double system math",
+    "command": "scripts/run_vs_math.py --baseline ../micron --precision f32 --impl micron --impl libm --impl aocl --impl fdlibm --passes 4096 --repeat 15 --cpu 0 --perf --json sin cos tan",
+    "packed": "scripts/run_vs_math.py --baseline ../micron --lanes 4 --passes 4096 --repeat 15 --cpu 0 --perf --json and the same run with 8 lanes",
+    "perf": "warmed passes in separate groups with perf stat on haswell only frontend and backend stall estimates are sensitive to sibling load",
+    "coherence": "requests for ownership and hits on modified peer lines are indirect signals of invalidations"
+  },
+  "accuracy": {
+    "inputs": 4278190080,
+    "domain": "every finite binary32 bit pattern of either sign",
+    "reference": "system binary64 libm rounded to binary32 with default rounding",
+    "paired_mismatches": 0,
+    "kernel_check": "tests/rigor/math_trig_f32.cpp uses directly rounded 24 bit reference values generated with mpfr and tests each sign at compile time and runtime",
+    "sweep": "chef build tests/rigor/math_trig_f32_sweep.cpp f32_sweep --std c++23 -O3 --no-lto --lib m -i . -i src -i tests -o bin -f && bin/f32_sweep --all",
+    "sweep_execution": "four interleaved partitions with matching checks and exit status 1 for success",
+    "sin": {
+      "max_ulp": 1,
+      "different": 414336
+    },
+    "cos": {
+      "max_ulp": 1,
+      "different": 69884
+    },
+    "tan": {
+      "max_ulp": 1,
+      "different": 23678
+    }
+  },
+  "assembly": {
+    "command": "scripts/run_vs_math.py --asm",
+    "scope": "straight line path from entry through the first return for ordinary inputs excluding cold branches and directives",
+    "haswell": {
+      "sin32": {
+        "before": {
+          "instructions": 59,
+          "fma": 8,
+          "divides": 0,
+          "branches": 3
+        },
+        "micron": {
+          "instructions": 29,
+          "fma": 7,
+          "divides": 0,
+          "branches": 1
+        }
+      },
+      "sin32x4": {
+        "before": {
+          "instructions": 83,
+          "fma": 16,
+          "divides": 0,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 44,
+          "fma": 7,
+          "divides": 0,
+          "branches": 1
+        }
+      },
+      "sin32x8": {
+        "before": {
+          "instructions": 114,
+          "fma": 32,
+          "divides": 0,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 85,
+          "fma": 14,
+          "divides": 0,
+          "branches": 2
+        }
+      },
+      "cos32": {
+        "before": {
+          "instructions": 61,
+          "fma": 8,
+          "divides": 0,
+          "branches": 3
+        },
+        "micron": {
+          "instructions": 32,
+          "fma": 8,
+          "divides": 0,
+          "branches": 1
+        }
+      },
+      "cos32x4": {
+        "before": {
+          "instructions": 84,
+          "fma": 16,
+          "divides": 0,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 48,
+          "fma": 8,
+          "divides": 0,
+          "branches": 1
+        }
+      },
+      "cos32x8": {
+        "before": {
+          "instructions": 117,
+          "fma": 32,
+          "divides": 0,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 90,
+          "fma": 16,
+          "divides": 0,
+          "branches": 2
+        }
+      },
+      "tan32": {
+        "before": {
+          "instructions": 71,
+          "fma": 13,
+          "divides": 1,
+          "branches": 4
+        },
+        "micron": {
+          "instructions": 29,
+          "fma": 8,
+          "divides": 1,
+          "branches": 1
+        }
+      },
+      "tan32x4": {
+        "before": {
+          "instructions": 81,
+          "fma": 16,
+          "divides": 2,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 47,
+          "fma": 8,
+          "divides": 1,
+          "branches": 1
+        }
+      },
+      "tan32x8": {
+        "before": {
+          "instructions": 108,
+          "fma": 32,
+          "divides": 4,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 86,
+          "fma": 16,
+          "divides": 2,
+          "branches": 2
+        }
+      }
+    },
+    "zen4_static_only": {
+      "sin32": {
+        "before": {
+          "instructions": 59,
+          "fma": 8,
+          "divides": 0,
+          "branches": 3
+        },
+        "micron": {
+          "instructions": 29,
+          "fma": 7,
+          "divides": 0,
+          "branches": 1
+        }
+      },
+      "sin32x4": {
+        "before": {
+          "instructions": 73,
+          "fma": 16,
+          "divides": 0,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 38,
+          "fma": 7,
+          "divides": 0,
+          "branches": 1
+        }
+      },
+      "sin32x8": {
+        "before": {
+          "instructions": 121,
+          "fma": 32,
+          "divides": 0,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 85,
+          "fma": 14,
+          "divides": 0,
+          "branches": 2
+        }
+      },
+      "cos32": {
+        "before": {
+          "instructions": 61,
+          "fma": 8,
+          "divides": 0,
+          "branches": 3
+        },
+        "micron": {
+          "instructions": 32,
+          "fma": 8,
+          "divides": 0,
+          "branches": 1
+        }
+      },
+      "cos32x4": {
+        "before": {
+          "instructions": 74,
+          "fma": 16,
+          "divides": 0,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 40,
+          "fma": 8,
+          "divides": 0,
+          "branches": 1
+        }
+      },
+      "cos32x8": {
+        "before": {
+          "instructions": 123,
+          "fma": 32,
+          "divides": 0,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 93,
+          "fma": 16,
+          "divides": 0,
+          "branches": 2
+        }
+      },
+      "tan32": {
+        "before": {
+          "instructions": 71,
+          "fma": 13,
+          "divides": 1,
+          "branches": 4
+        },
+        "micron": {
+          "instructions": 29,
+          "fma": 8,
+          "divides": 1,
+          "branches": 1
+        }
+      },
+      "tan32x4": {
+        "before": {
+          "instructions": 69,
+          "fma": 16,
+          "divides": 2,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 40,
+          "fma": 8,
+          "divides": 1,
+          "branches": 1
+        }
+      },
+      "tan32x8": {
+        "before": {
+          "instructions": 115,
+          "fma": 32,
+          "divides": 4,
+          "branches": 2
+        },
+        "micron": {
+          "instructions": 90,
+          "fma": 16,
+          "divides": 2,
+          "branches": 2
+        }
+      }
+    }
+  },
+  "instruction_timings": {
+    "source": "/code/C++/instructions.xml",
+    "units": "latency in cycles and reciprocal throughput in cycles per instruction",
+    "measurements": {
+      "VFMADD231SD (XMM, XMM, XMM)": {
+        "HSW": {
+          "TP_loop": "0.50",
+          "TP_ports": "0.50",
+          "TP_unrolled": "0.50",
+          "ports": "1*p01",
+          "uops": "1",
+          "latency": [
+            {
+              "cycles": "5",
+              "start_op": "1",
+              "target_op": "1"
+            },
+            {
+              "cycles": "5",
+              "start_op": "2",
+              "target_op": "1"
+            },
+            {
+              "cycles": "5",
+              "start_op": "3",
+              "target_op": "1"
+            }
+          ]
+        },
+        "ZEN4": {
+          "TP_unrolled": "0.50",
+          "TP_loop": "0.50",
+          "uops": "1",
+          "ports": "1*FP01",
+          "TP_ports": "0.50",
+          "latency": [
+            {
+              "start_op": "1",
+              "target_op": "1",
+              "cycles": "4"
+            },
+            {
+              "start_op": "2",
+              "target_op": "1",
+              "cycles": "4"
+            },
+            {
+              "start_op": "3",
+              "target_op": "1",
+              "cycles": "4"
+            }
+          ]
+        }
+      },
+      "VFMADD231PD (YMM, YMM, YMM)": {
+        "HSW": {
+          "TP_loop": "0.50",
+          "TP_ports": "0.50",
+          "TP_unrolled": "0.50",
+          "ports": "1*p01",
+          "uops": "1",
+          "latency": [
+            {
+              "cycles": "5",
+              "start_op": "1",
+              "target_op": "1"
+            },
+            {
+              "cycles": "5",
+              "start_op": "2",
+              "target_op": "1"
+            },
+            {
+              "cycles": "5",
+              "start_op": "3",
+              "target_op": "1"
+            }
+          ]
+        },
+        "ZEN4": {
+          "TP_unrolled": "0.50",
+          "TP_loop": "0.50",
+          "uops": "1",
+          "ports": "1*FP01",
+          "TP_ports": "0.50",
+          "latency": [
+            {
+              "start_op": "1",
+              "target_op": "1",
+              "cycles": "4"
+            },
+            {
+              "start_op": "2",
+              "target_op": "1",
+              "cycles": "4"
+            },
+            {
+              "start_op": "3",
+              "target_op": "1",
+              "cycles": "4"
+            }
+          ]
+        }
+      },
+      "VMULSD (XMM, XMM, XMM)": {
+        "HSW": {
+          "TP_loop": "0.50",
+          "TP_ports": "0.50",
+          "TP_unrolled": "0.50",
+          "ports": "1*p01",
+          "uops": "1",
+          "latency": [
+            {
+              "cycles": "5",
+              "start_op": "2",
+              "target_op": "1"
+            },
+            {
+              "cycles": "5",
+              "start_op": "3",
+              "target_op": "1"
+            }
+          ]
+        },
+        "ZEN4": {
+          "TP_unrolled": "0.50",
+          "TP_loop": "0.50",
+          "uops": "1",
+          "ports": "1*FP01",
+          "TP_ports": "0.50",
+          "latency": [
+            {
+              "start_op": "2",
+              "target_op": "1",
+              "cycles": "3"
+            },
+            {
+              "start_op": "3",
+              "target_op": "1",
+              "cycles": "3"
+            }
+          ]
+        }
+      },
+      "VADDSD (XMM, XMM, XMM)": {
+        "HSW": {
+          "TP_loop": "1.00",
+          "TP_ports": "1.00",
+          "TP_unrolled": "1.00",
+          "ports": "1*p1",
+          "uops": "1",
+          "latency": [
+            {
+              "cycles": "3",
+              "start_op": "2",
+              "target_op": "1"
+            },
+            {
+              "cycles": "3",
+              "start_op": "3",
+              "target_op": "1"
+            }
+          ]
+        },
+        "ZEN4": {
+          "TP_unrolled": "0.50",
+          "TP_loop": "0.50",
+          "uops": "1",
+          "ports": "1*FP23",
+          "TP_ports": "0.50",
+          "latency": [
+            {
+              "start_op": "2",
+              "target_op": "1",
+              "cycles": "3"
+            },
+            {
+              "start_op": "3",
+              "target_op": "1",
+              "cycles": "3"
+            }
+          ]
+        }
+      },
+      "VDIVSD (XMM, XMM, XMM)": {
+        "HSW": {
+          "TP_loop": "8.02",
+          "TP_ports": "1.00",
+          "TP_unrolled": "8.02",
+          "div_cycles": "9",
+          "ports": "1*p0",
+          "uops": "1",
+          "latency": []
+        },
+        "ZEN4": {
+          "TP_unrolled": "5.00",
+          "TP_loop": "5.00",
+          "uops": "1",
+          "ports": "1*FP01",
+          "TP_ports": "0.50",
+          "latency": [
+            {
+              "start_op": "2",
+              "target_op": "1",
+              "cycles": "13",
+              "cycles_is_upper_bound": "1"
+            },
+            {
+              "start_op": "3",
+              "target_op": "1",
+              "cycles": "13",
+              "cycles_is_upper_bound": "1"
+            }
+          ]
+        }
+      },
+      "VDIVPD (YMM, YMM, YMM)": {
+        "HSW": {
+          "TP_loop": "16.12",
+          "TP_ports": "2.00",
+          "TP_unrolled": "16.13",
+          "div_cycles": "9",
+          "ports": "2*p0+1*p015",
+          "uops": "3",
+          "latency": []
+        },
+        "ZEN4": {
+          "TP_unrolled": "5.00",
+          "TP_loop": "5.00",
+          "uops": "1",
+          "ports": "1*FP01",
+          "TP_ports": "0.50",
+          "latency": [
+            {
+              "start_op": "2",
+              "target_op": "1",
+              "cycles": "13",
+              "cycles_is_upper_bound": "1"
+            },
+            {
+              "start_op": "3",
+              "target_op": "1",
+              "cycles": "13",
+              "cycles_is_upper_bound": "1"
+            }
+          ]
+        }
+      },
+      "VROUNDSD (XMM, XMM, XMM, I8)": {
+        "HSW": {
+          "TP_loop": "2.00",
+          "TP_ports": "2.00",
+          "TP_unrolled": "2.00",
+          "ports": "2*p1",
+          "uops": "2",
+          "latency": [
+            {
+              "cycles": "6",
+              "start_op": "2",
+              "target_op": "1"
+            },
+            {
+              "cycles": "6",
+              "start_op": "3",
+              "target_op": "1"
+            }
+          ]
+        },
+        "ZEN4": {
+          "TP_unrolled": "0.50",
+          "TP_loop": "0.50",
+          "uops": "1",
+          "ports": "1*FP23",
+          "TP_ports": "0.50",
+          "latency": [
+            {
+              "start_op": "2",
+              "target_op": "1",
+              "cycles": "0"
+            },
+            {
+              "start_op": "3",
+              "target_op": "1",
+              "cycles": "3"
+            }
+          ]
+        }
+      },
+      "VRNDSCALESD (XMM, XMM, XMM, I8)": {
+        "ZEN4": {
+          "TP_unrolled": "0.50",
+          "TP_loop": "0.50",
+          "uops": "1",
+          "ports": "1*FP23",
+          "TP_ports": "0.50",
+          "latency": [
+            {
+              "start_op": "2",
+              "target_op": "1",
+              "cycles": "3"
+            },
+            {
+              "start_op": "3",
+              "target_op": "1",
+              "cycles": "3"
+            }
+          ]
+        }
+      },
+      "VROUNDPD (YMM, YMM, I8)": {
+        "HSW": {
+          "TP_loop": "2.00",
+          "TP_ports": "2.00",
+          "TP_unrolled": "2.00",
+          "ports": "2*p1",
+          "uops": "2",
+          "latency": [
+            {
+              "cycles": "6",
+              "start_op": "2",
+              "target_op": "1"
+            }
+          ]
+        },
+        "ZEN4": {
+          "TP_unrolled": "0.50",
+          "TP_loop": "0.50",
+          "uops": "1",
+          "ports": "1*FP23",
+          "TP_ports": "0.50",
+          "latency": [
+            {
+              "start_op": "2",
+              "target_op": "1",
+              "cycles": "3"
+            }
+          ]
+        }
+      },
+      "VCVTTSD2SI (R32, XMM)": {
+        "HSW": {
+          "TP_loop": "1.00",
+          "TP_ports": "1.00",
+          "TP_unrolled": "1.00",
+          "ports": "1*p0+1*p1",
+          "uops": "2",
+          "latency": [
+            {
+              "cycles": "4",
+              "cycles_is_upper_bound": "1",
+              "start_op": "2",
+              "target_op": "1"
+            }
+          ]
+        },
+        "ZEN4": {
+          "TP_unrolled": "1.00",
+          "TP_loop": "1.00",
+          "uops": "2",
+          "ports": "1*FP23+1*FP45",
+          "TP_ports": "0.50",
+          "latency": [
+            {
+              "start_op": "2",
+              "target_op": "1",
+              "cycles": "8",
+              "cycles_is_upper_bound": "1"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "comparison": [
+    {
+      "benchmark": "math",
+      "op": "sin",
+      "precision": "f32",
+      "impl": "before",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        9.459452390670776,
+        9.283718824386597,
+        9.293358325958252,
+        6.897942781448364,
+        9.354783296585083,
+        8.767528533935547,
+        9.362455368041992,
+        9.043338298797607,
+        7.690094947814941,
+        8.518323421478271,
+        9.636997938156128,
+        9.589403867721558,
+        9.575015783309937,
+        9.459224462509155,
+        9.703214883804321
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": -16.585911038331687,
+      "ns_per_op": 9.354783296585083,
+      "perf": {
+        "cycles_per_op": 38.325827836990356,
+        "instructions_per_op": 57.00493359565735,
+        "branches_per_op": 3.987516403198242,
+        "branch-misses_per_op": 0.0013413429260253906,
+        "cache-references_per_op": 0.001088857650756836,
+        "cache-misses_per_op": 0.00010561943054199219,
+        "ipc": 1.4873764459339027,
+        "idq_uops_not_delivered.core_per_op": 2.1156136989593506,
+        "uops_issued.any_per_op": 59.14367175102234,
+        "int_misc.recovery_cycles_per_op": 0.010234355926513672,
+        "resource_stalls.any_per_op": 5.427393436431885,
+        "frontend_pct": 1.3822894575572144,
+        "backend_pct": 59.947956535786126,
+        "L1-dcache-load-misses_per_op": 0.02469038963317871,
+        "icache.misses_per_op": 0.00016450881958007812,
+        "l2_rqsts.miss_per_op": 0.0024538040161132812,
+        "l1d.replacement_per_op": 0.02460765838623047,
+        "l2_trans.rfo_per_op": 0.010564327239990234,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 14.491199493408203,
+        "uops_executed_port.port_1_per_op": 10.102115631103516,
+        "uops_executed_port.port_2_per_op": 5.5382020473480225,
+        "uops_executed_port.port_3_per_op": 5.533233404159546,
+        "p0_per_cycle": 0.37831826306303223,
+        "p1_per_cycle": 0.2637335053291805,
+        "p2_per_cycle": 0.14458451006750025,
+        "p3_per_cycle": 0.1444547948937012,
+        "uops_executed_port.port_4_per_op": 0.999443769454956,
+        "uops_executed_port.port_5_per_op": 12.658058166503906,
+        "uops_executed_port.port_6_per_op": 10.877622842788696,
+        "uops_executed_port.port_7_per_op": 0.9421167373657227,
+        "p4_per_cycle": 0.02601476725571077,
+        "p5_per_cycle": 0.329479703786066,
+        "p6_per_cycle": 0.2831363156177087,
+        "p7_per_cycle": 0.024522587862691618
+      },
+      "relative_to": "before",
+      "speedup": 1.0
+    },
+    {
+      "benchmark": "math",
+      "op": "sin",
+      "precision": "f32",
+      "impl": "micron",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        6.575514554977417,
+        6.106147289276123,
+        6.080469846725464,
+        6.553507089614868,
+        6.170351028442383,
+        5.979684829711914,
+        5.974135160446167,
+        5.918782949447632,
+        5.80286169052124,
+        5.442709445953369,
+        6.678714275360107,
+        6.632162570953369,
+        6.635468482971191,
+        6.042105197906494,
+        6.220572471618652
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": -16.585911038331687,
+      "ns_per_op": 6.106147289276123,
+      "perf": {
+        "cycles_per_op": 26.698970556259155,
+        "instructions_per_op": 31.001677989959717,
+        "branches_per_op": 1.5052711963653564,
+        "branch-misses_per_op": 0.0009937286376953125,
+        "cache-references_per_op": 0.0010495185852050781,
+        "cache-misses_per_op": 0.00010466575622558594,
+        "ipc": 1.16115630468351,
+        "idq_uops_not_delivered.core_per_op": 0.40039515495300293,
+        "uops_issued.any_per_op": 33.57326078414917,
+        "int_misc.recovery_cycles_per_op": 0.008601188659667969,
+        "resource_stalls.any_per_op": 6.562321424484253,
+        "frontend_pct": 0.37641813844024447,
+        "backend_pct": 68.02845703813936,
+        "L1-dcache-load-misses_per_op": 0.015006542205810547,
+        "icache.misses_per_op": 0.00016045570373535156,
+        "l2_rqsts.miss_per_op": 0.002613544464111328,
+        "l1d.replacement_per_op": 0.014229059219360352,
+        "l2_trans.rfo_per_op": 0.007470846176147461,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 11.029319763183594,
+        "uops_executed_port.port_1_per_op": 8.346957445144653,
+        "uops_executed_port.port_2_per_op": 1.1364688873291016,
+        "uops_executed_port.port_3_per_op": 1.3006176948547363,
+        "p0_per_cycle": 0.413614855097395,
+        "p1_per_cycle": 0.31302253160725224,
+        "p2_per_cycle": 0.042619166389971624,
+        "p3_per_cycle": 0.048774975333489644,
+        "uops_executed_port.port_4_per_op": 1.0012578964233398,
+        "uops_executed_port.port_5_per_op": 5.704647541046143,
+        "uops_executed_port.port_6_per_op": 3.4778597354888916,
+        "uops_executed_port.port_7_per_op": 0.5735952854156494,
+        "p4_per_cycle": 0.03767923719691626,
+        "p5_per_cycle": 0.21467672673714572,
+        "p6_per_cycle": 0.13087847035134326,
+        "p7_per_cycle": 0.02158548051547265
+      },
+      "relative_to": "before",
+      "speedup": 1.5320271283030387
+    },
+    {
+      "benchmark": "math",
+      "op": "sin",
+      "precision": "f32",
+      "impl": "libm",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        7.065175294876099,
+        6.508698225021362,
+        6.822576284408569,
+        7.1495041847229,
+        6.645811319351196,
+        6.505122184753418,
+        6.385315418243408,
+        5.0772387981414795,
+        6.592112302780151,
+        4.552865982055664,
+        7.420193910598755,
+        7.387586832046509,
+        7.4064249992370605,
+        6.941301345825195,
+        7.059573650360107
+      ],
+      "max_ulp": 1,
+      "max_scaled_error": 5.960464477539063e-08,
+      "checksum": -16.585911008529365,
+      "ns_per_op": 6.822576284408569,
+      "relative_to": "before",
+      "speedup": 1.3711511468128676
+    },
+    {
+      "benchmark": "math",
+      "op": "sin",
+      "precision": "f32",
+      "impl": "aocl",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        7.360896587371826,
+        6.990660667419434,
+        5.33194899559021,
+        5.1379053592681885,
+        6.018193960189819,
+        6.722452402114868,
+        6.274389982223511,
+        6.286404609680176,
+        7.0301735401153564,
+        5.473055839538574,
+        7.304487943649292,
+        7.282478094100952,
+        7.317453145980835,
+        7.285496950149536,
+        7.253769874572754
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": -16.585911038331687,
+      "ns_per_op": 6.990660667419434,
+      "relative_to": "before",
+      "speedup": 1.3381830046741996
+    },
+    {
+      "benchmark": "math",
+      "op": "sin",
+      "precision": "f32",
+      "impl": "fdlibm",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        19.404035329818726,
+        19.392630100250244,
+        13.207131385803223,
+        13.54263710975647,
+        15.782100439071655,
+        16.079569816589355,
+        17.789631128311157,
+        16.09798526763916,
+        19.494773387908936,
+        19.20836353302002,
+        19.523581981658936,
+        19.498451232910156,
+        19.337704181671143,
+        19.275847911834717,
+        19.206525802612305
+      ],
+      "max_ulp": 1,
+      "max_scaled_error": 5.960464477539063e-08,
+      "checksum": -16.58591106813401,
+      "ns_per_op": 19.20836353302002,
+      "relative_to": "before",
+      "speedup": 0.4870161521310131
+    },
+    {
+      "benchmark": "math",
+      "op": "cos",
+      "precision": "f32",
+      "impl": "before",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        9.738222360610962,
+        9.126261949539185,
+        9.473198413848877,
+        9.397697687149048,
+        9.284452199935913,
+        9.726676940917969,
+        9.753760814666748,
+        9.744580030441284,
+        9.737651109695435,
+        9.23814868927002,
+        8.950236082077026,
+        9.559682130813599,
+        9.37066388130188,
+        9.713595628738403,
+        9.627275943756104
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 128.3367568443773,
+      "ns_per_op": 9.559682130813599,
+      "perf": {
+        "cycles_per_op": 38.832175493240356,
+        "instructions_per_op": 57.907057762145996,
+        "branches_per_op": 4.0195794105529785,
+        "branch-misses_per_op": 0.0015249252319335938,
+        "cache-references_per_op": 0.0017237663269042969,
+        "cache-misses_per_op": 0.00047135353088378906,
+        "ipc": 1.4912133308685234,
+        "idq_uops_not_delivered.core_per_op": 1.8434691429138184,
+        "uops_issued.any_per_op": 59.996705293655396,
+        "int_misc.recovery_cycles_per_op": 0.01819610595703125,
+        "resource_stalls.any_per_op": 6.091475009918213,
+        "frontend_pct": 1.17618406664947,
+        "backend_pct": 60.49782769044817,
+        "L1-dcache-load-misses_per_op": 0.02383875846862793,
+        "icache.misses_per_op": 0.0003612041473388672,
+        "l2_rqsts.miss_per_op": 0.003525257110595703,
+        "l1d.replacement_per_op": 0.05491232872009277,
+        "l2_trans.rfo_per_op": 0.026880741119384766,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 13.95411992073059,
+        "uops_executed_port.port_1_per_op": 9.89498257637024,
+        "uops_executed_port.port_2_per_op": 5.526717662811279,
+        "uops_executed_port.port_3_per_op": 5.5399086475372314,
+        "p0_per_cycle": 0.3478670521856261,
+        "p1_per_cycle": 0.24667542201327364,
+        "p2_per_cycle": 0.13777744440680814,
+        "p3_per_cycle": 0.13810628699939798,
+        "uops_executed_port.port_4_per_op": 0.9934961795806885,
+        "uops_executed_port.port_5_per_op": 12.985691785812378,
+        "uops_executed_port.port_6_per_op": 11.046109437942505,
+        "uops_executed_port.port_7_per_op": 0.8391060829162598,
+        "p4_per_cycle": 0.030350762539578663,
+        "p5_per_cycle": 0.3967057507656365,
+        "p6_per_cycle": 0.3374525754882011,
+        "p7_per_cycle": 0.025634229895937933
+      },
+      "relative_to": "before",
+      "speedup": 1.0
+    },
+    {
+      "benchmark": "math",
+      "op": "cos",
+      "precision": "f32",
+      "impl": "micron",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        7.414852619171143,
+        6.3652637004852295,
+        6.7088823318481445,
+        6.638599157333374,
+        6.811337471008301,
+        7.35286545753479,
+        6.873342275619507,
+        7.379683494567871,
+        7.36074686050415,
+        5.095465421676636,
+        5.436571359634399,
+        6.433083772659302,
+        6.966465950012207,
+        7.320354223251343,
+        7.155801773071289
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 128.3367568443773,
+      "ns_per_op": 6.873342275619507,
+      "perf": {
+        "cycles_per_op": 26.178316116333008,
+        "instructions_per_op": 33.05803680419922,
+        "branches_per_op": 1.5082268714904785,
+        "branch-misses_per_op": 0.0010373592376708984,
+        "cache-references_per_op": 0.0016133785247802734,
+        "cache-misses_per_op": 0.0002677440643310547,
+        "ipc": 1.2628022618908579,
+        "idq_uops_not_delivered.core_per_op": 1.3501040935516357,
+        "uops_issued.any_per_op": 35.150267601013184,
+        "int_misc.recovery_cycles_per_op": 0.008673906326293945,
+        "resource_stalls.any_per_op": 9.438900709152222,
+        "frontend_pct": 1.2572101771730055,
+        "backend_pct": 65.97872810131975,
+        "L1-dcache-load-misses_per_op": 0.021591663360595703,
+        "icache.misses_per_op": 0.0005521774291992188,
+        "l2_rqsts.miss_per_op": 0.00360107421875,
+        "l1d.replacement_per_op": 0.027556657791137695,
+        "l2_trans.rfo_per_op": 0.011868476867675781,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 10.937268733978271,
+        "uops_executed_port.port_1_per_op": 10.385274410247803,
+        "uops_executed_port.port_2_per_op": 2.1427125930786133,
+        "uops_executed_port.port_3_per_op": 2.388657808303833,
+        "p0_per_cycle": 0.4422128906908021,
+        "p1_per_cycle": 0.4198947954259912,
+        "p2_per_cycle": 0.08663361509635559,
+        "p3_per_cycle": 0.09657761000236317,
+        "uops_executed_port.port_4_per_op": 0.996995210647583,
+        "uops_executed_port.port_5_per_op": 5.8178699016571045,
+        "uops_executed_port.port_6_per_op": 3.225842237472534,
+        "uops_executed_port.port_7_per_op": 0.5073702335357666,
+        "p4_per_cycle": 0.03655104246490305,
+        "p5_per_cycle": 0.2132901016571856,
+        "p6_per_cycle": 0.11826325276964088,
+        "p7_per_cycle": 0.018600802444525305
+      },
+      "relative_to": "before",
+      "speedup": 1.390834581994095
+    },
+    {
+      "benchmark": "math",
+      "op": "cos",
+      "precision": "f32",
+      "impl": "libm",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        7.595576286315918,
+        6.1412739753723145,
+        6.252351522445679,
+        6.777304649353027,
+        6.802443504333496,
+        7.481711149215698,
+        7.537151098251343,
+        7.4461798667907715,
+        7.491109609603882,
+        6.727558374404907,
+        6.299448490142822,
+        6.2524802684783936,
+        7.309000253677368,
+        7.449758529663086,
+        7.51183557510376
+      ],
+      "max_ulp": 1,
+      "max_scaled_error": 5.960464477539063e-08,
+      "checksum": 128.3367565761564,
+      "ns_per_op": 7.309000253677368,
+      "relative_to": "before",
+      "speedup": 1.3079329318676447
+    },
+    {
+      "benchmark": "math",
+      "op": "cos",
+      "precision": "f32",
+      "impl": "aocl",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        7.100340843200684,
+        6.576672792434692,
+        6.427353858947754,
+        6.7698974609375,
+        6.325834274291992,
+        7.012142181396484,
+        7.056816577911377,
+        7.045546293258667,
+        6.961680173873901,
+        6.3143556118011475,
+        6.330647945404053,
+        6.230416297912598,
+        6.960174322128296,
+        7.07602334022522,
+        6.939793586730957
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 128.3367568443773,
+      "ns_per_op": 6.939793586730957,
+      "relative_to": "before",
+      "speedup": 1.377516782212648
+    },
+    {
+      "benchmark": "math",
+      "op": "cos",
+      "precision": "f32",
+      "impl": "fdlibm",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        18.981294870376587,
+        19.71869921684265,
+        18.505571842193604,
+        18.9720401763916,
+        18.95887541770935,
+        18.986329078674316,
+        18.934220552444458,
+        18.953385829925537,
+        19.00201916694641,
+        17.83391284942627,
+        14.52014446258545,
+        17.342052936553955,
+        18.96567416191101,
+        18.785399913787842,
+        18.86654543876648
+      ],
+      "max_ulp": 1,
+      "max_scaled_error": 5.960464477539063e-08,
+      "checksum": 128.3367565761564,
+      "ns_per_op": 18.953385829925537,
+      "relative_to": "before",
+      "speedup": 0.5043785958137251
+    },
+    {
+      "benchmark": "math",
+      "op": "tan",
+      "precision": "f32",
+      "impl": "before",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        13.190781831741333,
+        14.389716625213623,
+        14.311239957809448,
+        14.056768655776978,
+        14.19878625869751,
+        13.407158613204956,
+        13.777971506118774,
+        14.336064577102661,
+        14.310287237167358,
+        14.151365280151367,
+        14.141368865966797,
+        13.810674905776978,
+        13.788381576538086,
+        14.068863868713379,
+        14.092140674591064
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 78510.89924818365,
+      "ns_per_op": 14.092140674591064,
+      "perf": {
+        "cycles_per_op": 56.746336698532104,
+        "instructions_per_op": 70.04033422470093,
+        "branches_per_op": 5.008039236068726,
+        "branch-misses_per_op": 0.001226663589477539,
+        "cache-references_per_op": 0.0059812068939208984,
+        "cache-misses_per_op": 0.0004892349243164062,
+        "ipc": 1.2342705855497578,
+        "idq_uops_not_delivered.core_per_op": 1.9224121570587158,
+        "uops_issued.any_per_op": 73.04714107513428,
+        "int_misc.recovery_cycles_per_op": 0.011718511581420898,
+        "resource_stalls.any_per_op": 16.30373477935791,
+        "frontend_pct": 0.8413630027615955,
+        "backend_pct": 67.16830660909434,
+        "L1-dcache-load-misses_per_op": 0.07220625877380371,
+        "icache.misses_per_op": 0.00035572052001953125,
+        "l2_rqsts.miss_per_op": 0.013698816299438477,
+        "l1d.replacement_per_op": 0.09184980392456055,
+        "l2_trans.rfo_per_op": 0.042620182037353516,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 17.990567922592163,
+        "uops_executed_port.port_1_per_op": 16.477522373199463,
+        "uops_executed_port.port_2_per_op": 8.711779594421387,
+        "uops_executed_port.port_3_per_op": 8.914505243301392,
+        "p0_per_cycle": 0.3299454353699606,
+        "p1_per_cycle": 0.3021963129032906,
+        "p2_per_cycle": 0.1597732725001349,
+        "p3_per_cycle": 0.16349124309273494,
+        "uops_executed_port.port_4_per_op": 0.9984738826751709,
+        "uops_executed_port.port_5_per_op": 13.398333549499512,
+        "uops_executed_port.port_6_per_op": 11.362881183624268,
+        "uops_executed_port.port_7_per_op": 0.3784444332122803,
+        "p4_per_cycle": 0.018342550474038457,
+        "p5_per_cycle": 0.24613524065471176,
+        "p6_per_cycle": 0.20874278762575876,
+        "p7_per_cycle": 0.006952246060975256
+      },
+      "relative_to": "before",
+      "speedup": 1.0
+    },
+    {
+      "benchmark": "math",
+      "op": "tan",
+      "precision": "f32",
+      "impl": "micron",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        6.278982877731323,
+        7.5033345222473145,
+        7.535773754119873,
+        7.189114809036255,
+        7.297709703445435,
+        7.04213285446167,
+        6.982450723648071,
+        7.53398060798645,
+        7.532254219055176,
+        7.3393635749816895,
+        6.755419969558716,
+        7.144714593887329,
+        7.282100439071655,
+        7.439467430114746,
+        7.458033800125122
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 78510.89924818365,
+      "ns_per_op": 7.297709703445435,
+      "perf": {
+        "cycles_per_op": 27.48510766029358,
+        "instructions_per_op": 31.972719430923462,
+        "branches_per_op": 1.5039024353027344,
+        "branch-misses_per_op": 0.001062154769897461,
+        "cache-references_per_op": 0.0009019374847412109,
+        "cache-misses_per_op": 8.273124694824219e-05,
+        "ipc": 1.1632743020727883,
+        "idq_uops_not_delivered.core_per_op": 0.8563804626464844,
+        "uops_issued.any_per_op": 33.59116244316101,
+        "int_misc.recovery_cycles_per_op": 0.010680675506591797,
+        "resource_stalls.any_per_op": 12.668920040130615,
+        "frontend_pct": 0.7593514287426548,
+        "backend_pct": 69.41752689442932,
+        "L1-dcache-load-misses_per_op": 0.08405208587646484,
+        "icache.misses_per_op": 0.00036644935607910156,
+        "l2_rqsts.miss_per_op": 0.003505706787109375,
+        "l1d.replacement_per_op": 0.07834267616271973,
+        "l2_trans.rfo_per_op": 0.03444075584411621,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 10.12759256362915,
+        "uops_executed_port.port_1_per_op": 10.269748210906982,
+        "uops_executed_port.port_2_per_op": 1.6503920555114746,
+        "uops_executed_port.port_3_per_op": 1.7580556869506836,
+        "p0_per_cycle": 0.36020897448276934,
+        "p1_per_cycle": 0.3652650368787602,
+        "p2_per_cycle": 0.05869963923561201,
+        "p3_per_cycle": 0.06252892107393186,
+        "uops_executed_port.port_4_per_op": 1.0011329650878906,
+        "uops_executed_port.port_5_per_op": 4.30801796913147,
+        "uops_executed_port.port_6_per_op": 1.8763720989227295,
+        "uops_executed_port.port_7_per_op": 0.5809638500213623,
+        "p4_per_cycle": 0.03551053206008589,
+        "p5_per_cycle": 0.15280688534198741,
+        "p6_per_cycle": 0.06655556644226238,
+        "p7_per_cycle": 0.020606988423484147
+      },
+      "relative_to": "before",
+      "speedup": 1.9310360712125623
+    },
+    {
+      "benchmark": "math",
+      "op": "tan",
+      "precision": "f32",
+      "impl": "libm",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        15.125779390335083,
+        17.203917264938354,
+        17.282660007476807,
+        16.755441665649414,
+        15.322723150253296,
+        16.23876690864563,
+        14.821691513061523,
+        17.280113458633423,
+        17.205307245254517,
+        16.805071592330933,
+        16.28051519393921,
+        16.212000370025635,
+        16.85631227493286,
+        17.003955602645874,
+        17.012794733047485
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 78510.89924818365,
+      "ns_per_op": 16.805071592330933,
+      "relative_to": "before",
+      "speedup": 0.8385647509542342
+    },
+    {
+      "benchmark": "math",
+      "op": "tan",
+      "precision": "f32",
+      "impl": "aocl",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        8.265413761138916,
+        8.362152576446533,
+        8.417267560958862,
+        8.12078070640564,
+        8.58256196975708,
+        8.176866292953491,
+        8.359405040740967,
+        8.411338806152344,
+        8.304578065872192,
+        8.308822393417358,
+        8.142066955566406,
+        8.143893003463745,
+        8.291512250900269,
+        8.303732872009277,
+        8.289757251739502
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 78510.89924818365,
+      "ns_per_op": 8.303732872009277,
+      "relative_to": "before",
+      "speedup": 1.6970850208938801
+    },
+    {
+      "benchmark": "math",
+      "op": "tan",
+      "precision": "f32",
+      "impl": "fdlibm",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        29.23994541168213,
+        29.338661193847656,
+        29.744410514831543,
+        29.213375329971313,
+        28.286210536956787,
+        27.495977640151978,
+        29.359392881393433,
+        29.513880491256714,
+        29.064769506454468,
+        29.018479824066162,
+        27.175819158554077,
+        25.875394582748413,
+        29.037943124771118,
+        29.02269983291626,
+        28.87167525291443
+      ],
+      "max_ulp": 1,
+      "max_scaled_error": 1.1193235882783091e-07,
+      "checksum": 78510.89924970357,
+      "ns_per_op": 29.037943124771118,
+      "relative_to": "before",
+      "speedup": 0.48530092555245824
+    },
+    {
+      "benchmark": "math",
+      "op": "sin",
+      "precision": "f32",
+      "impl": "before",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        3.348341226577759,
+        3.3535170555114746,
+        3.4201407432556152,
+        3.3733062744140625,
+        3.3414371013641357,
+        3.3898961544036865,
+        3.3163609504699707,
+        3.3542747497558594,
+        3.3600544929504395,
+        3.3753552436828613,
+        3.374821901321411,
+        3.3757433891296387,
+        3.3219799995422363,
+        3.430882692337036,
+        3.271404504776001
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": -16.585911038331687,
+      "lanes": 4,
+      "ns_per_op": 3.3600544929504395,
+      "perf": {
+        "cycles_per_op": 13.224426984786987,
+        "instructions_per_op": 13.450477361679077,
+        "branches_per_op": 0.7521059513092041,
+        "branch-misses_per_op": 0.0010237693786621094,
+        "cache-references_per_op": 0.0010538101196289062,
+        "cache-misses_per_op": 0.00017976760864257812,
+        "ipc": 1.0170933967235127,
+        "idq_uops_not_delivered.core_per_op": 0.224165678024292,
+        "uops_issued.any_per_op": 14.480234622955322,
+        "int_misc.recovery_cycles_per_op": 0.008482933044433594,
+        "resource_stalls.any_per_op": 6.65561580657959,
+        "frontend_pct": 0.4044748973118269,
+        "backend_pct": 73.40678828177735,
+        "L1-dcache-load-misses_per_op": 0.08828210830688477,
+        "icache.misses_per_op": 0.00011348724365234375,
+        "l2_rqsts.miss_per_op": 0.0020971298217773438,
+        "l1d.replacement_per_op": 0.04461383819580078,
+        "l2_trans.rfo_per_op": 0.03053760528564453,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 3.956441640853882,
+        "uops_executed_port.port_1_per_op": 4.048269271850586,
+        "uops_executed_port.port_2_per_op": 1.945293664932251,
+        "uops_executed_port.port_3_per_op": 2.0005319118499756,
+        "p0_per_cycle": 0.2936990948478411,
+        "p1_per_cycle": 0.3005157484355667,
+        "p2_per_cycle": 0.14440526120853805,
+        "p3_per_cycle": 0.14850576984569208,
+        "uops_executed_port.port_4_per_op": 0.24983787536621094,
+        "uops_executed_port.port_5_per_op": 4.212795972824097,
+        "uops_executed_port.port_6_per_op": 0.8677856922149658,
+        "uops_executed_port.port_7_per_op": 0.048323631286621094,
+        "p4_per_cycle": 0.018781485073591207,
+        "p5_per_cycle": 0.3166956353823595,
+        "p6_per_cycle": 0.06523552124161092,
+        "p7_per_cycle": 0.0036327140485847456
+      },
+      "relative_to": "before",
+      "speedup": 1.0
+    },
+    {
+      "benchmark": "math",
+      "op": "sin",
+      "precision": "f32",
+      "impl": "micron",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        1.7230761051177979,
+        1.755784273147583,
+        1.7617015838623047,
+        1.7142775058746338,
+        1.7640254497528076,
+        1.788339376449585,
+        1.7528221607208252,
+        1.7283987998962402,
+        1.7531139850616455,
+        1.7558796405792236,
+        1.766157865524292,
+        1.786834478378296,
+        1.783879280090332,
+        1.8016388416290283,
+        1.7621235847473145
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": -16.585911038331687,
+      "lanes": 4,
+      "ns_per_op": 1.7617015838623047,
+      "perf": {
+        "cycles_per_op": 6.832941293716431,
+        "instructions_per_op": 8.026770830154419,
+        "branches_per_op": 0.5035805702209473,
+        "branch-misses_per_op": 0.0010194778442382812,
+        "cache-references_per_op": 0.0012416839599609375,
+        "cache-misses_per_op": 7.128715515136719e-05,
+        "ipc": 1.1747167852204194,
+        "idq_uops_not_delivered.core_per_op": 0.2126002311706543,
+        "uops_issued.any_per_op": 8.239453792572021,
+        "int_misc.recovery_cycles_per_op": 0.006859779357910156,
+        "resource_stalls.any_per_op": 3.2766189575195312,
+        "frontend_pct": 0.7201135164623033,
+        "backend_pct": 71.27849960422868,
+        "L1-dcache-load-misses_per_op": 0.003786802291870117,
+        "icache.misses_per_op": 7.033348083496094e-05,
+        "l2_rqsts.miss_per_op": 0.0018470287322998047,
+        "l1d.replacement_per_op": 0.016964435577392578,
+        "l2_trans.rfo_per_op": 0.009827136993408203,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 2.3170864582061768,
+        "uops_executed_port.port_1_per_op": 2.3565547466278076,
+        "uops_executed_port.port_2_per_op": 0.9068551063537598,
+        "uops_executed_port.port_3_per_op": 0.926098108291626,
+        "p0_per_cycle": 0.33724077987410733,
+        "p1_per_cycle": 0.34298519925926546,
+        "p2_per_cycle": 0.13198839526097025,
+        "p3_per_cycle": 0.13478912156000916,
+        "uops_executed_port.port_4_per_op": 0.24837875366210938,
+        "uops_executed_port.port_5_per_op": 1.6898677349090576,
+        "uops_executed_port.port_6_per_op": 0.6038534641265869,
+        "uops_executed_port.port_7_per_op": 0.17921066284179688,
+        "p4_per_cycle": 0.03476025498692523,
+        "p5_per_cycle": 0.2364945974385793,
+        "p6_per_cycle": 0.08450843753058233,
+        "p7_per_cycle": 0.025080278586272067
+      },
+      "relative_to": "before",
+      "speedup": 1.9072778975335603
+    },
+    {
+      "benchmark": "math",
+      "op": "cos",
+      "precision": "f32",
+      "impl": "before",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        3.3738608360290527,
+        3.4207539558410645,
+        3.3198506832122803,
+        3.481550455093384,
+        3.345618486404419,
+        3.482697010040283,
+        3.3645448684692383,
+        3.4402406215667725,
+        3.4732143878936768,
+        3.329460620880127,
+        3.4566359519958496,
+        3.330176830291748,
+        3.4879157543182373,
+        3.3812079429626465,
+        3.4731364250183105
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 128.3367568443773,
+      "lanes": 4,
+      "ns_per_op": 3.4207539558410645,
+      "perf": {
+        "cycles_per_op": 13.881976127624512,
+        "instructions_per_op": 13.737250328063965,
+        "branches_per_op": 0.7568860054016113,
+        "branch-misses_per_op": 0.0010380744934082031,
+        "cache-references_per_op": 0.0007905960083007812,
+        "cache-misses_per_op": 9.131431579589844e-05,
+        "ipc": 0.9895745534907996,
+        "idq_uops_not_delivered.core_per_op": 0.27608776092529297,
+        "uops_issued.any_per_op": 14.867588758468628,
+        "int_misc.recovery_cycles_per_op": 0.008931875228881836,
+        "resource_stalls.any_per_op": 7.00359320640564,
+        "frontend_pct": 0.49791725395020014,
+        "backend_pct": 72.62433096975181,
+        "L1-dcache-load-misses_per_op": 0.08048439025878906,
+        "icache.misses_per_op": 0.0001251697540283203,
+        "l2_rqsts.miss_per_op": 0.0022149085998535156,
+        "l1d.replacement_per_op": 0.06545591354370117,
+        "l2_trans.rfo_per_op": 0.03059530258178711,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 4.065857172012329,
+        "uops_executed_port.port_1_per_op": 4.104005336761475,
+        "uops_executed_port.port_2_per_op": 1.9147377014160156,
+        "uops_executed_port.port_3_per_op": 1.9644286632537842,
+        "p0_per_cycle": 0.30358124210881415,
+        "p1_per_cycle": 0.30642961251356826,
+        "p2_per_cycle": 0.14296578190442324,
+        "p3_per_cycle": 0.14667600665607758,
+        "uops_executed_port.port_4_per_op": 0.24884557723999023,
+        "uops_executed_port.port_5_per_op": 4.368064641952515,
+        "uops_executed_port.port_6_per_op": 0.858867883682251,
+        "uops_executed_port.port_7_per_op": 0.13066864013671875,
+        "p4_per_cycle": 0.017635312866651168,
+        "p5_per_cycle": 0.30955819041259575,
+        "p6_per_cycle": 0.06086667887710799,
+        "p7_per_cycle": 0.009260290563446535
+      },
+      "relative_to": "before",
+      "speedup": 1.0
+    },
+    {
+      "benchmark": "math",
+      "op": "cos",
+      "precision": "f32",
+      "impl": "micron",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        1.9577577114105225,
+        1.8984606266021729,
+        1.9702732563018799,
+        1.8954315185546875,
+        1.989130973815918,
+        1.8181424140930176,
+        1.9326756000518799,
+        1.8514471054077148,
+        1.8973844051361084,
+        1.892059326171875,
+        1.8737423419952393,
+        1.8850653171539307,
+        1.9021353721618652,
+        1.8956944942474365,
+        1.8883230686187744
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 128.3367568443773,
+      "lanes": 4,
+      "ns_per_op": 1.8956944942474365,
+      "perf": {
+        "cycles_per_op": 7.579416036605835,
+        "instructions_per_op": 8.240722894668579,
+        "branches_per_op": 0.49840736389160156,
+        "branch-misses_per_op": 0.0010099411010742188,
+        "cache-references_per_op": 0.0012538433074951172,
+        "cache-misses_per_op": 5.507469177246094e-05,
+        "ipc": 1.0872503705917278,
+        "idq_uops_not_delivered.core_per_op": 0.16619443893432617,
+        "uops_issued.any_per_op": 8.564202785491943,
+        "int_misc.recovery_cycles_per_op": 0.0074231624603271484,
+        "resource_stalls.any_per_op": 3.109776496887207,
+        "frontend_pct": 0.5675500778043603,
+        "backend_pct": 70.08450029017868,
+        "L1-dcache-load-misses_per_op": 0.0051479339599609375,
+        "icache.misses_per_op": 7.772445678710938e-05,
+        "l2_rqsts.miss_per_op": 0.0025327205657958984,
+        "l1d.replacement_per_op": 0.03931140899658203,
+        "l2_trans.rfo_per_op": 0.011092185974121094,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 2.511296510696411,
+        "uops_executed_port.port_1_per_op": 2.6679508686065674,
+        "uops_executed_port.port_2_per_op": 1.0723967552185059,
+        "uops_executed_port.port_3_per_op": 1.087162733078003,
+        "p0_per_cycle": 0.34796164366383475,
+        "p1_per_cycle": 0.36966744687478437,
+        "p2_per_cycle": 0.14858975673171895,
+        "p3_per_cycle": 0.15063570945152327,
+        "uops_executed_port.port_4_per_op": 0.2532782554626465,
+        "uops_executed_port.port_5_per_op": 1.7032556533813477,
+        "uops_executed_port.port_6_per_op": 0.6318819522857666,
+        "uops_executed_port.port_7_per_op": 0.13849902153015137,
+        "p4_per_cycle": 0.0323577865464228,
+        "p5_per_cycle": 0.21760092577007545,
+        "p6_per_cycle": 0.08072663520700527,
+        "p7_per_cycle": 0.017694064448505287
+      },
+      "relative_to": "before",
+      "speedup": 1.8044858843138933
+    },
+    {
+      "benchmark": "math",
+      "op": "tan",
+      "precision": "f32",
+      "impl": "before",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        5.257111310958862,
+        5.270041465759277,
+        5.265815734863281,
+        5.247823238372803,
+        5.205911159515381,
+        5.226116895675659,
+        5.218123912811279,
+        5.25387978553772,
+        5.248572587966919,
+        5.2427051067352295,
+        5.197813510894775,
+        5.190387010574341,
+        5.256554365158081,
+        5.259650945663452,
+        5.26061749458313
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 78510.89924818365,
+      "lanes": 4,
+      "ns_per_op": 5.248572587966919,
+      "perf": {
+        "cycles_per_op": 20.734130144119263,
+        "instructions_per_op": 13.266664981842041,
+        "branches_per_op": 0.7508463859558105,
+        "branch-misses_per_op": 0.0010311603546142578,
+        "cache-references_per_op": 0.0013427734375,
+        "cache-misses_per_op": 0.00028014183044433594,
+        "ipc": 0.6398467111775514,
+        "idq_uops_not_delivered.core_per_op": 0.46330904960632324,
+        "uops_issued.any_per_op": 15.038615226745605,
+        "int_misc.recovery_cycles_per_op": 0.008331537246704102,
+        "resource_stalls.any_per_op": 12.999631404876709,
+        "frontend_pct": 0.5601733348292359,
+        "backend_pct": 81.2167859756596,
+        "L1-dcache-load-misses_per_op": 0.05821490287780762,
+        "icache.misses_per_op": 0.0001621246337890625,
+        "l2_rqsts.miss_per_op": 0.007746696472167969,
+        "l1d.replacement_per_op": 0.061641693115234375,
+        "l2_trans.rfo_per_op": 0.031584739685058594,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 4.885645151138306,
+        "uops_executed_port.port_1_per_op": 4.194726228713989,
+        "uops_executed_port.port_2_per_op": 1.8032333850860596,
+        "uops_executed_port.port_3_per_op": 1.8824493885040283,
+        "p0_per_cycle": 0.23080323336798894,
+        "p1_per_cycle": 0.19816346597646953,
+        "p2_per_cycle": 0.0851867221052675,
+        "p3_per_cycle": 0.0889289729560271,
+        "uops_executed_port.port_4_per_op": 0.25205469131469727,
+        "uops_executed_port.port_5_per_op": 3.577101945877075,
+        "uops_executed_port.port_6_per_op": 0.8898379802703857,
+        "uops_executed_port.port_7_per_op": 0.04471468925476074,
+        "p4_per_cycle": 0.012004861792222257,
+        "p5_per_cycle": 0.17037022502123772,
+        "p6_per_cycle": 0.04238120669326851,
+        "p7_per_cycle": 0.002129671389116763
+      },
+      "relative_to": "before",
+      "speedup": 1.0
+    },
+    {
+      "benchmark": "math",
+      "op": "tan",
+      "precision": "f32",
+      "impl": "micron",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        2.6063642501831055,
+        2.684689998626709,
+        2.595932722091675,
+        2.790672779083252,
+        2.6165249347686768,
+        2.7884864807128906,
+        2.602717638015747,
+        2.7996480464935303,
+        2.610776424407959,
+        2.8011953830718994,
+        2.6253297328948975,
+        2.6962890625,
+        2.595597982406616,
+        2.66194748878479,
+        2.60784649848938
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 78510.89924818365,
+      "lanes": 4,
+      "ns_per_op": 2.6253297328948975,
+      "perf": {
+        "cycles_per_op": 10.291738510131836,
+        "instructions_per_op": 8.50290060043335,
+        "branches_per_op": 0.49894046783447266,
+        "branch-misses_per_op": 0.0010368824005126953,
+        "cache-references_per_op": 0.0007464885711669922,
+        "cache-misses_per_op": 2.5987625122070312e-05,
+        "ipc": 0.8261870034943618,
+        "idq_uops_not_delivered.core_per_op": 0.18642807006835938,
+        "uops_issued.any_per_op": 9.50560450553894,
+        "int_misc.recovery_cycles_per_op": 0.007138252258300781,
+        "resource_stalls.any_per_op": 6.946344614028931,
+        "frontend_pct": 0.42255133775896436,
+        "backend_pct": 77.9676609800003,
+        "L1-dcache-load-misses_per_op": 0.06331849098205566,
+        "icache.misses_per_op": 7.510185241699219e-05,
+        "l2_rqsts.miss_per_op": 0.0015025138854980469,
+        "l1d.replacement_per_op": 0.06907272338867188,
+        "l2_trans.rfo_per_op": 0.033960819244384766,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 2.8017683029174805,
+        "uops_executed_port.port_1_per_op": 2.8293604850769043,
+        "uops_executed_port.port_2_per_op": 1.05702543258667,
+        "uops_executed_port.port_3_per_op": 1.0816867351531982,
+        "p0_per_cycle": 0.2636810126670895,
+        "p1_per_cycle": 0.2662777779049272,
+        "p2_per_cycle": 0.09947915257271381,
+        "p3_per_cycle": 0.10180008583034984,
+        "uops_executed_port.port_4_per_op": 0.24895834922790527,
+        "uops_executed_port.port_5_per_op": 1.5176897048950195,
+        "uops_executed_port.port_6_per_op": 0.5787525177001953,
+        "uops_executed_port.port_7_per_op": 0.14434194564819336,
+        "p4_per_cycle": 0.024325781201897528,
+        "p5_per_cycle": 0.14829383231430301,
+        "p6_per_cycle": 0.05655005007578285,
+        "p7_per_cycle": 0.014103686817427569
+      },
+      "relative_to": "before",
+      "speedup": 1.9992050987741738
+    },
+    {
+      "benchmark": "math",
+      "op": "sin",
+      "precision": "f32",
+      "impl": "before",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        2.923449754714966,
+        2.901933193206787,
+        3.0044772624969482,
+        2.8895864486694336,
+        3.0402820110321045,
+        2.898111343383789,
+        3.011152982711792,
+        3.0195958614349365,
+        2.901563882827759,
+        2.982067108154297,
+        2.8829543590545654,
+        2.9444615840911865,
+        2.872345209121704,
+        2.949249029159546,
+        2.9484376907348633
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": -16.585911038331687,
+      "lanes": 8,
+      "ns_per_op": 2.9444615840911865,
+      "perf": {
+        "cycles_per_op": 11.773560762405396,
+        "instructions_per_op": 11.255011320114136,
+        "branches_per_op": 0.37479162216186523,
+        "branch-misses_per_op": 0.00101470947265625,
+        "cache-references_per_op": 0.0007214546203613281,
+        "cache-misses_per_op": 2.3603439331054688e-05,
+        "ipc": 0.9559564474371203,
+        "idq_uops_not_delivered.core_per_op": 0.18633127212524414,
+        "uops_issued.any_per_op": 12.338081359863281,
+        "int_misc.recovery_cycles_per_op": 0.0069255828857421875,
+        "resource_stalls.any_per_op": 5.535502195358276,
+        "frontend_pct": 0.39500148573486293,
+        "backend_pct": 73.39091821164021,
+        "L1-dcache-load-misses_per_op": 0.06242251396179199,
+        "icache.misses_per_op": 0.00010418891906738281,
+        "l2_rqsts.miss_per_op": 0.001583099365234375,
+        "l1d.replacement_per_op": 0.06955337524414062,
+        "l2_trans.rfo_per_op": 0.037264347076416016,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 3.3685388565063477,
+        "uops_executed_port.port_1_per_op": 3.6793692111968994,
+        "uops_executed_port.port_2_per_op": 1.8435542583465576,
+        "uops_executed_port.port_3_per_op": 1.874150037765503,
+        "p0_per_cycle": 0.2928423958792281,
+        "p1_per_cycle": 0.3198642916200944,
+        "p2_per_cycle": 0.1602685523145433,
+        "p3_per_cycle": 0.16292838250517047,
+        "uops_executed_port.port_4_per_op": 0.1235198974609375,
+        "uops_executed_port.port_5_per_op": 3.5221545696258545,
+        "uops_executed_port.port_6_per_op": 0.40674471855163574,
+        "uops_executed_port.port_7_per_op": 0.06378817558288574,
+        "p4_per_cycle": 0.010460588338232931,
+        "p5_per_cycle": 0.29828238019816766,
+        "p6_per_cycle": 0.03444618354597186,
+        "p7_per_cycle": 0.005402059581781204
+      },
+      "relative_to": "before",
+      "speedup": 1.0
+    },
+    {
+      "benchmark": "math",
+      "op": "sin",
+      "precision": "f32",
+      "impl": "micron",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        1.6907896995544434,
+        1.8207440376281738,
+        1.6662712097167969,
+        1.8025906085968018,
+        1.69417405128479,
+        1.7645010948181152,
+        1.7005512714385986,
+        1.6866185665130615,
+        1.8515253067016602,
+        1.6957473754882812,
+        1.711099624633789,
+        1.8248894214630127,
+        1.668766736984253,
+        1.7685022354125977,
+        1.6978580951690674
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": -16.585911038331687,
+      "lanes": 8,
+      "ns_per_op": 1.7005512714385986,
+      "perf": {
+        "cycles_per_op": 6.760637044906616,
+        "instructions_per_op": 7.334434509277344,
+        "branches_per_op": 0.3742959499359131,
+        "branch-misses_per_op": 0.0009989738464355469,
+        "cache-references_per_op": 0.0010402202606201172,
+        "cache-misses_per_op": 4.4345855712890625e-05,
+        "ipc": 1.0848732834730448,
+        "idq_uops_not_delivered.core_per_op": 0.0919187068939209,
+        "uops_issued.any_per_op": 7.747125864028931,
+        "int_misc.recovery_cycles_per_op": 0.006291866302490234,
+        "resource_stalls.any_per_op": 3.0215346813201904,
+        "frontend_pct": 0.3383744412325829,
+        "backend_pct": 71.04998053843397,
+        "L1-dcache-load-misses_per_op": 0.021018266677856445,
+        "icache.misses_per_op": 7.843971252441406e-05,
+        "l2_rqsts.miss_per_op": 0.001634359359741211,
+        "l1d.replacement_per_op": 0.007035255432128906,
+        "l2_trans.rfo_per_op": 0.0024459362030029297,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 2.283994674682617,
+        "uops_executed_port.port_1_per_op": 2.351231575012207,
+        "uops_executed_port.port_2_per_op": 0.8359501361846924,
+        "uops_executed_port.port_3_per_op": 0.8407704830169678,
+        "p0_per_cycle": 0.31589777221385595,
+        "p1_per_cycle": 0.32519726282130845,
+        "p2_per_cycle": 0.11561970289589643,
+        "p3_per_cycle": 0.1162864018345993,
+        "uops_executed_port.port_4_per_op": 0.12493562698364258,
+        "uops_executed_port.port_5_per_op": 1.8916780948638916,
+        "uops_executed_port.port_6_per_op": 0.4210638999938965,
+        "uops_executed_port.port_7_per_op": 0.03798699378967285,
+        "p4_per_cycle": 0.018797497249435906,
+        "p5_per_cycle": 0.28461708356158294,
+        "p6_per_cycle": 0.06335220539621018,
+        "p7_per_cycle": 0.005715426644228583
+      },
+      "relative_to": "before",
+      "speedup": 1.7314747479505803
+    },
+    {
+      "benchmark": "math",
+      "op": "cos",
+      "precision": "f32",
+      "impl": "before",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        3.0214180946350098,
+        2.9701218605041504,
+        3.0303618907928467,
+        2.9583427906036377,
+        2.9908623695373535,
+        2.9611146450042725,
+        3.005744695663452,
+        2.9501028060913086,
+        3.0989937782287598,
+        3.005376100540161,
+        2.9656970500946045,
+        3.0662198066711426,
+        2.967154026031494,
+        3.070500135421753,
+        2.9598228931427
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 128.3367568443773,
+      "lanes": 8,
+      "ns_per_op": 2.9908623695373535,
+      "perf": {
+        "cycles_per_op": 11.744014978408813,
+        "instructions_per_op": 11.653223276138306,
+        "branches_per_op": 0.37708449363708496,
+        "branch-misses_per_op": 0.0009992122650146484,
+        "cache-references_per_op": 0.0006277561187744141,
+        "cache-misses_per_op": 5.459785461425781e-05,
+        "ipc": 0.9922691087811598,
+        "idq_uops_not_delivered.core_per_op": 0.11318659782409668,
+        "uops_issued.any_per_op": 13.131086826324463,
+        "int_misc.recovery_cycles_per_op": 0.006345510482788086,
+        "resource_stalls.any_per_op": 6.278972387313843,
+        "frontend_pct": 0.2312502664493453,
+        "backend_pct": 72.88891599170711,
+        "L1-dcache-load-misses_per_op": 0.06177496910095215,
+        "icache.misses_per_op": 8.249282836914062e-05,
+        "l2_rqsts.miss_per_op": 0.0018756389617919922,
+        "l1d.replacement_per_op": 0.06438207626342773,
+        "l2_trans.rfo_per_op": 0.025479793548583984,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 3.4131696224212646,
+        "uops_executed_port.port_1_per_op": 3.784115791320801,
+        "uops_executed_port.port_2_per_op": 1.8322677612304688,
+        "uops_executed_port.port_3_per_op": 1.8620564937591553,
+        "p0_per_cycle": 0.28671813726864664,
+        "p1_per_cycle": 0.31787890756120757,
+        "p2_per_cycle": 0.15391687422341466,
+        "p3_per_cycle": 0.15641923151796952,
+        "uops_executed_port.port_4_per_op": 0.12589430809020996,
+        "uops_executed_port.port_5_per_op": 3.7321395874023438,
+        "uops_executed_port.port_6_per_op": 0.4356346130371094,
+        "uops_executed_port.port_7_per_op": 0.05306267738342285,
+        "p4_per_cycle": 0.01006561015938498,
+        "p5_per_cycle": 0.29839523896729053,
+        "p6_per_cycle": 0.034830233815050946,
+        "p7_per_cycle": 0.004242512887652011
+      },
+      "relative_to": "before",
+      "speedup": 1.0
+    },
+    {
+      "benchmark": "math",
+      "op": "cos",
+      "precision": "f32",
+      "impl": "micron",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        1.8471052646636963,
+        2.030758857727051,
+        1.8768315315246582,
+        1.952317237854004,
+        1.8938648700714111,
+        1.9447603225708008,
+        1.8738164901733398,
+        2.025172710418701,
+        1.876906394958496,
+        1.8544363975524902,
+        1.9340434074401855,
+        1.841722011566162,
+        1.9412355422973633,
+        1.846447467803955,
+        2.0209245681762695
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 128.3367568443773,
+      "lanes": 8,
+      "ns_per_op": 1.8938648700714111,
+      "perf": {
+        "cycles_per_op": 7.523232698440552,
+        "instructions_per_op": 7.834785223007202,
+        "branches_per_op": 0.37772154808044434,
+        "branch-misses_per_op": 0.0010120868682861328,
+        "cache-references_per_op": 0.001893758773803711,
+        "cache-misses_per_op": 6.842613220214844e-05,
+        "ipc": 1.041412054771512,
+        "idq_uops_not_delivered.core_per_op": 0.19112443923950195,
+        "uops_issued.any_per_op": 8.227348804473877,
+        "int_misc.recovery_cycles_per_op": 0.008003473281860352,
+        "resource_stalls.any_per_op": 3.353703260421753,
+        "frontend_pct": 0.6170254232017581,
+        "backend_pct": 72.71847900447601,
+        "L1-dcache-load-misses_per_op": 0.012079000473022461,
+        "icache.misses_per_op": 8.0108642578125e-05,
+        "l2_rqsts.miss_per_op": 0.004462480545043945,
+        "l1d.replacement_per_op": 0.04467654228210449,
+        "l2_trans.rfo_per_op": 0.013747930526733398,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 2.5259015560150146,
+        "uops_executed_port.port_1_per_op": 2.656155824661255,
+        "uops_executed_port.port_2_per_op": 1.0850327014923096,
+        "uops_executed_port.port_3_per_op": 1.09816312789917,
+        "p0_per_cycle": 0.3411982131084872,
+        "p1_per_cycle": 0.35879293037132653,
+        "p2_per_cycle": 0.14656597286297804,
+        "p3_per_cycle": 0.14833962790377117,
+        "uops_executed_port.port_4_per_op": 0.12523818016052246,
+        "uops_executed_port.port_5_per_op": 1.8547194004058838,
+        "uops_executed_port.port_6_per_op": 0.44287657737731934,
+        "uops_executed_port.port_7_per_op": 0.09606504440307617,
+        "p4_per_cycle": 0.015256619614044733,
+        "p5_per_cycle": 0.22594346505604515,
+        "p6_per_cycle": 0.05395159422115019,
+        "p7_per_cycle": 0.011702723872109128
+      },
+      "relative_to": "before",
+      "speedup": 1.5792374719029338
+    },
+    {
+      "benchmark": "math",
+      "op": "tan",
+      "precision": "f32",
+      "impl": "before",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        4.563815355300903,
+        4.515291213989258,
+        4.415425539016724,
+        4.417064666748047,
+        4.468181133270264,
+        4.531203746795654,
+        4.495544910430908,
+        4.528761148452759,
+        4.479861736297607,
+        4.552961826324463,
+        4.391247510910034,
+        4.539190053939819,
+        4.426827430725098,
+        4.41534161567688,
+        4.497729063034058
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 78510.89924818365,
+      "lanes": 8,
+      "ns_per_op": 4.495544910430908,
+      "perf": {
+        "cycles_per_op": 17.556756734848022,
+        "instructions_per_op": 11.006461143493652,
+        "branches_per_op": 0.37555384635925293,
+        "branch-misses_per_op": 0.001013040542602539,
+        "cache-references_per_op": 0.0009484291076660156,
+        "cache-misses_per_op": 8.893013000488281e-05,
+        "ipc": 0.6269074242879477,
+        "idq_uops_not_delivered.core_per_op": 0.25702738761901855,
+        "uops_issued.any_per_op": 13.088162422180176,
+        "int_misc.recovery_cycles_per_op": 0.00836324691772461,
+        "resource_stalls.any_per_op": 11.530966758728027,
+        "frontend_pct": 0.3598899859680258,
+        "backend_pct": 81.2672119759098,
+        "L1-dcache-load-misses_per_op": 0.07517766952514648,
+        "icache.misses_per_op": 0.00010609626770019531,
+        "l2_rqsts.miss_per_op": 0.003045320510864258,
+        "l1d.replacement_per_op": 0.08081674575805664,
+        "l2_trans.rfo_per_op": 0.03642559051513672,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 4.128528594970703,
+        "uops_executed_port.port_1_per_op": 4.1326398849487305,
+        "uops_executed_port.port_2_per_op": 1.704441785812378,
+        "uops_executed_port.port_3_per_op": 1.7178738117218018,
+        "p0_per_cycle": 0.23499577120889847,
+        "p1_per_cycle": 0.23522978575835005,
+        "p2_per_cycle": 0.09701679490014388,
+        "p3_per_cycle": 0.09778134556628874,
+        "uops_executed_port.port_4_per_op": 0.1250443458557129,
+        "uops_executed_port.port_5_per_op": 2.8103716373443604,
+        "uops_executed_port.port_6_per_op": 0.41773462295532227,
+        "uops_executed_port.port_7_per_op": 0.09710168838500977,
+        "p4_per_cycle": 0.007016204972810892,
+        "p5_per_cycle": 0.15768920475728432,
+        "p6_per_cycle": 0.02343897853867265,
+        "p7_per_cycle": 0.00544834989741452
+      },
+      "relative_to": "before",
+      "speedup": 1.0
+    },
+    {
+      "benchmark": "math",
+      "op": "tan",
+      "precision": "f32",
+      "impl": "micron",
+      "n": 4194304,
+      "inputs": 1024,
+      "domain": [
+        -8,
+        8
+      ],
+      "cpu": 0,
+      "samples": [
+        2.6197669506073,
+        2.8194947242736816,
+        2.664344072341919,
+        2.6876864433288574,
+        2.8476369380950928,
+        2.6133527755737305,
+        2.602987289428711,
+        2.603713035583496,
+        2.61191987991333,
+        2.6259045600891113,
+        2.749422073364258,
+        2.567697763442993,
+        2.734147310256958,
+        2.624035120010376,
+        2.7258224487304688
+      ],
+      "max_ulp": 0,
+      "max_scaled_error": 0.0,
+      "checksum": 78510.89924818365,
+      "lanes": 8,
+      "ns_per_op": 2.6259045600891113,
+      "perf": {
+        "cycles_per_op": 10.917607545852661,
+        "instructions_per_op": 8.209466934204102,
+        "branches_per_op": 0.38176536560058594,
+        "branch-misses_per_op": 0.0010166168212890625,
+        "cache-references_per_op": 0.0006456375122070312,
+        "cache-misses_per_op": 7.915496826171875e-05,
+        "ipc": 0.7519474298490132,
+        "idq_uops_not_delivered.core_per_op": 0.24514102935791016,
+        "uops_issued.any_per_op": 8.974099159240723,
+        "int_misc.recovery_cycles_per_op": 0.008322477340698242,
+        "resource_stalls.any_per_op": 6.165765047073364,
+        "frontend_pct": 0.5661537168494014,
+        "backend_pct": 78.63126250655606,
+        "L1-dcache-load-misses_per_op": 0.05980682373046875,
+        "icache.misses_per_op": 7.748603820800781e-05,
+        "l2_rqsts.miss_per_op": 0.0018336772918701172,
+        "l1d.replacement_per_op": 0.06610965728759766,
+        "l2_trans.rfo_per_op": 0.03512454032897949,
+        "mem_load_uops_l3_hit_retired.xsnp_hitm_per_op": 0.0,
+        "uops_executed_port.port_0_per_op": 2.769760847091675,
+        "uops_executed_port.port_1_per_op": 2.8486552238464355,
+        "uops_executed_port.port_2_per_op": 1.0816130638122559,
+        "uops_executed_port.port_3_per_op": 1.1097464561462402,
+        "p0_per_cycle": 0.2652996959969892,
+        "p1_per_cycle": 0.27285654127151454,
+        "p2_per_cycle": 0.10360158615032437,
+        "p3_per_cycle": 0.10629632437705873,
+        "uops_executed_port.port_4_per_op": 0.12411665916442871,
+        "uops_executed_port.port_5_per_op": 1.6925957202911377,
+        "uops_executed_port.port_6_per_op": 0.4239225387573242,
+        "uops_executed_port.port_7_per_op": 0.06707096099853516,
+        "p4_per_cycle": 0.011474728157876785,
+        "p5_per_cycle": 0.15648242469849477,
+        "p6_per_cycle": 0.039192127188929324,
+        "p7_per_cycle": 0.006200787629371811
+      },
+      "relative_to": "before",
+      "speedup": 1.711998592316832
+    }
+  ],
+  "wasm": {
+    "node": "v22.23.4",
+    "clock": "thread_cpu",
+    "unit": "ns per lane",
+    "repeats": "median of nine alternating module runs with seven samples per module",
+    "command": "taskset -c 0 node --no-liftoff tests/wasm/transcendentals.mjs --bench --only=sin_f32 old.wasm new.wasm",
+    "build": "chef build benches/wasm_transcendentals.cpp --wasm32 --std c++23 --start start -i . -i src -O3 --no-lto -o bin -f",
+    "domain": [
+      -100,
+      100
+    ],
+    "checks_per_function": 65536,
+    "reference": "node math rounded with Math.fround",
+    "perf": "raw perf stat totals over calibrated repetitions for the revised module only",
+    "--wasm-scalar": {
+      "sin_f32": {
+        "max_ulp": 1,
+        "input_at_max": 793.4583129882812,
+        "perf": {
+          "cycles": 404487160,
+          "instructions": 804422353,
+          "branches": 41117839,
+          "branch-misses": 48495,
+          "cache-misses": 45123
+        },
+        "before": {
+          "ns_per_lane": 13.247,
+          "samples": [
+            14.192,
+            14.205,
+            13.247,
+            9.486,
+            11.362,
+            10.421,
+            10.415,
+            15.164,
+            15.162
+          ]
+        },
+        "micron": {
+          "ns_per_lane": 9.467,
+          "samples": [
+            9.472,
+            9.467,
+            9.468,
+            8.051,
+            9.467,
+            6.632,
+            6.635,
+            9.471,
+            10.424
+          ]
+        },
+        "speedup": 1.3992817154325552
+      },
+      "cos_f32": {
+        "max_ulp": 0,
+        "input_at_max": 0,
+        "perf": {
+          "cycles": 269039530,
+          "instructions": 481217884,
+          "branches": 26086579,
+          "branch-misses": 26940,
+          "cache-misses": 39446
+        },
+        "before": {
+          "ns_per_lane": 10.412,
+          "samples": [
+            15.194,
+            16.113,
+            9.482,
+            9.483,
+            15.158,
+            10.417,
+            10.412,
+            9.487,
+            9.478
+          ]
+        },
+        "micron": {
+          "ns_per_lane": 9.481,
+          "samples": [
+            13.268,
+            12.331,
+            9.471,
+            10.406,
+            12.327,
+            8.535,
+            8.533,
+            8.535,
+            9.481
+          ]
+        },
+        "speedup": 1.0981963927855714
+      },
+      "tan_f32": {
+        "max_ulp": 1,
+        "input_at_max": 252.89820861816406,
+        "perf": {
+          "cycles": 268780245,
+          "instructions": 506899710,
+          "branches": 26086196,
+          "branch-misses": 23344,
+          "cache-misses": 33171
+        },
+        "before": {
+          "ns_per_lane": 17.054,
+          "samples": [
+            17.073,
+            17.063,
+            17.054,
+            17.027,
+            17.025,
+            26.497,
+            17.042,
+            17.035,
+            26.487
+          ]
+        },
+        "micron": {
+          "ns_per_lane": 9.465,
+          "samples": [
+            8.541,
+            9.478,
+            8.536,
+            12.299,
+            9.465,
+            8.532,
+            8.521,
+            13.885,
+            13.266
+          ]
+        },
+        "speedup": 1.801796090861067
+      }
+    },
+    "--wasm-simd128": {
+      "sin_f32": {
+        "max_ulp": 2,
+        "input_at_max": 1876.5924072265625,
+        "perf": {
+          "cycles": 463068969,
+          "instructions": 696011800,
+          "branches": 47918444,
+          "branch-misses": 168774,
+          "cache-misses": 87778
+        },
+        "before": {
+          "ns_per_lane": 4.259,
+          "samples": [
+            4.261,
+            4.259,
+            4.497,
+            3.079,
+            4.259,
+            3.863,
+            3.079,
+            3.077,
+            4.738
+          ]
+        },
+        "micron": {
+          "ns_per_lane": 1.54,
+          "samples": [
+            2.131,
+            2.131,
+            1.539,
+            1.421,
+            1.539,
+            2.367,
+            1.423,
+            1.54,
+            2.371
+          ]
+        },
+        "speedup": 2.765584415584416
+      },
+      "cos_f32": {
+        "max_ulp": 2,
+        "input_at_max": 1860.183837890625,
+        "perf": {
+          "cycles": 381340595,
+          "instructions": 430680291,
+          "branches": 25871585,
+          "branch-misses": 139500,
+          "cache-misses": 84458
+        },
+        "before": {
+          "ns_per_lane": 3.079,
+          "samples": [
+            4.737,
+            4.741,
+            2.844,
+            7.105,
+            2.846,
+            2.944,
+            4.502,
+            3.079,
+            2.975
+          ]
+        },
+        "micron": {
+          "ns_per_lane": 1.895,
+          "samples": [
+            3.083,
+            3.083,
+            1.895,
+            1.895,
+            1.777,
+            3.081,
+            7.107,
+            1.778,
+            1.778
+          ]
+        },
+        "speedup": 1.624802110817942
+      },
+      "tan_f32": {
+        "max_ulp": 3,
+        "input_at_max": -783.2991333007812,
+        "perf": {
+          "cycles": 513580372,
+          "instructions": 902057339,
+          "branches": 47933255,
+          "branch-misses": 175115,
+          "cache-misses": 105774
+        },
+        "before": {
+          "ns_per_lane": 3.077,
+          "samples": [
+            3.019,
+            3.08,
+            3.078,
+            3.077,
+            3.075,
+            2.894,
+            3.077,
+            4.266,
+            4.735
+          ]
+        },
+        "micron": {
+          "ns_per_lane": 1.927,
+          "samples": [
+            1.897,
+            1.898,
+            1.897,
+            1.894,
+            2.011,
+            3.078,
+            2.01,
+            1.927,
+            3.078
+          ]
+        },
+        "speedup": 1.5967825635703166
+      }
+    }
+  }
+}

@@ -55,6 +55,17 @@ function check(fn, name, input, second, output) {
     normal, -normal, max, -max, 1-epsilon/2, 1+epsilon, -1+epsilon/2, 1e-10, -1e-10,
     Math.PI/2, Math.PI, 3*Math.PI/2, 2*Math.PI, 2048, 2**20, 2**33,
     88, -103, 709, -744, 38, -45, 308, -323, 127, -149, 1023, -1074];
+  const trig32 = single && /^(sin|cos|tan)$/.test(name);
+  if (trig32) {
+    // NOTE: interleave ordinary lanes with pole neighbors and scalar repairs
+    for (const center of [0x3c800000, 0x3fc90fdb, 0x437ce5f1, 0x43fce5f1, 0x45000000,
+                          0x49800000, 0x4c2332e9, 0x4ca332e9, 0x4f800000, 0x6f79be45, 0x6ff9be45]) {
+      for (let i = -1; i <= 1; ++i) {
+        bits[0] = center + i;
+        edges.push(values[0], 0.125, -values[0], -0);
+      }
+    }
+  }
   let worst = 0, at = 0;
   let seed = 0x7be6d139;
   const next = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2**32);
@@ -63,6 +74,10 @@ function check(fn, name, input, second, output) {
       const t = 2 * next() - 1;
       if (pass === 0 && i < edges.length) {
         input[i] = edges[i];
+      } else if (trig32 && pass % 16 === 3) {
+        // NOTE: spread the mantissas across every finite exponent and both signs
+        bits[0] = ((i & 1) << 31) | ((i % 255) << 23) | (seed & 0x7fffff);
+        input[i] = values[0];
       } else if (pass % 4 === 0) {
         const [lo, hi] = ranges[name];
         input[i] = lo + (hi-lo) * next();
@@ -83,12 +98,14 @@ function check(fn, name, input, second, output) {
     for (let i = 0; i < input.length; ++i) {
       const x = input[i], actual = output[i];
       const expected = single ? Math.fround(ref(x, second[i])) : ref(x, second[i]);
+      if (trig32 && name !== 'tan' && Math.abs(actual) > 1) throw Error(name+' outside unit interval at '+x);
       if (Object.is(expected, actual)) continue;
       const sameClass = Number.isFinite(actual) && Number.isFinite(expected) &&
         Math.sign(actual) === Math.sign(expected) && actual !== 0;
       values[0] = actual;
       values[1] = expected;
       const ulp = sameClass ? Math.abs(Number(bits[0] - bits[1])) : Infinity;
+      if (trig32 && Math.abs(x) >= 2048 && ulp > 1) throw Error(name+' scalar repair at '+x+' missed by '+ulp);
       if (ulp > worst) {
         worst = ulp;
         at = x;

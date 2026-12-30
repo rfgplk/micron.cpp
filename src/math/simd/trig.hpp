@@ -105,6 +105,69 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") __micron_diag
     return t;
   }
 
+  namespace __wave = mkbits::trig_ns::__half_wave;
+
+  template<__wave::__op Op>
+  [[gnu::noinline, gnu::cold]] inline simd::f128
+  __repair_f32(simd::f128 x, simd::f128 y, unsigned mask) noexcept
+  {
+    for ( unsigned i = 0; i < 4; ++i )
+      if ( mask & (1u << i) ) y[i] = __wave::__eval<Op>(x[i]);
+    return y;
+  }
+
+  template<__wave::__op Op>
+  [[gnu::always_inline]] inline simd::f128
+  __eval_f32(simd::f128 x) noexcept
+  {
+    using simd::avx::splat_f64;
+    using simd::fma::fma_f64;
+    using simd::fma::fnma_f64;
+    // NOTE: bias the unsigned range check for a signed comparison and mask exceptional lanes before widening
+    constexpr u32 bias = 0x80000000u - __wave::tiny;
+    const auto ax = simd::sse::and_i128(simd::sse::cast_f32_to_i128(x), simd::sse::splat_i32(0x7fffffff));
+    const auto offset = simd::sse::add_i32(ax, simd::sse::splat_i32(bias));
+    const auto bad = simd::sse::cast_i128_to_f32(simd::sse::gt_i32(offset, simd::sse::splat_i32(i32(0x4fffffffu + bias))));
+    const simd::d256 a = simd::avx::convert_f32_to_f64(simd::sse::andnot_f32(bad, x));
+    const simd::d256 n = simd::avx::round_f64<_MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC>(a * splat_f64(0x1.45f306dc9c883p-2));
+    const simd::d256 r = fnma_f64(n, splat_f64(2 * __wave::tail), fnma_f64(n, splat_f64(2 * __wave::half_pi), a));
+    const simd::d256 z = r * r;
+    const simd::d256 w = z * z;
+    simd::d256 scale = r;
+    if constexpr ( Op != __wave::__op::sin )
+      scale = fnma_f64(r, r, splat_f64(0x1.3bd3cc9be45dep+1)) + splat_f64(0x1.692b71366cc04p-53);
+    simd::d256 y;
+    if constexpr ( Op == __wave::__op::tan ) {
+      const auto &p = __wave::tan_num;
+      const auto &q = __wave::tan_den;
+      const simd::d256 lo = fma_f64(z, splat_f64(p[1]), splat_f64(p[0]));
+      const simd::d256 hi = fma_f64(z, splat_f64(p[3]), splat_f64(p[2]));
+      const simd::d256 den = fma_f64(z, fma_f64(z, splat_f64(q[2]), splat_f64(q[1])), splat_f64(q[0]));
+      y = (r * fma_f64(w, hi, lo)) / (scale * den);
+    } else {
+      const auto &p = Op == __wave::__op::cos ? __wave::cos_coeff : __wave::sin_coeff;
+      const simd::d256 lo = fma_f64(z, splat_f64(p[1]), splat_f64(p[0]));
+      const simd::d256 mid = fma_f64(z, splat_f64(p[3]), splat_f64(p[2]));
+      const simd::d256 hi = fma_f64(z, splat_f64(p[5]), splat_f64(p[4]));
+      // NOTE: adding the bias places quotient parity in the low bit
+      const auto sign = simd::avx2::shl_i64(simd::avx::cast_f64_to_i256(n + splat_f64(0x1.8p52)), 63);
+      y = simd::avx::xor_f64(scale, simd::avx::cast_i256_to_f64(sign)) * fma_f64(w, fma_f64(w, hi, mid), lo);
+    }
+    const auto result = simd::avx::convert_f64_to_f32(y);
+    const unsigned mask = simd::sse::movemask_f32(bad);
+    if ( mask ) [[unlikely]] return __repair_f32<Op>(x, result, mask);
+    return result;
+  }
+
+  template<__wave::__op Op>
+  [[gnu::always_inline]] inline simd::f256
+  __eval_f32(simd::f256 x) noexcept
+  {
+    const auto lo = __eval_f32<Op>(simd::avx::cast_f32_to_lo128(x));
+    const auto hi = __eval_f32<Op>(simd::avx::extract_f128_f32<1>(x));
+    return simd::avx::insert_f128_f32<1>(simd::avx::cast_lo128_to_f32(lo), hi);
+  }
+
   };      // namespace __trig_simd
 
   [[gnu::flatten]] inline simd::d256
@@ -170,31 +233,19 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") __micron_diag
   [[gnu::flatten]] inline simd::f256
   sin(simd::f256 x) noexcept
   {
-    const simd::d256 lo_d = simd::avx::convert_f32_to_f64(simd::avx::cast_f32_to_lo128(x));
-    const simd::d256 hi_d = simd::avx::convert_f32_to_f64(simd::avx::extract_f128_f32<1>(x));
-    const simd::f128 lo = simd::avx::convert_f64_to_f32(sin(lo_d));
-    const simd::f128 hi = simd::avx::convert_f64_to_f32(sin(hi_d));
-    return simd::avx::insert_f128_f32<1>(simd::avx::cast_lo128_to_f32(lo), hi);
+    return __trig_simd::__eval_f32<__trig_simd::__wave::__op::sin>(x);
   }
 
   [[gnu::flatten]] inline simd::f256
   tan(simd::f256 x) noexcept
   {
-    const simd::d256 lo_d = simd::avx::convert_f32_to_f64(simd::avx::cast_f32_to_lo128(x));
-    const simd::d256 hi_d = simd::avx::convert_f32_to_f64(simd::avx::extract_f128_f32<1>(x));
-    const simd::f128 lo = simd::avx::convert_f64_to_f32(tan(lo_d));
-    const simd::f128 hi = simd::avx::convert_f64_to_f32(tan(hi_d));
-    return simd::avx::insert_f128_f32<1>(simd::avx::cast_lo128_to_f32(lo), hi);
+    return __trig_simd::__eval_f32<__trig_simd::__wave::__op::tan>(x);
   }
 
   [[gnu::flatten]] inline simd::f256
   cos(simd::f256 x) noexcept
   {
-    const simd::d256 lo_d = simd::avx::convert_f32_to_f64(simd::avx::cast_f32_to_lo128(x));
-    const simd::d256 hi_d = simd::avx::convert_f32_to_f64(simd::avx::extract_f128_f32<1>(x));
-    const simd::f128 lo = simd::avx::convert_f64_to_f32(cos(lo_d));
-    const simd::f128 hi = simd::avx::convert_f64_to_f32(cos(hi_d));
-    return simd::avx::insert_f128_f32<1>(simd::avx::cast_lo128_to_f32(lo), hi);
+    return __trig_simd::__eval_f32<__trig_simd::__wave::__op::cos>(x);
   }
 
   [[gnu::flatten]] inline simd::d128
@@ -206,7 +257,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") __micron_diag
   [[gnu::flatten]] inline simd::f128
   sin(simd::f128 x) noexcept
   {
-    return simd::avx::cast_f32_to_lo128(sin(simd::avx::cast_lo128_to_f32(x)));
+    return __trig_simd::__eval_f32<__trig_simd::__wave::__op::sin>(x);
   }
 
   [[gnu::flatten]] inline simd::d128
@@ -218,7 +269,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") __micron_diag
   [[gnu::flatten]] inline simd::f128
   cos(simd::f128 x) noexcept
   {
-    return simd::avx::cast_f32_to_lo128(cos(simd::avx::cast_lo128_to_f32(x)));
+    return __trig_simd::__eval_f32<__trig_simd::__wave::__op::cos>(x);
   }
 
   [[gnu::flatten]] inline simd::d128
@@ -230,7 +281,7 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") __micron_diag
   [[gnu::flatten]] inline simd::f128
   tan(simd::f128 x) noexcept
   {
-    return simd::avx::cast_f32_to_lo128(tan(simd::avx::cast_lo128_to_f32(x)));
+    return __trig_simd::__eval_f32<__trig_simd::__wave::__op::tan>(x);
   }
 
 #endif      // AVX2 + FMA

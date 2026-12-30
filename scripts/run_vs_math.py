@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare scalar math throughput on identical seeded inputs, with optional per-kernel perf stat."""
+"""Compare math throughput on identical seeded inputs, with optional per-kernel perf stat."""
 # copyright since 2024 david lucius severus
 # distributed under the boost software license version one point zero
 import argparse
@@ -21,10 +21,16 @@ LIBS = {"aocl": "alm", "fdlibm": "fdlibm"}
 COMMON = ["--std", "c++23", "--perf", "--fp", "--no-ssp", "--no-lto", "--no-color", "-f"]
 
 
-def build(impl, baseline):
+def executable(impl, lanes):
+    return f"math_{impl}" + (f"_x{lanes}" if lanes > 1 else "")
+
+
+def build(impl, baseline, lanes=1):
     headers = baseline if impl == "before" else ROOT
     flags = ["-i", headers, "-i", headers / "src"]
-    if impl == "quick":
+    if lanes > 1:
+        flags += ["--def", f"VS_PACKED={lanes}"]
+    elif impl == "quick":
         flags += ["--def", "VS_QUICK"]
     elif impl in ("aocl", "fdlibm", "libm"):
         flags = ["--def", "VS_EXTERNAL"]
@@ -32,7 +38,7 @@ def build(impl, baseline):
             if not (BIN / f"lib{LIBS[impl]}.so").exists():
                 sys.exit(f"run scripts/fetch_vs_math.py {impl} first")
             flags += ["--def", f"VS_{impl.upper()}", "-l", "bin", "--lib", LIBS[impl]]
-    sp.run(["chef", "build", "benches/math_vs.cpp", f"math_{impl}", *COMMON, *flags, "--lib", "m", "-o", "bin"],
+    sp.run(["chef", "build", "benches/math_vs.cpp", executable(impl, lanes), *COMMON, *flags, "--lib", "m", "-o", "bin"],
            cwd=ROOT, check=True, stdout=sys.stderr)
 
 
@@ -57,6 +63,12 @@ def assembly():
                                 f'{{ return micron::math::quick_{op}(x); }}')
                     code.append(f'{prefix} void batch_{op}{width}(const {typ} *x, {typ} *y) '
                                 f'{{ micron::math::quick_{op}(x, y, 1024); }}')
+        code.append('#include <micron/math/mk.hpp>')
+        for op in ("sin", "cos", "tan"):
+            for lanes in (4, 8):
+                vector = f'micron::simd::f{32 * lanes}'
+                code.append(f'extern "C" [[gnu::flatten]] {vector} {op}32x{lanes}({vector} x) '
+                            f'{{ return micron::math::mk::{op}(x); }}')
         path.write_text("\n".join(code) + "\n")
         sp.run(["chef", "build", "--asm", path, "--isa", isa, *COMMON, "-i", ".", "-i", "src", "-o", "bin"],
                cwd=ROOT, check=True, stdout=sys.stderr)
@@ -128,7 +140,7 @@ def measure(args, op, precision, active):
     commands = {}
     for impl in active:
         binary, target = ("quick", "batch_" + op) if impl == "quick_batch" else (impl, op)
-        commands[impl] = ["taskset", "-c", str(args.cpu), BIN / ("math_" + binary), target, precision, str(lo), str(hi)]
+        commands[impl] = ["taskset", "-c", str(args.cpu), BIN / executable(binary, args.lanes), target, precision, str(lo), str(hi)]
 
     # NOTE: alternate the order to distribute changes in core frequency and sibling load
     for lap in range(args.repeat):
@@ -146,11 +158,17 @@ def measure(args, op, precision, active):
             row["samples"].append(int(elapsed) / n)
 
     for impl, row in rows.items():
+        if args.lanes > 1:
+            row["lanes"] = args.lanes
         row["ns_per_op"] = statistics.median(row["samples"])
         if args.perf and impl in ("micron", "quick", "quick_batch", "before"):
             passes = max(args.passes, 4096)
             row["perf"] = profile([*commands[impl], str(passes), "1", "1"], env, passes * row["inputs"], args.timeout)
     return list(rows.values())
+
+
+def label_for(row):
+    return row["op"] + "." + row["precision"] + (f'x{row["lanes"]}' if "lanes" in row else "")
 
 
 def table(rows, stream):
@@ -160,7 +178,7 @@ def table(rows, stream):
         keys += ["cy/op", "ipc", "fe %", "be %", "L1D miss/M", "LL miss/M", "HITM/M"]
     cells = []
     for r in rows:
-        line = [r["op"] + "." + r["precision"], r["impl"], str(r["n"]), f'{r["ns_per_op"]:.3f}',
+        line = [label_for(r), r["impl"], str(r["n"]), f'{r["ns_per_op"]:.3f}',
                 f'{r["speedup"]:.2f}x', str(r["max_ulp"]), f'{r["max_scaled_error"]:.2e}']
         if with_perf:
             p = r.get("perf", {})
@@ -181,7 +199,7 @@ def table(rows, stream):
               f'{"L1I miss":>12}{"L2 miss":>12}{"L1D repl":>12}{"L2 RFO":>12}', file=stream)
         for row in ports:
             p = row["perf"]
-            label = row["op"] + "." + row["precision"]
+            label = label_for(row)
             cycles = "".join(f'{p[f"p{i}_per_cycle"]:7.3f}' for i in range(8))
             cache = "".join(f'{p[k + "_per_op"] * 1e6:12.2f}'
                             for k in ("icache.misses", "l2_rqsts.miss", "l1d.replacement", "l2_trans.rfo"))
@@ -192,6 +210,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ops", nargs="*", help="operations to compare (default all)")
     parser.add_argument("--impl", action="append", choices=["micron", "quick", "quick_batch", "aocl", "fdlibm", "libm"])
+    parser.add_argument("--lanes", type=int, choices=[1, 4, 8], default=1,
+                        help="compare packed micron f32 sin cos tan per lane with an optional baseline")
     parser.add_argument("--baseline", type=Path, help="another micron checkout to build as the reference")
     parser.add_argument("--precision", choices=["f32", "f64"], action="append")
     parser.add_argument("--cpu", type=int, default=min(os.sched_getaffinity(0)))
@@ -214,6 +234,11 @@ def main():
     if set(args.ops) - set(OPS) or args.cpu not in os.sched_getaffinity(0) or not (
             1 <= args.repeat <= 101 and 0 < args.passes < 2**31 and args.timeout > 0):
         parser.error("invalid operation, cpu, repeat count, pass count or timeout")
+    if args.lanes > 1:
+        if set(args.ops) - {"sin", "cos", "tan"} or set(args.impl or []) - {"micron"} or "f64" in (args.precision or []):
+            parser.error("packed measurements support micron f32 sin cos tan")
+        args.ops = args.ops or ["sin", "cos", "tan"]
+        args.impl, args.precision = ["micron"], ["f32"]
     impls = list(dict.fromkeys(args.impl)) if args.impl else ["micron", "quick", "quick_batch", "aocl", "fdlibm", "libm"]
     if args.baseline:
         args.baseline = args.baseline.resolve()
@@ -222,7 +247,7 @@ def main():
         impls = ["before", *impls]
     if not args.no_build:
         for impl in dict.fromkeys("quick" if i == "quick_batch" else i for i in impls):
-            build(impl, args.baseline)
+            build(impl, args.baseline, args.lanes)
     rows = []
     with (args.output.open("w") if args.output else nullcontext(sys.stdout)) as stream:
         for precision in args.precision or ("f64", "f32"):
