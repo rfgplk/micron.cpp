@@ -108,6 +108,14 @@ rejects(F fn)
 bool
 public_boundaries()
 {
+  volatile u64 limit = maximum / 1000;
+  if ( !WASM_FUZZ_CHECK(micron::posix::usleep(0) == 0) || !WASM_FUZZ_CHECK(micron::posix::nsleep(0) == 0)
+       || !WASM_FUZZ_CHECK(micron::posix::usleep(limit + 1) == -22) || !WASM_FUZZ_CHECK(micron::posix::usleep(~u64(0)) == -22)
+       || !WASM_FUZZ_CHECK(micron::posix::nsleep(maximum + 1) == -22) )
+    return false;
+#if !defined(__micron_wasm_threads)
+  if ( !WASM_FUZZ_CHECK(micron::posix::usleep(limit) == -95) || !WASM_FUZZ_CHECK(micron::posix::nsleep(maximum) == -95) ) return false;
+#endif
   micron::cpu_pause<0>();
   micron::sleep_nano(0);
   micron::sleep_for(0);

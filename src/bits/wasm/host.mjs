@@ -29,8 +29,10 @@ function newWorker() {
 async function compile(source) {
   if (source instanceof WebAssembly.Module) return source;
   if (source instanceof Uint8Array || source instanceof ArrayBuffer) return WebAssembly.compile(source);
-  if (typeof Response !== "undefined" && source instanceof Response)
+  if (typeof Response !== "undefined" && source instanceof Response) {
+    if (!source.ok) throw new Error(`Micron fetch failed: ${source.status}`);
     return WebAssembly.compile(await source.arrayBuffer());
+  }
   if (node && (source instanceof URL ? source.protocol === "file:" : !/^https?:/.test(String(source)))) {
     const fs = await import("node:fs/promises");
     return WebAssembly.compile(await fs.readFile(source));
@@ -40,10 +42,21 @@ async function compile(source) {
   return WebAssembly.compile(await response.arrayBuffer());
 }
 
-// Every callback builds a current view: memory.grow invalidates ordinary views and
-// older shared views retain their old length.
+const runtimeExports = new Set([
+  "__micron_wasm_prepare", "__micron_wasm_initialize", "__micron_wasm_shutdown", "__micron_wasm_run_main",
+  "__micron_wasm_worker_entry", "__micron_wasm_worker_cleanup", "__micron_wasm_worker_failed", "__wasm_call_ctors", "__wasm_init_tls"
+]);
+
+function synchronous(value, name) {
+  if (typeof value?.then === "function") {
+    // NOTE: observe late rejections before reporting the invalid synchronous result
+    Promise.resolve(value).catch(() => {});
+    throw new TypeError(`Micron ${name} must return synchronously`);
+  }
+  return value;
+}
+
 export async function createLocal(module, memory, options = {}) {
-  const children = new Set();
   const output = options.onWrite ?? ((text, stream) => {
     if (node) (stream === 2 ? process.stderr : process.stdout).write(text);
     else (stream === 2 ? console.error : console.log)(text);
@@ -59,18 +72,17 @@ export async function createLocal(module, memory, options = {}) {
     env: {memory},
     micron: {
       write(pointer, length, stream) {
-        try {
-          const data = bytes(memory, pointer >>> 0, length >>> 0);
-          // TextDecoder's BufferSource excludes shared buffers in some browsers.
-          const input = typeof SharedArrayBuffer !== "undefined" && data.buffer instanceof SharedArrayBuffer
-            ? new Uint8Array(data) : data;
-          let decoder = decoders.get(stream);
-          if (!decoder) { decoder = new TextDecoder(); decoders.set(stream, decoder); }
-          const text = decoder.decode(input, {stream: true});
-          if (text) output(text, stream);
-          return length;
-        }
+        let data;
+        try { data = bytes(memory, pointer >>> 0, length >>> 0); }
         catch { return -14; }
+        // NOTE: some browsers require a private buffer for text decoding
+        const input = typeof SharedArrayBuffer !== "undefined" && data.buffer instanceof SharedArrayBuffer
+          ? new Uint8Array(data) : data;
+        let decoder = decoders.get(stream);
+        if (!decoder) { decoder = new TextDecoder(); decoders.set(stream, decoder); }
+        const text = decoder.decode(input, {stream: true});
+        if (text) output(text, stream);
+        return length;
       },
       random(pointer, length) {
         try {
@@ -111,18 +123,25 @@ export async function createLocal(module, memory, options = {}) {
       }
     }
   };
-  // Local applications can add host functions using the same memory as the runtime.
   if (options.hostImports !== undefined) {
     if (typeof options.hostImports !== "function") throw new TypeError("Micron hostImports must be a function");
-    const extra = options.hostImports(memory);
-    if (!extra || typeof extra !== "object" || typeof extra.then === "function")
+    const extra = synchronous(options.hostImports(memory), "hostImports");
+    if (!extra || typeof extra !== "object")
       throw new TypeError("Micron hostImports must return function namespaces synchronously");
     for (const [namespace, functions] of Object.entries(extra)) {
       if (namespace === "env" || namespace === "micron")
         throw new TypeError(`Micron import namespace ${namespace} is reserved`);
-      if (!functions || typeof functions !== "object" || Object.values(functions).some(fn => typeof fn !== "function"))
+      if (!functions || typeof functions !== "object")
         throw new TypeError(`Micron import namespace ${namespace} must contain functions`);
-      Object.defineProperty(imports, namespace, {value: {...functions}, enumerable: true});
+      const checked = Object.create(null);
+      for (const [name, fn] of Object.entries(functions)) {
+        if (typeof fn !== "function") throw new TypeError(`Micron import namespace ${namespace} must contain functions`);
+        const label = `import ${namespace}.${name}`;
+        if (Object.prototype.toString.call(fn) === "[object AsyncFunction]")
+          throw new TypeError(`Micron ${label} must be synchronous`);
+        checked[name] = (...args) => synchronous(fn(...args), label);
+      }
+      Object.defineProperty(imports, namespace, {value: checked, enumerable: true});
     }
   }
   const instance = await WebAssembly.instantiate(module, imports);
@@ -131,41 +150,57 @@ export async function createLocal(module, memory, options = {}) {
     throw new Error("Micron module is missing its host ABI version export");
   const version = e.__micron_wasm_abi_version();
   if (version !== 1) throw new Error(`Micron host ABI version ${version} is unsupported; expected 1`);
-  if (!e.__stack_pointer || !e.__micron_wasm_initialize)
+  if (!e.__stack_pointer || typeof e.__micron_wasm_prepare !== "function" || typeof e.__micron_wasm_initialize !== "function"
+      || typeof e.__micron_wasm_run_main !== "function" || typeof e.__micron_wasm_shutdown !== "function")
     throw new Error("Micron module is missing its startup exports");
-  function initialize() {
+  let stopped = false, shuttingDown = false, initialized = false, active = 0;
+  function requireRunning(starting = false) {
+    if (stopped) throw new Error("Micron runtime has stopped");
+    if (shuttingDown) throw new MicronStateError("Micron runtime is shutting down", -16);
+    if (!initialized && !starting) throw new MicronStateError("Micron runtime is not initialized", -16);
+  }
+  function invoke(fn, args) {
+    ++active;
+    try { return fn(...args); }
+    catch (error) { stopped = true; throw error; }
+    finally { --active; }
+  }
+  function startup() {
     const tls = e.__micron_wasm_prepare();
     if (e.__wasm_init_tls) {
       if (!tls) throw new Error("Micron could not reserve initial TLS");
       e.__wasm_init_tls(tls);
     }
-    const initialized = e.__micron_wasm_initialize(options.worker ? 1 : 0);
-    if (initialized < 0) throw new Error(`Micron initialization failed: ${initialized}`);
-    return initialized;
+    const result = e.__micron_wasm_initialize(options.worker ? 1 : 0);
+    if (result < 0) throw new Error(`Micron initialization failed: ${result}`);
+    initialized = true;
+    return result;
+  }
+  function initialize() {
+    requireRunning(true);
+    if (initialized) return 0;
+    if (active) throw new MicronStateError("Micron runtime is busy", -16);
+    return invoke(startup, []);
   }
   if (!options.deferInitialize) initialize();
-  let stopped = false, shuttingDown = false;
-  function requireRunning() {
-    if (stopped) throw new Error("Micron runtime has stopped");
-    if (shuttingDown) throw new MicronStateError("Micron runtime is shutting down", -16);
-  }
   return {
     memory, instance, exports: e, initialize, flushOutput,
+    get stopped() { return stopped; },
     view: (offset, length) => bytes(memory, offset, length),
     call(name, ...args) {
       requireRunning();
-      if (typeof e[name] !== "function") throw new MicronStateError(`Micron export is missing: ${name}`, -38);
-      try { return e[name](...args); }
-      catch (error) { stopped = true; throw error; }
+      if (typeof name !== "string" || runtimeExports.has(name) || typeof e[name] !== "function")
+        throw new MicronStateError("Micron application export is missing or reserved", -38);
+      return invoke(e[name], args);
     },
     runMain(argc = 0, argv = 0) {
       requireRunning();
-      try { return e.__micron_wasm_run_main(argc, argv); }
-      catch (error) { stopped = true; throw error; }
+      return invoke(e.__micron_wasm_run_main, [argc, argv]);
     },
     shutdown() {
       if (stopped) return 0;
       requireRunning();
+      if (active) throw new MicronStateError("Micron runtime is busy", -16);
       shuttingDown = true;
       let result;
       try { result = e.__micron_wasm_shutdown(); }
@@ -174,36 +209,66 @@ export async function createLocal(module, memory, options = {}) {
       if (result < 0) throw new MicronStateError(`Micron shutdown failed: ${result}`, result);
       stopped = true;
       flushOutput();
-      for (const child of children) child.terminate();
-      children.clear();
       return result;
     },
     terminate() {
       stopped = true;
-      for (const child of children) child.terminate();
-      children.clear();
     }
   };
 }
 
+function sharedAvailable() {
+  return (node || globalThis.crossOriginIsolated) && typeof SharedArrayBuffer !== "undefined";
+}
+
+// NOTE: only try another build before any application code has run
+export async function createMicronFromVariants(variants, options = {}) {
+  if (!Array.isArray(variants) || !variants.length) throw new TypeError("Micron requires an ordered list of builds");
+  let lastError;
+  for (const {source, ...profile} of variants) {
+    const settings = {...options, ...profile};
+    if ((settings.threads || settings.dedicatedWorker) && !WorkerClass) continue;
+    if (settings.threads && !sharedAvailable()) continue;
+    let module;
+    try { module = await compile(source); }
+    catch (error) {
+      if (!(error instanceof WebAssembly.CompileError)) throw error;
+      lastError = error;
+      continue;
+    }
+    return createMicron(module, settings);
+  }
+  throw lastError ?? new Error("No compatible Micron build is available");
+}
+
 export async function createMicron(source, options = {}) {
   const threads = options.threads ?? false;
-  if (threads && options.hostImports !== undefined)
+  const dedicated = options.dedicatedWorker ?? false;
+  if (typeof threads !== "boolean" || typeof dedicated !== "boolean")
+    throw new TypeError("Micron threads and dedicatedWorker must be booleans");
+  if (dedicated && (threads || options.memory !== undefined || options.poolSize !== undefined))
+    throw new TypeError("Micron dedicatedWorker requires private worker memory and no thread pool");
+  if ((threads || dedicated) && options.hostImports !== undefined)
     throw new TypeError("Micron hostImports requires the local profile");
-  if (threads && !node && !globalThis.crossOriginIsolated)
-    throw new Error("Micron threads require cross-origin isolation (COOP: same-origin and COEP: require-corp)");
+  if (!threads && !dedicated && options.workerImports !== undefined)
+    throw new TypeError("Micron workerImports requires a worker profile");
+  const workerImports = options.workerImports === undefined ? undefined : new URL(options.workerImports).href;
+  if (threads && !sharedAvailable())
+    throw new Error("Micron threads require SharedArrayBuffer and cross-origin isolation (COOP: same-origin and COEP: require-corp)");
   const module = await compile(source);
-  const memory = options.memory ?? new WebAssembly.Memory({
+  const memoryOptions = {
     initial: options.initialPages ?? 256, maximum: options.maximumPages ?? 8192, shared: threads
-  });
-  if (threads !== (typeof SharedArrayBuffer !== "undefined" && memory.buffer instanceof SharedArrayBuffer))
+  };
+  // NOTE: ordinary memory cannot be shared with a worker
+  const memory = dedicated ? undefined : options.memory ?? new WebAssembly.Memory(memoryOptions);
+  if (!dedicated && threads !== (typeof SharedArrayBuffer !== "undefined" && memory.buffer instanceof SharedArrayBuffer))
     throw new Error("Micron shared-memory profile does not match the supplied memory");
-  if (!threads) return createLocal(module, memory, options);
-  if (!WorkerClass) throw new Error("Micron threads require module workers");
-  const poolSize = options.poolSize ?? 4;
-  if (!Number.isInteger(poolSize) || poolSize < 1 || poolSize > 1023)
+  if (!threads && !dedicated) return createLocal(module, memory, options);
+  if (!WorkerClass) throw new Error("Micron requires module workers for this profile");
+  const poolSize = dedicated ? 0 : options.poolSize ?? 4;
+  if (threads && (!Number.isInteger(poolSize) || poolSize < 1 || poolSize > 1023))
     throw new RangeError("Micron poolSize must be in 1..1023");
-  const scheduler = new Int32Array(new SharedArrayBuffer((poolSize + 1) * 4));
+  const scheduler = threads ? new Int32Array(new SharedArrayBuffer((poolSize + 1) * 4)) : null;
   const all = [];
   try { for (let i = 0; i <= poolSize; ++i) all.push(newWorker()); }
   catch (error) { await Promise.allSettled(all.map(w => w.terminate())); throw error; }
@@ -229,7 +294,7 @@ export async function createMicron(source, options = {}) {
   function poison(error) {
     if (poisoned) return;
     poisoned = true; stopped = true;
-    Atomics.store(scheduler, 0, 1);
+    if (scheduler) Atomics.store(scheduler, 0, 1);
     for (const entry of ready) entry.reject(error);
     rejectPending(error);
     stopWorkers();
@@ -261,21 +326,25 @@ export async function createMicron(source, options = {}) {
           const item = pending.get(message.id);
           if (!item) return;
           pending.delete(message.id);
-          if (message.error) item.reject(message.name === "MicronStateError"
+          if (message.name === "RangeError") item.reject(new RangeError(message.error));
+          else if (message.error) item.reject(message.name === "MicronStateError"
             ? new MicronStateError(message.error, message.code) : new Error(message.error));
           else item.resolve(message.result);
         }
       } catch (error) { poison(error); }
     });
     failure(w, error => { if (all[index] === w && !retiring.has(w)) poison(error); });
-    if (node) w.on("exit", code => {
-      if (!termination && all[index] === w && !retiring.has(w))
-        poison(new Error(`Micron worker exited unexpectedly with status ${code}`));
-    });
-    else w.addEventListener("messageerror", () => {
+    const decodeFailure = () => {
       if (all[index] === w && !retiring.has(w)) poison(new Error("Micron worker message could not be decoded"));
-    });
-    w.postMessage({type: "boot", module, memory, primary: index === 0, scheduler, pool: index - 1});
+    };
+    if (node) {
+      w.on("messageerror", decodeFailure);
+      w.on("exit", code => {
+        if (!termination && all[index] === w && !retiring.has(w))
+          poison(new Error(`Micron worker exited unexpectedly with status ${code}`));
+      });
+    } else w.addEventListener("messageerror", decodeFailure);
+    w.postMessage({type: "boot", module, memory, memoryOptions, scheduler, workerImports});
     return readiness;
   }
   async function replaceWorker(previous, index, message) {
@@ -289,21 +358,33 @@ export async function createMicron(source, options = {}) {
     await bootWorker(replacement, index);
     if (!stopped) replacement.postMessage({...message, type: "cleanup"});
   }
-  function rpc(operation, args = []) {
+  function rpc(operation, args = [], transfer = []) {
     if (stopped) return Promise.reject(new Error("Micron runtime has stopped"));
     if (shutdownPromise && operation !== "shutdown")
       return Promise.reject(new MicronStateError("Micron runtime is shutting down", -16));
     const id = ++serial;
     return new Promise((resolve, reject) => {
       pending.set(id, {resolve, reject});
-      try { worker.postMessage({type: "call", id, operation, args}); }
+      try { worker.postMessage({type: "call", id, operation, args}, transfer); }
       catch (error) { pending.delete(id); reject(error); }
     });
   }
   try { await Promise.all(all.map(bootWorker)); await rpc("initialize"); }
   catch (error) { poison(error); await stopWorkers(); throw error; }
+  const access = dedicated ? {
+    async readMemory(offset, length) {
+      if (!Number.isInteger(offset) || !Number.isInteger(length)) throw new RangeError("Micron readMemory requires offset and length");
+      return rpc("readMemory", [offset, length]);
+    },
+    async writeMemory(offset, data) {
+      if (!Number.isInteger(offset)) throw new RangeError("Micron writeMemory requires an offset");
+      if (!(data instanceof Uint8Array)) throw new TypeError("Micron writeMemory requires a Uint8Array");
+      const copy = new Uint8Array(data);
+      return rpc("writeMemory", [offset, copy], [copy.buffer]);
+    }
+  } : {memory, view: (offset, length) => bytes(memory, offset, length)};
   return {
-    memory, view: (offset, length) => bytes(memory, offset, length),
+    ...access,
     call: (name, ...args) => rpc("call", [name, ...args]),
     runMain: (argc = 0, argv = 0) => rpc("runMain", [argc, argv]),
     shutdown() {
@@ -313,7 +394,7 @@ export async function createMicron(source, options = {}) {
         try {
           const result = await rpc("shutdown");
           stopped = true;
-          Atomics.store(scheduler, 0, 1);
+          if (scheduler) Atomics.store(scheduler, 0, 1);
           rejectPending(new Error("Micron runtime has stopped"));
           await stopWorkers();
           return result;

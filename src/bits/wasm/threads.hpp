@@ -132,6 +132,7 @@ request_cancel(thread_handle handle) noexcept
   __atomic_store_n(&t.cancelled, 1u, __ATOMIC_RELEASE);
   __atomic_store_n(&t.park, micron::__park_dying, __ATOMIC_RELEASE);
   __threads_lock.unlock();
+  (void)wake32(&t.cancelled);
   (void)wake32(&t.park);
   return 0;
 }
@@ -201,6 +202,7 @@ finish_thread(bool cancelled = false) noexcept
 {
   if ( __thread_finished ) return;
   __thread_finished = true;
+  __sleep_cancel = nullptr;
   micron::__micron_thread_park = nullptr;
   micron::__micron_thread_die = nullptr;
 #if defined(__micron_eh)

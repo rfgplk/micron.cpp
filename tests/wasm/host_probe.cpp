@@ -27,6 +27,14 @@ test_write_byte(unsigned byte, unsigned stream)
   return micron::io::fput(static_cast<char>(byte), micron::posix::fd_t{ static_cast<int>(stream) });
 }
 
+extern "C" __attribute__((export_name("test_busy"))) void
+test_busy()
+{
+  // NOTE: the host must remain responsive and terminate this worker
+  micron::wasm::write_diag("B", 1, 1);
+  for ( ;; ) __atomic_signal_fence(__ATOMIC_SEQ_CST);
+}
+
 static int
 write_partial_utf8(void *)
 {
