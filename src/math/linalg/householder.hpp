@@ -55,7 +55,7 @@ __reflector(const F *x, usize stride, usize n, usize k, F *v) noexcept
   }
   F sum = F(0);
   for ( usize i = k; i < n; ++i ) sum = math::fma<F>(v[i], v[i], sum);
-  const F norm = math::fsqrt(sum);
+  const F norm = math::hw::sqrt(sum);
   const F head = norm + math::fabs(v[k]);
   v[k] = v[k] >= F(0) ? head : -head;
   // NOTE: the squared length of the reflector is twice the norm times the head magnitude
@@ -82,13 +82,11 @@ apply_householder_left(mat<F, R, C> &A, const vec<F, R> &v, F beta, usize k0) no
   for ( usize j = 0; j < C; ++j ) w[j] = F(0);
   for ( usize i = k0; i < R; ++i ) {
     F vi = v.data[i];
-    if ( vi == F(0) ) continue;
     F *__restrict__ row = A.data + i * C;
     for ( usize j = 0; j < C; ++j ) w[j] = math::fma<F>(vi, row[j], w[j]);
   }
   for ( usize i = k0; i < R; ++i ) {
     F vi = v.data[i];
-    if ( vi == F(0) ) continue;
     F bvi = beta * vi;
     F *__restrict__ row = A.data + i * C;
     for ( usize j = 0; j < C; ++j ) row[j] -= bvi * w[j];
@@ -100,12 +98,17 @@ inline void
 apply_householder_right(mat<F, R, C> &A, const vec<F, C> &v, F beta, usize k0) noexcept
 {
   if ( beta == F(0) ) return;
-  for ( usize i = 0; i < R; ++i ) {
-    F *__restrict__ row = A.data + i * C;
-    F acc = F(0);
-    for ( usize j = k0; j < C; ++j ) acc = math::fma<F>(row[j], v.data[j], acc);
-    const F bwi = beta * acc;
-    for ( usize j = k0; j < C; ++j ) row[j] -= bwi * v.data[j];
+  constexpr usize group = R % 4 == 0 && C >= 4 ? 4 : 1;
+  for ( usize i = 0; i < R; i += group ) {
+    F acc[group]{};
+    for ( usize j = k0; j < C; ++j ) {
+      for ( usize r = 0; r < group; ++r ) acc[r] = math::fma<F>(A.data[(i + r) * C + j], v.data[j], acc[r]);
+    }
+    for ( usize r = 0; r < group; ++r ) {
+      const F bwi = beta * acc[r];
+      F *row = A.data + (i + r) * C;
+      for ( usize j = k0; j < C; ++j ) row[j] -= bwi * v.data[j];
+    }
   }
 }
 
@@ -129,11 +132,16 @@ givens_rotation(F a, F b) noexcept
     g.s = (b >= F(0)) ? F(1) : F(-1);
     return g;
   }
+  const F square = math::fma<F>(a, a, b * b);
+  if ( ieee::is_normal(square) ) [[likely]] {
+    const F inv = F(1) / math::hw::sqrt(square);
+    return { a * inv, b * inv };
+  }
   const bool swap = math::fabs(b) > math::fabs(a);
   const F major = swap ? b : a;
   const F minor = swap ? a : b;
   const F t = minor / major;
-  const F u = math::fsqrt(F(1) + t * t);
+  const F u = math::hw::sqrt(F(1) + t * t);
   const F c = (major < F(0) ? F(-1) : F(1)) / u;
   const F s = c * t;
   g.c = swap ? s : c;

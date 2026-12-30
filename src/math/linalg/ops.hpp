@@ -95,6 +95,17 @@ outer(const vec<T, R> &a, const vec<T, C> &b) noexcept
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%
 // norms
+template<ieee754_floating F, usize N>
+[[gnu::always_inline]] inline F
+__square_sum(const vec<F, N> &v) noexcept
+{
+  if constexpr ( N < 8 || N % 4 ) return dot(v, v);
+  F sums[4]{};
+  for ( usize i = 0; i < N; i += 4 )
+    for ( usize j = 0; j < 4; ++j ) sums[j] = math::fma<F>(v.data[i + j], v.data[i + j], sums[j]);
+  return (sums[0] + sums[1]) + (sums[2] + sums[3]);
+}
+
 // NOTE: keep exceptional scales out of the register path for small vectors
 template<bool Unit, ieee754_floating F, usize N>
 [[gnu::cold, gnu::noinline]] inline auto
@@ -123,9 +134,9 @@ template<ieee754_floating F, usize N>
 [[nodiscard, gnu::always_inline, gnu::flatten]] inline F
 norm(const vec<F, N> &v) noexcept
 {
-  const F n2 = dot(v, v);
+  const F n2 = __square_sum(v);
   if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<false>(v);
-  return math::fsqrt(n2);
+  return math::hw::sqrt(n2);
 }
 
 template<arith_scalar T, usize N>
@@ -178,7 +189,7 @@ normalize(const vec<F, N> &v) noexcept
     return out;
   }
 #endif
-  const F n2 = dot(v, v);
+  const F n2 = __square_sum(v);
   if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<true>(v);
   const F inv = __vsimd::__inv_sqrt_exact_s(n2);
   vec<F, N> r{};
@@ -210,7 +221,7 @@ normalize(const vec<F, N> &v, P) noexcept
       return out;
     }
 #endif
-    const F n2 = dot(v, v);
+    const F n2 = __square_sum(v);
     if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<true>(v);
     const F inv = __vsimd::__inv_sqrt_fast_s(n2);
     vec<F, N> r{};
@@ -420,6 +431,7 @@ gemv(const mat<T, R, C> &m, const vec<T, C> &v) noexcept
   if constexpr ( R % 4 == 0 && C >= 4 && micron::is_floating_point_v<T> ) {
     for ( usize i = 0; i < R; i += 4 ) {
       T x{}, y{}, z{}, w{};
+#pragma GCC unroll 4
       for ( usize j = 0; j < C; ++j ) {
         x = math::fma<T>(a[i * C + j], vp[j], x);
         y = math::fma<T>(a[(i + 1) * C + j], vp[j], y);
@@ -500,7 +512,7 @@ gemm(const mat<T, M, K> &A, const mat<T, K, N> &B) noexcept
 #pragma GCC unroll 1
     for ( usize i = 0; i < M; i += rows ) {
       T tile[rows][N]{};
-#pragma GCC unroll 1
+#pragma GCC unroll 2
       for ( usize p = 0; p < K; ++p ) {
         const T *b = B.data + p * N;
 #pragma GCC unroll 4

@@ -92,7 +92,7 @@ chol(const mat<F, N, N> &A) noexcept
       r.spd = false;
       return r;
     }
-    row[i] = math::fsqrt(diagonal);
+    row[i] = math::hw::sqrt(diagonal);
   }
   return r;
 }
@@ -113,7 +113,7 @@ qr(const mat<F, R_, C_> &A) noexcept
     for ( usize i = 0; i < R_; ++i ) q[j].data[i] = A.data[i * C_ + j];
 
   for ( usize j = 0; j < C_; ++j ) {
-    F nj = math::fsqrt(ops::dot(q[j], q[j]));
+    F nj = math::hw::sqrt(ops::dot(q[j], q[j]));
     r.R.data[j * C_ + j] = nj;
     if ( nj > F(0) ) {
       F inv = F(1) / nj;
@@ -156,10 +156,10 @@ eigen_sym2(const mat<F, 2, 2> &A) noexcept
     const F mag = math::fabs(b);
     const bool large = delta > mag;
     const F z = (large ? mag : delta) / (large ? delta : mag);
-    const F root = math::fsqrt(F(1) + z * z);
+    const F root = math::hw::sqrt(F(1) + z * z);
     const F t = (large ? z : F(1)) / (root + (large ? F(1) : z));
     shift = t * mag;
-    c = F(1) / math::fsqrt(F(1) + t * t);
+    c = F(1) / math::hw::sqrt(F(1) + t * t);
     s = (b < F(0) ? -t : t) * c;
   }
   r.values.data[0] = hi + shift;
@@ -177,7 +177,7 @@ template<ieee754_floating F>
 inline F
 __jacobi_t(F theta) noexcept
 {
-  return (theta < F(0) ? F(-1) : F(1)) / (math::fabs(theta) + math::fsqrt(F(1) + theta * theta));
+  return (theta < F(0) ? F(-1) : F(1)) / (math::fabs(theta) + math::hw::sqrt(F(1) + theta * theta));
 }
 }
 
@@ -203,7 +203,7 @@ eigen_sym3(const mat<F, 3, 3> &A) noexcept
       if ( math::fabs(apq) + dd == dd ) continue;
       ++rotations;
       const F t = detail::__jacobi_t((aqq - app) / (F(2) * apq));
-      F c = F(1) / math::fsqrt(F(1) + t * t);
+      F c = F(1) / math::hw::sqrt(F(1) + t * t);
       F s = t * c;
 
       F new_app = app - t * apq;
@@ -273,8 +273,8 @@ svd2(const mat<F, 2, 2> &A) noexcept
 
   svd2_result<F> r{};
   r.V = e.vectors;
-  r.S.data[0] = math::fsqrt(e.values.data[0] < F(0) ? F(0) : e.values.data[0]);
-  r.S.data[1] = math::fsqrt(e.values.data[1] < F(0) ? F(0) : e.values.data[1]);
+  r.S.data[0] = math::hw::sqrt(e.values.data[0] < F(0) ? F(0) : e.values.data[0]);
+  r.S.data[1] = math::hw::sqrt(e.values.data[1] < F(0) ? F(0) : e.values.data[1]);
 
   vec<F, 2> v0{ r.V.data[0], r.V.data[2] };      // col 0 of V
   vec<F, 2> v1{ r.V.data[1], r.V.data[3] };      // col 1 of V
@@ -321,7 +321,7 @@ svd3(const mat<F, 3, 3> &A) noexcept
   r.V = e.vectors;
   for ( usize i = 0; i < 3; ++i ) {
     F v = e.values.data[i];
-    r.S.data[i] = math::fsqrt(v < F(0) ? F(0) : v);
+    r.S.data[i] = math::hw::sqrt(v < F(0) ? F(0) : v);
   }
 
   // U columns = A * V columns scaled by 1/S
@@ -1024,22 +1024,11 @@ __square_scale(F peak) noexcept
 }
 
 template<ieee754_floating F>
-inline F
-__column_norms(const F *__restrict__ a, usize rows, usize cols, usize ld, F *__restrict__ norms) noexcept
+[[gnu::cold, gnu::noinline]] inline F
+__scaled_column_norms(const F *__restrict__ a, usize rows, usize cols, usize ld, F *__restrict__ norms) noexcept
 {
-  for ( usize j = 0; j < cols; ++j ) norms[j] = F(0);
-  for ( usize i = 0; i < rows; ++i )
-    for ( usize j = 0; j < cols; ++j ) {
-      const F x = a[i * ld + j];
-      norms[j] = math::fma<F>(x, x, norms[j]);
-    }
-  F peak = F(0);
-  for ( usize j = 0; j < cols; ++j )
-    if ( norms[j] > peak ) peak = norms[j];
-  if ( ieee::is_normal(peak) ) return F(1);
-
   // NOTE: recover the ordering when all norms underflow or the largest overflows
-  peak = F(0);
+  F peak = F(0);
   for ( usize i = 0; i < rows; ++i )
     for ( usize j = 0; j < cols; ++j ) {
       const F x = math::fabs(a[i * ld + j]);
@@ -1055,6 +1044,24 @@ __column_norms(const F *__restrict__ a, usize rows, usize cols, usize ld, F *__r
     norms[j] = sum;
   }
   return scale;
+}
+
+template<ieee754_floating F>
+inline F
+__column_norms(const F *__restrict__ a, usize rows, usize cols, usize ld, F *__restrict__ norms) noexcept
+{
+  for ( usize j = 0; j < cols; ++j ) norms[j] = F(0);
+  for ( usize i = 0; i < rows; ++i )
+    for ( usize j = 0; j < cols; ++j ) {
+      const F x = a[i * ld + j];
+      norms[j] = math::fma<F>(x, x, norms[j]);
+    }
+  F peak = F(0);
+  for ( usize j = 0; j < cols; ++j )
+    if ( norms[j] > peak ) peak = norms[j];
+  if ( ieee::is_normal(peak) ) return F(1);
+
+  return __scaled_column_norms(a, rows, cols, ld, norms);
 }
 }
 
