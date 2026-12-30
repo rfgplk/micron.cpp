@@ -16,9 +16,6 @@
 namespace micron::math::symbolic
 {
 
-using node_id = u32;
-inline constexpr node_id invalid_node = ~node_id{ 0 };
-
 enum class error : u8 {
   none,
   invalid_limits,
@@ -38,6 +35,9 @@ enum class error : u8 {
   domain,
   allocation,
 };
+
+using node_id = u32;
+inline constexpr node_id invalid_node = ~node_id{ 0 };
 
 enum class kind : u8 { rational, symbol, add, multiply, divide, power, sin, cos, exp, log, sqrt, abs, derivative, integral };
 
@@ -138,7 +138,7 @@ public:
   {
     static_assert(alignof(T) <= micron::__native_alignment);
     if ( __data ) return limit == __limit;
-    if ( !limit || limit > ~usize{ 0 } / sizeof(T) ) return false;
+    if ( !limit || limit > usize(__PTRDIFF_MAX__) / sizeof(T) ) return false;
     __data = reinterpret_cast<T *>(micron::__alloc(limit * sizeof(T)));
     if ( !__data ) return false;
     __limit = limit;
@@ -149,19 +149,23 @@ public:
   try_resize(usize count) noexcept
   {
     if ( count > __limit ) return false;
+    if ( count <= __size ) {
+      if constexpr ( !micron::is_trivially_destructible_v<T> )
+        while ( __size > count ) __data[--__size].~T();
+      __size = count;
+      return true;
+    }
+    usize built = __size;
 #if !defined(__micron_freestanding) || defined(__micron_eh)
-    const usize old = __size;
     try {
 #endif
-      for ( ; __size < count; ++__size ) new (__data + __size) T{};
+      for ( ; built < count; ++built ) new (__data + built) T{};
 #if !defined(__micron_freestanding) || defined(__micron_eh)
     } catch ( ... ) {
-      while ( __size > old ) __data[--__size].~T();
+      while ( built > __size ) __data[--built].~T();
       return false;
     }
 #endif
-    if constexpr ( !micron::is_trivially_destructible_v<T> )
-      while ( __size > count ) __data[--__size].~T();
     __size = count;
     return true;
   }
@@ -366,6 +370,7 @@ class arena
     }
     if ( value.type == kind::symbol ) {
       const auto name = symbol_name(id);
+      if ( !name.data || !name.size ) return error::invalid_symbol;
       bool simple = name.data[0] != '#' && (name.data[0] < '0' || name.data[0] > '9');
       if ( name.size > 1 && (name.data[0] == '+' || name.data[0] == '-') && name.data[1] >= '0' && name.data[1] <= '9' ) simple = false;
       for ( usize i = 0; i < name.size; ++i ) {
