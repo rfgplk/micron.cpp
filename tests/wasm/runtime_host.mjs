@@ -46,6 +46,20 @@ for (const options of [{threads: true}, {poolSize: 1}, {memory}])
   await rejects(() => createMicron(application, {...options, dedicatedWorker: true}), /private worker memory/);
 await rejects(() => createMicron(application, {dedicatedWorker: true, hostImports: () => ({})}), /local profile/);
 await rejects(() => createMicron(moduleWithVersion(2), {dedicatedWorker: true}), /version 2 is unsupported/);
+const workerImports = new URL('./fixtures/worker_imports.mjs', import.meta.url);
+await rejects(() => createMicron(application, {workerImports}), /requires a worker/);
+await rejects(() => createMicron(application, {dedicatedWorker: true, workerImports: new URL('../../src/bits/wasm/host.mjs', import.meta.url)}),
+              /must export hostImports/);
+for (const options of [{dedicatedWorker: true}, {threads: true, poolSize: 1}]) {
+  const r = await createMicron(application, {...options, initialPages: 3, maximumPages: 4, workerImports});
+  try {
+    if (await r.runMain() !== (options.threads ? -3 : 3)) throw new Error('Worker imports received incorrect memory');
+    const data = options.threads ? r.view(0, 1) : await r.readMemory(0, 1);
+    if (data[0] !== 73) throw new Error('Worker import write lost');
+    ++assertions;
+    await r.shutdown();
+  } finally { await r.terminate(); }
+}
 await rejects(() => createMicron(moduleWithVersion(1), {threads: true, memory}), /shared-memory profile/);
 await rejects(() => createMicron(moduleWithVersion(1), {threads: true, hostImports: () => ({})}), /requires the local profile/);
 await rejects(() => createMicron(moduleWithVersion(1), {hostImports: () => ({env: {}})}), /namespace env is reserved/);

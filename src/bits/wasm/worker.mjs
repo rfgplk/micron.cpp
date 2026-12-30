@@ -24,8 +24,14 @@ async function receive(message) {
     try {
       scheduler = message.scheduler;
       memory = message.memory ?? new WebAssembly.Memory(message.memoryOptions);
+      let hostImports;
+      if (message.workerImports) {
+        // NOTE: load the factory in each worker because functions cannot be cloned
+        ({hostImports} = await import(message.workerImports));
+        if (typeof hostImports !== "function") throw new TypeError("Micron worker module must export hostImports");
+      }
       runtime = await createLocal(message.module, memory, {
-        worker: !!scheduler, deferInitialize: true, scheduler, dispatch: send, threadExit: scheduler ? exitWorker : undefined,
+        worker: !!scheduler, deferInitialize: true, hostImports, scheduler, dispatch: send, threadExit: scheduler ? exitWorker : undefined,
         onWrite: (text, stream) => send({type: "write", text, stream})
       });
       send({type: "ready"});

@@ -223,6 +223,9 @@ export async function createMicron(source, options = {}) {
     throw new TypeError("Micron dedicatedWorker requires private worker memory and no thread pool");
   if ((threads || dedicated) && options.hostImports !== undefined)
     throw new TypeError("Micron hostImports requires the local profile");
+  if (!threads && !dedicated && options.workerImports !== undefined)
+    throw new TypeError("Micron workerImports requires a worker profile");
+  const workerImports = options.workerImports === undefined ? undefined : new URL(options.workerImports).href;
   if (threads && !node && !globalThis.crossOriginIsolated)
     throw new Error("Micron threads require cross-origin isolation (COOP: same-origin and COEP: require-corp)");
   const module = await compile(source);
@@ -311,7 +314,7 @@ export async function createMicron(source, options = {}) {
     else w.addEventListener("messageerror", () => {
       if (all[index] === w && !retiring.has(w)) poison(new Error("Micron worker message could not be decoded"));
     });
-    w.postMessage({type: "boot", module, memory, memoryOptions, scheduler});
+    w.postMessage({type: "boot", module, memory, memoryOptions, scheduler, workerImports});
     return readiness;
   }
   async function replaceWorker(previous, index, message) {
