@@ -44,28 +44,21 @@ template<ieee754_floating F, usize N>
 [[nodiscard]] inline lu_result<F, N>
 lu(const mat<F, N, N> &A) noexcept
 {
-  lu_result<F, N> r{ mat<F, N, N>::zero(), mat<F, N, N>::zero(), false };
-  // L diagonal = 1
-  for ( usize i = 0; i < N; ++i ) r.L.data[i * N + i] = F(1);
-
-  for ( usize i = 0; i < N; ++i ) {
-    // U row i
-    for ( usize j = i; j < N; ++j ) {
-      F s = A.data[i * N + j];
-      for ( usize k = 0; k < i; ++k ) s -= r.L.data[i * N + k] * r.U.data[k * N + j];
-      r.U.data[i * N + j] = s;
-    }
-    F piv = r.U.data[i * N + i];
-    if ( piv == F(0) ) {
+  lu_result<F, N> r{ mat<F, N, N>::identity(), A, false };
+  for ( usize k = 0; k < N; ++k ) {
+    const F *pivot = r.U.data + k * N;
+    if ( pivot[k] == F(0) ) [[unlikely]] {
       r.singular = true;
+      for ( usize i = (k + 1) * N; i < N * N; ++i ) r.U.data[i] = F(0);
       return r;
     }
-    F inv = F(1) / piv;
-    // L column i
-    for ( usize j = i + 1; j < N; ++j ) {
-      F s = A.data[j * N + i];
-      for ( usize k = 0; k < i; ++k ) s -= r.L.data[j * N + k] * r.U.data[k * N + i];
-      r.L.data[j * N + i] = s * inv;
+    const F inv = F(1) / pivot[k];
+    for ( usize i = k + 1; i < N; ++i ) {
+      F *row = r.U.data + i * N;
+      const F m = row[k] * inv;
+      r.L.data[i * N + k] = m;
+      row[k] = F(0);
+      for ( usize j = k + 1; j < N; ++j ) row[j] -= m * pivot[j];
     }
   }
   return r;
@@ -87,19 +80,19 @@ chol(const mat<F, N, N> &A) noexcept
 {
   chol_result<F, N> r{ mat<F, N, N>::zero(), true };
   for ( usize i = 0; i < N; ++i ) {
-    for ( usize j = 0; j <= i; ++j ) {
+    F *row = r.L.data + i * N;
+    for ( usize j = 0; j < i; ++j ) {
       F s = A.data[i * N + j];
-      for ( usize k = 0; k < j; ++k ) s -= r.L.data[i * N + k] * r.L.data[j * N + k];
-      if ( i == j ) {
-        if ( s <= F(0) ) {
-          r.spd = false;
-          return r;
-        }
-        r.L.data[i * N + j] = math::fsqrt(s);
-      } else {
-        r.L.data[i * N + j] = s / r.L.data[j * N + j];
-      }
+      for ( usize k = 0; k < j; ++k ) s -= row[k] * r.L.data[j * N + k];
+      row[j] = s / r.L.data[j * N + j];
     }
+    F diagonal = A.data[i * N + i];
+    for ( usize k = 0; k < i; ++k ) diagonal -= row[k] * row[k];
+    if ( !(diagonal > F(0)) ) [[unlikely]] {
+      r.spd = false;
+      return r;
+    }
+    row[i] = math::fsqrt(diagonal);
   }
   return r;
 }
@@ -391,14 +384,11 @@ __micron_math_precise_begin namespace detail
     return !a.rows || !a.cols || (a.ld >= a.cols && a.rows <= a.size() / a.ld && a.data());
   }
 
-  // Compare a / scale with best / base without losing the pivot decision when
-  // both products overflow or both round to the same subnormal.
-  template<ieee754_floating F> inline bool larger_scaled_pivot(F a, F scale, F best, F base) noexcept
+  // NOTE: only ambiguous products require exponent normalization
+  template<ieee754_floating F>
+  [[gnu::noinline]] inline bool
+  __scaled_tie(F a, F scale, F best, F base) noexcept
   {
-    if ( !a || !best ) return a > best;
-    const F left = a * base, right = best * scale;
-    if ( left != right ) return left > right;
-    if ( ieee::is_finite(left) && left >= mkbits::manip::scalbn(F(1), 1 - ieee::traits<F>::exp_bias) ) return false;
     using mkbits::manip::ilogb;
     using mkbits::manip::scalbn;
     if ( !ieee::is_finite(a) || !ieee::is_finite(best) ) return a > best;
@@ -406,6 +396,36 @@ __micron_math_precise_begin namespace detail
     const int distance = (p - q) - (r - t);
     if ( distance < -1 || distance > 1 ) return distance > 0;
     return scalbn(a, distance - p) * scalbn(base, -t) > scalbn(best, -r) * scalbn(scale, -q);
+  }
+
+  template<ieee754_floating F> inline bool larger_scaled_pivot(F a, F scale, F best, F base) noexcept
+  {
+    if ( !a || !best ) return a > best;
+    const F left = a * base, right = best * scale;
+    if ( left != right ) return left > right;
+    if ( ieee::is_finite(left) && left >= mkbits::manip::scalbn(F(1), 1 - ieee::traits<F>::exp_bias) ) return false;
+    return __scaled_tie(a, scale, best, base);
+  }
+
+  template<ieee754_floating F>
+  [[gnu::always_inline]] inline void
+  __subtract_row(F *__restrict__ dst, const F *__restrict__ src, F m, usize n) noexcept
+  {
+    for ( usize j = 0; j < n; ++j ) dst[j] = math::fma<F>(-m, src[j], dst[j]);
+  }
+
+  template<ieee754_floating F>
+  inline void
+  __eliminate(F *lu, usize ld, usize k, usize n) noexcept
+  {
+    const F *pivot = lu + k * ld + k;
+    const F d = *pivot;
+    for ( usize i = k + 1; i < n; ++i ) {
+      F *row = lu + i * ld + k;
+      const F m = *row / d;
+      *row = m;
+      __subtract_row(row + 1, pivot + 1, m, n - k - 1);
+    }
   }
 }      // namespace detail
 
@@ -468,14 +488,7 @@ lu_pivot(const mat<F, N, N> &A) noexcept
       r.sign = -r.sign;
     }
 
-    const F pivot = r.LU.data[k * N + k];
-    for ( usize i = k + 1; i < N; ++i ) r.LU.data[i * N + k] /= pivot;
-    for ( usize i = k + 1; i < N; ++i ) {
-      const F m = r.LU.data[i * N + k];
-      for ( usize j = k + 1; j < N; ++j ) {
-        r.LU.data[i * N + j] = math::fma<F>(-m, r.LU.data[k * N + j], r.LU.data[i * N + j]);
-      }
-    }
+    detail::__eliminate(r.LU.data, N, k, N);
   }
   return r;
 }
@@ -544,14 +557,7 @@ lu_pivot(const dynmat<F> &A) noexcept
       r.sign = -r.sign;
     }
 
-    const F pivot = LU[k * ld + k];
-    for ( usize i = k + 1; i < N; ++i ) LU[i * ld + k] /= pivot;
-    for ( usize i = k + 1; i < N; ++i ) {
-      const F m = LU[i * ld + k];
-      for ( usize j = k + 1; j < N; ++j ) {
-        LU[i * ld + j] = math::fma<F>(-m, LU[k * ld + j], LU[i * ld + j]);
-      }
-    }
+    detail::__eliminate(LU, ld, k, N);
   }
   return r;
 }
@@ -689,6 +695,33 @@ log_det(const dynmat<F> &A) noexcept
   return { la, s };
 }
 
+namespace detail
+{
+// NOTE: solve independent columns together in the output buffer while retaining the scalar reduction order
+template<bool Cholesky, ieee754_floating F>
+inline void
+__solve_rows(const F *__restrict__ a, usize ld, F *__restrict__ x, usize n, usize cols) noexcept
+{
+  for ( usize i = 0; i < n; ++i ) {
+    F *row = x + i * cols;
+    for ( usize k = 0; k < i; ++k ) __subtract_row(row, x + k * cols, a[i * ld + k], cols);
+    if constexpr ( Cholesky ) {
+      const F diagonal = a[i * ld + i];
+      for ( usize j = 0; j < cols; ++j ) row[j] /= diagonal;
+    }
+  }
+  for ( usize i = n; i-- > 0; ) {
+    F *row = x + i * cols;
+    for ( usize k = i + 1; k < n; ++k ) {
+      const F value = Cholesky ? a[k * ld + i] : a[i * ld + k];
+      __subtract_row(row, x + k * cols, value, cols);
+    }
+    const F diagonal = a[i * ld + i];
+    for ( usize j = 0; j < cols; ++j ) row[j] /= diagonal;
+  }
+}
+}
+
 template<ieee754_floating F, usize N> struct inv_result {
   mat<F, N, N> X;
   bool singular;
@@ -701,12 +734,8 @@ inv(const mat<F, N, N> &A) noexcept
   auto lu = lu_pivot<F, N>(A);
   inv_result<F, N> r{ mat<F, N, N>::zero(), lu.singular };
   if ( r.singular ) return r;
-  for ( usize j = 0; j < N; ++j ) {
-    vec<F, N> e{};
-    for ( usize i = 0; i < N; ++i ) e.data[i] = (i == j) ? F(1) : F(0);
-    lu_solve<F, N>(lu, e);
-    for ( usize i = 0; i < N; ++i ) r.X.data[i * N + j] = e.data[i];
-  }
+  for ( usize i = 0; i < N; ++i ) r.X.at(i, lu.perm[i]) = F(1);
+  detail::__solve_rows<false>(lu.LU.data, N, r.X.data, N, N);
   return r;
 }
 
@@ -723,12 +752,8 @@ inv(const dynmat<F> &A) noexcept
   const usize N = A.rows;
   inv_result_dyn<F> r{ dynmat<F>::zero(N, N), lu.singular };
   if ( r.singular ) return r;
-  for ( usize j = 0; j < N; ++j ) {
-    dynvec<F> e(N, F(0));
-    e[j] = F(1);
-    lu_solve<F>(lu, e);
-    for ( usize i = 0; i < N; ++i ) r.X.at(i, j) = e[i];
-  }
+  for ( usize i = 0; i < N; ++i ) r.X.at(i, lu.perm.data()[i]) = F(1);
+  detail::__solve_rows<false>(lu.LU.data(), lu.LU.ld, r.X.data(), N, N);
   return r;
 }
 
@@ -849,14 +874,7 @@ lu_pivot_full(const mat<F, N, N> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    const F pivot = r.LU.data[k * N + k];
-    for ( usize i = k + 1; i < N; ++i ) r.LU.data[i * N + k] /= pivot;
-    for ( usize i = k + 1; i < N; ++i ) {
-      const F m = r.LU.data[i * N + k];
-      for ( usize j = k + 1; j < N; ++j ) {
-        r.LU.data[i * N + j] = math::fma<F>(-m, r.LU.data[k * N + j], r.LU.data[i * N + j]);
-      }
-    }
+    detail::__eliminate(r.LU.data, N, k, N);
     r.rank = k + 1;
   }
   return r;
@@ -929,14 +947,7 @@ lu_pivot_full(const dynmat<F> &A, F tol = F(0)) noexcept
       r.perm_col.data()[pj] = t;
       r.sign = -r.sign;
     }
-    const F pivot = LU[k * ld + k];
-    for ( usize i = k + 1; i < N; ++i ) LU[i * ld + k] /= pivot;
-    for ( usize i = k + 1; i < N; ++i ) {
-      const F m = LU[i * ld + k];
-      for ( usize j = k + 1; j < N; ++j ) {
-        LU[i * ld + j] = math::fma<F>(-m, LU[k * ld + j], LU[i * ld + j]);
-      }
-    }
+    detail::__eliminate(LU, ld, k, N);
     r.rank = k + 1;
   }
   return r;
