@@ -100,6 +100,8 @@ def main():
              and (not t.get('threads') or PROFILES[p]['threads'])]
     if not cells:
         parser.error('no eligible tests selected')
+    if 'runtime_lifecycle' in selected:
+        subprocess.run(['node', 'tests/wasm/runtime_host.mjs'], check=True, timeout=30)
 
     def run(cell):
         profile, test = cell
@@ -188,6 +190,12 @@ def main():
                 log += '\n' + checked.stdout
                 if checked.returncode != 0:
                     raise RuntimeError('host UTF-8 stream checks failed')
+                if not settings['threads']:
+                    dedicated = subprocess.run(['node', 'tests/wasm/runtime_dedicated.mjs', str(module)], text=True,
+                                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout + 5)
+                    log += '\n' + dedicated.stdout
+                    if dedicated.returncode != 0:
+                        raise RuntimeError('dedicated worker checks failed')
             if record['lifecycle']:
                 lifecycle = ['node', 'tests/wasm/runtime_lifecycle.mjs', str(module)]
                 if settings['threads']:
