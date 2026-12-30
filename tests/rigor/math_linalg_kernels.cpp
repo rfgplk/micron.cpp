@@ -190,5 +190,32 @@ main()
         }
     }
   sb::end_test_case();
+  sb::test_case("batched lu solves preserve independent response scales and column order");
+  for ( usize n = 1; n <= 17; ++n ) {
+    auto a = dynmat<f64>::with_ld(n, n, n + 3);
+    auto b = dynmat<f64>::with_ld(n, 5, 8);
+    const f64 scale[5]{ 0x1p-730, 0x1p-100, 1, 0x1p900, 0x1p350 };
+    for ( usize i = 0; i < n; ++i ) {
+      for ( usize j = 0; j < n; ++j ) a.at(i, j) = i + j + 1 == n ? n + 1 : (i32(g.next() >> 48) - 32768) * 0x1p-15;
+      for ( usize j = 0; j < b.cols; ++j ) b.at(i, j) = scale[j] * (i32(g.next() >> 48) - 32768) * 0x1p-15;
+    }
+    const auto batch = dc::solve(a, b, dc::solve_method::partial_lu);
+    int polls = 0;
+    const auto single = dc::solve(a, b, dc::solve_method::partial_lu, [&] {
+      ++polls;
+      return false;
+    });
+    require_true(batch.status == dc::solve_status::ok && single.status == dc::solve_status::ok && polls == 7);
+    for ( usize i = 0; i < n; ++i )
+      for ( usize j = 0; j < b.cols; ++j ) {
+        f64 sum = 0;
+        for ( usize k = 0; k < n; ++k ) sum += a.at(i, k) * (batch.x.at(k, j) / scale[j]);
+        require_true(micron::math::fabs(sum - b.at(i, j) / scale[j]) < 1e-12);
+        require_true(micron::math::fabs((batch.x.at(i, j) - single.x.at(i, j)) / scale[j]) < 1e-12);
+      }
+    b.at(n - 1, 3) = micron::math::ieee::qnan_v<f64>();
+    require_true(dc::solve(a, b, dc::solve_method::partial_lu).status == dc::solve_status::nonfinite);
+  }
+  sb::end_test_case();
   return 1;
 }
