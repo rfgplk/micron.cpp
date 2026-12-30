@@ -89,6 +89,7 @@ try {
                 await checkUtf8(runtime, output, entry.threads);
               }
               if (entry.lifecycle) {
+                await import('/tests/wasm/runtime_host.mjs');
                 const {checkLifecycle} = await import('/tests/wasm/runtime_lifecycle.mjs');
                 await checkLifecycle(runtime, entry.threads);
               }

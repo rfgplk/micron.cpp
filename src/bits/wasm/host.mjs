@@ -40,10 +40,21 @@ async function compile(source) {
   return WebAssembly.compile(await response.arrayBuffer());
 }
 
-// Every callback builds a current view: memory.grow invalidates ordinary views and
-// older shared views retain their old length.
+const runtimeExports = new Set([
+  "__micron_wasm_prepare", "__micron_wasm_initialize", "__micron_wasm_shutdown", "__micron_wasm_run_main",
+  "__micron_wasm_worker_entry", "__micron_wasm_worker_cleanup", "__micron_wasm_worker_failed", "__wasm_call_ctors", "__wasm_init_tls"
+]);
+
+function synchronous(value, name) {
+  if (typeof value?.then === "function") {
+    // NOTE: observe late rejections before reporting the invalid synchronous result
+    Promise.resolve(value).catch(() => {});
+    throw new TypeError(`Micron ${name} must return synchronously`);
+  }
+  return value;
+}
+
 export async function createLocal(module, memory, options = {}) {
-  const children = new Set();
   const output = options.onWrite ?? ((text, stream) => {
     if (node) (stream === 2 ? process.stderr : process.stdout).write(text);
     else (stream === 2 ? console.error : console.log)(text);
@@ -59,18 +70,17 @@ export async function createLocal(module, memory, options = {}) {
     env: {memory},
     micron: {
       write(pointer, length, stream) {
-        try {
-          const data = bytes(memory, pointer >>> 0, length >>> 0);
-          // TextDecoder's BufferSource excludes shared buffers in some browsers.
-          const input = typeof SharedArrayBuffer !== "undefined" && data.buffer instanceof SharedArrayBuffer
-            ? new Uint8Array(data) : data;
-          let decoder = decoders.get(stream);
-          if (!decoder) { decoder = new TextDecoder(); decoders.set(stream, decoder); }
-          const text = decoder.decode(input, {stream: true});
-          if (text) output(text, stream);
-          return length;
-        }
+        let data;
+        try { data = bytes(memory, pointer >>> 0, length >>> 0); }
         catch { return -14; }
+        // NOTE: some browsers require a private buffer for text decoding
+        const input = typeof SharedArrayBuffer !== "undefined" && data.buffer instanceof SharedArrayBuffer
+          ? new Uint8Array(data) : data;
+        let decoder = decoders.get(stream);
+        if (!decoder) { decoder = new TextDecoder(); decoders.set(stream, decoder); }
+        const text = decoder.decode(input, {stream: true});
+        if (text) output(text, stream);
+        return length;
       },
       random(pointer, length) {
         try {
@@ -111,18 +121,25 @@ export async function createLocal(module, memory, options = {}) {
       }
     }
   };
-  // Local applications can add host functions using the same memory as the runtime.
   if (options.hostImports !== undefined) {
     if (typeof options.hostImports !== "function") throw new TypeError("Micron hostImports must be a function");
-    const extra = options.hostImports(memory);
-    if (!extra || typeof extra !== "object" || typeof extra.then === "function")
+    const extra = synchronous(options.hostImports(memory), "hostImports");
+    if (!extra || typeof extra !== "object")
       throw new TypeError("Micron hostImports must return function namespaces synchronously");
     for (const [namespace, functions] of Object.entries(extra)) {
       if (namespace === "env" || namespace === "micron")
         throw new TypeError(`Micron import namespace ${namespace} is reserved`);
-      if (!functions || typeof functions !== "object" || Object.values(functions).some(fn => typeof fn !== "function"))
+      if (!functions || typeof functions !== "object")
         throw new TypeError(`Micron import namespace ${namespace} must contain functions`);
-      Object.defineProperty(imports, namespace, {value: {...functions}, enumerable: true});
+      const checked = Object.create(null);
+      for (const [name, fn] of Object.entries(functions)) {
+        if (typeof fn !== "function") throw new TypeError(`Micron import namespace ${namespace} must contain functions`);
+        const label = `import ${namespace}.${name}`;
+        if (Object.prototype.toString.call(fn) === "[object AsyncFunction]")
+          throw new TypeError(`Micron ${label} must be synchronous`);
+        checked[name] = (...args) => synchronous(fn(...args), label);
+      }
+      Object.defineProperty(imports, namespace, {value: checked, enumerable: true});
     }
   }
   const instance = await WebAssembly.instantiate(module, imports);
@@ -131,41 +148,56 @@ export async function createLocal(module, memory, options = {}) {
     throw new Error("Micron module is missing its host ABI version export");
   const version = e.__micron_wasm_abi_version();
   if (version !== 1) throw new Error(`Micron host ABI version ${version} is unsupported; expected 1`);
-  if (!e.__stack_pointer || !e.__micron_wasm_initialize)
+  if (!e.__stack_pointer || typeof e.__micron_wasm_prepare !== "function" || typeof e.__micron_wasm_initialize !== "function"
+      || typeof e.__micron_wasm_run_main !== "function" || typeof e.__micron_wasm_shutdown !== "function")
     throw new Error("Micron module is missing its startup exports");
-  function initialize() {
+  let stopped = false, shuttingDown = false, initialized = false, active = 0;
+  function requireRunning(starting = false) {
+    if (stopped) throw new Error("Micron runtime has stopped");
+    if (shuttingDown) throw new MicronStateError("Micron runtime is shutting down", -16);
+    if (!initialized && !starting) throw new MicronStateError("Micron runtime is not initialized", -16);
+  }
+  function invoke(fn, args) {
+    ++active;
+    try { return fn(...args); }
+    catch (error) { stopped = true; throw error; }
+    finally { --active; }
+  }
+  function startup() {
     const tls = e.__micron_wasm_prepare();
     if (e.__wasm_init_tls) {
       if (!tls) throw new Error("Micron could not reserve initial TLS");
       e.__wasm_init_tls(tls);
     }
-    const initialized = e.__micron_wasm_initialize(options.worker ? 1 : 0);
-    if (initialized < 0) throw new Error(`Micron initialization failed: ${initialized}`);
-    return initialized;
+    const result = e.__micron_wasm_initialize(options.worker ? 1 : 0);
+    if (result < 0) throw new Error(`Micron initialization failed: ${result}`);
+    initialized = true;
+    return result;
+  }
+  function initialize() {
+    requireRunning(true);
+    if (initialized) return 0;
+    if (active) throw new MicronStateError("Micron runtime is busy", -16);
+    return invoke(startup, []);
   }
   if (!options.deferInitialize) initialize();
-  let stopped = false, shuttingDown = false;
-  function requireRunning() {
-    if (stopped) throw new Error("Micron runtime has stopped");
-    if (shuttingDown) throw new MicronStateError("Micron runtime is shutting down", -16);
-  }
   return {
     memory, instance, exports: e, initialize, flushOutput,
     view: (offset, length) => bytes(memory, offset, length),
     call(name, ...args) {
       requireRunning();
-      if (typeof e[name] !== "function") throw new MicronStateError(`Micron export is missing: ${name}`, -38);
-      try { return e[name](...args); }
-      catch (error) { stopped = true; throw error; }
+      if (typeof name !== "string" || runtimeExports.has(name) || typeof e[name] !== "function")
+        throw new MicronStateError("Micron application export is missing or reserved", -38);
+      return invoke(e[name], args);
     },
     runMain(argc = 0, argv = 0) {
       requireRunning();
-      try { return e.__micron_wasm_run_main(argc, argv); }
-      catch (error) { stopped = true; throw error; }
+      return invoke(e.__micron_wasm_run_main, [argc, argv]);
     },
     shutdown() {
       if (stopped) return 0;
       requireRunning();
+      if (active) throw new MicronStateError("Micron runtime is busy", -16);
       shuttingDown = true;
       let result;
       try { result = e.__micron_wasm_shutdown(); }
@@ -174,14 +206,10 @@ export async function createLocal(module, memory, options = {}) {
       if (result < 0) throw new MicronStateError(`Micron shutdown failed: ${result}`, result);
       stopped = true;
       flushOutput();
-      for (const child of children) child.terminate();
-      children.clear();
       return result;
     },
     terminate() {
       stopped = true;
-      for (const child of children) child.terminate();
-      children.clear();
     }
   };
 }

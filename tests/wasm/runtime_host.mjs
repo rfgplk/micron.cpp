@@ -3,7 +3,10 @@
 import {createMicron, bytes} from '../../src/bits/wasm/host.mjs';
 
 const encode = new TextEncoder();
-const section = (id, payload) => [id, payload.length, ...payload];
+const section = (id, payload) => {
+  const n = payload.length;
+  return [id, ...(n < 128 ? [n] : [(n & 127) | 128, n >> 7]), ...payload];
+};
 const name = text => [text.length, ...encode.encode(text)];
 const moduleWithVersion = version => new Uint8Array([
   0, 97, 115, 109, 1, 0, 0, 0,
@@ -11,6 +14,18 @@ const moduleWithVersion = version => new Uint8Array([
   ...section(3, [1, 0]),
   ...section(7, [1, ...name('__micron_wasm_abi_version'), 0, 0]),
   ...section(10, [1, 4, 0, 0x41, version, 0x0b])
+]);
+// NOTE: main calls the application import with an integer result
+const startup = ['__micron_wasm_abi_version', '__micron_wasm_prepare', '__micron_wasm_initialize',
+                 '__micron_wasm_shutdown', '__micron_wasm_run_main'];
+const application = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0,
+  ...section(1, [1, 0x60, 0, 1, 0x7f]),
+  ...section(2, [1, ...name('app'), ...name('value'), 0, 0]),
+  ...section(3, [3, 0, 0, 0]),
+  ...section(6, [1, 0x7f, 1, 0x41, 0, 0x0b]),
+  ...section(7, [6, ...name('__stack_pointer'), 3, 0, ...startup.flatMap((key, i) => [...name(key), 0, [1, 2, 2, 2, 3][i]])]),
+  ...section(10, [3, 4, 0, 0x41, 1, 0x0b, 4, 0, 0x41, 0, 0x0b, 4, 0, 0x10, 0, 0x0b])
 ]);
 let assertions = 0;
 async function rejects(operation, pattern) {
@@ -40,5 +55,24 @@ await rejects(() => bytes(memory, -1, 4), /outside linear memory/);
 await rejects(() => bytes(memory, 65535, 2), /outside linear memory/);
 await rejects(() => bytes(memory, 0.5, 1), /outside linear memory/);
 await rejects(() => bytes(memory, 0, NaN), /outside linear memory/);
+const runtime = await createMicron(application, {
+  deferInitialize: true,
+  hostImports: () => ({app: {value() {
+    try { runtime.shutdown(); } catch (error) { if (error.code === -16) return 42; }
+    return 0;
+  }}})
+});
+await rejects(() => runtime.runMain(), /not initialized/);
+runtime.initialize();
+if (runtime.runMain() !== 42) throw new Error('Shutdown accepted from an import during main');
+++assertions;
+runtime.shutdown();
+for (const value of [async () => 42, () => Promise.resolve(42), () => Promise.reject(new Error('async failure')),
+                     () => ({then(resolve) { resolve(42); }})]) {
+  await rejects(async () => {
+    const r = await createMicron(application, {hostImports: () => ({app: {value}})});
+    try { r.runMain(); } finally { r.terminate(); }
+  }, /synchronous/);
+}
 if (bytes(memory, 65536, 0).length !== 0) throw new Error('Empty end-of-memory view rejected');
 console.log(`PASS runtime host ABI and bounds: ${assertions + 1} assertions`);

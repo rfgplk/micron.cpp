@@ -100,6 +100,8 @@ def main():
              and (not t.get('threads') or PROFILES[p]['threads'])]
     if not cells:
         parser.error('no eligible tests selected')
+    if 'runtime_lifecycle' in selected:
+        subprocess.run(['node', 'tests/wasm/runtime_host.mjs'], check=True, timeout=30)
 
     def run(cell):
         profile, test = cell
