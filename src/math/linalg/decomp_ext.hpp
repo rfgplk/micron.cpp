@@ -75,7 +75,7 @@ eigen_sym(const mat<F, N, N> &A) noexcept
           if ( math::fabs(apq) + dd == dd ) continue;
           ++rotations;
           const F t = detail::__jacobi_t((aqq - app) / (F(2) * apq));
-          const F c = F(1) / math::fsqrt(F(1) + t * t);
+          const F c = F(1) / math::hw::sqrt(F(1) + t * t);
           const F s = t * c;
           detail::__rotate_rows(V.data + p * N, V.data + q * N, N, c, s);
           detail::__rotate_rows(M.data + p * N, M.data + q * N, N, c, s);
@@ -139,7 +139,7 @@ francis_step(mat<F, N, N> &H, mat<F, N, N> &Z, usize lo, usize hi, F shift_s, F 
 
     F nrm_sq = x * x + y * y + z * z;
     if ( nrm_sq == F(0) ) continue;
-    F nrm = math::fsqrt(nrm_sq);
+    F nrm = math::hw::sqrt(nrm_sq);
     F sign_x = (x >= F(0)) ? F(1) : F(-1);
     F alpha = -sign_x * nrm;
     F v0 = x - alpha;
@@ -389,11 +389,11 @@ __jacobi_svd(F *__restrict__ w, F *__restrict__ vt, F *__restrict__ u, F *__rest
           b = math::fma<F>(y[i], y[i], b);
           c = math::fma<F>(x[i], y[i], c);
         }
-        const F dd = math::fsqrt(a) * math::fsqrt(b) * F(rows);
+        const F dd = math::hw::sqrt(a) * math::hw::sqrt(b) * F(rows);
         if ( math::fabs(c) + dd == dd ) continue;
         ++rotations;
         const F t = __jacobi_t((b - a) / (F(2) * c));
-        const F cs = F(1) / math::fsqrt(F(1) + t * t);
+        const F cs = F(1) / math::hw::sqrt(F(1) + t * t);
         const F sn = t * cs;
         __rotate_rows(x, y, rows, cs, sn);
         __rotate_rows(vt + p * cols, vt + q * cols, cols, cs, sn);
@@ -409,7 +409,7 @@ __jacobi_svd(F *__restrict__ w, F *__restrict__ vt, F *__restrict__ u, F *__rest
     const F *x = w + j * rows;
     F sum = F(0);
     for ( usize i = 0; i < rows; ++i ) sum = math::fma<F>(x[i], x[i], sum);
-    sigma[j] = math::fsqrt(sum);
+    sigma[j] = math::hw::sqrt(sum);
   }
   for ( usize i = 0; i < cols; ++i ) {
     usize best = i;
@@ -468,11 +468,11 @@ pythag(F a, F b) noexcept
   F absa = math::fabs(a), absb = math::fabs(b);
   if ( absa > absb ) {
     F r = absb / absa;
-    return absa * math::fsqrt(F(1) + r * r);
+    return absa * math::hw::sqrt(F(1) + r * r);
   }
   if ( absb == F(0) ) return F(0);
   F r = absa / absb;
-  return absb * math::fsqrt(F(1) + r * r);
+  return absb * math::hw::sqrt(F(1) + r * r);
 }
 
 template<ieee754_floating F>
