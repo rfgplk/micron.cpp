@@ -97,12 +97,12 @@ outer(const vec<T, R> &a, const vec<T, C> &b) noexcept
 // norms
 template<ieee754_floating F, usize N>
 [[gnu::always_inline]] inline F
-__square_sum(const vec<F, N> &v) noexcept
+__dot4(const vec<F, N> &a, const vec<F, N> &b) noexcept
 {
-  if constexpr ( N < 8 || N % 4 ) return dot(v, v);
+  if constexpr ( N < 8 || N % 4 ) return dot(a, b);
   F sums[4]{};
   for ( usize i = 0; i < N; i += 4 )
-    for ( usize j = 0; j < 4; ++j ) sums[j] = math::fma<F>(v.data[i + j], v.data[i + j], sums[j]);
+    for ( usize j = 0; j < 4; ++j ) sums[j] = math::fma<F>(a.data[i + j], b.data[i + j], sums[j]);
   return (sums[0] + sums[1]) + (sums[2] + sums[3]);
 }
 
@@ -134,7 +134,7 @@ template<ieee754_floating F, usize N>
 [[nodiscard, gnu::always_inline, gnu::flatten]] inline F
 norm(const vec<F, N> &v) noexcept
 {
-  const F n2 = __square_sum(v);
+  const F n2 = __dot4(v, v);
   if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<false>(v);
   return math::hw::sqrt(n2);
 }
@@ -189,7 +189,7 @@ normalize(const vec<F, N> &v) noexcept
     return out;
   }
 #endif
-  const F n2 = __square_sum(v);
+  const F n2 = __dot4(v, v);
   if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<true>(v);
   const F inv = __vsimd::__inv_sqrt_exact_s(n2);
   vec<F, N> r{};
@@ -221,7 +221,7 @@ normalize(const vec<F, N> &v, P) noexcept
       return out;
     }
 #endif
-    const F n2 = __square_sum(v);
+    const F n2 = __dot4(v, v);
     if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<true>(v);
     const F inv = __vsimd::__inv_sqrt_fast_s(n2);
     vec<F, N> r{};
