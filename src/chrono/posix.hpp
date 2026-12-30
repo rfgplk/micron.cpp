@@ -410,7 +410,9 @@ strptime(const char *s, const char *format, tm_t *t) noexcept
 inline i32
 usleep(u64 usec) noexcept
 {
-  timespec_t r = chrono::ts_of_ns(static_cast<i64>(usec) * static_cast<i64>(chrono::ns_per_us));
+  i64 ns;
+  if ( __builtin_mul_overflow(usec, chrono::ns_per_us, &ns) ) return -static_cast<i32>(error::invalid_arg);
+  timespec_t r = chrono::ts_of_ns(ns);
   timespec_t rem{};
   for ( ;; ) {
     const i32 v = static_cast<i32>(micron::nanosleep(r, rem));
@@ -423,6 +425,7 @@ usleep(u64 usec) noexcept
 inline i32
 nsleep(u64 nsec) noexcept
 {
+  if ( nsec > 0x7fff'ffff'ffff'ffffull ) return -static_cast<i32>(error::invalid_arg);
   timespec_t r = chrono::ts_of_ns(static_cast<i64>(nsec));
   timespec_t rem{};
   for ( ;; ) {

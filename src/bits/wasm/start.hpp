@@ -195,6 +195,7 @@ __micron_wasm_worker_entry(unsigned slot)
   __thread_id = slot + 1;
   __stack_begin = t.stack;
   __stack_bytes = t.stack_bytes;
+  __sleep_cancel = &t.cancelled;
   micron::__micron_thread_park = &t.park;
   micron::__micron_thread_die = __exit_worker;
   unsigned expected = 1;
