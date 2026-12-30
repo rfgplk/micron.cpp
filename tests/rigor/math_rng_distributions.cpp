@@ -445,6 +445,48 @@ main()
   }
   end_test_case();
 
+  test_case("density limits and point masses at the support boundary");
+  {
+    require_true(ieee::is_inf(dists::chi2_dist<>(1.0).pdf(0.0)));
+    require_true(dists::chi2_dist<>(2.0).pdf(0.0) == 0.5);
+    require_true(dists::chi2_dist<>(4.0).pdf(0.0) == 0.0);
+    require_true(ieee::is_inf(dists::f_dist<>(1.0, 4.0).pdf(0.0)));
+    require_true(dists::f_dist<>(2.0, 4.0).pdf(0.0) == 1.0);
+    require_true(dists::f_dist<>(3.0, 4.0).pdf(0.0) == 0.0);
+    const dists::negative_binomial_dist<> certain(2.0, 1.0);
+    require_true(certain.pmf(0) == 1.0 && certain.pmf(1) == 0.0);
+  }
+  end_test_case();
+
+  test_case("large gamma shapes converge near the mean");
+  {
+    require_true(near(dists::gamma_dist<>(100000.0).cdf(100000.0), 0.5004205221103652, 1e-10));
+    require_true(near(dists::gamma_dist<>(100000.5).cdf(100000.5), 0.5004205210590637, 1e-8));
+  }
+  end_test_case();
+
+  test_case("beta retains the ratio when both gamma samples underflow");
+  {
+    constant64 zero{ 0 };
+    dists::beta_dist<> tiny(0.0001, 0.0001);
+    require_true(near(tiny(zero), 0.5, 1e-12));
+    auto g = splitmix64::from_seed(0x10ULL);
+    const auto m = sample_moments(8192, [&] { return tiny(g); });
+    require_true(near(m.mean, 0.5, 0.025) && near(m.variance, 0.25, 0.005));
+  }
+  end_test_case();
+
+  test_case("weighted choice skips empty intervals and uses half open boundaries");
+  {
+    constexpr i32 items[] = { 10, 11, 12, 13 };
+    constexpr f64 weights[] = { 0, 1, 1, 0 };
+    scripted_draws g{ { 0, 0x8000000000000000ULL, ~u64(0) } };
+    require_true(dists::choice(items, weights, 4, g) == 11);
+    require_true(dists::choice(items, weights, 4, g) == 12);
+    require_true(dists::choice(items, weights, 4, g) == 12);
+  }
+  end_test_case();
+
   test_case("geometric and transformed continuous samplers");
   {
     auto g = xoshiro256ss::from_seed(0x91E10DA5C79E7B1DULL);
