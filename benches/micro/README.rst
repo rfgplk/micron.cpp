@@ -219,3 +219,404 @@ no equivalent calls in the incoming tree.
 
    taskset -c 6 bin/benches/string_format
    taskset -c 6 perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u -- bin/benches/string_format rsplit_all
+
+Random number generation
+------------------------
+
+Build the 58 cases from the checkout root. An exact case name runs that
+case alone with eight times the work per sample. For a comparison, build
+the same driver in both trees and pass both executables to the Linux
+counter script. Choose a CPU in the process affinity mask. Use
+``--haswell`` only for the matching PMU. Omitting it selects the basic
+cycle, instruction, branch and branch miss counters.
+
+.. code-block:: sh
+
+   bin/duck batch duckfiles/rng_bench.duck
+   taskset -c 6 bin/benches/rng
+   taskset -c 6 bin/benches/rng fill_u64_wide
+   python3 scripts/bench_rng.py /tmp/rng-before bin/benches/rng --cpu 6 --rounds 5 --haswell > /tmp/rng.csv
+   objdump -dC -Mintel bin/benches/rng
+   bin/duck batch duckfiles/rng.duck
+
+The driver measures each software engine both one word at a time and
+through ``generate``. Distribution and fill cases start from xoshiro256ss
+with seed ``0x4f1bbcdcbe293d67``. Cached distributions are constructed
+outside the timer. Scalar loops accumulate the result bits. Bulk loops
+expose all 1024 outputs to a compiler barrier and sample one per block
+for the checksum. The unit is one output element, one byte for
+``fill_bytes``, one vector for ``dirichlet`` or one jump for ``jump256``.
+The runtime bounds are opaque to the compiler. ``fill_i32_const`` is a
+constant-bound control. Hardware seeding is outside the deterministic suite.
+
+``benches/results/rng_micro_baseline.csv`` compares Linux master at
+``5b17998b`` (driver with the incoming ``41b0c64b`` headers) and
+``6ffce495``. Both used GCC 16.2.1, C++23, native Haswell code generation
+and Duck's ``--perf --fp --no-ssp --no-lto`` on a shared Core i7-5960X,
+logical CPU 6. The script alternates build order over five rounds.
+Each event group has five measurements per build. Each counter is the
+median per item across the entire user process, including startup, setup,
+two warmups and seven timed samples. Each process also reports median
+thread CPU picoseconds per item for just the seven timed samples. The
+CSV takes the median of those times across all 15 processes per build.
+All paired item counts and checksums matched.
+
+.. list-table:: Median cycles per item on Haswell
+   :header-rows: 1
+
+   * - Case
+     - Before
+     - After
+     - Before / after
+   * - ``fill_u64_wide``
+     - 42.48
+     - 8.74
+     - 4.86x
+   * - ``fill_u32_pow2``
+     - 32.70
+     - 8.82
+     - 3.71x
+   * - ``binomial_invert``
+     - 142.77
+     - 34.44
+     - 4.15x
+   * - ``cached_40`` (Poisson)
+     - 267.88
+     - 122.95
+     - 2.18x
+   * - ``geometric``
+     - 100.64
+     - 52.22
+     - 1.93x
+   * - ``normal``
+     - 34.32
+     - 20.68
+     - 1.66x
+   * - ``fill_normal_f64``
+     - 22.94
+     - 17.92
+     - 1.28x
+   * - ``generate_pcg64``
+     - 14.55
+     - 12.73
+     - 1.14x
+
+Reading the counters
+~~~~~~~~~~~~~~~~~~~~
+
+``idq_uops_not_delivered.core`` counts empty front-end delivery slots
+when the back end could accept work. ``resource_stalls.any`` counts
+cycles stalled for resources. Port and divider events include speculative
+work. The units differ and the events can overlap. They cannot be added
+to obtain a time breakdown. Instruction costs below come from the HSW
+measurements in ``/code/C++/instructions.xml`` dated 2026-03-29. Reciprocal
+throughput refers to independent unrolled instructions.
+
+* **Bounded integers.** The 64-bit register DIV takes 32 micro-ops and
+  36 retirement slots, with reciprocal throughput of 21 cycles and
+  operand-dependent latency up to 94 cycles in the table. The 32-bit
+  form takes 10 micro-ops and 9 cycles of reciprocal throughput. Computing
+  the rejection threshold once per fill keeps both divisions and the
+  branch guarding them out of the loop. For range 2^64 - 1, divider
+  events fell from 1.001 to 0.002 per result, retirement slots from
+  64.6 to 17.6 and empty delivery slots from 45.3 to 4.1. At range 2^31
+  branch misses fell from 0.507 to 0.004. At range 2^63 + 1 the actual
+  rejection test still misses about once per result. Single draws retain
+  lazy division, and the multiply-high mapping and rejection order agree
+  with repeated scalar calls.
+* **Binomial inversion.** The old recurrence divided on each visited
+  mass. Haswell VDIVSD occupies port 0 with reciprocal throughput of
+  8.02 cycles and latency up to 20. At n = 100000 and p = 0.00005,
+  caching 16 cumulative probabilities let GCC use four packed double
+  comparisons. Divider events fell from 8.145 to 0.007, branch misses
+  from 1.116 to 0.013 and resource stall cycles from 49.9 to 5.7 per
+  draw. This trades more setup work for cheaper sampling of a reused
+  object. The transformed rejection case still uses 6.53 divider events
+  per draw.
+* **Poisson rejection.** A positive ratio needs one logarithm. A table
+  supplies log factorials for rates and counts below 128. At rate 40,
+  executed micro-ops on ports 0, 1 and 6 fell from 60.7, 76.2 and 48.2
+  to 26.1, 35.6 and 23.9 per cached draw. Empty delivery slots fell
+  from 126.5 to 42.0. At rate 1000 the deviance formula avoids
+  cancellation near the mode but increases divider events from 2.42 to
+  3.49 and resource stall cycles from 35.9 to 46.5. Total cycles still
+  fell from 199.2 to 145.9.
+* **Normal sampling.** The original four-way double fill occupied 9641
+  bytes of machine code. Sharing the two rare Ziggurat paths keeps log
+  and exponential work out of the common loop. Checking the unsigned
+  magnitude directly also removes redundant sign handling. Scalar
+  instructions fell from 58.4 to 39.1 and empty slots from 13.5 to 7.5
+  with the same 0.026 branch misses per draw. The remaining conversion
+  and multiply cost includes VCVTSI2SD on ports 1 and 5 with four cycles
+  of integer-input latency, followed by VMULSD with five cycles of
+  latency on port 0 or 1.
+* **PCG64.** The even and odd states advance independently by two steps
+  with common constants. The loop avoids repeated large immediates and
+  spills seen in the four-power expansion. Empty delivery slots fell
+  from 12.0 to 6.5 despite a slight increase in instructions. The
+  64-bit IMUL and MULX both need port 1, with three cycles to the low
+  product and four to the MULX high product. The variable rotate needs
+  three micro-ops on ports 0 and 6. These operations remain in the loop.
+
+Shared-core load changes the absolute rates. For example, ``uniform_f32``
+went from 6.34 to 7.58 cycles in the full run with identical median
+thread times and instruction counts. A separate 13-round comparison
+using only the basic events gave 9.75 and 9.70 cycles. The small
+slowdowns for ``binomial_direct`` and ``binomial_half`` also reversed in
+that run. The CSV retains the original five rounds for every case.
+
+Numerical checks
+~~~~~~~~~~~~~~~~
+
+The engine tests compare generated words and state with scalar steps.
+The distribution tests also check fill limits and the following word,
+scripted extreme inputs, distribution moments and histogram agreement.
+The benchmark checksum alone cannot establish stream equality.
+
+Small-mean Poisson and binomial inversion use a bounded upper-tail sum
+when a cumulative sum near one would lose the remaining mass. For a
+mean below ten, the Chernoff bound on reaching 64 is at most
+``exp(54) * (10/64)^64``, below 7.2e-29. At the largest binary64 uniform
+the rate-four Poisson quantile is 29 and the n = 100000, p = 0.00001
+binomial quantile is 17. The tail uses the original uniform. Poisson
+rates at or above 2^63 follow the invalid-rate convention and return
+zero. Choose an integer result type wide enough for the sampled counts.
+Geometric counts saturate at the result limit.
+
+Raw ``lcg64`` alternates its low bit. Use a generator such as
+``xoshiro256ss`` for samplers that draw a sign or count trailing zeros
+from the low bits. The raw LCG recurrence is unchanged.
+
+A comparison of Clang declarations through ``<micron/rng.hpp>`` found
+the same 259 non-private declarations outside the implementation
+namespaces, including default arguments and exception specifications.
+GCC reported matching sizes, alignments, trivial copyability, standard
+layout and aggregate status for 63 types and specializations on amd64,
+i386, ARMv7 and AArch64. Private cache contents changed. Rebuild all
+translation units sharing distribution objects together.
+
+Linear algebra
+--------------
+
+Run the driver from the checkout root. An exact case name selects one
+kernel and multiplies the repetitions by eight. Use a logical CPU in the
+process affinity mask. The extended event names in ``--pressure`` are for
+Haswell. Omit that option for the portable Linux hardware events.
+
+.. code-block:: sh
+
+   bin/duck batch duckfiles/linalg_bench.duck
+   taskset -c 6 bin/benches/linalg
+   taskset -c 6 perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u -- bin/benches/linalg qr32
+   python3 scripts/bench_micro.py /tmp/linalg-before bin/benches/linalg --cpu 6 --rounds 5 --pressure > /tmp/linalg.csv
+   objdump -dC -Mintel bin/benches/linalg
+   bin/duck batch duckfiles/linalg.duck
+
+``benches/results/linalg_micro_baseline.csv`` compares the same 49 cases
+compiled against Linux revisions ``7b917394`` and ``633ecba8``.
+Use the same driver, math benchmark helper and compiler flags for both
+binaries. The host was an i7-5960X with SMT enabled, pinned to logical
+CPU 6. Both builds used GCC 16.2.1, C++23, native ISA and Duck's
+``--perf --fp --no-ssp --no-lto`` recipe. Other workloads shared the host.
+Only Linux amd64 was timed.
+
+SplitMix64 with seed ``0xd8129c36524fb807`` generates dyadic inputs. The
+fixed symmetric matrices and the Cholesky inputs are strictly diagonally
+dominant. Dynamic LU and QR use dense signed inputs. One item is one
+complete call including returned objects, temporary allocations and, for
+destructive band solves, restoring the inputs. A compiler barrier exposes
+the result and a sampled value contributes to the checksum. Each run
+checks that the sum is finite and that its value scaled by 4096 and
+truncated to an integer repeats across two warmups and seven timed
+samples. All paired item counts and checksums matched. Numerical accuracy
+is checked separately.
+
+The comparison alternates the order of the binaries over five rounds.
+Each event group runs in its own process. ``ps_per_item`` is the median
+of the 40 process medians of thread CPU time per build and case. Counters
+are medians over five user-mode measurements divided by all nine batches
+of calls. They include startup, fixtures and output. Differences between
+cycle and time ratios can reflect changes in frequency and sibling load.
+
+Across the 49 cases the median per-case time ratio was 1.26x. Forty
+cases exceeded 1.10x. The unchanged 4 by 4 float product, 4 by 4
+inverse and two banded solves were slower by less than 1%. These
+differences are small relative to the variation on a shared core.
+
+A separate 11-round comparison with the basic events gave 2.50x
+for the 16 by 16 float product, 3.93x for the 64 by 64 LU inverse,
+3.97x for its SPD counterpart and 2.64x for tall QR. The smaller
+``gemm8`` and ``mgs8`` cases varied with host load. Their time ratios
+were 0.85x and 0.95x in that run, then 1.26x and 1.10x over 25 rounds.
+Both used fewer cycles in all three runs. The CSV retains the original
+five rounds with all pressure events for every case.
+
+Register pressure
+~~~~~~~~~~~~~~~~~
+
+These are static GCC final RTL references to compiler spill slots
+(``%sfp``) and stack usage in bytes. Use the same compiler command that
+Duck prints with ``-fstack-usage -fdump-rtl-final`` and compare the
+corresponding functions in the dumps and disassembly. Named matrices,
+vectors and alignment contribute to the frame. A spill reference in a
+loop can execute many times and one on a cold path can execute zero
+times. Retired loads and stores in the CSV include all data accesses.
+
+=====================  ==================  ==================
+Function or case       Spill references    Frame bytes
+=====================  ==================  ==================
+gemm4                  16 to 0             576 to 320
+gemm8                  38 to 4             1088 to 704
+gemm10                 64 to 10            1792 to 1088
+sgemm16                99 to 2             2368 to 208 + 1088
+gemv8                  24 to 2             512 to 256
+right8                 40 to 23            832 to 768
+mgs8                   31 to 30            1920 to 1920
+qr8                    51 to 13            1664 to 1920
+expm for 8 by 8        839 to 4            10624 to 7424
+dynamic pivoted LU     213 to 129          480 to 416
+dynamic full LU        217 to 132          480 to 384
+dynamic column QR      55 to 137           352 to 432
+dynamic full QR        87 to 97            352 to 400
+=====================  ==================  ==================
+
+Fixed cases include the timed wrapper when GCC inlines the operation.
+GCC outlined the revised 16 by 16 float product into a 1088-byte frame
+with zero spill references. Both remaining references are in its caller.
+The exponential and dynamic decompositions use their own function
+frames. Pivoted QR still has high register pressure around the pivot
+search, downdate and reflector work. Its larger frame and the additional
+branches in some tiled products are costs of the changes.
+
+Haswell observations
+~~~~~~~~~~~~~~~~~~~~
+
+The Haswell measurements in ``/code/C++/instructions.xml`` dated
+2026-03-29 give a register YMM FMA one micro-op on port 0 or 1, five
+cycles of latency and 0.5 cycles reciprocal throughput. Sustaining both
+ports on FMAs alone would require ten independent chains. Four rows of
+eight doubles or sixteen floats use eight YMM accumulators, leaving
+registers for the right operand, broadcasts and temporaries. Two steps of
+the reduction loop are unrolled. A memory ``VBROADCASTSD`` and a YMM
+``VMOVUPD`` load each use a load port on 2 or 3. A YMM store needs an
+address micro-op on 2, 3 or 7 and a data micro-op on 4.
+
+For the front end, divide ``idq_uops_not_delivered.core`` by four times
+cycles to estimate the fraction of unfilled delivery slots while the
+back end can accept work. For the back end, compare
+``resource_stalls.any`` and its reservation station, reorder buffer and
+store buffer events with cycles. Port counts include speculative work.
+These ratios overlap, come from separate runs and depend on SMT activity.
+
+Each pair is before/after. Cycles and branches are per call. Speedup
+uses median thread time. FE is the fraction of unfilled delivery slots.
+BE is a rough back-end estimate using the remaining issue slots after
+subtracting front-end loss, issued micro-ops and recovery cycles.
+
+.. code-block:: text
+
+   FE = idq_uops_not_delivered.core / (4 * cycles)
+   BE = 1 - FE - uops_issued.any / (4 * cycles) - int_misc.recovery_cycles / cycles
+
+The four-slot model can attribute slots used by a sibling thread to
+back-end loss. Treat BE as an indication of pressure. Stalls and RS
+report measured resource stall cycles and reservation station stall
+cycles as percentages of cycles. They can overlap and are separate
+from the slot estimates.
+
+===========  ==============  =======  ============  =====  =====  ========  =====
+Case         Cycles          Speedup  Branches      FE %   BE %   Stalls %  RS %
+===========  ==============  =======  ============  =====  =====  ========  =====
+gemm4        62/39           1.72x    2/4           5/7    54/49  14/7      7/2
+gemm8        414/352         1.19x    18/23         13/17  59/48  18/5      3/2
+gemm10       852/605         1.35x    57/39         3/4    73/48  41/14     9/2
+sgemm16      1940/831        2.51x    59/84         2/4    80/52  55/15     5/4
+gemv8        127/107         1.20x    2/9           4/6    64/48  28/8      9/1
+givens       45/31           1.48x    8/8           2/1    73/74  46/45     12/15
+left8        291/230         1.26x    59/9          20/20  48/51  5/10      2/4
+right8       405/349         1.19x    58/41         16/17  49/46  8/5       2/2
+mgs8         1849/1696       1.11x    110/101       11/11  58/57  31/31     15/19
+qr8          4075/2262       1.85x    1164/342      12/10  51/62  14/28     5/18
+expm8        12014/8421      1.50x    1442/880      11/14  64/55  36/28     7/9
+eigen8       32027/29058     1.14x    2641/1089     5/2    70/80  48/59     37/48
+frobenius64  75631/7605      11.72x   6396/487      1/3    83/57  69/38     20/18
+norm1_64     19634/3658      6.59x    5880/692      4/6    60/59  28/34     10/20
+inv64        1553610/405392  3.96x    145175/68006  5/7    73/54  47/19     3/7
+solve32x12   152335/86228    1.81x    36459/30919   13/13  55/46  29/15     8/7
+chol64       192778/100083   1.92x    17893/22249   7/7    67/54  36/20     2/5
+spd_inv64    1542072/360894  4.45x    111037/48697  5/7    75/55  54/30     6/15
+qr64x16      460791/175058   2.63x    51457/22448   7/7    70/59  39/22     6/4
+colpiv32     83481/69373     1.21x    15097/15878   13/15  52/49  11/10     2/2
+fullqr32     110263/107560   1.12x    30587/31461   20/18  39/43  9/7       4/2
+svd64x16     764537/412483   1.90x    44837/25071   6/6    57/59  17/22     10/17
+tridiag      5894/5935       0.99x    458/331       3/3    80/81  52/52     42/47
+gband        22726/22809     0.99x    7452/4814     6/7    51/53  12/12     1/2
+===========  ==============  =======  ============  =====  =====  ========  =====
+
+* **16 by 16 float product.** Retired loads fell from 919 to 415 per call
+  and stores from 179 to 112. Store buffer stalls also fell from 111 to
+  43 cycles. Extra loop branches cost little here, with about 0.44 misses
+  in either build. The revised code averaged 0.69 executed micro-ops per
+  cycle across ports 0 and 1 combined. Data movement was the clearest
+  bottleneck. The front end left only 4% of delivery slots empty and
+  the two arithmetic ports still had spare capacity.
+* **8 by 8 double product.** The tiled loop loads less data but retires
+  more instructions and branches. The store buffer stall count fell from
+  24 to 10 cycles. Missing delivery slots rose from 219 to 239 per call,
+  so this case became more sensitive to front-end delivery. The 4 by 4
+  float specialization was unchanged as a control.
+* **Reflectors and rotations.** The fixed left update runs its dense
+  rows without testing each vector entry twice. The right update processes
+  independent rows together. Ordinary Givens inputs use a single reciprocal
+  length with the ratio formula retained for exceptional scales. Divider
+  micro-ops fell from 3 to 2. The instruction table gives both ``VDIVSD``
+  and ``VSQRTSD`` 20 cycles latency and about 8 cycles reciprocal
+  throughput on port 0. Modified Gram-Schmidt limits unrolling across
+  columns and splits long dot products into four independent reductions.
+* **Symmetric Jacobi.** Contiguous rotations and mirroring remove two
+  index comparisons per element. The remaining dependent square roots
+  and divisions keep the reservation station busy, with about 702
+  divider micro-ops per 8 by 8 call. Reservation station stalls rose
+  from 37% to 48% of cycles even as total cycles fell.
+* **Batched solves.** LU and Cholesky inverses solve a permuted or
+  ordinary identity in the result. For 64 by 64 LU the retired load count
+  fell from 635 thousand to 208 thousand and stores grew from 70 thousand
+  to 99 thousand. Cholesky uses the unused triangle for contiguous updates.
+  It also trades more stores for fewer loads. On a 64 by 64 input,
+  its loads fell from 92 thousand to 38 thousand while its stores rose
+  from 4 thousand to 22 thousand. The non-cancellable partial
+  LU solver batches multiple responses. The overload accepting a callback
+  preserves the cancellation checks between columns. The matrix exponential
+  directly solves its Padé system.
+* **Factorizations.** Householder QR reuses scratch and updates the
+  transposed orthogonal factor by rows. For 64 by 16, loads fell from
+  about 178 thousand to 79 thousand. Jacobi SVD keeps both sets of columns
+  transposed during its sweeps. On the same shape, stores fell from
+  123 thousand to 37 thousand. Column and full pivot QR have slightly
+  more branches but both reduced memory traffic.
+* **Norms.** The contiguous Frobenius case reuses the BLAS norm with
+  scaled handling for extreme magnitudes. Divider micro-ops fell from
+  about 4100 to 3 per call including startup. The entrywise one-norm
+  skips the scan for a scale factor.
+* **Banded systems.** Peeling the last tridiagonal pivot and bounding
+  general band updates once per pivot removed branches. A serial pivot
+  dependency remains in the tridiagonal solve. The general band case
+  also retired more loads and stores.
+
+Numerical and interface checks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The tests in ``tests/rigor/math_linalg_kernels.cpp`` check seeded products
+against scalar sums, inverses against the identity, and factorizations by
+reconstruction and orthogonality. They exercise padded storage, independent
+response scales, failed Cholesky pivots, wide SVD and clustered or reversed
+diagonal eigenpairs. Direct wide SVD now writes only the documented
+minimum of the two dimensions in singular values. Reflectors can use a
+different scale for the vector and beta while representing the same
+transformation. Reduction order and the signs of eigenvectors can change.
+
+Clang found the same 405 public declarations across the CPU linear algebra
+headers, including template constraints, defaults and exception
+specifications. GCC gave identical sizes, alignments, field offsets,
+standard-layout status, trivial copyability and aggregate status for
+114 float and double specializations on amd64, i386, ARMv7 and AArch64.

@@ -52,6 +52,9 @@ template<ieee754_floating F>
 __gammap(F a, F x) noexcept
 {
   if ( x <= F(0) || a <= F(0) ) return F(0);
+  if ( ieee::is_inf(x) ) return F(1);
+  // NOTE: use the complementary poisson tail for large integer shapes near the transition
+  if ( a >= F(256) && a < F(0x1p32) && F(u32(a)) == a ) return F(statistics::detail::poisson_probability(u32(a) - 1, x, true));
   constexpr F tolerance = sizeof(F) == 4 ? F(2e-6) : F(2e-15);
   constexpr F tiny = sizeof(F) == 4 ? F(1e-30) : F(1e-300);
   const F log_pre = a * mk::log_ns::log<F>(x) - x - lgamma<F>(a);
@@ -60,7 +63,7 @@ __gammap(F a, F x) noexcept
     F ap = a;
     F del = F(1) / a;
     F sum = del;
-    for ( int k = 0; k < 200; ++k ) {
+    for ( int k = 0; k < 65536; ++k ) {
       ap = ap + F(1);
       del = del * x / ap;
       sum = sum + del;
@@ -73,7 +76,7 @@ __gammap(F a, F x) noexcept
   F c = F(1) / tiny;
   F d = F(1) / b;
   F h = d;
-  for ( int k = 1; k <= 200; ++k ) {
+  for ( int k = 1; k <= 65536; ++k ) {
     const F an = -F(k) * (F(k) - a);
     b = b + F(2);
     d = an * d + b;
@@ -178,13 +181,41 @@ norm_cdf(F x) noexcept
   return F(0.5) * mk::special::erfc<F>(-x * inv_sqrt2);
 }
 
+inline constexpr f64 __tail_cutoff = 1.0 - 0x1p-20;
+
+template<typename I, typename F>
+[[nodiscard, gnu::always_inline]] inline I
+__cdf16(const F *table, F u) noexcept
+{
+  return I(u > table[0]) + I(u > table[1]) + I(u > table[2]) + I(u > table[3]) + I(u > table[4]) + I(u > table[5]) + I(u > table[6])
+         + I(u > table[7]) + I(u > table[8]) + I(u > table[9]) + I(u > table[10]) + I(u > table[11]) + I(u > table[12]) + I(u > table[13])
+         + I(u > table[14]) + I(u > table[15]);
+}
+
+// NOTE: with mean below ten the chernoff bound beyond index 63 is below the binary64 uniform grid
+// NOTE: sum from the right to retain probabilities lost when adding to a cdf near one
+template<typename Ratio>
+[[nodiscard, gnu::noinline]] inline usize
+__upper_quantile(f64 u, f64 mass0, usize last, Ratio ratio) noexcept
+{
+  f64 mass[64];
+  mass[0] = mass0;
+  for ( usize i = 1; i <= last; ++i ) mass[i] = mass[i - 1] * ratio(i);
+  f64 tail = 0;
+  for ( usize i = last; i != 0; --i ) {
+    tail += mass[i];
+    if ( tail > 1.0 - u ) return i;
+  }
+  return 0;
+}
+
 };      // namespace __impl
 
 template<typename I = i64> class poisson_dist
 {
   dist::__impl::__poisson_cache __cache;
   f64 __cdf[32];
-  f64 __mass31;
+  f64 __tail_start;
   bool __table;
 
   template<rng_concept Rng>
@@ -192,28 +223,19 @@ template<typename I = i64> class poisson_dist
   __table_draw(Rng &g) const noexcept
   {
     const f64 u = dist::uniform_real<f64>(g);
-    I k = I(u > __cdf[0]) + I(u > __cdf[1]) + I(u > __cdf[2]) + I(u > __cdf[3]) + I(u > __cdf[4]) + I(u > __cdf[5]) + I(u > __cdf[6])
-          + I(u > __cdf[7]) + I(u > __cdf[8]) + I(u > __cdf[9]) + I(u > __cdf[10]) + I(u > __cdf[11]) + I(u > __cdf[12]) + I(u > __cdf[13])
-          + I(u > __cdf[14]) + I(u > __cdf[15]) + I(u > __cdf[16]) + I(u > __cdf[17]) + I(u > __cdf[18]) + I(u > __cdf[19])
-          + I(u > __cdf[20]) + I(u > __cdf[21]) + I(u > __cdf[22]) + I(u > __cdf[23]) + I(u > __cdf[24]) + I(u > __cdf[25])
-          + I(u > __cdf[26]) + I(u > __cdf[27]) + I(u > __cdf[28]) + I(u > __cdf[29]) + I(u > __cdf[30]) + I(u > __cdf[31]);
-    if ( k != I(32) ) return k;
-
-    f64 mass = __mass31;
-    f64 cumulative = __cdf[31];
-    k = I(31);
-    do {
-      ++k;
-      mass *= __cache.lambda / f64(k);
-      cumulative += mass;
-    } while ( u > cumulative );
+    const I k = __impl::__cdf16<I>(__cdf, u);
+    if ( u > __tail_start ) [[unlikely]]
+      return I(__impl::__upper_quantile(u, __cache.cutoff, 63, [rate = __cache.lambda](usize i) { return rate / f64(i); }));
+    if ( k == I(16) ) [[unlikely]]
+      return I(16) + __impl::__cdf16<I>(__cdf + 16, u);
     return k;
   }
 
 public:
   using value_type = I;
 
-  constexpr explicit poisson_dist(f64 lambda) noexcept : __cache(lambda), __cdf{}, __mass31(0.0), __table(__cache.valid && __cache.small)
+  constexpr explicit poisson_dist(f64 lambda) noexcept
+      : __cache(lambda), __cdf{}, __tail_start(0.0), __table(__cache.valid && __cache.small)
   {
     if ( !__table ) return;
     f64 mass = __cache.cutoff;
@@ -225,7 +247,7 @@ public:
         cumulative += mass;
       }
     }
-    __mass31 = mass;
+    __tail_start = cumulative < __impl::__tail_cutoff ? cumulative : __impl::__tail_cutoff;
   }
 
   template<rng_concept Rng>
@@ -257,6 +279,35 @@ template<ieee754_floating F = f64> class __gammadist
   F __inv_alpha;
   F __log_norm;
   bool __boost;
+  bool __valid;
+
+  template<ieee754_floating> friend class __betadist;
+
+  struct __sample {
+    F value, base, uniform;
+  };
+
+  template<rng_concept Rng>
+  [[nodiscard]] __sample
+  __draw(Rng &g) const noexcept
+  {
+    for ( ;; ) {
+      F x, v;
+      do {
+        x = dist::normal<F>(g);
+        v = F(1) + __c * x;
+      } while ( v <= F(0) );
+      v = v * v * v;
+      const F x2 = x * x;
+      const F u = dist::uniform_open_real<F>(g);
+      if ( u < F(1) - F(0.0331) * x2 * x2 || mk::log_ns::log<F>(u) < F(0.5) * x2 + __d * (F(1) - v + mk::log_ns::log<F>(v)) ) {
+        const F base = __theta * __d * v;
+        if ( !__boost ) return { base, base, F(1) };
+        const F uniform = dist::uniform_open_real<F>(g);
+        return { base * mk::pow_ns::pow<F>(uniform, __inv_alpha), base, uniform };
+      }
+    }
+  }
 
 public:
   using value_type = F;
@@ -267,7 +318,7 @@ public:
       : __alpha(shape), __theta(scale), __d((shape < F(1) ? shape + F(1) : shape) - F(1) / F(3)),
         __c(__d > F(0) ? F(1) / mk::pow_ns::sqrt<F>(F(9) * __d) : F(0)), __inv_alpha(shape > F(0) ? F(1) / shape : F(0)),
         __log_norm(shape > F(0) && scale > F(0) ? shape * mk::log_ns::log<F>(scale) + __impl::lgamma<F>(shape) : F(0)),
-        __boost(shape < F(1))
+        __boost(shape < F(1)), __valid(shape > F(0) && scale > F(0) && ieee::is_finite(shape) && ieee::is_finite(scale))
   {
   }
 
@@ -287,30 +338,14 @@ public:
   [[nodiscard]] F
   operator()(Rng &g) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__theta) || !(__alpha > F(0)) || !(__theta > F(0)) )
-      return math::ieee::qnan_v<F>();
-    for ( ;; ) {
-      F x, v;
-      do {
-        x = dist::normal<F>(g);
-        v = F(1) + __c * x;
-      } while ( v <= F(0) );
-      v = v * v * v;
-      const F x2 = x * x;
-      const F u = dist::uniform_open_real<F>(g);
-      if ( u < F(1) - F(0.0331) * x2 * x2 || mk::log_ns::log<F>(u) < F(0.5) * x2 + __d * (F(1) - v + mk::log_ns::log<F>(v)) ) {
-        F sample = __theta * __d * v;
-        if ( __boost ) sample *= mk::pow_ns::pow<F>(dist::uniform_open_real<F>(g), __inv_alpha);
-        return sample;
-      }
-    }
+    if ( !__valid ) return math::ieee::qnan_v<F>();
+    return __draw(g).value;
   }
 
   [[nodiscard]] constexpr F
   pdf(F x) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__theta) || !(__alpha > F(0)) || !(__theta > F(0)) )
-      return math::ieee::qnan_v<F>();
+    if ( !__valid ) return math::ieee::qnan_v<F>();
     if ( x < F(0) ) return F(0);
     if ( x == F(0) ) {
       if ( __alpha < F(1) ) return math::ieee::inf_v<F>(0);
@@ -324,8 +359,7 @@ public:
   [[nodiscard]] constexpr F
   cdf(F x) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__theta) || !(__alpha > F(0)) || !(__theta > F(0)) )
-      return math::ieee::qnan_v<F>();
+    if ( !__valid ) return math::ieee::qnan_v<F>();
     if ( x <= F(0) ) return F(0);
     return __impl::__gammap<F>(__alpha, x / __theta);
   }
@@ -363,18 +397,26 @@ public:
   [[nodiscard]] F
   operator()(Rng &g) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__beta) || !(__alpha > F(0)) || !(__beta > F(0)) )
-      return math::ieee::qnan_v<F>();
-    const F x = __ga(g);
-    const F y = __gb(g);
-    return x / (x + y);
+    if ( !__ga.__valid || !__gb.__valid ) return math::ieee::qnan_v<F>();
+    const auto x = __ga.__draw(g);
+    const auto y = __gb.__draw(g);
+    const F sum = x.value + y.value;
+    if ( sum != F(0) ) [[likely]]
+      return x.value / sum;
+
+    // NOTE: recover the ratio from the original uniforms when both gamma powers underflow
+    const f64 scale = __alpha < __beta ? __alpha : __beta;
+    const f64 dx = math::flog(f64(x.uniform)) * (scale / __alpha);
+    const f64 dy = math::flog(f64(y.uniform)) * (scale / __beta);
+    const f64 delta = (dy - dx) / scale + math::flog(f64(y.base)) - math::flog(f64(x.base));
+    const f64 r = math::fexp(delta > 0.0 ? -delta : delta);
+    return F((delta > 0.0 ? r : 1.0) / (1.0 + r));
   }
 
   [[nodiscard]] constexpr F
   pdf(F x) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__beta) || !(__alpha > F(0)) || !(__beta > F(0)) )
-      return math::ieee::qnan_v<F>();
+    if ( !__ga.__valid || !__gb.__valid ) return math::ieee::qnan_v<F>();
     if ( x < F(0) || x > F(1) ) return F(0);
     if ( x == F(0) ) {
       if ( __alpha < F(1) ) return math::ieee::inf_v<F>(0);
@@ -393,8 +435,7 @@ public:
   [[nodiscard]] constexpr F
   cdf(F x) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__beta) || !(__alpha > F(0)) || !(__beta > F(0)) )
-      return math::ieee::qnan_v<F>();
+    if ( !__ga.__valid || !__gb.__valid ) return math::ieee::qnan_v<F>();
     return __impl::__betainc<F>(__alpha, __beta, x);
   }
 
@@ -432,17 +473,13 @@ public:
   [[nodiscard]] constexpr F
   pdf(F x) const noexcept
   {
-    if ( x <= F(0) ) return F(0);
-    const F half_k = __kf / F(2);
-    const F log_p = (half_k - F(1)) * mk::log_ns::log<F>(x) - x / F(2) - half_k * mk::log_ns::log<F>(F(2)) - __impl::lgamma<F>(half_k);
-    return mk::exp_ns::exp<F>(log_p);
+    return __gamma.pdf(x);
   }
 
   [[nodiscard]] constexpr F
   cdf(F x) const noexcept
   {
-    if ( x <= F(0) ) return F(0);
-    return __impl::__gammap<F>(__kf / F(2), x / F(2));
+    return __gamma.cdf(x);
   }
 
   [[nodiscard]] constexpr F
@@ -538,12 +575,12 @@ public:
   [[nodiscard]] constexpr F
   pdf(F x) const noexcept
   {
-    if ( x <= F(0) ) return F(0);
-    const F r = __d1 / __d2;
+    if ( !(__d1 > F(0)) || !(__d2 > F(0)) ) return math::ieee::qnan_v<F>();
+    if ( x < F(0) ) return F(0);
+    if ( x == F(0) ) return __d1 < F(2) ? math::ieee::inf_v<F>(0) : (__d1 == F(2) ? F(1) : F(0));
     const F log_p = F(0.5) * __d1 * mk::log_ns::log<F>(__d1 * x) + F(0.5) * __d2 * mk::log_ns::log<F>(__d2)
                     - F(0.5) * (__d1 + __d2) * mk::log_ns::log<F>(__d1 * x + __d2) - __impl::lbeta<F>(__d1 / F(2), __d2 / F(2))
                     - mk::log_ns::log<F>(x);
-    (void)r;
     return mk::exp_ns::exp<F>(log_p);
   }
 
@@ -753,16 +790,22 @@ public:
   operator()(Rng &g) const noexcept
   {
     if ( __p >= F(1) ) return I(0);
-    if ( __p <= F(0) ) return numeric_limits<I>::max();
+    constexpr I limit = numeric_limits<I>::max();
+    if ( !(__p > F(0)) ) return limit;
     if ( __half ) {
       I count = 0;
       for ( ;; ) {
         const u64 bits = rng::__impl::next64(g);
-        if ( bits != 0 ) return count + I(__builtin_ctzll(bits));
+        if ( bits != 0 ) {
+          const I zeros = I(__builtin_ctzll(bits));
+          return count > limit - zeros ? limit : I(count + zeros);
+        }
+        if ( count > limit - I(64) ) return limit;
         count += I(64);
       }
     }
-    return I(mk::round_ns::floor<F>(mk::log_ns::log<F>(dist::uniform_open_real<F>(g)) * __inv_log_q));
+    const F count = mk::log_ns::log<F>(dist::uniform_open_real<F>(g)) * __inv_log_q;
+    return count < F(limit) ? I(count) : limit;
   }
 
   [[nodiscard]] constexpr F
@@ -776,7 +819,7 @@ public:
   cdf(I k) const noexcept
   {
     if ( k < I(0) ) return F(0);
-    return F(1) - mk::pow_ns::pow<F>(F(1) - __p, F(k + I(1)));
+    return F(1) - mk::pow_ns::pow<F>(F(1) - __p, F(k) + F(1));
   }
 
   [[nodiscard]] constexpr F
@@ -799,19 +842,21 @@ template<typename I = i64, ieee754_floating F = f64> class binomial_dist
   I __m;
   F __r, __q, __odds, __nr, __npq, __b, __a, __c, __alpha, __vr, __urvr, __qn;
   F __cdf[16];
+  enum class __method : u8 { zero, all, half, inversion, rejection };
   bool __flip;
-  bool __inversion;
-  bool __direct;
-  bool __half;
+  __method __draw;
 
   template<rng_concept Rng>
   [[nodiscard]] I
-  __direct_draw(Rng &g) const noexcept
+  __invert(Rng &g) const noexcept
   {
     const F u = dist::uniform_real<F>(g);
-    return I(u > __cdf[0]) + I(u > __cdf[1]) + I(u > __cdf[2]) + I(u > __cdf[3]) + I(u > __cdf[4]) + I(u > __cdf[5]) + I(u > __cdf[6])
-           + I(u > __cdf[7]) + I(u > __cdf[8]) + I(u > __cdf[9]) + I(u > __cdf[10]) + I(u > __cdf[11]) + I(u > __cdf[12]) + I(u > __cdf[13])
-           + I(u > __cdf[14]) + I(u > __cdf[15]);
+    const I k = __impl::__cdf16<I>(__cdf, u);
+    if ( (k == I(16) && __n > I(16)) || u > F(__impl::__tail_cutoff) ) [[unlikely]] {
+      const usize last = __n < I(63) ? usize(__n) : 63;
+      return I(__impl::__upper_quantile(u, __qn, last, [&](usize i) { return f64(__n - I(i - 1)) * f64(__odds) / f64(i); }));
+    }
+    return k;
   }
 
   template<rng_concept Rng>
@@ -839,26 +884,9 @@ template<typename I = i64, ieee754_floating F = f64> class binomial_dist
         = { F(0.08106146679532726), F(0.04134069595540929), F(0.02767792568499834), F(0.02079067210382509),  F(0.01664469118982119),
             F(0.01387612882307075), F(0.01189670994589177), F(0.01041126526197209), F(0.009255462182712733), F(0.008330563433362871) };
     if ( k < I(10) ) return table[usize(k)];
-    const F inv = F(1) / F(k + I(1));
+    const F inv = F(1) / (F(k) + F(1));
     const F inv2 = inv * inv;
     return (F(1) / F(12) - (F(1) / F(360) - (F(1) / F(1260)) * inv2) * inv2) * inv;
-  }
-
-  template<rng_concept Rng>
-  [[nodiscard]] I
-  __invert(Rng &g) const noexcept
-  {
-    const F ratio = __r / __q;
-    const F scaled = F(__n + I(1)) * ratio;
-    F u = dist::uniform_real<F>(g);
-    F mass = __qn;
-    I x = 0;
-    while ( u > mass && x < __n ) {
-      u -= mass;
-      ++x;
-      mass *= scaled / F(x) - ratio;
-    }
-    return x;
   }
 
   template<rng_concept Rng>
@@ -870,7 +898,7 @@ template<typename I = i64, ieee754_floating F = f64> class binomial_dist
       F v = dist::uniform_open_real<F>(g);
       if ( v <= __urvr ) {
         u = v / __vr - F(0.43);
-        return I(mk::round_ns::floor<F>((F(2) * __a / (F(0.5) - mk::manip::fabs<F>(u)) + __b) * u + __c));
+        return I((F(2) * __a / (F(0.5) - mk::manip::fabs<F>(u)) + __b) * u + __c);
       }
 
       if ( v >= __vr ) {
@@ -882,8 +910,9 @@ template<typename I = i64, ieee754_floating F = f64> class binomial_dist
       }
 
       const F us = F(0.5) - mk::manip::fabs<F>(u);
-      const I k = I(mk::round_ns::floor<F>((F(2) * __a / us + __b) * u + __c));
-      if ( k < I(0) || k > __n ) continue;
+      const F candidate = (F(2) * __a / us + __b) * u + __c;
+      if ( !(candidate >= F(0) && candidate < F(__n) + F(1)) ) continue;
+      const I k = I(candidate);
       v *= __alpha / (__a / (us * us) + __b);
       const I delta_i = k > __m ? k - __m : __m - k;
       const F delta = F(delta_i);
@@ -912,12 +941,10 @@ template<typename I = i64, ieee754_floating F = f64> class binomial_dist
       if ( log_v < t - rho ) return k;
       if ( log_v > t + rho ) continue;
 
-      const I nm_i = __n - __m + I(1);
-      const I nk_i = __n - k + I(1);
-      const F nm = F(nm_i);
-      const F nk = F(nk_i);
-      const F h = (F(__m) + F(0.5)) * mk::log_ns::log<F>(F(__m + I(1)) / (__odds * nm)) + __fc(__m) + __fc(__n - __m);
-      const F bound = h + F(__n + I(1)) * mk::log_ns::log<F>(nm / nk) + (F(k) + F(0.5)) * mk::log_ns::log<F>(nk * __odds / (F(k) + F(1)))
+      const F nm = F(__n - __m) + F(1);
+      const F nk = F(__n - k) + F(1);
+      const F h = (F(__m) + F(0.5)) * mk::log_ns::log<F>((F(__m) + F(1)) / (__odds * nm)) + __fc(__m) + __fc(__n - __m);
+      const F bound = h + (F(__n) + F(1)) * mk::log_ns::log<F>(nm / nk) + (F(k) + F(0.5)) * mk::log_ns::log<F>(nk * __odds / (F(k) + F(1)))
                       - __fc(k) - __fc(__n - k);
       if ( log_v <= bound ) return k;
     }
@@ -928,31 +955,31 @@ public:
 
   constexpr binomial_dist(I n, F p) noexcept
       : __n(n), __p(p), __m(0), __r(p > F(0.5) ? F(1) - p : p), __q(F(1) - __r), __odds(0), __nr(0), __npq(0), __b(0), __a(0), __c(0),
-        __alpha(0), __vr(0), __urvr(0), __qn(0), __cdf{}, __flip(p > F(0.5)), __inversion(n <= I(0) || __r <= F(0) || F(n) * __r < F(10)),
-        __direct(n > I(0) && n <= I(16)), __half(p == F(0.5))
+        __alpha(0), __vr(0), __urvr(0), __qn(0), __cdf{}, __flip(p > F(0.5)), __draw(__method::zero)
   {
-    if ( n <= I(0) || !math::ieee::is_finite(__r) || !(__r > F(0)) || !(__r < F(1)) ) return;
+    if ( n <= I(0) || !math::ieee::is_finite(p) || !(p > F(0)) ) return;
+    if ( p >= F(1) || p == F(0.5) ) {
+      __draw = p >= F(1) ? __method::all : __method::half;
+      return;
+    }
     __odds = __r / __q;
-    __m = I(F(n + I(1)) * __r);
-    if ( __direct ) {
-      F mass = mk::exp_ns::exp<F>(F(n) * mk::log_ns::log1p<F>(-__r));
-      F cumulative = mass;
+    if ( F(n) * __r < F(10) ) {
+      __draw = __method::inversion;
+      f64 mass = mk::exp_ns::exp<f64>(f64(n) * mk::log_ns::log1p<f64>(-f64(__r)));
+      __qn = F(mass);
+      f64 cumulative = mass;
       for ( usize i = 0; i < 16; ++i ) {
-        if ( I(i) >= n ) {
-          __cdf[i] = F(1);
-          continue;
+        __cdf[i] = I(i) < n ? F(cumulative) : F(1);
+        if ( I(i) < n ) {
+          mass *= f64(n - I(i)) * f64(__odds) / f64(i + 1);
+          cumulative += mass;
         }
-        __cdf[i] = cumulative;
-        mass *= F(n - I(i)) * __odds / F(i + 1);
-        cumulative += mass;
       }
       return;
     }
-    if ( __inversion ) {
-      __qn = mk::exp_ns::exp<F>(F(n) * mk::log_ns::log1p<F>(-__r));
-      return;
-    }
-    __nr = F(n + I(1)) * __odds;
+    __draw = __method::rejection;
+    __m = I((F(n) + F(1)) * __r);
+    __nr = (F(n) + F(1)) * __odds;
     __npq = F(n) * __r * __q;
     const F root = mk::pow_ns::sqrt<F>(__npq);
     __b = F(1.15) + F(2.53) * root;
@@ -967,10 +994,10 @@ public:
   [[nodiscard]] I
   operator()(Rng &g) const noexcept
   {
-    if ( __n <= I(0) || !math::ieee::is_finite(__p) || !(__p > F(0)) ) return I(0);
-    if ( __p >= F(1) ) return __n;
-    if ( __half ) return __half_draw(g);
-    const I k = __direct ? __direct_draw(g) : (__inversion ? __invert(g) : __btrd(g));
+    if ( __draw == __method::half ) return __half_draw(g);
+    if ( __draw == __method::zero ) return I(0);
+    if ( __draw == __method::all ) return __n;
+    const I k = __draw == __method::inversion ? __invert(g) : __btrd(g);
     return __flip ? __n - k : k;
   }
 
@@ -980,7 +1007,7 @@ public:
     if ( k < I(0) || k > __n ) return F(0);
     if ( __p <= F(0) ) return k == I(0) ? F(1) : F(0);
     if ( __p >= F(1) ) return k == __n ? F(1) : F(0);
-    const F log_pmf = __impl::lgamma<F>(F(__n + I(1))) - __impl::lgamma<F>(F(k + I(1))) - __impl::lgamma<F>(F(__n - k + I(1)))
+    const F log_pmf = __impl::lgamma<F>(F(__n) + F(1)) - __impl::lgamma<F>(F(k) + F(1)) - __impl::lgamma<F>(F(__n - k) + F(1))
                       + F(k) * mk::log_ns::log<F>(__p) + F(__n - k) * mk::log_ns::log1p<F>(-__p);
     return mk::exp_ns::exp<F>(log_pmf);
   }
@@ -992,7 +1019,7 @@ public:
     if ( k >= __n ) return F(1);
     if ( __p <= F(0) ) return F(1);
     if ( __p >= F(1) ) return F(0);
-    return __impl::__betainc<F>(F(__n - k), F(k + I(1)), F(1) - __p);
+    return __impl::__betainc<F>(F(__n - k), F(k) + F(1), F(1) - __p);
   }
 
   [[nodiscard]] constexpr F
@@ -1033,7 +1060,8 @@ public:
   pmf(I k) const noexcept
   {
     if ( k < I(0) ) return F(0);
-    const F log_pmf = __impl::lgamma<F>(F(k) + __r) - __impl::lgamma<F>(F(k + I(1))) - __impl::lgamma<F>(__r)
+    if ( __p == F(1) ) return k == I(0) ? F(1) : F(0);
+    const F log_pmf = __impl::lgamma<F>(F(k) + __r) - __impl::lgamma<F>(F(k) + F(1)) - __impl::lgamma<F>(__r)
                       + __r * mk::log_ns::log<F>(__p) + F(k) * mk::log_ns::log1p<F>(-__p);
     return mk::exp_ns::exp<F>(log_pmf);
   }
@@ -1042,7 +1070,7 @@ public:
   cdf(I k) const noexcept
   {
     if ( k < I(0) ) return F(0);
-    return __impl::__betainc<F>(__r, F(k + I(1)), __p);
+    return __impl::__betainc<F>(__r, F(k) + F(1), __p);
   }
 
   [[nodiscard]] constexpr F
@@ -1217,9 +1245,10 @@ choice(const T *items, const F *weights, usize n, Rng &g) noexcept
   for ( usize i = 0; i < n; ++i ) sum = sum + weights[i];
   F u = dist::uniform_real<F>(g) * sum;
   for ( usize i = 0; i < n; ++i ) {
-    u = u - weights[i];
-    if ( u <= F(0) ) return items[i];
+    if ( u < weights[i] ) return items[i];
+    u -= weights[i];
   }
+  while ( n > 1 && weights[n - 1] == F(0) ) --n;
   return items[n - 1];
 }
 

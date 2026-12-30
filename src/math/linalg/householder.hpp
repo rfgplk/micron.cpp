@@ -33,43 +33,43 @@ template<ieee754_floating F, usize N> struct householder_t {
   usize k0;
 };
 
+namespace __impl_decomp
+{
+// NOTE: scale before forming the reflector so the squared norm stays representable
+template<ieee754_floating F>
+inline F
+__reflector(const F *x, usize stride, usize n, usize k, F *v) noexcept
+{
+  F peak = F(0);
+  for ( usize i = k; i < n; ++i ) {
+    v[i] = x[i * stride];
+    const F a = math::fabs(v[i]);
+    if ( a > peak ) peak = a;
+  }
+  if ( !peak ) return F(0);
+  if ( ieee::is_subnormal(peak) ) [[unlikely]] {
+    for ( usize i = k; i < n; ++i ) v[i] /= peak;
+  } else {
+    const F inv = F(1) / peak;
+    for ( usize i = k; i < n; ++i ) v[i] *= inv;
+  }
+  F sum = F(0);
+  for ( usize i = k; i < n; ++i ) sum = math::fma<F>(v[i], v[i], sum);
+  const F norm = math::hw::sqrt(sum);
+  const F head = norm + math::fabs(v[k]);
+  v[k] = v[k] >= F(0) ? head : -head;
+  // NOTE: the squared length of the reflector is twice the norm times the head magnitude
+  return F(1) / (norm * head);
+}
+}
+
 template<ieee754_floating F, usize N>
 [[nodiscard]] inline householder_t<F, N>
 householder_reflector(const vec<F, N> &x, usize k0) noexcept
 {
   householder_t<F, N> h{};
   h.k0 = k0;
-  for ( usize i = 0; i < N; ++i ) h.v.data[i] = F(0);
-  if ( k0 >= N ) {
-    h.beta = F(0);
-    return h;
-  }
-  F xmax = F(0);
-  for ( usize i = k0; i < N; ++i ) {
-    F a = math::fabs(x.data[i]);
-    if ( a > xmax ) xmax = a;
-  }
-  if ( xmax == F(0) ) {
-    h.beta = F(0);
-    return h;
-  }
-  F sum = F(0);
-  F inv_xmax = F(1) / xmax;
-  for ( usize i = k0; i < N; ++i ) {
-    F s = x.data[i] * inv_xmax;
-    sum = math::fma<F>(s, s, sum);
-  }
-  F norm_x = xmax * math::fsqrt(sum);
-  // pick alpha such that v[k0] = x[k0]
-  F xk = x.data[k0];
-  F sign_xk = (xk >= F(0)) ? F(1) : F(-1);
-  F alpha = -sign_xk * norm_x;
-  // v[k0] = x[k0] - alpha
-  h.v.data[k0] = xk - alpha;
-  for ( usize i = k0 + 1; i < N; ++i ) h.v.data[i] = x.data[i];
-  F vv = h.v.data[k0] * h.v.data[k0];
-  for ( usize i = k0 + 1; i < N; ++i ) vv = math::fma<F>(h.v.data[i], h.v.data[i], vv);
-  h.beta = (vv > F(0)) ? F(2) / vv : F(0);
+  h.beta = __impl_decomp::__reflector(x.data, 1, N, k0, h.v.data);
   return h;
 }
 
@@ -82,13 +82,11 @@ apply_householder_left(mat<F, R, C> &A, const vec<F, R> &v, F beta, usize k0) no
   for ( usize j = 0; j < C; ++j ) w[j] = F(0);
   for ( usize i = k0; i < R; ++i ) {
     F vi = v.data[i];
-    if ( vi == F(0) ) continue;
     F *__restrict__ row = A.data + i * C;
     for ( usize j = 0; j < C; ++j ) w[j] = math::fma<F>(vi, row[j], w[j]);
   }
   for ( usize i = k0; i < R; ++i ) {
     F vi = v.data[i];
-    if ( vi == F(0) ) continue;
     F bvi = beta * vi;
     F *__restrict__ row = A.data + i * C;
     for ( usize j = 0; j < C; ++j ) row[j] -= bvi * w[j];
@@ -100,17 +98,17 @@ inline void
 apply_householder_right(mat<F, R, C> &A, const vec<F, C> &v, F beta, usize k0) noexcept
 {
   if ( beta == F(0) ) return;
-  F w[R];
-  for ( usize i = 0; i < R; ++i ) {
-    F acc = F(0);
-    F *__restrict__ row = A.data + i * C;
-    for ( usize j = k0; j < C; ++j ) acc = math::fma<F>(row[j], v.data[j], acc);
-    w[i] = acc;
-  }
-  for ( usize i = 0; i < R; ++i ) {
-    F bwi = beta * w[i];
-    F *__restrict__ row = A.data + i * C;
-    for ( usize j = k0; j < C; ++j ) row[j] -= bwi * v.data[j];
+  constexpr usize group = R % 4 == 0 && C >= 4 ? 4 : 1;
+  for ( usize i = 0; i < R; i += group ) {
+    F acc[group]{};
+    for ( usize j = k0; j < C; ++j ) {
+      for ( usize r = 0; r < group; ++r ) acc[r] = math::fma<F>(A.data[(i + r) * C + j], v.data[j], acc[r]);
+    }
+    for ( usize r = 0; r < group; ++r ) {
+      const F bwi = beta * acc[r];
+      F *row = A.data + (i + r) * C;
+      for ( usize j = k0; j < C; ++j ) row[j] -= bwi * v.data[j];
+    }
   }
 }
 
@@ -134,19 +132,20 @@ givens_rotation(F a, F b) noexcept
     g.s = (b >= F(0)) ? F(1) : F(-1);
     return g;
   }
-  if ( math::fabs(b) > math::fabs(a) ) {
-    F t = a / b;
-    F u = math::fsqrt(F(1) + t * t);
-    if ( b < F(0) ) u = -u;
-    g.s = F(1) / u;
-    g.c = g.s * t;
-  } else {
-    F t = b / a;
-    F u = math::fsqrt(F(1) + t * t);
-    if ( a < F(0) ) u = -u;
-    g.c = F(1) / u;
-    g.s = g.c * t;
+  const F square = math::fma<F>(a, a, b * b);
+  if ( ieee::is_normal(square) ) [[likely]] {
+    const F inv = F(1) / math::hw::sqrt(square);
+    return { a * inv, b * inv };
   }
+  const bool swap = math::fabs(b) > math::fabs(a);
+  const F major = swap ? b : a;
+  const F minor = swap ? a : b;
+  const F t = minor / major;
+  const F u = math::hw::sqrt(F(1) + t * t);
+  const F c = (major < F(0) ? F(-1) : F(1)) / u;
+  const F s = c * t;
+  g.c = swap ? s : c;
+  g.s = swap ? c : s;
   return g;
 }
 
@@ -241,22 +240,19 @@ namespace __impl_decomp
 
 template<ieee754_floating F>
 inline void
-apply_householder_left_dyn(F *__restrict__ A, usize R, usize C, usize ld_A, const F *v, F beta, usize k0) noexcept
+__left(F *__restrict__ a, usize rows, usize cols, usize ld, const F *__restrict__ v, F beta, usize k, F *__restrict__ w) noexcept
 {
-  if ( beta == F(0) ) return;
-  micron::vector<F, micron::allocator_serial<>, false> w(C, F(0));
-  for ( usize i = k0; i < R; ++i ) {
-    F vi = v[i];
-    if ( vi == F(0) ) continue;
-    const F *row = A + i * ld_A;
-    for ( usize j = 0; j < C; ++j ) w.data()[j] = math::fma<F>(vi, row[j], w.data()[j]);
+  if ( !beta || !cols || k >= rows ) return;
+  for ( usize j = 0; j < cols; ++j ) w[j] = F(0);
+  for ( usize i = k; i < rows; ++i ) {
+    const F vi = v[i];
+    const F *row = a + i * ld;
+    for ( usize j = 0; j < cols; ++j ) w[j] = math::fma<F>(vi, row[j], w[j]);
   }
-  for ( usize i = k0; i < R; ++i ) {
-    F vi = v[i];
-    if ( vi == F(0) ) continue;
-    F bvi = beta * vi;
-    F *row = A + i * ld_A;
-    for ( usize j = 0; j < C; ++j ) row[j] -= bvi * w.data()[j];
+  for ( usize i = k; i < rows; ++i ) {
+    const F bvi = beta * v[i];
+    F *row = a + i * ld;
+    for ( usize j = 0; j < cols; ++j ) row[j] -= bvi * w[j];
   }
 }
 
@@ -264,48 +260,14 @@ template<ieee754_floating F>
 inline void
 apply_householder_right_dyn(F *__restrict__ A, usize R, usize C, usize ld_A, const F *v, F beta, usize k0) noexcept
 {
-  if ( beta == F(0) ) return;
-  micron::vector<F, micron::allocator_serial<>, false> w(R, F(0));
+  if ( !beta || k0 >= C ) return;
   for ( usize i = 0; i < R; ++i ) {
-    F acc = F(0);
-    const F *row = A + i * ld_A;
-    for ( usize j = k0; j < C; ++j ) acc = math::fma<F>(row[j], v[j], acc);
-    w.data()[i] = acc;
-  }
-  for ( usize i = 0; i < R; ++i ) {
-    F bwi = beta * w.data()[i];
     F *row = A + i * ld_A;
+    F acc = F(0);
+    for ( usize j = k0; j < C; ++j ) acc = math::fma<F>(row[j], v[j], acc);
+    const F bwi = beta * acc;
     for ( usize j = k0; j < C; ++j ) row[j] -= bwi * v[j];
   }
-}
-
-template<ieee754_floating F>
-inline F
-householder_reflector_dyn(const F *x, usize R, usize k0, F *v_out) noexcept
-{
-  for ( usize i = 0; i < R; ++i ) v_out[i] = F(0);
-  if ( k0 >= R ) return F(0);
-  F xmax = F(0);
-  for ( usize i = k0; i < R; ++i ) {
-    F a = math::fabs(x[i]);
-    if ( a > xmax ) xmax = a;
-  }
-  if ( xmax == F(0) ) return F(0);
-  F sum = F(0);
-  F inv_xmax = F(1) / xmax;
-  for ( usize i = k0; i < R; ++i ) {
-    F s = x[i] * inv_xmax;
-    sum = math::fma<F>(s, s, sum);
-  }
-  F norm_x = xmax * math::fsqrt(sum);
-  F xk = x[k0];
-  F sign_xk = (xk >= F(0)) ? F(1) : F(-1);
-  F alpha = -sign_xk * norm_x;
-  v_out[k0] = xk - alpha;
-  for ( usize i = k0 + 1; i < R; ++i ) v_out[i] = x[i];
-  F vv = v_out[k0] * v_out[k0];
-  for ( usize i = k0 + 1; i < R; ++i ) vv = math::fma<F>(v_out[i], v_out[i], vv);
-  return (vv > F(0)) ? F(2) / vv : F(0);
 }
 
 };      // namespace __impl_decomp

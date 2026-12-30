@@ -54,7 +54,7 @@ fill_uniform(F *__restrict__ out, usize N, Rng &g, F lo, F hi) noexcept
 }
 
 template<ieee754_floating F, rng_concept Rng>
-[[gnu::flatten]] inline void
+inline void
 fill_normal(F *__restrict__ out, usize N, Rng &g, F mu = F(0), F sigma = F(1)) noexcept
 {
   while ( N >= 4 ) {
@@ -89,8 +89,14 @@ template<typename T, rng_concept Rng>
 [[gnu::flatten]] inline void
 fill_uniform_int(T *__restrict__ out, usize N, Rng &g, T lo, T hi) noexcept
 {
-  T *end = out + N;
-  while ( out != end ) *out++ = dist::uniform_int<T>(g, lo, hi);
+  using U = micron::make_unsigned_t<T>;
+  const U range = U(U(hi) - U(lo) + U(1));
+  if ( N <= 1 || hi <= lo || range == 0 ) {
+    while ( N-- != 0 ) *out++ = dist::uniform_int<T>(g, lo, hi);
+    return;
+  }
+  const auto threshold = dist::__impl::__threshold(range);
+  while ( N-- != 0 ) *out++ = T(U(lo) + dist::__impl::__bounded<true>(g, range, threshold));
 }
 
 };      // namespace fill

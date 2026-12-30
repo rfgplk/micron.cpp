@@ -26,6 +26,20 @@ namespace linalg
 namespace decomp
 {
 
+namespace detail
+{
+template<ieee754_floating F>
+inline void
+__rotate_rows(F *__restrict__ x, F *__restrict__ y, usize n, F c, F s) noexcept
+{
+  for ( usize i = 0; i < n; ++i ) {
+    const F a = x[i], b = y[i];
+    x[i] = c * a - s * b;
+    y[i] = s * a + c * b;
+  }
+}
+}
+
 template<ieee754_floating F, usize N> struct eigen_sym_result {
   vec<F, N> values;
   mat<F, N, N> vectors;
@@ -60,37 +74,20 @@ eigen_sym(const mat<F, N, N> &A) noexcept
           const F dd = math::fabs(app) + math::fabs(aqq);
           if ( math::fabs(apq) + dd == dd ) continue;
           ++rotations;
-          F theta = (aqq - app) / (F(2) * apq);
-          F t;
-          if ( theta >= F(0) )
-            t = F(1) / (theta + math::fsqrt(F(1) + theta * theta));
-          else
-            t = F(1) / (theta - math::fsqrt(F(1) + theta * theta));
-          F c = F(1) / math::fsqrt(F(1) + t * t);
-          F s = t * c;
-
+          const F t = detail::__jacobi_t((aqq - app) / (F(2) * apq));
+          const F c = F(1) / math::hw::sqrt(F(1) + t * t);
+          const F s = t * c;
+          detail::__rotate_rows(V.data + p * N, V.data + q * N, N, c, s);
+          detail::__rotate_rows(M.data + p * N, M.data + q * N, N, c, s);
+          // NOTE: mirror full rows before restoring the four intersections
+          for ( usize i = 0; i < N; ++i ) {
+            M.data[i * N + p] = M.data[p * N + i];
+            M.data[i * N + q] = M.data[q * N + i];
+          }
           M.data[p * N + p] = app - t * apq;
           M.data[q * N + q] = aqq + t * apq;
           M.data[p * N + q] = F(0);
           M.data[q * N + p] = F(0);
-
-          for ( usize rr = 0; rr < N; ++rr ) {
-            if ( rr == p || rr == q ) continue;
-            F arp = M.data[rr * N + p];
-            F arq = M.data[rr * N + q];
-            F new_arp = c * arp - s * arq;
-            F new_arq = s * arp + c * arq;
-            M.data[rr * N + p] = new_arp;
-            M.data[p * N + rr] = new_arp;
-            M.data[rr * N + q] = new_arq;
-            M.data[q * N + rr] = new_arq;
-          }
-          for ( usize rr = 0; rr < N; ++rr ) {
-            F vrp = V.data[rr * N + p];
-            F vrq = V.data[rr * N + q];
-            V.data[rr * N + p] = c * vrp - s * vrq;
-            V.data[rr * N + q] = s * vrp + c * vrq;
-          }
         }
       }
 
@@ -101,7 +98,7 @@ eigen_sym(const mat<F, N, N> &A) noexcept
     }
 
     for ( usize i = 0; i < N; ++i ) r.values.data[i] = M.data[i * N + i];
-    r.vectors = V;
+    r.vectors = ops::transpose(V);
     r.converged = converged;
     return r;
   }
@@ -142,7 +139,7 @@ francis_step(mat<F, N, N> &H, mat<F, N, N> &Z, usize lo, usize hi, F shift_s, F 
 
     F nrm_sq = x * x + y * y + z * z;
     if ( nrm_sq == F(0) ) continue;
-    F nrm = math::fsqrt(nrm_sq);
+    F nrm = math::hw::sqrt(nrm_sq);
     F sign_x = (x >= F(0)) ? F(1) : F(-1);
     F alpha = -sign_x * nrm;
     F v0 = x - alpha;
@@ -350,6 +347,98 @@ template<usize A, usize B> inline constexpr usize min_v = (A < B) ? A : B;
 
 };
 
+namespace detail
+{
+// NOTE: keep both sets of columns transposed throughout the jacobi sweeps
+template<ieee754_floating F>
+inline bool
+__jacobi_svd(F *__restrict__ w, F *__restrict__ vt, F *__restrict__ u, F *__restrict__ sigma, usize rows, usize cols) noexcept
+{
+  F peak = F(0);
+  for ( usize i = 0; i < rows * cols; ++i ) {
+    const F x = math::fabs(w[i]);
+    if ( x > peak ) peak = x;
+  }
+  const F scale = __square_scale(peak);
+  if ( scale != F(1) )
+    for ( usize i = 0; i < rows * cols; ++i ) w[i] *= scale;
+
+  bool converged = false;
+  for ( int sweep = 0; sweep < 30; ++sweep ) {
+    usize rotations = 0;
+    for ( usize p = 0; p + 1 < cols; ++p ) {
+      F *x = w + p * rows;
+      for ( usize q = p + 1; q < cols; ++q ) {
+        F *y = w + q * rows;
+        // NOTE: use four independent reductions so each dot product fits one packed register
+        F xx[4]{}, yy[4]{}, xy[4]{};
+        usize i = 0;
+        for ( ; i + 4 <= rows; i += 4 ) {
+          for ( usize k = 0; k < 4; ++k ) {
+            const F u = x[i + k], v = y[i + k];
+            xx[k] = math::fma<F>(u, u, xx[k]);
+            yy[k] = math::fma<F>(v, v, yy[k]);
+            xy[k] = math::fma<F>(u, v, xy[k]);
+          }
+        }
+        F a = (xx[0] + xx[1]) + (xx[2] + xx[3]);
+        F b = (yy[0] + yy[1]) + (yy[2] + yy[3]);
+        F c = (xy[0] + xy[1]) + (xy[2] + xy[3]);
+        for ( ; i < rows; ++i ) {
+          a = math::fma<F>(x[i], x[i], a);
+          b = math::fma<F>(y[i], y[i], b);
+          c = math::fma<F>(x[i], y[i], c);
+        }
+        const F dd = math::hw::sqrt(a) * math::hw::sqrt(b) * F(rows);
+        if ( math::fabs(c) + dd == dd ) continue;
+        ++rotations;
+        const F t = __jacobi_t((b - a) / (F(2) * c));
+        const F cs = F(1) / math::hw::sqrt(F(1) + t * t);
+        const F sn = t * cs;
+        __rotate_rows(x, y, rows, cs, sn);
+        __rotate_rows(vt + p * cols, vt + q * cols, cols, cs, sn);
+      }
+    }
+    if ( rotations == 0 ) {
+      converged = true;
+      break;
+    }
+  }
+
+  for ( usize j = 0; j < cols; ++j ) {
+    const F *x = w + j * rows;
+    F sum = F(0);
+    for ( usize i = 0; i < rows; ++i ) sum = math::fma<F>(x[i], x[i], sum);
+    sigma[j] = math::hw::sqrt(sum);
+  }
+  for ( usize i = 0; i < cols; ++i ) {
+    usize best = i;
+    for ( usize j = i + 1; j < cols; ++j )
+      if ( sigma[j] > sigma[best] ) best = j;
+    const F s = sigma[best];
+    sigma[best] = sigma[i];
+    sigma[i] = s / scale;
+    const F inv = s > F(0) ? F(1) / s : F(0);
+    for ( usize j = 0; j < rows; ++j ) u[j * rows + i] = w[best * rows + j] * inv;
+    if ( best != i ) {
+      for ( usize j = 0; j < rows; ++j ) w[best * rows + j] = w[i * rows + j];
+      for ( usize j = 0; j < cols; ++j ) {
+        const F tmp = vt[i * cols + j];
+        vt[i * cols + j] = vt[best * cols + j];
+        vt[best * cols + j] = tmp;
+      }
+    }
+  }
+  for ( usize i = 0; i < cols; ++i )
+    for ( usize j = 0; j < i; ++j ) {
+      const F t = vt[i * cols + j];
+      vt[i * cols + j] = vt[j * cols + i];
+      vt[j * cols + i] = t;
+    }
+  return converged;
+}
+}
+
 template<ieee754_floating F, usize R_, usize C_> struct svd_result {
   mat<F, R_, R_> U;
   vec<F, __impl_decomp_svd::min_v<R_, C_>> S;
@@ -363,94 +452,9 @@ template<ieee754_floating F, usize R_, usize C_>
 svd(const mat<F, R_, C_> &A) noexcept
 {
   svd_result<F, R_, C_> r{};
-  r.U = mat<F, R_, R_>::zero();
   r.V = mat<F, C_, C_>::identity();
-  r.converged = false;
-
-  mat<F, R_, C_> W = A;
-  constexpr int max_sweeps = 30;
-
-  for ( int sweep = 0; sweep < max_sweeps; ++sweep ) {
-    usize rotations = 0;
-    for ( usize p = 0; p + 1 < C_; ++p ) {
-      for ( usize q = p + 1; q < C_; ++q ) {
-
-        F a = F(0), b = F(0), c = F(0);
-        for ( usize i = 0; i < R_; ++i ) {
-          const F wp = W.data[i * C_ + p];
-          const F wq = W.data[i * C_ + q];
-          a = math::fma<F>(wp, wp, a);
-          b = math::fma<F>(wq, wq, b);
-          c = math::fma<F>(wp, wq, c);
-        }
-        // scale-free skip
-        const F dd = math::fsqrt(a) * math::fsqrt(b) * F(R_);
-        if ( math::fabs(c) + dd == dd ) continue;
-        ++rotations;
-
-        F theta = (b - a) / (F(2) * c);
-        F t;
-        if ( theta >= F(0) )
-          t = F(1) / (theta + math::fsqrt(F(1) + theta * theta));
-        else
-          t = F(1) / (theta - math::fsqrt(F(1) + theta * theta));
-        F cs = F(1) / math::fsqrt(F(1) + t * t);
-        F sn = t * cs;
-
-        for ( usize i = 0; i < R_; ++i ) {
-          F wp = W.data[i * C_ + p];
-          F wq = W.data[i * C_ + q];
-          W.data[i * C_ + p] = cs * wp - sn * wq;
-          W.data[i * C_ + q] = sn * wp + cs * wq;
-        }
-
-        for ( usize i = 0; i < C_; ++i ) {
-          F vp = r.V.data[i * C_ + p];
-          F vq = r.V.data[i * C_ + q];
-          r.V.data[i * C_ + p] = cs * vp - sn * vq;
-          r.V.data[i * C_ + q] = sn * vp + cs * vq;
-        }
-      }
-    }
-    if ( rotations == 0 ) {
-      r.converged = true;
-      break;
-    }
-  }
-
-  for ( usize j = 0; j < C_; ++j ) {
-    F s = F(0);
-    for ( usize i = 0; i < R_; ++i ) s = math::fma<F>(W.data[i * C_ + j], W.data[i * C_ + j], s);
-    s = math::fsqrt(s);
-    r.S.data[j] = s;
-    if ( s > F(0) ) {
-      F inv = F(1) / s;
-      for ( usize i = 0; i < R_; ++i ) r.U.data[i * R_ + j] = W.data[i * C_ + j] * inv;
-    } else {
-      for ( usize i = 0; i < R_; ++i ) r.U.data[i * R_ + j] = F(0);
-    }
-  }
-
-  for ( usize i = 0; i + 1 < C_; ++i ) {
-    usize maxj = i;
-    for ( usize j = i + 1; j < C_; ++j )
-      if ( r.S.data[j] > r.S.data[maxj] ) maxj = j;
-    if ( maxj != i ) {
-      F tmp = r.S.data[i];
-      r.S.data[i] = r.S.data[maxj];
-      r.S.data[maxj] = tmp;
-      for ( usize rr = 0; rr < R_; ++rr ) {
-        F t = r.U.data[rr * R_ + i];
-        r.U.data[rr * R_ + i] = r.U.data[rr * R_ + maxj];
-        r.U.data[rr * R_ + maxj] = t;
-      }
-      for ( usize rr = 0; rr < C_; ++rr ) {
-        F t = r.V.data[rr * C_ + i];
-        r.V.data[rr * C_ + i] = r.V.data[rr * C_ + maxj];
-        r.V.data[rr * C_ + maxj] = t;
-      }
-    }
-  }
+  auto w = ops::transpose(A);
+  r.converged = detail::__jacobi_svd(w.data, r.V.data, r.U.data, r.S.data, R_, C_);
   return r;
 }
 
@@ -464,11 +468,11 @@ pythag(F a, F b) noexcept
   F absa = math::fabs(a), absb = math::fabs(b);
   if ( absa > absb ) {
     F r = absb / absa;
-    return absa * math::fsqrt(F(1) + r * r);
+    return absa * math::hw::sqrt(F(1) + r * r);
   }
   if ( absb == F(0) ) return F(0);
   F r = absa / absb;
-  return absb * math::fsqrt(F(1) + r * r);
+  return absb * math::hw::sqrt(F(1) + r * r);
 }
 
 template<ieee754_floating F>
@@ -601,63 +605,11 @@ eigen_sym_qr(const dynmat<F> &A) noexcept
   micron::vector<F, micron::allocator_serial<>, false> w(N);
   for ( usize k = 0; k + 2 < N; ++k ) {
 
-    for ( usize i = 0; i < N; ++i ) v.data()[i] = F(0);
-    F *col_buf = v.data();
-    F xmax = F(0);
-    for ( usize i = k + 1; i < N; ++i ) {
-      F a = math::fabs(H.at(i, k));
-      if ( a > xmax ) xmax = a;
-    }
-    if ( xmax == F(0) ) continue;
-    F sum = F(0);
-    F inv_xmax = F(1) / xmax;
-    for ( usize i = k + 1; i < N; ++i ) {
-      F s = H.at(i, k) * inv_xmax;
-      sum = math::fma<F>(s, s, sum);
-    }
-    F norm_x = xmax * math::fsqrt(sum);
-    F xk = H.at(k + 1, k);
-    F sign_xk = (xk >= F(0)) ? F(1) : F(-1);
-    F alpha = -sign_xk * norm_x;
-    col_buf[k + 1] = xk - alpha;
-    for ( usize i = k + 2; i < N; ++i ) col_buf[i] = H.at(i, k);
-    F vv = col_buf[k + 1] * col_buf[k + 1];
-    for ( usize i = k + 2; i < N; ++i ) vv = math::fma<F>(col_buf[i], col_buf[i], vv);
-    F beta = (vv > F(0)) ? F(2) / vv : F(0);
+    const F beta = __impl_decomp::__reflector(H.data() + k, H.ld, N, k + 1, v.data());
     if ( beta == F(0) ) continue;
-
-    for ( usize j = 0; j < N; ++j ) w.data()[j] = F(0);
-    for ( usize i = k + 1; i < N; ++i ) {
-      F vi = col_buf[i];
-      if ( vi == F(0) ) continue;
-      for ( usize j = 0; j < N; ++j ) w.data()[j] = math::fma<F>(vi, H.at(i, j), w.data()[j]);
-    }
-    for ( usize i = k + 1; i < N; ++i ) {
-      F vi = col_buf[i];
-      if ( vi == F(0) ) continue;
-      F bvi = beta * vi;
-      for ( usize j = 0; j < N; ++j ) H.at(i, j) -= bvi * w.data()[j];
-    }
-
-    for ( usize i = 0; i < N; ++i ) {
-      F acc = F(0);
-      for ( usize j = k + 1; j < N; ++j ) acc = math::fma<F>(H.at(i, j), col_buf[j], acc);
-      w.data()[i] = acc;
-    }
-    for ( usize i = 0; i < N; ++i ) {
-      F bwi = beta * w.data()[i];
-      for ( usize j = k + 1; j < N; ++j ) H.at(i, j) -= bwi * col_buf[j];
-    }
-
-    for ( usize i = 0; i < N; ++i ) {
-      F acc = F(0);
-      for ( usize j = k + 1; j < N; ++j ) acc = math::fma<F>(r.vectors.at(i, j), col_buf[j], acc);
-      w.data()[i] = acc;
-    }
-    for ( usize i = 0; i < N; ++i ) {
-      F bwi = beta * w.data()[i];
-      for ( usize j = k + 1; j < N; ++j ) r.vectors.at(i, j) -= bwi * col_buf[j];
-    }
+    __impl_decomp::__left(H.data() + k, N, N - k, H.ld, v.data(), beta, k + 1, w.data());
+    __impl_decomp::apply_householder_right_dyn(H.data(), N, N, H.ld, v.data(), beta, k + 1);
+    __impl_decomp::apply_householder_right_dyn(r.vectors.data(), N, N, r.vectors.ld, v.data(), beta, k + 1);
 
     for ( usize i = k + 2; i < N; ++i ) H.at(i, k) = F(0);
   }

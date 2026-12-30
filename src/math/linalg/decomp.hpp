@@ -44,28 +44,21 @@ template<ieee754_floating F, usize N>
 [[nodiscard]] inline lu_result<F, N>
 lu(const mat<F, N, N> &A) noexcept
 {
-  lu_result<F, N> r{ mat<F, N, N>::zero(), mat<F, N, N>::zero(), false };
-  // L diagonal = 1
-  for ( usize i = 0; i < N; ++i ) r.L.data[i * N + i] = F(1);
-
-  for ( usize i = 0; i < N; ++i ) {
-    // U row i
-    for ( usize j = i; j < N; ++j ) {
-      F s = A.data[i * N + j];
-      for ( usize k = 0; k < i; ++k ) s -= r.L.data[i * N + k] * r.U.data[k * N + j];
-      r.U.data[i * N + j] = s;
-    }
-    F piv = r.U.data[i * N + i];
-    if ( piv == F(0) ) {
+  lu_result<F, N> r{ mat<F, N, N>::identity(), A, false };
+  for ( usize k = 0; k < N; ++k ) {
+    const F *pivot = r.U.data + k * N;
+    if ( pivot[k] == F(0) ) [[unlikely]] {
       r.singular = true;
+      for ( usize i = (k + 1) * N; i < N * N; ++i ) r.U.data[i] = F(0);
       return r;
     }
-    F inv = F(1) / piv;
-    // L column i
-    for ( usize j = i + 1; j < N; ++j ) {
-      F s = A.data[j * N + i];
-      for ( usize k = 0; k < i; ++k ) s -= r.L.data[j * N + k] * r.U.data[k * N + i];
-      r.L.data[j * N + i] = s * inv;
+    const F inv = F(1) / pivot[k];
+    for ( usize i = k + 1; i < N; ++i ) {
+      F *row = r.U.data + i * N;
+      const F m = row[k] * inv;
+      r.L.data[i * N + k] = m;
+      row[k] = F(0);
+      for ( usize j = k + 1; j < N; ++j ) row[j] -= m * pivot[j];
     }
   }
   return r;
@@ -87,19 +80,19 @@ chol(const mat<F, N, N> &A) noexcept
 {
   chol_result<F, N> r{ mat<F, N, N>::zero(), true };
   for ( usize i = 0; i < N; ++i ) {
-    for ( usize j = 0; j <= i; ++j ) {
+    F *row = r.L.data + i * N;
+    for ( usize j = 0; j < i; ++j ) {
       F s = A.data[i * N + j];
-      for ( usize k = 0; k < j; ++k ) s -= r.L.data[i * N + k] * r.L.data[j * N + k];
-      if ( i == j ) {
-        if ( s <= F(0) ) {
-          r.spd = false;
-          return r;
-        }
-        r.L.data[i * N + j] = math::fsqrt(s);
-      } else {
-        r.L.data[i * N + j] = s / r.L.data[j * N + j];
-      }
+      for ( usize k = 0; k < j; ++k ) s -= row[k] * r.L.data[j * N + k];
+      row[j] = s / r.L.data[j * N + j];
     }
+    F diagonal = A.data[i * N + i];
+    for ( usize k = 0; k < i; ++k ) diagonal -= row[k] * row[k];
+    if ( !(diagonal > F(0)) ) [[unlikely]] {
+      r.spd = false;
+      return r;
+    }
+    row[i] = math::hw::sqrt(diagonal);
   }
   return r;
 }
@@ -119,15 +112,18 @@ qr(const mat<F, R_, C_> &A) noexcept
   for ( usize j = 0; j < C_; ++j )
     for ( usize i = 0; i < R_; ++i ) q[j].data[i] = A.data[i * C_ + j];
 
+  // NOTE: keep only one pair of columns live while projecting
+#pragma GCC unroll 1
   for ( usize j = 0; j < C_; ++j ) {
-    F nj = math::fsqrt(ops::dot(q[j], q[j]));
+    const F nj = ops::norm(q[j]);
     r.R.data[j * C_ + j] = nj;
     if ( nj > F(0) ) {
       F inv = F(1) / nj;
       for ( usize i = 0; i < R_; ++i ) q[j].data[i] *= inv;
     }
+#pragma GCC unroll 1
     for ( usize k = j + 1; k < C_; ++k ) {
-      F p = ops::dot(q[j], q[k]);
+      const F p = ops::__dot4(q[j], q[k]);
       r.R.data[j * C_ + k] = p;
       for ( usize i = 0; i < R_; ++i ) q[k].data[i] -= p * q[j].data[i];
     }
@@ -152,41 +148,40 @@ template<ieee754_floating F>
 [[nodiscard]] inline eigen_result2<F>
 eigen_sym2(const mat<F, 2, 2> &A) noexcept
 {
-  F a = A.data[0], b = A.data[1], c = A.data[3];
-  F tr = a + c;
-  F det = a * c - b * b;
-  // discriminant can dip slightly negative through cancellation; clamp before sqrt.
-  // (under -Ofast the in-fsqrt NaN guard is folded away, so this explicit clamp is mandatory.)
-  F arg = tr * tr * F(0.25) - det;
-  if ( arg < F(0) ) arg = F(0);
-  F disc = math::fsqrt(arg);
-  F l1 = tr * F(0.5) + disc;
-  F l2 = tr * F(0.5) - disc;
-
+  const F a = A.data[0], b = A.data[1], d = A.data[3];
+  const bool swap = a < d;
+  const F hi = swap ? d : a, lo = swap ? a : d;
   eigen_result2<F> r{};
-  r.values.data[0] = l1;
-  r.values.data[1] = l2;
-
-  // eigenvectors
+  F c = F(1), s = F(0), shift = F(0);
   if ( b != F(0) ) {
-    F v1y = b;
-    F v1x = l1 - c;
-    F n1 = math::fsqrt(v1x * v1x + v1y * v1y);
-    r.vectors.data[0] = v1x / n1;
-    r.vectors.data[2] = v1y / n1;
-    F v2y = b;
-    F v2x = l2 - c;
-    F n2 = math::fsqrt(v2x * v2x + v2y * v2y);
-    r.vectors.data[1] = v2x / n2;
-    r.vectors.data[3] = v2y / n2;
-  } else {
-    // already diagonal
-    r.vectors.data[0] = F(1);
-    r.vectors.data[1] = F(0);
-    r.vectors.data[2] = F(0);
-    r.vectors.data[3] = F(1);
+    // NOTE: use a bounded tangent to avoid cancellation for nearly equal eigenvalues
+    const F delta = hi * F(0.5) - lo * F(0.5);
+    const F mag = math::fabs(b);
+    const bool large = delta > mag;
+    const F z = (large ? mag : delta) / (large ? delta : mag);
+    const F root = math::hw::sqrt(F(1) + z * z);
+    const F t = (large ? z : F(1)) / (root + (large ? F(1) : z));
+    shift = t * mag;
+    c = F(1) / math::hw::sqrt(F(1) + t * t);
+    s = (b < F(0) ? -t : t) * c;
   }
+  r.values.data[0] = hi + shift;
+  r.values.data[1] = lo - shift;
+  r.vectors.data[0] = swap ? s : c;
+  r.vectors.data[2] = swap ? c : s;
+  r.vectors.data[1] = -r.vectors.data[2];
+  r.vectors.data[3] = r.vectors.data[0];
   return r;
+}
+
+namespace detail
+{
+template<ieee754_floating F>
+inline F
+__jacobi_t(F theta) noexcept
+{
+  return (theta < F(0) ? F(-1) : F(1)) / (math::fabs(theta) + math::hw::sqrt(F(1) + theta * theta));
+}
 }
 
 template<ieee754_floating F>
@@ -210,13 +205,8 @@ eigen_sym3(const mat<F, 3, 3> &A) noexcept
       const F dd = math::fabs(app) + math::fabs(aqq);
       if ( math::fabs(apq) + dd == dd ) continue;
       ++rotations;
-      F theta = (aqq - app) / (F(2) * apq);
-      F t;
-      if ( theta >= F(0) )
-        t = F(1) / (theta + math::fsqrt(F(1) + theta * theta));
-      else
-        t = F(1) / (theta - math::fsqrt(F(1) + theta * theta));
-      F c = F(1) / math::fsqrt(F(1) + t * t);
+      const F t = detail::__jacobi_t((aqq - app) / (F(2) * apq));
+      F c = F(1) / math::hw::sqrt(F(1) + t * t);
       F s = t * c;
 
       F new_app = app - t * apq;
@@ -226,18 +216,10 @@ eigen_sym3(const mat<F, 3, 3> &A) noexcept
       M.data[p * 3 + q] = F(0);
       M.data[q * 3 + p] = F(0);
 
-      // update remaining off-diagonals
-      for ( int r = 0; r < 3; ++r ) {
-        if ( r == p || r == q ) continue;
-        F arp = M.data[r * 3 + p];
-        F arq = M.data[r * 3 + q];
-        F new_arp = c * arp - s * arq;
-        F new_arq = s * arp + c * arq;
-        M.data[r * 3 + p] = new_arp;
-        M.data[p * 3 + r] = new_arp;
-        M.data[r * 3 + q] = new_arq;
-        M.data[q * 3 + r] = new_arq;
-      }
+      const int other = 3 - p - q;
+      const F arp = M.data[other * 3 + p], arq = M.data[other * 3 + q];
+      M.data[other * 3 + p] = M.data[p * 3 + other] = c * arp - s * arq;
+      M.data[other * 3 + q] = M.data[q * 3 + other] = s * arp + c * arq;
       // update eigenvector matrix V
       for ( int r = 0; r < 3; ++r ) {
         F vrp = V.data[r * 3 + p];
@@ -294,8 +276,8 @@ svd2(const mat<F, 2, 2> &A) noexcept
 
   svd2_result<F> r{};
   r.V = e.vectors;
-  r.S.data[0] = math::fsqrt(e.values.data[0] < F(0) ? F(0) : e.values.data[0]);
-  r.S.data[1] = math::fsqrt(e.values.data[1] < F(0) ? F(0) : e.values.data[1]);
+  r.S.data[0] = math::hw::sqrt(e.values.data[0] < F(0) ? F(0) : e.values.data[0]);
+  r.S.data[1] = math::hw::sqrt(e.values.data[1] < F(0) ? F(0) : e.values.data[1]);
 
   vec<F, 2> v0{ r.V.data[0], r.V.data[2] };      // col 0 of V
   vec<F, 2> v1{ r.V.data[1], r.V.data[3] };      // col 1 of V
@@ -342,7 +324,7 @@ svd3(const mat<F, 3, 3> &A) noexcept
   r.V = e.vectors;
   for ( usize i = 0; i < 3; ++i ) {
     F v = e.values.data[i];
-    r.S.data[i] = math::fsqrt(v < F(0) ? F(0) : v);
+    r.S.data[i] = math::hw::sqrt(v < F(0) ? F(0) : v);
   }
 
   // U columns = A * V columns scaled by 1/S
@@ -391,14 +373,11 @@ __micron_math_precise_begin namespace detail
     return !a.rows || !a.cols || (a.ld >= a.cols && a.rows <= a.size() / a.ld && a.data());
   }
 
-  // Compare a / scale with best / base without losing the pivot decision when
-  // both products overflow or both round to the same subnormal.
-  template<ieee754_floating F> inline bool larger_scaled_pivot(F a, F scale, F best, F base) noexcept
+  // NOTE: only ambiguous products require exponent normalization
+  template<ieee754_floating F>
+  [[gnu::noinline]] inline bool
+  __scaled_tie(F a, F scale, F best, F base) noexcept
   {
-    if ( !a || !best ) return a > best;
-    const F left = a * base, right = best * scale;
-    if ( left != right ) return left > right;
-    if ( ieee::is_finite(left) && left >= mkbits::manip::scalbn(F(1), 1 - ieee::traits<F>::exp_bias) ) return false;
     using mkbits::manip::ilogb;
     using mkbits::manip::scalbn;
     if ( !ieee::is_finite(a) || !ieee::is_finite(best) ) return a > best;
@@ -406,6 +385,36 @@ __micron_math_precise_begin namespace detail
     const int distance = (p - q) - (r - t);
     if ( distance < -1 || distance > 1 ) return distance > 0;
     return scalbn(a, distance - p) * scalbn(base, -t) > scalbn(best, -r) * scalbn(scale, -q);
+  }
+
+  template<ieee754_floating F> inline bool larger_scaled_pivot(F a, F scale, F best, F base) noexcept
+  {
+    if ( !a || !best ) return a > best;
+    const F left = a * base, right = best * scale;
+    if ( left != right ) return left > right;
+    if ( ieee::is_finite(left) && left >= mkbits::manip::scalbn(F(1), 1 - ieee::traits<F>::exp_bias) ) return false;
+    return __scaled_tie(a, scale, best, base);
+  }
+
+  template<ieee754_floating F>
+  [[gnu::always_inline]] inline void
+  __subtract_row(F *__restrict__ dst, const F *__restrict__ src, F m, usize n) noexcept
+  {
+    for ( usize j = 0; j < n; ++j ) dst[j] = math::fma<F>(-m, src[j], dst[j]);
+  }
+
+  template<ieee754_floating F>
+  inline void
+  __eliminate(F *lu, usize ld, usize k, usize n) noexcept
+  {
+    const F *pivot = lu + k * ld + k;
+    const F d = *pivot;
+    for ( usize i = k + 1; i < n; ++i ) {
+      F *row = lu + i * ld + k;
+      const F m = *row / d;
+      *row = m;
+      __subtract_row(row + 1, pivot + 1, m, n - k - 1);
+    }
   }
 }      // namespace detail
 
@@ -468,14 +477,7 @@ lu_pivot(const mat<F, N, N> &A) noexcept
       r.sign = -r.sign;
     }
 
-    const F pivot = r.LU.data[k * N + k];
-    for ( usize i = k + 1; i < N; ++i ) r.LU.data[i * N + k] /= pivot;
-    for ( usize i = k + 1; i < N; ++i ) {
-      const F m = r.LU.data[i * N + k];
-      for ( usize j = k + 1; j < N; ++j ) {
-        r.LU.data[i * N + j] = math::fma<F>(-m, r.LU.data[k * N + j], r.LU.data[i * N + j]);
-      }
-    }
+    detail::__eliminate(r.LU.data, N, k, N);
   }
   return r;
 }
@@ -544,14 +546,7 @@ lu_pivot(const dynmat<F> &A) noexcept
       r.sign = -r.sign;
     }
 
-    const F pivot = LU[k * ld + k];
-    for ( usize i = k + 1; i < N; ++i ) LU[i * ld + k] /= pivot;
-    for ( usize i = k + 1; i < N; ++i ) {
-      const F m = LU[i * ld + k];
-      for ( usize j = k + 1; j < N; ++j ) {
-        LU[i * ld + j] = math::fma<F>(-m, LU[k * ld + j], LU[i * ld + j]);
-      }
-    }
+    detail::__eliminate(LU, ld, k, N);
   }
   return r;
 }
@@ -689,6 +684,33 @@ log_det(const dynmat<F> &A) noexcept
   return { la, s };
 }
 
+namespace detail
+{
+// NOTE: solve independent columns together in the output buffer while retaining the scalar reduction order
+template<bool Cholesky, ieee754_floating F>
+inline void
+__solve_rows(const F *__restrict__ a, usize ld, F *__restrict__ x, usize n, usize cols) noexcept
+{
+  for ( usize i = 0; i < n; ++i ) {
+    F *row = x + i * cols;
+    for ( usize k = 0; k < i; ++k ) __subtract_row(row, x + k * cols, a[i * ld + k], cols);
+    if constexpr ( Cholesky ) {
+      const F diagonal = a[i * ld + i];
+      for ( usize j = 0; j < cols; ++j ) row[j] /= diagonal;
+    }
+  }
+  for ( usize i = n; i-- > 0; ) {
+    F *row = x + i * cols;
+    for ( usize k = i + 1; k < n; ++k ) {
+      const F value = Cholesky ? a[k * ld + i] : a[i * ld + k];
+      __subtract_row(row, x + k * cols, value, cols);
+    }
+    const F diagonal = a[i * ld + i];
+    for ( usize j = 0; j < cols; ++j ) row[j] /= diagonal;
+  }
+}
+}
+
 template<ieee754_floating F, usize N> struct inv_result {
   mat<F, N, N> X;
   bool singular;
@@ -701,12 +723,8 @@ inv(const mat<F, N, N> &A) noexcept
   auto lu = lu_pivot<F, N>(A);
   inv_result<F, N> r{ mat<F, N, N>::zero(), lu.singular };
   if ( r.singular ) return r;
-  for ( usize j = 0; j < N; ++j ) {
-    vec<F, N> e{};
-    for ( usize i = 0; i < N; ++i ) e.data[i] = (i == j) ? F(1) : F(0);
-    lu_solve<F, N>(lu, e);
-    for ( usize i = 0; i < N; ++i ) r.X.data[i * N + j] = e.data[i];
-  }
+  for ( usize i = 0; i < N; ++i ) r.X.at(i, lu.perm[i]) = F(1);
+  detail::__solve_rows<false>(lu.LU.data, N, r.X.data, N, N);
   return r;
 }
 
@@ -723,12 +741,8 @@ inv(const dynmat<F> &A) noexcept
   const usize N = A.rows;
   inv_result_dyn<F> r{ dynmat<F>::zero(N, N), lu.singular };
   if ( r.singular ) return r;
-  for ( usize j = 0; j < N; ++j ) {
-    dynvec<F> e(N, F(0));
-    e[j] = F(1);
-    lu_solve<F>(lu, e);
-    for ( usize i = 0; i < N; ++i ) r.X.at(i, j) = e[i];
-  }
+  for ( usize i = 0; i < N; ++i ) r.X.at(i, lu.perm.data()[i]) = F(1);
+  detail::__solve_rows<false>(lu.LU.data(), lu.LU.ld, r.X.data(), N, N);
   return r;
 }
 
@@ -744,15 +758,14 @@ qr_householder(const mat<F, R_, C_> &A) noexcept
   qr_householder_result<F, R_, C_> r{ mat<F, R_, R_>::identity(), A };
   constexpr usize K = (R_ < C_) ? R_ : C_;
   for ( usize k = 0; k < K; ++k ) {
-    vec<F, R_> x{};
-    for ( usize i = 0; i < R_; ++i ) x.data[i] = F(0);
-    for ( usize i = k; i < R_; ++i ) x.data[i] = r.R.data[i * C_ + k];
-    auto h = householder_reflector<F, R_>(x, k);
+    householder_t<F, R_> h{};
+    h.beta = __impl_decomp::__reflector(r.R.data + k, C_, R_, k, h.v.data);
     if ( h.beta == F(0) ) continue;
     apply_householder_left<F, R_, C_>(r.R, h.v, h.beta, k);
-    apply_householder_right<F, R_, R_>(r.Q, h.v, h.beta, k);
+    apply_householder_left<F, R_, R_>(r.Q, h.v, h.beta, k);
     for ( usize i = k + 1; i < R_; ++i ) r.R.data[i * C_ + k] = F(0);
   }
+  r.Q = ops::transpose(r.Q);
   return r;
 }
 
@@ -769,17 +782,22 @@ qr_householder(const dynmat<F> &A) noexcept
   const usize R = A.rows;
   const usize C = A.cols;
   const usize K = (R < C) ? R : C;
-  micron::vector<F, micron::allocator_serial<>, false> x(R);
+  micron::vector<F, micron::allocator_serial<>, false> w(R > C ? R : C);
   micron::vector<F, micron::allocator_serial<>, false> v(R);
   for ( usize k = 0; k < K; ++k ) {
-    for ( usize i = 0; i < R; ++i ) x.data()[i] = F(0);
-    for ( usize i = k; i < R; ++i ) x.data()[i] = r.R.at(i, k);
-    F beta = __impl_decomp::householder_reflector_dyn<F>(x.data(), R, k, v.data());
+    const F beta = __impl_decomp::__reflector(r.R.data() + k, r.R.ld, R, k, v.data());
     if ( beta == F(0) ) continue;
-    __impl_decomp::apply_householder_left_dyn<F>(r.R.data(), R, C, r.R.ld, v.data(), beta, k);
-    __impl_decomp::apply_householder_right_dyn<F>(r.Q.data(), R, R, r.Q.ld, v.data(), beta, k);
+    __impl_decomp::__left(r.R.data() + k, R, C - k, r.R.ld, v.data(), beta, k, w.data());
+    // NOTE: accumulate the transpose so both updates stream contiguous rows
+    __impl_decomp::__left(r.Q.data(), R, R, r.Q.ld, v.data(), beta, k, w.data());
     for ( usize i = k + 1; i < R; ++i ) r.R.at(i, k) = F(0);
   }
+  for ( usize i = 0; i < R; ++i )
+    for ( usize j = 0; j < i; ++j ) {
+      const F tmp = r.Q.at(i,j);
+      r.Q.at(i,j) = r.Q.at(j,i);
+      r.Q.at(j,i) = tmp;
+    }
   return r;
 }
 
@@ -849,14 +867,7 @@ lu_pivot_full(const mat<F, N, N> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    const F pivot = r.LU.data[k * N + k];
-    for ( usize i = k + 1; i < N; ++i ) r.LU.data[i * N + k] /= pivot;
-    for ( usize i = k + 1; i < N; ++i ) {
-      const F m = r.LU.data[i * N + k];
-      for ( usize j = k + 1; j < N; ++j ) {
-        r.LU.data[i * N + j] = math::fma<F>(-m, r.LU.data[k * N + j], r.LU.data[i * N + j]);
-      }
-    }
+    detail::__eliminate(r.LU.data, N, k, N);
     r.rank = k + 1;
   }
   return r;
@@ -929,14 +940,7 @@ lu_pivot_full(const dynmat<F> &A, F tol = F(0)) noexcept
       r.perm_col.data()[pj] = t;
       r.sign = -r.sign;
     }
-    const F pivot = LU[k * ld + k];
-    for ( usize i = k + 1; i < N; ++i ) LU[i * ld + k] /= pivot;
-    for ( usize i = k + 1; i < N; ++i ) {
-      const F m = LU[i * ld + k];
-      for ( usize j = k + 1; j < N; ++j ) {
-        LU[i * ld + j] = math::fma<F>(-m, LU[k * ld + j], LU[i * ld + j]);
-      }
-    }
+    detail::__eliminate(LU, ld, k, N);
     r.rank = k + 1;
   }
   return r;
@@ -1007,6 +1011,63 @@ struct qr_colpiv_result {
   usize rank;
 };
 
+namespace detail
+{
+template<ieee754_floating F>
+inline F
+__square_scale(F peak) noexcept
+{
+  using mkbits::manip::ilogb;
+  using mkbits::manip::scalbn;
+  if ( !peak || !ieee::is_finite(peak) ) return F(1);
+  constexpr int limit = ieee::traits<F>::exp_bias;
+  const int shift = -ilogb(peak);
+  if ( shift >= -limit / 3 && shift <= limit / 3 ) return F(1);
+  return scalbn(F(1), shift > limit ? limit : shift);
+}
+
+template<ieee754_floating F>
+[[gnu::cold, gnu::noinline]] inline F
+__scaled_column_norms(const F *__restrict__ a, usize rows, usize cols, usize ld, F *__restrict__ norms) noexcept
+{
+  // NOTE: recover the ordering when all norms underflow or the largest overflows
+  F peak = F(0);
+  for ( usize i = 0; i < rows; ++i )
+    for ( usize j = 0; j < cols; ++j ) {
+      const F x = math::fabs(a[i * ld + j]);
+      if ( x > peak ) peak = x;
+    }
+  const F scale = __square_scale(peak);
+  for ( usize j = 0; j < cols; ++j ) {
+    F sum = F(0);
+    for ( usize i = 0; i < rows; ++i ) {
+      const F x = a[i * ld + j] * scale;
+      sum = math::fma<F>(x, x, sum);
+    }
+    norms[j] = sum;
+  }
+  return scale;
+}
+
+template<ieee754_floating F>
+inline F
+__column_norms(const F *__restrict__ a, usize rows, usize cols, usize ld, F *__restrict__ norms) noexcept
+{
+  for ( usize j = 0; j < cols; ++j ) norms[j] = F(0);
+  for ( usize i = 0; i < rows; ++i )
+    for ( usize j = 0; j < cols; ++j ) {
+      const F x = a[i * ld + j];
+      norms[j] = math::fma<F>(x, x, norms[j]);
+    }
+  F peak = F(0);
+  for ( usize j = 0; j < cols; ++j )
+    if ( norms[j] > peak ) peak = norms[j];
+  if ( ieee::is_normal(peak) ) return F(1);
+
+  return __scaled_column_norms(a, rows, cols, ld, norms);
+}
+}
+
 template<ieee754_floating F, usize R_, usize C_>
   requires(R_ >= 2)
 [[nodiscard]] inline qr_colpiv_result<F, R_, C_>
@@ -1022,14 +1083,8 @@ qr_householder_colpiv(const mat<F, R_, C_> &A, F tol = F(0)) noexcept
   for ( usize k = 0; k < K; ++k ) r.Q.betas[k] = F(0);
 
   F c[C_];
-  for ( usize j = 0; j < C_; ++j ) {
-    F s = F(0);
-    for ( usize i = 0; i < R_; ++i ) {
-      const F v = r.R.data[i * C_ + j];
-      s = math::fma<F>(v, v, s);
-    }
-    c[j] = s;
-  }
+  const F scale = detail::__column_norms(r.R.data, R_, C_, C_, c);
+  tol = (tol * scale) * scale;
 
   for ( usize k = 0; k < K; ++k ) {
     usize p = k;
@@ -1057,10 +1112,8 @@ qr_householder_colpiv(const mat<F, R_, C_> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    vec<F, R_> x{};
-    for ( usize i = 0; i < R_; ++i ) x.data[i] = F(0);
-    for ( usize i = k; i < R_; ++i ) x.data[i] = r.R.data[i * C_ + k];
-    auto h = householder_reflector<F, R_>(x, k);
+    householder_t<F, R_> h{};
+    h.beta = __impl_decomp::__reflector(r.R.data + k, C_, R_, k, h.v.data);
     if ( h.beta == F(0) ) break;
     apply_householder_left<F, R_, C_>(r.R, h.v, h.beta, k);
     for ( usize i = k + 1; i < R_; ++i ) r.R.data[i * C_ + k] = F(0);
@@ -1069,13 +1122,13 @@ qr_householder_colpiv(const mat<F, R_, C_> &A, F tol = F(0)) noexcept
     r.rank = k + 1;
 
     for ( usize j = k + 1; j < C_; ++j ) {
-      const F akj = r.R.data[k * C_ + j];
+      const F akj = r.R.data[k * C_ + j] * scale;
       F nc = c[j] - akj * akj;
       // A nearly exhausted column can lose its entire residual to cancellation.
       if ( nc <= c[j] * F(0.125) ) {
         nc = F(0);
         for ( usize i = k + 1; i < R_; ++i ) {
-          const F entry = r.R.data[i * C_ + j];
+          const F entry = r.R.data[i * C_ + j] * scale;
           nc = math::fma<F>(entry, entry, nc);
         }
       }
@@ -1113,16 +1166,10 @@ qr_householder_colpiv(const dynmat<F> &A, F tol = F(0)) noexcept
   r.Q.betas = micron::vector<F, micron::allocator_serial<>, false>(K, F(0));
 
   micron::vector<F, micron::allocator_serial<>, false> c(C, F(0));
-  for ( usize j = 0; j < C; ++j ) {
-    F s = F(0);
-    for ( usize i = 0; i < R; ++i ) {
-      const F v = r.R.at(i, j);
-      s = math::fma<F>(v, v, s);
-    }
-    c.data()[j] = s;
-  }
+  const F scale = detail::__column_norms(r.R.data(), R, C, r.R.ld, c.data());
+  tol = (tol * scale) * scale;
 
-  micron::vector<F, micron::allocator_serial<>, false> x(R, F(0));
+  micron::vector<F, micron::allocator_serial<>, false> w(C);
   micron::vector<F, micron::allocator_serial<>, false> v(R, F(0));
   for ( usize k = 0; k < K; ++k ) {
     usize p = k;
@@ -1150,24 +1197,22 @@ qr_householder_colpiv(const dynmat<F> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    for ( usize i = 0; i < R; ++i ) x.data()[i] = F(0);
-    for ( usize i = k; i < R; ++i ) x.data()[i] = r.R.at(i, k);
-    F beta = __impl_decomp::householder_reflector_dyn<F>(x.data(), R, k, v.data());
+    const F beta = __impl_decomp::__reflector(r.R.data() + k, r.R.ld, R, k, v.data());
     if ( beta == F(0) ) break;
-    __impl_decomp::apply_householder_left_dyn<F>(r.R.data(), R, C, r.R.ld, v.data(), beta, k);
+    __impl_decomp::__left(r.R.data() + k, R, C - k, r.R.ld, v.data(), beta, k, w.data());
     for ( usize i = k + 1; i < R; ++i ) r.R.at(i, k) = F(0);
-    for ( usize i = 0; i < R; ++i ) r.Q.V.at(i, k) = v.data()[i];
+    for ( usize i = k; i < R; ++i ) r.Q.V.at(i, k) = v.data()[i];
     r.Q.betas.data()[k] = beta;
     r.rank = k + 1;
 
     for ( usize j = k + 1; j < C; ++j ) {
-      const F akj = r.R.at(k, j);
+      const F akj = r.R.at(k, j) * scale;
       F nc = c.data()[j] - akj * akj;
       // A nearly exhausted column can lose its entire residual to cancellation.
       if ( nc <= c.data()[j] * F(0.125) ) {
         nc = F(0);
         for ( usize i = k + 1; i < R; ++i ) {
-          const F entry = r.R.at(i, j);
+          const F entry = r.R.at(i, j) * scale;
           nc = math::fma<F>(entry, entry, nc);
         }
       }
@@ -1297,10 +1342,8 @@ qr_householder_fullpiv(const mat<F, R_, C_> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    vec<F, R_> x{};
-    for ( usize i = 0; i < R_; ++i ) x.data[i] = F(0);
-    for ( usize i = k; i < R_; ++i ) x.data[i] = r.R.data[i * C_ + k];
-    auto h = householder_reflector<F, R_>(x, k);
+    householder_t<F, R_> h{};
+    h.beta = __impl_decomp::__reflector(r.R.data + k, C_, R_, k, h.v.data);
     if ( h.beta == F(0) ) break;
     apply_householder_left<F, R_, C_>(r.R, h.v, h.beta, k);
     for ( usize i = k + 1; i < R_; ++i ) r.R.data[i * C_ + k] = F(0);
@@ -1343,7 +1386,7 @@ qr_householder_fullpiv(const dynmat<F> &A, F tol = F(0)) noexcept
   r.Q.V = dynmat<F>::zero(R, K);
   r.Q.betas = micron::vector<F, micron::allocator_serial<>, false>(K, F(0));
 
-  micron::vector<F, micron::allocator_serial<>, false> x(R, F(0));
+  micron::vector<F, micron::allocator_serial<>, false> w(C);
   micron::vector<F, micron::allocator_serial<>, false> v(R, F(0));
   for ( usize k = 0; k < K; ++k ) {
     usize pi = k, pj = k;
@@ -1383,13 +1426,11 @@ qr_householder_fullpiv(const dynmat<F> &A, F tol = F(0)) noexcept
       r.sign = -r.sign;
     }
 
-    for ( usize i = 0; i < R; ++i ) x.data()[i] = F(0);
-    for ( usize i = k; i < R; ++i ) x.data()[i] = r.R.at(i, k);
-    F beta = __impl_decomp::householder_reflector_dyn<F>(x.data(), R, k, v.data());
+    const F beta = __impl_decomp::__reflector(r.R.data() + k, r.R.ld, R, k, v.data());
     if ( beta == F(0) ) break;
-    __impl_decomp::apply_householder_left_dyn<F>(r.R.data(), R, C, r.R.ld, v.data(), beta, k);
+    __impl_decomp::__left(r.R.data() + k, R, C - k, r.R.ld, v.data(), beta, k, w.data());
     for ( usize i = k + 1; i < R; ++i ) r.R.at(i, k) = F(0);
-    for ( usize i = 0; i < R; ++i ) r.Q.V.at(i, k) = v.data()[i];
+    for ( usize i = k; i < R; ++i ) r.Q.V.at(i, k) = v.data()[i];
     r.Q.betas.data()[k] = beta;
     r.rank = k + 1;
   }
@@ -1509,7 +1550,7 @@ cod(const dynmat<F> &A, F tol = F(0)) noexcept
     for ( usize j = 0; j < C; ++j ) B.at(j, i) = qr.R.at(i, j);
 
   // Phase 2: QR of B
-  micron::vector<F, micron::allocator_serial<>, false> x(C, F(0));
+  micron::vector<F, micron::allocator_serial<>, false> w(K);
   micron::vector<F, micron::allocator_serial<>, false> v(C, F(0));
   r.Z.R = C;
   r.Z.K = K;
@@ -1517,13 +1558,11 @@ cod(const dynmat<F> &A, F tol = F(0)) noexcept
   r.Z.betas = micron::vector<F, micron::allocator_serial<>, false>(K, F(0));
 
   for ( usize k = 0; k < K; ++k ) {
-    for ( usize i = 0; i < C; ++i ) x.data()[i] = F(0);
-    for ( usize i = k; i < C; ++i ) x.data()[i] = B.at(i, k);
-    F beta = __impl_decomp::householder_reflector_dyn<F>(x.data(), C, k, v.data());
+    const F beta = __impl_decomp::__reflector(B.data() + k, B.ld, C, k, v.data());
     if ( beta == F(0) ) continue;
-    __impl_decomp::apply_householder_left_dyn<F>(B.data(), C, K, B.ld, v.data(), beta, k);
+    __impl_decomp::__left(B.data() + k, C, K - k, B.ld, v.data(), beta, k, w.data());
     for ( usize i = k + 1; i < C; ++i ) B.at(i, k) = F(0);
-    for ( usize i = 0; i < C; ++i ) r.Z.V.at(i, k) = v.data()[i];
+    for ( usize i = k; i < C; ++i ) r.Z.V.at(i, k) = v.data()[i];
     r.Z.betas.data()[k] = beta;
   }
 

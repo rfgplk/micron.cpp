@@ -393,23 +393,19 @@ struct pcg64 {
     u128 st = state;
     const u128 increment_value = inc;
     const u128 a1 = __multiplier();
-    const u128 a2 = a1 * a1;
-    const u128 a3 = a2 * a1;
-    const u128 a4 = a2 * a2;
-    const u128 c2 = increment_value * (a1 + u128(1));
-    const u128 c3 = increment_value * (a2 + a1 + u128(1));
-    const u128 c4 = increment_value * (a3 + a2 + a1 + u128(1));
-    while ( n >= 4 ) {
-      const u128 s1 = st * a1 + increment_value;
-      const u128 s2 = st * a2 + c2;
-      const u128 s3 = st * a3 + c3;
-      out[0] = __output(st);
-      out[1] = __output(s1);
-      out[2] = __output(s2);
-      out[3] = __output(s3);
-      st = st * a4 + c4;
-      out += 4;
-      n -= 4;
+    if ( n >= 4 ) {
+      // NOTE: advance even and odd positions independently with the same two step recurrence
+      const u128 stride = a1 * a1;
+      const u128 bias = increment_value * (a1 + u128(1));
+      u128 odd = st * a1 + increment_value;
+      do {
+        out[0] = __output(st);
+        out[1] = __output(odd);
+        st = st * stride + bias;
+        odd = odd * stride + bias;
+        out += 2;
+        n -= 2;
+      } while ( n >= 2 );
     }
     while ( n-- != 0 ) {
       const u128 old = st;
@@ -545,7 +541,8 @@ struct mwc64 {
   {
     u32 value = u32(state);
     const u32 carry = u32(state >> 32) % u32(multiplier);
-    if ( value == 0 && carry == 0 ) value = 1;
+    // NOTE: neither fixed point produces a changing word
+    if ( (value == 0 && carry == 0) || (value == ~u32(0) && carry == multiplier - 1) ) value = 1;
     return (u64(carry) << 32) | value;
   }
 

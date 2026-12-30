@@ -7,6 +7,7 @@
 
 #include "../../concepts.hpp"
 #include "../../types.hpp"
+#include "../__precision.hpp"
 #include "../bits/impl.hpp"
 #include "../bits/sqrt.hpp"
 #include "../bits/trig.hpp"
@@ -95,10 +96,47 @@ outer(const vec<T, R> &a, const vec<T, C> &b) noexcept
 // %%%%%%%%%%%%%%%%%%%%%%%%%
 // norms
 template<ieee754_floating F, usize N>
+[[gnu::always_inline]] inline F
+__dot4(const vec<F, N> &a, const vec<F, N> &b) noexcept
+{
+  if constexpr ( N < 8 || N % 4 ) return dot(a, b);
+  F sums[4]{};
+  for ( usize i = 0; i < N; i += 4 )
+    for ( usize j = 0; j < 4; ++j ) sums[j] = math::fma<F>(a.data[i + j], b.data[i + j], sums[j]);
+  return (sums[0] + sums[1]) + (sums[2] + sums[3]);
+}
+
+// NOTE: keep exceptional scales out of the register path for small vectors
+template<bool Unit, ieee754_floating F, usize N>
+[[gnu::cold, gnu::noinline]] inline auto
+__scaled_norm(const vec<F, N> &v) noexcept
+{
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+  F peak = F(0);
+  for ( usize i = 0; i < N; ++i ) {
+    const F x = math::fabs(v.data[i]);
+    if ( x > peak ) peak = x;
+  }
+  if ( !peak || !ieee::is_finite(peak) ) peak = F(1);
+  vec<F, N> scaled{};
+  for ( usize i = 0; i < N; ++i ) scaled.data[i] = v.data[i] / peak;
+  const F length = math::fsqrt(dot(scaled, scaled));
+  if constexpr ( Unit ) {
+    if ( !length ) return v;
+    for ( usize i = 0; i < N; ++i ) scaled.data[i] /= length;
+    return scaled;
+  } else {
+    return peak * length;
+  }
+}
+
+template<ieee754_floating F, usize N>
 [[nodiscard, gnu::always_inline, gnu::flatten]] inline F
 norm(const vec<F, N> &v) noexcept
 {
-  return math::fsqrt(dot(v, v));
+  const F n2 = __dot4(v, v);
+  if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<false>(v);
+  return math::hw::sqrt(n2);
 }
 
 template<arith_scalar T, usize N>
@@ -143,15 +181,16 @@ normalize(const vec<F, N> &v) noexcept
       n2 = __vsimd::__dot3_splat(vv, vv);
     else
       n2 = __vsimd::__dot4_splat(vv, vv);
+    float lane[4];
+    __vsimd::__store(lane, n2);
+    if ( !ieee::is_normal(f32(lane[0])) ) [[unlikely]] return __scaled_norm<true>(v);
     const simd::f128 r = __vsimd::__mul(vv, __vsimd::__inv_sqrt_exact(n2));
-    // n == 0 <=> n2 == 0 (sqrt of any nonzero, incl. denormal, is nonzero)
-    const simd::f128 zmask = __vsimd::__cmp_eq(n2, __vsimd::__splat(0.0f));
-    __vsimd::__store(reinterpret_cast<float *>(out.data), __vsimd::__select(zmask, vv, r));
+    __vsimd::__store(reinterpret_cast<float *>(out.data), r);
     return out;
   }
 #endif
-  const F n2 = dot(v, v);
-  if ( n2 == F(0) ) return v;
+  const F n2 = __dot4(v, v);
+  if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<true>(v);
   const F inv = __vsimd::__inv_sqrt_exact_s(n2);
   vec<F, N> r{};
   for ( usize i = 0; i < N; ++i ) r.data[i] = v.data[i] * inv;
@@ -174,14 +213,16 @@ normalize(const vec<F, N> &v, P) noexcept
         n2 = __vsimd::__dot3_splat(vv, vv);
       else
         n2 = __vsimd::__dot4_splat(vv, vv);
+      float lane[4];
+      __vsimd::__store(lane, n2);
+      if ( !ieee::is_normal(f32(lane[0])) ) [[unlikely]] return __scaled_norm<true>(v);
       const simd::f128 r = __vsimd::__mul(vv, __vsimd::__inv_sqrt_fast(n2));
-      const simd::f128 zmask = __vsimd::__cmp_eq(n2, __vsimd::__splat(0.0f));
-      __vsimd::__store(reinterpret_cast<float *>(out.data), __vsimd::__select(zmask, vv, r));
+      __vsimd::__store(reinterpret_cast<float *>(out.data), r);
       return out;
     }
 #endif
-    const F n2 = dot(v, v);
-    if ( n2 == F(0) ) return v;
+    const F n2 = __dot4(v, v);
+    if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<true>(v);
     const F inv = __vsimd::__inv_sqrt_fast_s(n2);
     vec<F, N> r{};
     for ( usize i = 0; i < N; ++i ) r.data[i] = v.data[i] * inv;
@@ -387,6 +428,23 @@ gemv(const mat<T, R, C> &m, const vec<T, C> &v) noexcept
   const T *__restrict__ a = m.data;
   const T *__restrict__ vp = v.data;
   vec<T, R> r{};
+  if constexpr ( R % 4 == 0 && C >= 4 && micron::is_floating_point_v<T> ) {
+    for ( usize i = 0; i < R; i += 4 ) {
+      T x{}, y{}, z{}, w{};
+#pragma GCC unroll 4
+      for ( usize j = 0; j < C; ++j ) {
+        x = math::fma<T>(a[i * C + j], vp[j], x);
+        y = math::fma<T>(a[(i + 1) * C + j], vp[j], y);
+        z = math::fma<T>(a[(i + 2) * C + j], vp[j], z);
+        w = math::fma<T>(a[(i + 3) * C + j], vp[j], w);
+      }
+      r.data[i] = x;
+      r.data[i + 1] = y;
+      r.data[i + 2] = z;
+      r.data[i + 3] = w;
+    }
+    return r;
+  }
   for ( usize i = 0; i < R; ++i ) {
     const T *__restrict__ row = a + i * C;
     T acc{};
@@ -446,6 +504,27 @@ gemm(const mat<T, M, K> &A, const mat<T, K, N> &B) noexcept
       return Cm;
     }
 #endif
+  }
+  if constexpr ( micron::is_floating_point_v<T> && M >= 4 && K >= 4 && N >= 4 ) {
+    // NOTE: keep a small group of output rows live and stream the right operand in row order
+    constexpr usize rows = M % 4 == 0 ? 4 : M % 2 == 0 ? 2 : 1;
+    mat<T, M, N> out{};
+#pragma GCC unroll 1
+    for ( usize i = 0; i < M; i += rows ) {
+      T tile[rows][N]{};
+#pragma GCC unroll 2
+      for ( usize p = 0; p < K; ++p ) {
+        const T *b = B.data + p * N;
+#pragma GCC unroll 4
+        for ( usize r = 0; r < rows; ++r ) {
+          const T a = A.data[(i + r) * K + p];
+          for ( usize j = 0; j < N; ++j ) tile[r][j] = math::fma<T>(a, b[j], tile[r][j]);
+        }
+      }
+      for ( usize r = 0; r < rows; ++r )
+        for ( usize j = 0; j < N; ++j ) out.data[(i + r) * N + j] = tile[r][j];
+    }
+    return out;
   }
   const T *__restrict__ a = A.data;
   const T *__restrict__ b = B.data;

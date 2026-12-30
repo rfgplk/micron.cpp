@@ -73,6 +73,42 @@ struct scripted_draws {
   }
 };
 
+template<typename T, typename Engine>
+bool
+check_integer_fill(Engine g, T lo, T hi) noexcept
+{
+  auto scalar = g;
+  T out[260];
+  for ( usize n = 0; n <= 257; ++n ) {
+    out[0] = T(19);
+    out[n + 1] = T(23);
+    fill::fill_uniform_int(out + 1, n, g, lo, hi);
+    if ( out[0] != T(19) || out[n + 1] != T(23) ) return false;
+    for ( usize i = 0; i < n; ++i )
+      if ( out[i + 1] != dist::uniform_int(scalar, lo, hi) ) return false;
+    if ( g.next() != scalar.next() ) return false;
+  }
+  return true;
+}
+
+template<class F, typename Engine>
+bool
+check_normal_fill(Engine g) noexcept
+{
+  auto scalar = g;
+  F out[260];
+  for ( usize n = 0; n <= 257; ++n ) {
+    out[0] = F(19);
+    out[n + 1] = F(23);
+    fill::fill_normal(out + 1, n, g, F(2), F(0.5));
+    if ( out[0] != F(19) || out[n + 1] != F(23) ) return false;
+    for ( usize i = 0; i < n; ++i )
+      if ( out[i + 1] != dist::normal<F>(scalar, F(2), F(0.5)) ) return false;
+    if ( g.next() != scalar.next() ) return false;
+  }
+  return true;
+}
+
 [[nodiscard]] bool
 poisson_histogram() noexcept
 {
@@ -200,6 +236,7 @@ main()
     require_true(math::ieee::is_nan(bad_beta(g)));
     require_true(bad_binomial(g) == 0);
     require_true(dist::poisson<i64>(g, nan) == 0);
+    require_true(dist::poisson<i64>(g, 0x1p63) == 0);
     require_true(dist::poisson<i64>(g, math::ieee::inf_v<f64>(0)) == 0);
   }
   end_test_case();
@@ -225,6 +262,24 @@ main()
   }
   end_test_case();
 
+  test_case("bulk draws preserve scalar order and the next engine word");
+  {
+    auto g32 = xoshiro128ss::from_seed(0xb22db6489ee13c8aULL);
+    auto g64 = xoshiro256ss::from_seed(0xd8bc55abba9a5c2dULL);
+    require_true(check_integer_fill<u8>(g64, 19, 215));
+    require_true(check_integer_fill<i16>(g32, -32768, 32767));
+    require_true(check_integer_fill<i32>(g64, -9, -10));
+    require_true(check_integer_fill<i32>(g64, 42, 42));
+    require_true(check_integer_fill<u32>(g32, 0, 0x7fffffffu));
+    require_true(check_integer_fill<u32>(g64, 0, 0x80000000u));
+    require_true(check_integer_fill<i64>(g32, numeric_limits<i64>::min(), numeric_limits<i64>::max()));
+    require_true(check_integer_fill<i64>(g64, -7, numeric_limits<i64>::max()));
+    require_true(check_integer_fill<u64>(g32, 0, ~u64(1)));
+    require_true(check_normal_fill<f32>(g32));
+    require_true(check_normal_fill<f64>(g64));
+  }
+  end_test_case();
+
   test_case("normal f32/f64 tails and moments");
   {
     auto g64 = xoshiro256ss::from_seed(0x9E3779B97F4A7C15ULL);
@@ -243,6 +298,34 @@ main()
     const moments m32 = sample_moments(200000, [&] { return dist::normal<f32>(g32); });
     require_true(near(m32.mean, 0.0, 0.015));
     require_true(near(m32.variance, 1.0, 0.03));
+  }
+  end_test_case();
+
+  test_case("upper quantiles from high precision probability sums use a single draw");
+  {
+    scripted_draws top{ { ~u64(0), ~u64(0), ~u64(0), ~u64(0), ~u64(0) } };
+    require_true(dists::binomial_dist<>(100000, 1e-5)(top) == 17);
+    require_true(dists::binomial_dist<>(100000, 1.0 - 1e-5)(top) == 99983);
+    require_true(dists::poisson_dist<>(4.0)(top) == 29);
+    require_true(dists::poisson_dist<>(8.0)(top) == 41);
+    require_true(dists::poisson_dist<>(9.9)(top) == 45);
+    require_true(top.used == 5);
+    scripted_draws high{ { 0xffff000000000000ULL, 0xffffffffffffffffULL, 0xffffffffffffffffULL } };
+    require_true(dists::binomial_dist<>(100, 0.07)(high) == 20);
+    require_true((dists::binomial_dist<i32, f32>(100000, 1e-5f)(high) == 10));
+    require_true(dists::binomial_dist<i32>(numeric_limits<i32>::max(), 1e-9)(high) == 23);
+    require_true(high.used == 3);
+  }
+  end_test_case();
+
+  test_case("transformed rejection discards unrepresentable proposals before conversion");
+  {
+    scripted_draws large{ { ~u64(0), ~u64(0), 0x8000000000000000ULL, 0x8000000000000000ULL } };
+    require_true(dist::poisson<i64>(large, 1.0e9) == 1000000000);
+    require_true(large.used == 4);
+    scripted_draws broad{ { ~u64(0), ~u64(0), 0x4000000000000000ULL } };
+    require_true(dists::binomial_dist<i32>(100, 0.3)(broad) == 30);
+    require_true(broad.used == 3);
   }
   end_test_case();
 
@@ -312,6 +395,31 @@ main()
   }
   end_test_case();
 
+  test_case("binomial inversion matches scalar cumulative probabilities across the table boundary");
+  {
+    auto g = xoshiro256ss::from_seed(0x9bbdd4815791aa23ULL);
+    auto oracle = g;
+    constexpr i64 trials[] = { 17, 100, 10000 };
+    for ( i64 n : trials ) {
+      const f64 p = n == 17 ? 0.49 : 9.95 / f64(n);
+      dists::binomial_dist<> distribution(n, p);
+      const f64 start = math::mk::pow_ns::pow<f64>(1 - p, f64(n));
+      for ( usize i = 0; i < 8192; ++i ) {
+        const f64 u = dist::uniform_real<f64>(oracle);
+        f64 mass = start, cumulative = mass;
+        i64 k = 0;
+        while ( u > cumulative && k < n ) {
+          mass *= (n - k) * p / ((k + 1) * (1 - p));
+          cumulative += mass;
+          ++k;
+        }
+        require_true(distribution(g) == k);
+      }
+    }
+    require_true(g.next() == oracle.next());
+  }
+  end_test_case();
+
   test_case("exact binomial half kernel histogram");
   {
     require_true(binomial_histogram<101>(100, 0.5, 220000, 60.0, 0xF1357AEA2E62A9C5ULL));
@@ -334,6 +442,58 @@ main()
     dists::binomial_dist<i64, f64> inversion_edge(17, 0.49);
     const i64 edge = inversion_edge(ones);
     require_true(edge >= 0 && edge <= 17);
+  }
+  end_test_case();
+
+  test_case("density limits and point masses at the support boundary");
+  {
+    require_true(ieee::is_inf(dists::chi2_dist<>(1.0).pdf(0.0)));
+    require_true(dists::chi2_dist<>(2.0).pdf(0.0) == 0.5);
+    require_true(dists::chi2_dist<>(4.0).pdf(0.0) == 0.0);
+    require_true(ieee::is_inf(dists::f_dist<>(1.0, 4.0).pdf(0.0)));
+    require_true(dists::f_dist<>(2.0, 4.0).pdf(0.0) == 1.0);
+    require_true(dists::f_dist<>(3.0, 4.0).pdf(0.0) == 0.0);
+    const dists::negative_binomial_dist<> certain(2.0, 1.0);
+    require_true(certain.pmf(0) == 1.0 && certain.pmf(1) == 0.0);
+  }
+  end_test_case();
+
+  test_case("large gamma shapes converge near the mean");
+  {
+    require_true(near(dists::gamma_dist<>(100000.0).cdf(100000.0), 0.5004205221103652, 1e-10));
+    require_true(near(dists::gamma_dist<>(100000.5).cdf(100000.5), 0.5004205210590637, 1e-8));
+  }
+  end_test_case();
+
+  test_case("beta retains the ratio when both gamma samples underflow");
+  {
+    constant64 zero{ 0 };
+    dists::beta_dist<> tiny(0.0001, 0.0001);
+    require_true(near(tiny(zero), 0.5, 1e-12));
+    auto g = splitmix64::from_seed(0x10ULL);
+    const auto m = sample_moments(8192, [&] { return tiny(g); });
+    require_true(near(m.mean, 0.5, 0.025) && near(m.variance, 0.25, 0.005));
+  }
+  end_test_case();
+
+  test_case("weighted choice skips empty intervals and uses half open boundaries");
+  {
+    constexpr i32 items[] = { 10, 11, 12, 13 };
+    constexpr f64 weights[] = { 0, 1, 1, 0 };
+    scripted_draws g{ { 0, 0x8000000000000000ULL, ~u64(0) } };
+    require_true(dists::choice(items, weights, 4, g) == 11);
+    require_true(dists::choice(items, weights, 4, g) == 12);
+    require_true(dists::choice(items, weights, 4, g) == 12);
+  }
+  end_test_case();
+
+  test_case("geometric draws truncate nonnegative counts and saturate at the result limit");
+  {
+    constant64 zero{ 0 };
+    constant64 quarter{ 0x4000000000000000ULL };
+    require_true(dists::geometric_dist<i32>(0.25)(quarter) == 4);
+    require_true(dists::geometric_dist<i32>(1e-12)(zero) == numeric_limits<i32>::max());
+    require_true(dists::geometric_dist<i8>(0.5)(zero) == numeric_limits<i8>::max());
   }
   end_test_case();
 
