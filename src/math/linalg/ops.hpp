@@ -7,6 +7,7 @@
 
 #include "../../concepts.hpp"
 #include "../../types.hpp"
+#include "../__precision.hpp"
 #include "../bits/impl.hpp"
 #include "../bits/sqrt.hpp"
 #include "../bits/trig.hpp"
@@ -94,11 +95,37 @@ outer(const vec<T, R> &a, const vec<T, C> &b) noexcept
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%
 // norms
+// NOTE: keep exceptional scales out of the register path for small vectors
+template<bool Unit, ieee754_floating F, usize N>
+[[gnu::cold, gnu::noinline]] inline auto
+__scaled_norm(const vec<F, N> &v) noexcept
+{
+  [[maybe_unused]] const math::__impl::gradual_underflow fp{};
+  F peak = F(0);
+  for ( usize i = 0; i < N; ++i ) {
+    const F x = math::fabs(v.data[i]);
+    if ( x > peak ) peak = x;
+  }
+  if ( !peak || !ieee::is_finite(peak) ) peak = F(1);
+  vec<F, N> scaled{};
+  for ( usize i = 0; i < N; ++i ) scaled.data[i] = v.data[i] / peak;
+  const F length = math::fsqrt(dot(scaled, scaled));
+  if constexpr ( Unit ) {
+    if ( !length ) return v;
+    for ( usize i = 0; i < N; ++i ) scaled.data[i] /= length;
+    return scaled;
+  } else {
+    return peak * length;
+  }
+}
+
 template<ieee754_floating F, usize N>
 [[nodiscard, gnu::always_inline, gnu::flatten]] inline F
 norm(const vec<F, N> &v) noexcept
 {
-  return math::fsqrt(dot(v, v));
+  const F n2 = dot(v, v);
+  if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<false>(v);
+  return math::fsqrt(n2);
 }
 
 template<arith_scalar T, usize N>
@@ -143,15 +170,16 @@ normalize(const vec<F, N> &v) noexcept
       n2 = __vsimd::__dot3_splat(vv, vv);
     else
       n2 = __vsimd::__dot4_splat(vv, vv);
+    float lane[4];
+    __vsimd::__store(lane, n2);
+    if ( !ieee::is_normal(f32(lane[0])) ) [[unlikely]] return __scaled_norm<true>(v);
     const simd::f128 r = __vsimd::__mul(vv, __vsimd::__inv_sqrt_exact(n2));
-    // n == 0 <=> n2 == 0 (sqrt of any nonzero, incl. denormal, is nonzero)
-    const simd::f128 zmask = __vsimd::__cmp_eq(n2, __vsimd::__splat(0.0f));
-    __vsimd::__store(reinterpret_cast<float *>(out.data), __vsimd::__select(zmask, vv, r));
+    __vsimd::__store(reinterpret_cast<float *>(out.data), r);
     return out;
   }
 #endif
   const F n2 = dot(v, v);
-  if ( n2 == F(0) ) return v;
+  if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<true>(v);
   const F inv = __vsimd::__inv_sqrt_exact_s(n2);
   vec<F, N> r{};
   for ( usize i = 0; i < N; ++i ) r.data[i] = v.data[i] * inv;
@@ -174,14 +202,16 @@ normalize(const vec<F, N> &v, P) noexcept
         n2 = __vsimd::__dot3_splat(vv, vv);
       else
         n2 = __vsimd::__dot4_splat(vv, vv);
+      float lane[4];
+      __vsimd::__store(lane, n2);
+      if ( !ieee::is_normal(f32(lane[0])) ) [[unlikely]] return __scaled_norm<true>(v);
       const simd::f128 r = __vsimd::__mul(vv, __vsimd::__inv_sqrt_fast(n2));
-      const simd::f128 zmask = __vsimd::__cmp_eq(n2, __vsimd::__splat(0.0f));
-      __vsimd::__store(reinterpret_cast<float *>(out.data), __vsimd::__select(zmask, vv, r));
+      __vsimd::__store(reinterpret_cast<float *>(out.data), r);
       return out;
     }
 #endif
     const F n2 = dot(v, v);
-    if ( n2 == F(0) ) return v;
+    if ( !ieee::is_normal(n2) ) [[unlikely]] return __scaled_norm<true>(v);
     const F inv = __vsimd::__inv_sqrt_fast_s(n2);
     vec<F, N> r{};
     for ( usize i = 0; i < N; ++i ) r.data[i] = v.data[i] * inv;

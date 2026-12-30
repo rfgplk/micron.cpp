@@ -199,6 +199,18 @@ struct suite {
       auto r = dc::svd(a[i & 3]);
       return observe(r, r.S.data[i & 7]);
     });
+    measure("norm8", 16384, [&](usize i) { return ops::norm(v[i & 3]); });
+    measure("normalize8", 16384, [&](usize i) {
+      auto r = ops::normalize(v[i & 3]);
+      return observe(r, r.data[i & 7]);
+    });
+    vec<f32, 3> short_v[4]{};
+    for ( usize i = 0; i < 4; ++i )
+      for ( usize j = 0; j < 3; ++j ) short_v[i].data[j] = f32(v[i].data[j]);
+    measure("normalize3f", 32768, [&](usize i) {
+      auto r = ops::normalize(short_v[i & 3]);
+      return observe(r, r.data[0]);
+    });
   }
 
   void
