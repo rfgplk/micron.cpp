@@ -43,6 +43,66 @@ copysign(V a, V b) noexcept
 }
 
 #if defined(__micron_wasm_simd128)
+enum class __trig_op { sin, cos, tan };
+
+template<__trig_op Op, packed_real V>
+[[gnu::always_inline]] inline V
+__trig_f32(V x) noexcept
+{
+  if constexpr ( sizeof(V) > 16 ) {
+    for ( auto &block : x.block ) block = __trig_f32<Op>(block);
+    return x;
+  } else {
+    using K = wasm::math::__kernel<V>;
+    using I = typename K::I;
+    constexpr bool tangent = Op == __trig_op::tan;
+    constexpr float scale = tangent ? 1.0f : 2.0f;
+    const V a = __builtin_elementwise_abs(x);
+    const V t = a * (0x1.45f306p-1f / scale);
+    V n;
+    I sign;
+    if constexpr ( Op == __trig_op::cos ) {
+      // NOTE: center cosine on the nearest odd multiple of half pi
+      const V k = __builtin_elementwise_floor(t);
+      n = k + 0.5f;
+      sign = __builtin_bit_cast(I, k + K::shift) << 31;
+    } else {
+      const V biased = t + K::shift;
+      n = biased - K::shift;
+      sign = __builtin_bit_cast(I, biased) << 31;
+    }
+    // NOTE: the first two products are exact below the fast reduction limit
+    V r = ((a - n * (scale * 0x1.922p0f)) + n * (scale * 0x1.2afp-18f)) - n * (scale * 0x1.0b4612p-34f);
+    if constexpr ( Op == __trig_op::cos ) r = -r;
+    const V z = r * r;
+    V y;
+    if constexpr ( tangent ) {
+      // NOTE: exchange numerator and denominator for odd quadrants
+      const V p = r + r * z * (z * 0x1.1981aep-10f - 0x1.c80f48p-4f);
+      const V q = 1.0f + z * (z * 0x1.0595aap-6f - 0x1.c75928p-2f);
+      const I odd = I{} - (sign >> 31);
+      y = K::select(odd, q, p) / K::select(odd, p, q);
+    } else {
+      // NOTE: fit odd sine through degree nine on the half pi interval
+      const V p = (0x1.5fa8fap-19f * z - 0x1.9f94a8p-13f) * z + 0x1.110faep-7f;
+      y = r + r * z * (p * z - 0x1.555552p-3f);
+    }
+    if constexpr ( Op != __trig_op::cos ) sign ^= __builtin_bit_cast(I, x) & K::T::sign;
+    y = __builtin_bit_cast(V, __builtin_bit_cast(I, y) ^ sign);
+    // NOTE: avoid losing low bits when subtracting small inputs from half pi
+    if constexpr ( Op == __trig_op::cos ) y = K::select(a < 0x1p-6f, 1.0f - 0.5f * x * x, y);
+    const auto valid = a < 0x1p11f;
+    if ( !K::all(valid) ) [[unlikely]] {
+      return K::repair(x, y, valid, [](float v) {
+        if constexpr ( Op == __trig_op::sin ) return mkbits::trig_ns::sin(v);
+        if constexpr ( Op == __trig_op::cos ) return mkbits::trig_ns::cos(v);
+        return mkbits::trig_ns::tan(v);
+      });
+    }
+    return y;
+  }
+}
+
 template<packed_real V> struct __sincos_result {
   V s, c;
 };
@@ -133,6 +193,7 @@ template<packed_real V>
 sin(V x) noexcept
 {
 #if defined(__micron_wasm_simd128)
+  if constexpr ( sizeof(elem_t<V>) == 4 ) return __trig_f32<__trig_op::sin>(x);
   V s, c;
   mk::sincos(x, &s, &c);
   return s;
@@ -146,6 +207,7 @@ template<packed_real V>
 cos(V x) noexcept
 {
 #if defined(__micron_wasm_simd128)
+  if constexpr ( sizeof(elem_t<V>) == 4 ) return __trig_f32<__trig_op::cos>(x);
   V s, c;
   mk::sincos(x, &s, &c);
   return c;
@@ -159,6 +221,7 @@ template<packed_real V>
 tan(V x) noexcept
 {
 #if defined(__micron_wasm_simd128)
+  if constexpr ( sizeof(elem_t<V>) == 4 ) return __trig_f32<__trig_op::tan>(x);
   if constexpr ( sizeof(V) > 16 ) {
     for ( auto &block : x.block ) block = mk::tan(block);
     return x;
