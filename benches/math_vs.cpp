@@ -3,7 +3,9 @@
 //  distributed under the boost software license version one point zero
 //  see the accompanying license file
 
-#if defined(VS_QUICK)
+#if defined(VS_PACKED)
+#include <micron/math/mk.hpp>
+#elif defined(VS_QUICK)
 #include <micron/math/quick.hpp>
 #elif !defined(VS_EXTERNAL)
 #include <micron/math/trig.hpp>
@@ -171,6 +173,29 @@ main(int argc, char **argv)
   int passes = atoi(argv[5]), repeats = atoi(argv[6]);
   bool perf = atoi(argv[7]);
   if ( passes < 1 || repeats < 1 || repeats > 101 ) return 1;
+#if defined(VS_PACKED)
+#if VS_PACKED == 4
+  using pack = micron::simd::f128;
+#elif VS_PACKED == 8
+  using pack = micron::simd::f256;
+#endif
+  static_assert(sizeof(pack) == VS_PACKED * sizeof(float) && count % VS_PACKED == 0);
+  if ( !single ) return 1;
+  auto packed = [&](auto fn, auto ref) {
+    auto batch = [fn](const float *in, float *out, int length) {
+      for ( int i = 0; i < length; i += VS_PACKED ) {
+        pack x;
+        __builtin_memcpy(&x, in + i, sizeof(x));
+        const pack y = fn(x);
+        __builtin_memcpy(out + i, &y, sizeof(y));
+      }
+    };
+    return measure<float>(domain, passes, repeats, perf, batch, ref);
+  };
+  if ( !strcmp(argv[1], "sin") ) return packed([](pack x) { return micron::math::mk::sin(x); }, [](long double x, long double) { return __builtin_sinl(x); });
+  if ( !strcmp(argv[1], "cos") ) return packed([](pack x) { return micron::math::mk::cos(x); }, [](long double x, long double) { return __builtin_cosl(x); });
+  if ( !strcmp(argv[1], "tan") ) return packed([](pack x) { return micron::math::mk::tan(x); }, [](long double x, long double) { return __builtin_tanl(x); });
+#else
 #if defined(VS_QUICK)
 #define BATCH(NAME)                                                                                                                        \
   if ( !strcmp(argv[1], "batch_" #NAME) ) {                                                                                                \
@@ -230,5 +255,6 @@ main(int argc, char **argv)
 #endif
 #undef UNARY
 #undef BENCH
+#endif
   return 1;
 }
