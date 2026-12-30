@@ -4,82 +4,10 @@
 #  See accompanying file LICENSE_1_0.txt or copy at
 #  http://www.boost.org/LICENSE_1_0.txt
 """Compare two builds of benches/micro/rng.cpp on a pinned Linux CPU."""
-import argparse
-import csv
-import os
-from pathlib import Path
-from statistics import median
-import subprocess
-import sys
-
-
-CORE = ("cycles", "instructions", "branches", "branch-misses")
-HASWELL = (
-    ("idq_uops_not_delivered.core", "uops_retired.retire_slots", "resource_stalls.any"),
-    ("uops_executed_port.port_0", "uops_executed_port.port_1", "uops_executed_port.port_6"),
-)
-
-
-def sample(binary, case, events):
-    group = "{" + ",".join(event + ":u" for event in events) + "}"
-    command = ["perf", "stat", "-x", ";", "-e", group, "--", str(binary), case]
-    result = subprocess.run(command, env=dict(os.environ, LC_ALL="C"), capture_output=True, text=True)
-    if result.returncode:
-        raise RuntimeError(f"{binary} {case} failed with {result.returncode} {result.stderr}")
-    rows = list(csv.DictReader(result.stdout.splitlines()))
-    if len(rows) != 1 or rows[0]["case"] != case:
-        raise ValueError(f"unexpected benchmark output {result.stdout}")
-    row = rows[0]
-    items = int(row["items_per_sample"]) * 9
-    counts = {}
-    for fields in csv.reader(result.stderr.splitlines(), delimiter=";"):
-        if len(fields) >= 3:
-            event = fields[2].split(":")[0]
-            if event in events and fields[0].isdigit():
-                counts[event] = int(fields[0]) / items
-    if len(counts) != len(events):
-        raise ValueError(f"missing perf counters {result.stderr}")
-    return {"ps_per_item": int(row["ps_per_item"]), **counts}, (items, row["checksum"])
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("before", type=Path)
-    parser.add_argument("after", type=Path)
-    parser.add_argument("--cpu", type=int, default=min(os.sched_getaffinity(0)))
-    parser.add_argument("--rounds", type=int, default=5)
-    parser.add_argument("--case", action="append")
-    parser.add_argument("--haswell", action="store_true", help="also measure Haswell pressure events")
-    args = parser.parse_args()
-    if args.rounds < 1 or args.cpu not in os.sched_getaffinity(0):
-        parser.error("select an available cpu and at least one round")
-    os.sched_setaffinity(0, {args.cpu})
-    builds = [("before", args.before.resolve()), ("after", args.after.resolve())]
-    cases = args.case
-    if not cases:
-        listing = subprocess.check_output([builds[0][1]], text=True)
-        cases = [row["case"] for row in csv.DictReader(listing.splitlines())]
-    groups = [CORE]
-    if args.haswell:
-        groups = [(*CORE, "arith.divider_uops"), *HASWELL]
-    columns = ["ps_per_item", *(event for group in groups for event in group)]
-    writer = csv.writer(sys.stdout, lineterminator="\n")
-    writer.writerow(["case", "build", *columns, "checksum"])
-    for case in cases:
-        samples = {build: {key: [] for key in columns} for build, _ in builds}
-        reference = None
-        for index in range(args.rounds):
-            for group in groups:
-                for build, binary in builds[::1 if index % 2 == 0 else -1]:
-                    metrics, check = sample(binary, case, group)
-                    if reference is not None and check != reference:
-                        raise ValueError(f"{case} item count or checksum changed from {reference} to {check}")
-                    reference = check
-                    for key, value in metrics.items():
-                        samples[build][key].append(value)
-        for build, data in samples.items():
-            writer.writerow([case, build, *(round(median(data[key]), 4) for key in columns), reference[1]])
-        sys.stdout.flush()
+if __package__:
+    from .bench_micro import main
+else:
+    from bench_micro import main
 
 
 if __name__ == "__main__":
