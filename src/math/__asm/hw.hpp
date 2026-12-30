@@ -256,6 +256,22 @@ fmadd_sd(f64 a, f64 b, f64 c) noexcept
 #endif
 }
 
+// NOTE: use only for polynomials that tolerate separate rounding of the product
+[[nodiscard, gnu::always_inline]] inline constexpr f64
+__madd_sd(f64 a, f64 b, f64 c) noexcept
+{
+#if defined(__micron_arch_amd64) && defined(__micron_x86_fma)
+  if consteval {
+    return fmadd_sd(a, b, c);
+  }
+  return __builtin_fma(a, b, c);
+#elif defined(__micron_hw_fma)
+  return fmadd_sd(a, b, c);
+#else
+  return a * b + c;
+#endif
+}
+
 template<typename F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 fmadd(F a, F b, F c) noexcept
