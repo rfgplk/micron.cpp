@@ -107,5 +107,49 @@ main()
     require_true(!spd::chol(dynmat<f64>(3, 2)).spd);
   }
   sb::end_test_case();
+  sb::test_case("scaled householder reflectors preserve rank and reconstruct the input");
+  for ( const f64 scale : { 0x1p600, 0x1p-600, 1.0 } ) {
+    mat<f64, 2, 2> a{};
+    a[0] = 3 * scale;
+    a[1] = a[2] = 4 * scale;
+    a[3] = -3 * scale;
+    const auto fixed = dc::qr_householder(a);
+    const auto b = dynmat<f64>::from(a);
+    const auto dynamic = dc::qr_householder(b);
+    require_true(dc::qr_householder_colpiv(a).rank == 2);
+    require_true(dc::qr_householder_colpiv(b).rank == 2);
+    require_true(fixed.R.at(1, 0) == 0 && dynamic.R.at(1, 0) == 0);
+    for ( usize i = 0; i < 2; ++i )
+      for ( usize j = 0; j < 2; ++j ) {
+        f64 sum = 0, sum2 = 0, q = 0;
+        for ( usize k = 0; k < 2; ++k ) {
+          sum += fixed.Q.at(i, k) * fixed.R.at(k, j);
+          sum2 += dynamic.Q.at(i, k) * dynamic.R.at(k, j);
+          q += dynamic.Q.at(i, k) * dynamic.Q.at(j, k);
+        }
+        require_true(micron::math::fabs((sum - a.at(i, j)) / scale) < 1e-12);
+        require_true(micron::math::fabs((sum2 - a.at(i, j)) / scale) < 1e-12);
+        require_true(micron::math::fabs(q - f64(i == j)) < 1e-12);
+      }
+  }
+  sb::end_test_case();
+  sb::test_case("rectangular qr skips eliminated columns and preserves padding");
+  for ( usize n = 1; n < 25; ++n ) {
+    auto a = dynmat<f64>::with_ld(13, n, n + 1);
+    for ( usize i = 0; i < a.rows; ++i ) {
+      for ( usize j = 0; j < n; ++j ) a.at(i, j) = (i32(g.next() >> 48) - 32768) * 0x1p-15;
+      a.data()[i * a.ld + n] = 987;
+    }
+    const auto qr = dc::qr_householder(a);
+    for ( usize i = 0; i < a.rows; ++i ) {
+      require_true(qr.R.data()[i * qr.R.ld + n] == 987);
+      for ( usize j = 0; j < n; ++j ) {
+        f64 sum = 0;
+        for ( usize k = 0; k < a.rows; ++k ) sum += qr.Q.at(i, k) * qr.R.at(k, j);
+        require_true(micron::math::fabs(sum - a.at(i, j)) < 1e-12);
+      }
+    }
+  }
+  sb::end_test_case();
   return 1;
 }
