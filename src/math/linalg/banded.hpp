@@ -57,17 +57,19 @@ tridiag_solve(F *__restrict__ a, F *__restrict__ b, F *__restrict__ c, F *__rest
     c[0] = F(0);
     d[0] = F(0);
   }
-  for ( usize i = 1; i < n; ++i ) {
+  for ( usize i = 1; i + 1 < n; ++i ) {
     const F m = b[i] - a[i - 1] * c[i - 1];
     if ( math::fabs(m) > tiny ) {
       const F inv_m = F(1) / m;
-      if ( i + 1 < n ) c[i] = c[i] * inv_m;
+      c[i] *= inv_m;
       d[i] = (d[i] - a[i - 1] * d[i - 1]) * inv_m;
     } else {
-      if ( i + 1 < n ) c[i] = F(0);
+      c[i] = F(0);
       d[i] = F(0);
     }
   }
+  const F last = b[n - 1] - a[n - 2] * c[n - 2];
+  d[n - 1] = math::fabs(last) > tiny ? (d[n - 1] - a[n - 2] * d[n - 2]) * (F(1) / last) : F(0);
 
   for ( usize i = n - 1; i-- > 0; ) d[i] = d[i] - c[i] * d[i + 1];
 }
@@ -174,7 +176,7 @@ template<ieee754_floating F>
 [[nodiscard]] inline bool
 gband_lu_solve(F *__restrict__ AB, usize kl, usize ku, usize n, F *__restrict__ rhs) noexcept
 {
-  const usize nb = kl + ku + 1;      // number of bands
+  if ( n == 0 ) return true;
   auto at = [&](usize band, usize col) -> F & { return AB[band * n + col]; };
   auto at_const = [&](usize band, usize col) -> const F & { return AB[band * n + col]; };
 
@@ -182,19 +184,16 @@ gband_lu_solve(F *__restrict__ AB, usize kl, usize ku, usize n, F *__restrict__ 
     const F piv = at(ku, k);
     if ( piv == F(0) ) return false;
     const F inv_piv = F(1) / piv;
-    const usize r_end = (k + kl < n - 1) ? (k + kl) : (n - 1);
+    const usize r_end = k + (kl < n - 1 - k ? kl : n - 1 - k);
+    const usize c_end = k + (ku < n - 1 - k ? ku : n - 1 - k);
 
     for ( usize r = k + 1; r <= r_end; ++r ) {
       const usize band_rk = (r + ku) - k;
       const F m = at(band_rk, k) * inv_piv;
       at(band_rk, k) = m;
-      const usize c_end = (k + ku < n - 1) ? (k + ku) : (n - 1);
       for ( usize c = k + 1; c <= c_end; ++c ) {
-        if ( c > r + ku ) continue;
         const usize band_rc = (r + ku) - c;
         const usize band_kc = (k + ku) - c;
-        if ( band_rc >= nb ) continue;
-        if ( c > k + ku ) continue;
         at(band_rc, c) -= m * at_const(band_kc, c);
       }
     }
@@ -214,9 +213,8 @@ gband_lu_solve(F *__restrict__ AB, usize kl, usize ku, usize n, F *__restrict__ 
   for ( usize ri = n; ri-- > 0; ) {
     const usize r = ri;
     F s = rhs[r];
-    const usize j_hi = (r + ku < n - 1) ? (r + ku) : (n - 1);
+    const usize j_hi = r + (ku < n - 1 - r ? ku : n - 1 - r);
     for ( usize j = r + 1; j <= j_hi; ++j ) {
-      if ( j > r + ku ) continue;
       const usize band = (r + ku) - j;
       s -= at_const(band, j) * rhs[j];
     }
