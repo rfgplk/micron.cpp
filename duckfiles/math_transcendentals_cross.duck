@@ -1,20 +1,26 @@
 test tests/rigor/math_trig_opt.cpp --std c++23 -O3 --no-lto --arm -i . -i src -i tests --timeout 120 -o bin/math-opts-arm
+test tests/rigor/math_trig_f32.cpp --std c++23 -O3 --no-lto --arm -i . -i src -i tests --timeout 120 -o bin/math-opts-arm
 test tests/rigor/math_hyp_opt.cpp --std c++23 -O3 --no-lto --arm -i . -i src -i tests --timeout 120 -o bin/math-opts-arm
 test tests/rigor/math_quick.cpp --std c++23 -O3 --no-lto --arm -i . -i src -i tests --timeout 120 -o bin/math-opts-arm
 test tests/rigor/math_trig_opt.cpp --std c++23 -O3 --no-lto --arm64 -i . -i src -i tests --timeout 120 -o bin/math-opts-arm64
+test tests/rigor/math_trig_f32.cpp --std c++23 -O3 --no-lto --arm64 -i . -i src -i tests --timeout 120 -o bin/math-opts-arm64
 test tests/rigor/math_hyp_opt.cpp --std c++23 -O3 --no-lto --arm64 -i . -i src -i tests --timeout 120 -o bin/math-opts-arm64
 test tests/rigor/math_quick.cpp --std c++23 -O3 --no-lto --arm64 -i . -i src -i tests --timeout 120 -o bin/math-opts-arm64
 test tests/rigor/math_trig_opt.cpp --std c++23 -O3 --no-lto --i386 -i . -i src -i tests --timeout 120 -o bin/math-opts-i386
+test tests/rigor/math_trig_f32.cpp --std c++23 -O3 --no-lto --i386 -i . -i src -i tests --timeout 120 -o bin/math-opts-i386
 test tests/rigor/math_hyp_opt.cpp --std c++23 -O3 --no-lto --i386 -i . -i src -i tests --timeout 120 -o bin/math-opts-i386
 test tests/rigor/math_quick.cpp --std c++23 -O3 --no-lto --i386 -i . -i src -i tests --timeout 120 -o bin/math-opts-i386
 test tests/rigor/math_trig_opt.cpp --std c++23 -O3 --no-lto --def MICRON_NO_SIMD -i . -i src -i tests --timeout 120 -o bin/math-opts-generic
+test tests/rigor/math_trig_f32.cpp --std c++23 -O3 --no-lto --isa base --def MICRON_NO_SIMD -i . -i src -i tests --timeout 120 -o bin/math-opts-generic
 test tests/rigor/math_hyp_opt.cpp --std c++23 -O3 --no-lto --def MICRON_NO_SIMD -i . -i src -i tests --timeout 120 -o bin/math-opts-generic
 test tests/rigor/math_quick.cpp --std c++23 -O3 --no-lto --def MICRON_NO_SIMD -i . -i src -i tests --timeout 120 -o bin/math-opts-generic
 test tests/rigor/math_trig_opt.cpp --std c++23 -O3 --no-lto --wasm32 --wasm-scalar --start ./start -i . -i src -i tests --timeout 120 -o bin/math-opts-wasm
+test tests/rigor/math_trig_f32.cpp --std c++23 -O3 --no-lto --wasm32 --wasm-scalar --start ./start -i . -i src -i tests --timeout 120 -o bin/math-opts-wasm
 test tests/rigor/math_hyp_opt.cpp --std c++23 -O3 --no-lto --wasm32 --wasm-scalar --start ./start -i . -i src -i tests --timeout 120 -o bin/math-opts-wasm
 test tests/rigor/math_quick.cpp --std c++23 -O3 --no-lto --wasm32 --wasm-scalar --start ./start -i . -i src -i tests --timeout 120 -o bin/math-opts-wasm
 test tests/wasm/math.cpp --std c++23 -O3 --no-lto --wasm32 --wasm-scalar --start ./start -i . -i src -i tests --timeout 120 -o bin/math-opts-wasm
 test tests/rigor/math_trig_opt.cpp --std c++23 -O3 --no-lto --wasm32 --wasm-simd128 --start ./start -i . -i src -i tests --timeout 120 -o bin/math-opts-simd128
+test tests/rigor/math_trig_f32.cpp --std c++23 -O3 --no-lto --wasm32 --wasm-simd128 --start ./start -i . -i src -i tests --timeout 120 -o bin/math-opts-simd128
 test tests/rigor/math_hyp_opt.cpp --std c++23 -O3 --no-lto --wasm32 --wasm-simd128 --start ./start -i . -i src -i tests --timeout 120 -o bin/math-opts-simd128
 test tests/rigor/math_quick.cpp --std c++23 -O3 --no-lto --wasm32 --wasm-simd128 --start ./start -i . -i src -i tests --timeout 120 -o bin/math-opts-simd128
 test tests/wasm/math.cpp --std c++23 -O3 --no-lto --wasm32 --wasm-simd128 --start ./start -i . -i src -i tests --timeout 120 -o bin/math-opts-simd128
