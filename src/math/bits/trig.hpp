@@ -276,6 +276,19 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     return ieee::from_bits<f64>(ieee::to_bits(v) ^ (u64(q & 2) << 62));
   }
 
+  // NOTE: deprecated kernels accept angles already reduced to the central quadrant
+  [[deprecated("use micron::math::sincos with the original angle"), nodiscard, gnu::always_inline]] inline constexpr f64
+  ksin_f64(f64 r) noexcept
+  {
+    return __wave<false>(r, 0);
+  }
+
+  [[deprecated("use micron::math::sincos with the original angle"), nodiscard, gnu::always_inline]] inline constexpr f64
+  kcos_f64(f64 r) noexcept
+  {
+    return __wave<false>(r, 1);
+  }
+
   template<typename F, bool Cosine>
   [[nodiscard, gnu::always_inline]] inline constexpr F
   __single_wave(F x) noexcept
