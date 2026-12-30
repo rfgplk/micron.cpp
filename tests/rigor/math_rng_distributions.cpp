@@ -487,6 +487,16 @@ main()
   }
   end_test_case();
 
+  test_case("geometric draws truncate nonnegative counts and saturate at the result limit");
+  {
+    constant64 zero{ 0 };
+    constant64 quarter{ 0x4000000000000000ULL };
+    require_true(dists::geometric_dist<i32>(0.25)(quarter) == 4);
+    require_true(dists::geometric_dist<i32>(1e-12)(zero) == numeric_limits<i32>::max());
+    require_true(dists::geometric_dist<i8>(0.5)(zero) == numeric_limits<i8>::max());
+  }
+  end_test_case();
+
   test_case("geometric and transformed continuous samplers");
   {
     auto g = xoshiro256ss::from_seed(0x91E10DA5C79E7B1DULL);
