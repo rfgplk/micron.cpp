@@ -52,6 +52,9 @@ template<ieee754_floating F>
 __gammap(F a, F x) noexcept
 {
   if ( x <= F(0) || a <= F(0) ) return F(0);
+  if ( ieee::is_inf(x) ) return F(1);
+  // NOTE: use the complementary poisson tail for large integer shapes near the transition
+  if ( a >= F(256) && a < F(0x1p32) && F(u32(a)) == a ) return F(statistics::detail::poisson_probability(u32(a) - 1, x, true));
   constexpr F tolerance = sizeof(F) == 4 ? F(2e-6) : F(2e-15);
   constexpr F tiny = sizeof(F) == 4 ? F(1e-30) : F(1e-300);
   const F log_pre = a * mk::log_ns::log<F>(x) - x - lgamma<F>(a);
@@ -60,7 +63,7 @@ __gammap(F a, F x) noexcept
     F ap = a;
     F del = F(1) / a;
     F sum = del;
-    for ( int k = 0; k < 200; ++k ) {
+    for ( int k = 0; k < 65536; ++k ) {
       ap = ap + F(1);
       del = del * x / ap;
       sum = sum + del;
@@ -73,7 +76,7 @@ __gammap(F a, F x) noexcept
   F c = F(1) / tiny;
   F d = F(1) / b;
   F h = d;
-  for ( int k = 1; k <= 200; ++k ) {
+  for ( int k = 1; k <= 65536; ++k ) {
     const F an = -F(k) * (F(k) - a);
     b = b + F(2);
     d = an * d + b;
@@ -276,6 +279,35 @@ template<ieee754_floating F = f64> class __gammadist
   F __inv_alpha;
   F __log_norm;
   bool __boost;
+  bool __valid;
+
+  template<ieee754_floating> friend class __betadist;
+
+  struct __sample {
+    F value, base, uniform;
+  };
+
+  template<rng_concept Rng>
+  [[nodiscard]] __sample
+  __draw(Rng &g) const noexcept
+  {
+    for ( ;; ) {
+      F x, v;
+      do {
+        x = dist::normal<F>(g);
+        v = F(1) + __c * x;
+      } while ( v <= F(0) );
+      v = v * v * v;
+      const F x2 = x * x;
+      const F u = dist::uniform_open_real<F>(g);
+      if ( u < F(1) - F(0.0331) * x2 * x2 || mk::log_ns::log<F>(u) < F(0.5) * x2 + __d * (F(1) - v + mk::log_ns::log<F>(v)) ) {
+        const F base = __theta * __d * v;
+        if ( !__boost ) return { base, base, F(1) };
+        const F uniform = dist::uniform_open_real<F>(g);
+        return { base * mk::pow_ns::pow<F>(uniform, __inv_alpha), base, uniform };
+      }
+    }
+  }
 
 public:
   using value_type = F;
@@ -286,7 +318,7 @@ public:
       : __alpha(shape), __theta(scale), __d((shape < F(1) ? shape + F(1) : shape) - F(1) / F(3)),
         __c(__d > F(0) ? F(1) / mk::pow_ns::sqrt<F>(F(9) * __d) : F(0)), __inv_alpha(shape > F(0) ? F(1) / shape : F(0)),
         __log_norm(shape > F(0) && scale > F(0) ? shape * mk::log_ns::log<F>(scale) + __impl::lgamma<F>(shape) : F(0)),
-        __boost(shape < F(1))
+        __boost(shape < F(1)), __valid(shape > F(0) && scale > F(0) && ieee::is_finite(shape) && ieee::is_finite(scale))
   {
   }
 
@@ -306,30 +338,14 @@ public:
   [[nodiscard]] F
   operator()(Rng &g) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__theta) || !(__alpha > F(0)) || !(__theta > F(0)) )
-      return math::ieee::qnan_v<F>();
-    for ( ;; ) {
-      F x, v;
-      do {
-        x = dist::normal<F>(g);
-        v = F(1) + __c * x;
-      } while ( v <= F(0) );
-      v = v * v * v;
-      const F x2 = x * x;
-      const F u = dist::uniform_open_real<F>(g);
-      if ( u < F(1) - F(0.0331) * x2 * x2 || mk::log_ns::log<F>(u) < F(0.5) * x2 + __d * (F(1) - v + mk::log_ns::log<F>(v)) ) {
-        F sample = __theta * __d * v;
-        if ( __boost ) sample *= mk::pow_ns::pow<F>(dist::uniform_open_real<F>(g), __inv_alpha);
-        return sample;
-      }
-    }
+    if ( !__valid ) return math::ieee::qnan_v<F>();
+    return __draw(g).value;
   }
 
   [[nodiscard]] constexpr F
   pdf(F x) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__theta) || !(__alpha > F(0)) || !(__theta > F(0)) )
-      return math::ieee::qnan_v<F>();
+    if ( !__valid ) return math::ieee::qnan_v<F>();
     if ( x < F(0) ) return F(0);
     if ( x == F(0) ) {
       if ( __alpha < F(1) ) return math::ieee::inf_v<F>(0);
@@ -343,8 +359,7 @@ public:
   [[nodiscard]] constexpr F
   cdf(F x) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__theta) || !(__alpha > F(0)) || !(__theta > F(0)) )
-      return math::ieee::qnan_v<F>();
+    if ( !__valid ) return math::ieee::qnan_v<F>();
     if ( x <= F(0) ) return F(0);
     return __impl::__gammap<F>(__alpha, x / __theta);
   }
@@ -382,18 +397,26 @@ public:
   [[nodiscard]] F
   operator()(Rng &g) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__beta) || !(__alpha > F(0)) || !(__beta > F(0)) )
-      return math::ieee::qnan_v<F>();
-    const F x = __ga(g);
-    const F y = __gb(g);
-    return x / (x + y);
+    if ( !__ga.__valid || !__gb.__valid ) return math::ieee::qnan_v<F>();
+    const auto x = __ga.__draw(g);
+    const auto y = __gb.__draw(g);
+    const F sum = x.value + y.value;
+    if ( sum != F(0) ) [[likely]]
+      return x.value / sum;
+
+    // NOTE: recover the ratio from the original uniforms when both gamma powers underflow
+    const f64 scale = __alpha < __beta ? __alpha : __beta;
+    const f64 dx = math::flog(f64(x.uniform)) * (scale / __alpha);
+    const f64 dy = math::flog(f64(y.uniform)) * (scale / __beta);
+    const f64 delta = (dy - dx) / scale + math::flog(f64(y.base)) - math::flog(f64(x.base));
+    const f64 r = math::fexp(delta > 0.0 ? -delta : delta);
+    return F((delta > 0.0 ? r : 1.0) / (1.0 + r));
   }
 
   [[nodiscard]] constexpr F
   pdf(F x) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__beta) || !(__alpha > F(0)) || !(__beta > F(0)) )
-      return math::ieee::qnan_v<F>();
+    if ( !__ga.__valid || !__gb.__valid ) return math::ieee::qnan_v<F>();
     if ( x < F(0) || x > F(1) ) return F(0);
     if ( x == F(0) ) {
       if ( __alpha < F(1) ) return math::ieee::inf_v<F>(0);
@@ -412,8 +435,7 @@ public:
   [[nodiscard]] constexpr F
   cdf(F x) const noexcept
   {
-    if ( !math::ieee::is_finite(__alpha) || !math::ieee::is_finite(__beta) || !(__alpha > F(0)) || !(__beta > F(0)) )
-      return math::ieee::qnan_v<F>();
+    if ( !__ga.__valid || !__gb.__valid ) return math::ieee::qnan_v<F>();
     return __impl::__betainc<F>(__alpha, __beta, x);
   }
 
@@ -451,17 +473,13 @@ public:
   [[nodiscard]] constexpr F
   pdf(F x) const noexcept
   {
-    if ( x <= F(0) ) return F(0);
-    const F half_k = __kf / F(2);
-    const F log_p = (half_k - F(1)) * mk::log_ns::log<F>(x) - x / F(2) - half_k * mk::log_ns::log<F>(F(2)) - __impl::lgamma<F>(half_k);
-    return mk::exp_ns::exp<F>(log_p);
+    return __gamma.pdf(x);
   }
 
   [[nodiscard]] constexpr F
   cdf(F x) const noexcept
   {
-    if ( x <= F(0) ) return F(0);
-    return __impl::__gammap<F>(__kf / F(2), x / F(2));
+    return __gamma.cdf(x);
   }
 
   [[nodiscard]] constexpr F
@@ -557,12 +575,12 @@ public:
   [[nodiscard]] constexpr F
   pdf(F x) const noexcept
   {
-    if ( x <= F(0) ) return F(0);
-    const F r = __d1 / __d2;
+    if ( !(__d1 > F(0)) || !(__d2 > F(0)) ) return math::ieee::qnan_v<F>();
+    if ( x < F(0) ) return F(0);
+    if ( x == F(0) ) return __d1 < F(2) ? math::ieee::inf_v<F>(0) : (__d1 == F(2) ? F(1) : F(0));
     const F log_p = F(0.5) * __d1 * mk::log_ns::log<F>(__d1 * x) + F(0.5) * __d2 * mk::log_ns::log<F>(__d2)
                     - F(0.5) * (__d1 + __d2) * mk::log_ns::log<F>(__d1 * x + __d2) - __impl::lbeta<F>(__d1 / F(2), __d2 / F(2))
                     - mk::log_ns::log<F>(x);
-    (void)r;
     return mk::exp_ns::exp<F>(log_p);
   }
 
@@ -1036,6 +1054,7 @@ public:
   pmf(I k) const noexcept
   {
     if ( k < I(0) ) return F(0);
+    if ( __p == F(1) ) return k == I(0) ? F(1) : F(0);
     const F log_pmf = __impl::lgamma<F>(F(k) + __r) - __impl::lgamma<F>(F(k) + F(1)) - __impl::lgamma<F>(__r)
                       + __r * mk::log_ns::log<F>(__p) + F(k) * mk::log_ns::log1p<F>(-__p);
     return mk::exp_ns::exp<F>(log_pmf);
@@ -1220,9 +1239,10 @@ choice(const T *items, const F *weights, usize n, Rng &g) noexcept
   for ( usize i = 0; i < n; ++i ) sum = sum + weights[i];
   F u = dist::uniform_real<F>(g) * sum;
   for ( usize i = 0; i < n; ++i ) {
-    u = u - weights[i];
-    if ( u <= F(0) ) return items[i];
+    if ( u < weights[i] ) return items[i];
+    u -= weights[i];
   }
+  while ( n > 1 && weights[n - 1] == F(0) ) --n;
   return items[n - 1];
 }
 
