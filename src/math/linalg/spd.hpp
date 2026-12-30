@@ -114,7 +114,7 @@ chol(const dynmat<F> &A) noexcept
         for ( usize j = i == k ? k : 0; j < N; ++j ) L[i * ld + j] = F(0);
       return r;
     }
-    const F d = math::fsqrt(pivot[k]);
+    const F d = math::hw::sqrt(pivot[k]);
     pivot[k] = d;
     for ( usize j = k + 1; j < N; ++j ) pivot[j] /= d;
     for ( usize i = k + 1; i < N; ++i ) {
@@ -210,7 +210,7 @@ chol_pivot(const dynmat<F> &A, F tol = F(0)) noexcept
     }
     const usize pk = r.perm.data()[k];
 
-    F lkk = math::fsqrt(diag.data()[pk]);
+    F lkk = math::hw::sqrt(diag.data()[pk]);
     F *__restrict__ L_data = r.L.data();
     const usize ld_L = r.L.ld;
     L_data[pk * ld_L + k] = lkk;
