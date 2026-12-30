@@ -105,11 +105,11 @@ template<ieee754_floating F> struct householder_sequence_dyn {
   apply_left(dynmat<F> &A) const noexcept
   {
     const usize Acols = A.cols;
+    micron::vector<F, micron::allocator_serial<>, false> w(Acols);
     micron::vector<F, micron::allocator_serial<>, false> v(R, F(0));
     for ( usize kk = K; kk-- > 0; ) {
-      for ( usize i = 0; i < R; ++i ) v.data()[i] = F(0);
       for ( usize i = kk; i < R; ++i ) v.data()[i] = V.at(i, kk);
-      __impl_decomp::apply_householder_left_dyn<F>(A.data(), R, Acols, A.ld, v.data(), betas.data()[kk], kk);
+      __impl_decomp::__left(A.data(), R, Acols, A.ld, v.data(), betas.data()[kk], kk, w.data());
     }
   }
 
@@ -117,11 +117,11 @@ template<ieee754_floating F> struct householder_sequence_dyn {
   apply_left_transposed(dynmat<F> &A) const noexcept
   {
     const usize Acols = A.cols;
+    micron::vector<F, micron::allocator_serial<>, false> w(Acols);
     micron::vector<F, micron::allocator_serial<>, false> v(R, F(0));
     for ( usize kk = 0; kk < K; ++kk ) {
-      for ( usize i = 0; i < R; ++i ) v.data()[i] = F(0);
       for ( usize i = kk; i < R; ++i ) v.data()[i] = V.at(i, kk);
-      __impl_decomp::apply_householder_left_dyn<F>(A.data(), R, Acols, A.ld, v.data(), betas.data()[kk], kk);
+      __impl_decomp::__left(A.data(), R, Acols, A.ld, v.data(), betas.data()[kk], kk, w.data());
     }
   }
 
@@ -131,7 +131,6 @@ template<ieee754_floating F> struct householder_sequence_dyn {
     const usize Arows = A.rows;
     micron::vector<F, micron::allocator_serial<>, false> v(R, F(0));
     for ( usize kk = 0; kk < K; ++kk ) {
-      for ( usize i = 0; i < R; ++i ) v.data()[i] = F(0);
       for ( usize i = kk; i < R; ++i ) v.data()[i] = V.at(i, kk);
       __impl_decomp::apply_householder_right_dyn<F>(A.data(), Arows, R, A.ld, v.data(), betas.data()[kk], kk);
     }
@@ -143,7 +142,6 @@ template<ieee754_floating F> struct householder_sequence_dyn {
     const usize Arows = A.rows;
     micron::vector<F, micron::allocator_serial<>, false> v(R, F(0));
     for ( usize kk = K; kk-- > 0; ) {
-      for ( usize i = 0; i < R; ++i ) v.data()[i] = F(0);
       for ( usize i = kk; i < R; ++i ) v.data()[i] = V.at(i, kk);
       __impl_decomp::apply_householder_right_dyn<F>(A.data(), Arows, R, A.ld, v.data(), betas.data()[kk], kk);
     }

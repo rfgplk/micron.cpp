@@ -45,26 +45,20 @@ bidiagonalize(const dynmat<F> &A) noexcept
   const usize K = (R < C) ? R : C;
   bidiag_result_dyn<F> r{ A, dynmat<F>::identity(R), dynmat<F>::identity(C) };
 
-  micron::vector<F, micron::allocator_serial<>, false> x_row(R, F(0));
+  micron::vector<F, micron::allocator_serial<>, false> w(C);
   micron::vector<F, micron::allocator_serial<>, false> v_row(R, F(0));
-  micron::vector<F, micron::allocator_serial<>, false> x_col(C, F(0));
   micron::vector<F, micron::allocator_serial<>, false> v_col(C, F(0));
 
   for ( usize k = 0; k < K; ++k ) {
-    // left Householder on column k below row k
-    for ( usize i = 0; i < R; ++i ) x_row.data()[i] = F(0);
-    for ( usize i = k; i < R; ++i ) x_row.data()[i] = r.B.at(i, k);
-    F beta_l = __impl_decomp::householder_reflector_dyn<F>(x_row.data(), R, k, v_row.data());
+    const F beta_l = __impl_decomp::__reflector(r.B.data() + k, r.B.ld, R, k, v_row.data());
     if ( beta_l != F(0) ) {
-      __impl_decomp::apply_householder_left_dyn<F>(r.B.data(), R, C, r.B.ld, v_row.data(), beta_l, k);
+      __impl_decomp::__left(r.B.data() + k, R, C - k, r.B.ld, v_row.data(), beta_l, k, w.data());
       __impl_decomp::apply_householder_right_dyn<F>(r.U.data(), R, R, r.U.ld, v_row.data(), beta_l, k);
       for ( usize i = k + 1; i < R; ++i ) r.B.at(i, k) = F(0);
     }
     // right Householder on row k right of column k+1
     if ( k + 2 <= C ) {
-      for ( usize j = 0; j < C; ++j ) x_col.data()[j] = F(0);
-      for ( usize j = k + 1; j < C; ++j ) x_col.data()[j] = r.B.at(k, j);
-      F beta_r = __impl_decomp::householder_reflector_dyn<F>(x_col.data(), C, k + 1, v_col.data());
+      const F beta_r = __impl_decomp::__reflector(r.B.data() + k * r.B.ld, 1, C, k + 1, v_col.data());
       if ( beta_r != F(0) ) {
         __impl_decomp::apply_householder_right_dyn<F>(r.B.data(), R, C, r.B.ld, v_col.data(), beta_r, k + 1);
         __impl_decomp::apply_householder_right_dyn<F>(r.V.data(), C, C, r.V.ld, v_col.data(), beta_r, k + 1);
@@ -543,7 +537,7 @@ svd_bdc_dnc(const dynmat<F> &A, usize threshold = 16, int max_iter = 60) noexcep
 
   // build tridiagonal T = B^T B (C x C symmetric, in d_t and e_t)
   micron::vector<F, micron::allocator_serial<>, false> d_t(K, F(0));
-  micron::vector<F, micron::allocator_serial<>, false> e_t(K > 0 ? K - 1 : 0, F(0));
+  micron::vector<F, micron::allocator_serial<>, false> e_t(K, F(0));
   micron::vector<F, micron::allocator_serial<>, false> d_b(K, F(0));      // diag of B
   micron::vector<F, micron::allocator_serial<>, false> e_b(K > 0 ? K - 1 : 0, F(0));
   for ( usize i = 0; i < K; ++i ) d_b.data()[i] = bd.B.at(i, i);
