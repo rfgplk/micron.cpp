@@ -28,15 +28,21 @@ PRESSURE = (
 )
 
 
+def benchmark_rows(result):
+    # NOTE: barebones prints on the diagnostic stream alongside semicolon delimited perf counters
+    stream = result.stdout or result.stderr
+    return list(csv.DictReader(line for line in stream.splitlines() if ";" not in line))
+
+
 def sample(binary, case, events):
     group = "{" + ",".join(event + ":u" for event in events) + "}"
     command = ["perf", "stat", "-x", ";", "-e", group, "--", str(binary), case]
     result = subprocess.run(command, env=dict(os.environ, LC_ALL="C"), capture_output=True, text=True)
     if result.returncode:
         raise RuntimeError(f"{binary} {case} failed with {result.returncode} {result.stderr}")
-    rows = list(csv.DictReader(result.stdout.splitlines()))
+    rows = benchmark_rows(result)
     if len(rows) != 1 or rows[0]["case"] != case:
-        raise ValueError(f"unexpected benchmark output {result.stdout}")
+        raise ValueError(f"unexpected benchmark output {result.stdout or result.stderr}")
     row = rows[0]
     items = int(row["items_per_sample"]) * 9
     counts = {}
@@ -66,8 +72,10 @@ def main():
     builds = [("before", args.before.resolve()), ("after", args.after.resolve())]
     cases = args.case
     if not cases:
-        listing = subprocess.check_output([builds[0][1]], text=True)
-        cases = [row["case"] for row in csv.DictReader(listing.splitlines())]
+        listing = subprocess.run([builds[0][1]], text=True, capture_output=True, check=True)
+        cases = [row["case"] for row in benchmark_rows(listing)]
+        if not cases:
+            raise ValueError("benchmark did not list any cases")
     groups = [CORE]
     if args.haswell or args.pressure:
         groups = [(*CORE, "arith.divider_uops"), *HASWELL]
