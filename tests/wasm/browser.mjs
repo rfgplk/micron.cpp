@@ -140,6 +140,13 @@ try {
           await page.goto(origin + '/unisolated');
           await deadline(page.evaluate(async file => {
             if (crossOriginIsolated) throw new Error('Dedicated worker test requires a nonisolated page');
+            const {createMicronFromVariants} = await import('/src/bits/wasm/host.mjs');
+            const selected = await createMicronFromVariants([{source: '/missing.wasm', threads: true},
+                                                             {source: '/' + file, dedicatedWorker: true}]);
+            try {
+              if (!selected.readMemory || await selected.runMain() !== 1) throw new Error('Failed to skip unavailable threads');
+              await selected.shutdown();
+            } finally { await selected.terminate(); }
             const {checkDedicated} = await import('/tests/wasm/runtime_dedicated.mjs');
             await checkDedicated('/' + file);
           }, entry.file), 30);

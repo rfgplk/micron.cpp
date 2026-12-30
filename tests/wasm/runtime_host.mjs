@@ -1,6 +1,6 @@
 // Copyright (c) 2026- David Lucius Severus
 // Distributed under the Boost Software License, Version 1.0.
-import {createMicron, bytes} from '../../src/bits/wasm/host.mjs';
+import {createMicron, createMicronFromVariants, bytes} from '../../src/bits/wasm/host.mjs';
 
 const encode = new TextEncoder();
 const section = (id, payload) => {
@@ -28,10 +28,10 @@ const application = new Uint8Array([
   ...section(10, [3, 4, 0, 0x41, 1, 0x0b, 4, 0, 0x41, 0, 0x0b, 4, 0, 0x10, 0, 0x0b])
 ]);
 let assertions = 0;
-async function rejects(operation, pattern) {
+async function rejects(operation, pattern, Type = Error) {
   try { await operation(); }
   catch (error) {
-    if (!pattern.test(error.message)) throw error;
+    if (!(error instanceof Type) || !pattern.test(error.message)) throw error;
     ++assertions;
     return;
   }
@@ -47,6 +47,17 @@ for (const options of [{threads: true}, {poolSize: 1}, {memory}])
 await rejects(() => createMicron(application, {dedicatedWorker: true, hostImports: () => ({})}), /local profile/);
 await rejects(() => createMicron(moduleWithVersion(2), {dedicatedWorker: true}), /version 2 is unsupported/);
 const workerImports = new URL('./fixtures/worker_imports.mjs', import.meta.url);
+const unsupported = new Uint8Array([0, 97, 115, 109, 2, 0, 0, 0]);
+const local = {source: application, hostImports: () => ({app: {value: () => 21}})};
+const fallback = await createMicronFromVariants([{source: unsupported}, local, {source: moduleWithVersion(2)}]);
+if (fallback.runMain() !== 21) throw new Error('Failed to select the first compatible build');
+++assertions;
+fallback.shutdown();
+await rejects(() => createMicronFromVariants([]), /ordered list/);
+await rejects(() => createMicronFromVariants([{source: moduleWithVersion(2)}, local]), /version 2 is unsupported/);
+await rejects(() => createMicronFromVariants([{source: unsupported}]), /.*/, WebAssembly.CompileError);
+if (typeof Response !== 'undefined')
+  await rejects(() => createMicronFromVariants([{source: new Response(null, {status: 404})}, local]), /fetch failed: 404/);
 await rejects(() => createMicron(application, {workerImports}), /requires a worker/);
 await rejects(() => createMicron(application, {dedicatedWorker: true, workerImports: new URL('../../src/bits/wasm/host.mjs', import.meta.url)}),
               /must export hostImports/);

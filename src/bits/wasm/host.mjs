@@ -29,8 +29,10 @@ function newWorker() {
 async function compile(source) {
   if (source instanceof WebAssembly.Module) return source;
   if (source instanceof Uint8Array || source instanceof ArrayBuffer) return WebAssembly.compile(source);
-  if (typeof Response !== "undefined" && source instanceof Response)
+  if (typeof Response !== "undefined" && source instanceof Response) {
+    if (!source.ok) throw new Error(`Micron fetch failed: ${source.status}`);
     return WebAssembly.compile(await source.arrayBuffer());
+  }
   if (node && (source instanceof URL ? source.protocol === "file:" : !/^https?:/.test(String(source)))) {
     const fs = await import("node:fs/promises");
     return WebAssembly.compile(await fs.readFile(source));
@@ -214,6 +216,30 @@ export async function createLocal(module, memory, options = {}) {
   };
 }
 
+function sharedAvailable() {
+  return (node || globalThis.crossOriginIsolated) && typeof SharedArrayBuffer !== "undefined";
+}
+
+// NOTE: only try another build before any application code has run
+export async function createMicronFromVariants(variants, options = {}) {
+  if (!Array.isArray(variants) || !variants.length) throw new TypeError("Micron requires an ordered list of builds");
+  let lastError;
+  for (const {source, ...profile} of variants) {
+    const settings = {...options, ...profile};
+    if ((settings.threads || settings.dedicatedWorker) && !WorkerClass) continue;
+    if (settings.threads && !sharedAvailable()) continue;
+    let module;
+    try { module = await compile(source); }
+    catch (error) {
+      if (!(error instanceof WebAssembly.CompileError)) throw error;
+      lastError = error;
+      continue;
+    }
+    return createMicron(module, settings);
+  }
+  throw lastError ?? new Error("No compatible Micron build is available");
+}
+
 export async function createMicron(source, options = {}) {
   const threads = options.threads ?? false;
   const dedicated = options.dedicatedWorker ?? false;
@@ -226,8 +252,8 @@ export async function createMicron(source, options = {}) {
   if (!threads && !dedicated && options.workerImports !== undefined)
     throw new TypeError("Micron workerImports requires a worker profile");
   const workerImports = options.workerImports === undefined ? undefined : new URL(options.workerImports).href;
-  if (threads && !node && !globalThis.crossOriginIsolated)
-    throw new Error("Micron threads require cross-origin isolation (COOP: same-origin and COEP: require-corp)");
+  if (threads && !sharedAvailable())
+    throw new Error("Micron threads require SharedArrayBuffer and cross-origin isolation (COOP: same-origin and COEP: require-corp)");
   const module = await compile(source);
   const memoryOptions = {
     initial: options.initialPages ?? 256, maximum: options.maximumPages ?? 8192, shared: threads
