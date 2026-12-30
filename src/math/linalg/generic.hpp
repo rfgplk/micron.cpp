@@ -114,6 +114,14 @@ entry_norm(const F *data, usize rows, usize cols, usize stride, F p) noexcept
 {
   if ( !ieee::is_finite(p) || p <= F(0) ) return ieee::qnan_v<F>();
   if ( !rows || !cols ) return F(0);
+  if ( p == F(1) ) {
+    F sum = F(0);
+    for ( usize i = 0; i < rows; ++i ) sum += blas::level1::asum(data + i * stride, data + i * stride + cols);
+    return sum;
+  }
+  if !consteval {
+    if ( p == F(2) && stride == cols ) return blas::level1::nrm2(data, data + rows * cols);
+  }
   // Scaling before taking powers keeps finite extremes representable.
   F scale = F(0);
   for ( usize i = 0; i < rows; ++i )
@@ -126,16 +134,11 @@ entry_norm(const F *data, usize rows, usize cols, usize stride, F p) noexcept
   F sum = F(0);
   for ( usize i = 0; i < rows; ++i ) {
     const auto *row = data + i * stride;
-    if ( p == F(1) ) {
-      sum += blas::level1::asum(row, row + cols);
-      continue;
-    }
     for ( usize j = 0; j < cols; ++j ) {
       const F ratio = mk::manip::fabs<F>(row[j]) / scale;
       sum = p == F(2) ? math::fma<F>(ratio, ratio, sum) : sum + mk::pow_ns::pow<F>(ratio, p);
     }
   }
-  if ( p == F(1) ) return sum;
   return scale * (p == F(2) ? mk::pow_ns::sqrt<F>(sum) : mk::pow_ns::pow<F>(sum, F(1) / p));
 }
 }      // namespace detail
@@ -163,10 +166,10 @@ kron(const dynmat<F> &a, const dynmat<F> &b, dynmat<F> &out) noexcept
   for ( usize i = 0; i < a.rows; ++i )
     for ( usize r = 0; r < b.rows; ++r ) {
       const auto *row = b.data() + r * b.ld;
-      auto *dst = out.data() + (i * b.rows + r) * out.ld;
+      F *__restrict__ dst = out.data() + (i * b.rows + r) * out.ld;
       for ( usize j = 0; j < a.cols; ++j ) {
-        blas::level1::copy(row, row + b.cols, dst);
-        blas::level1::scal(a.at(i, j), dst, dst + b.cols);
+        const F scale = a.at(i, j);
+        for ( usize k = 0; k < b.cols; ++k ) dst[k] = scale * row[k];
         dst += b.cols;
       }
     }
