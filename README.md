@@ -14,7 +14,7 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 [![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)](#architecture-support)
 [![FreeBSD on the bsd branch](https://img.shields.io/badge/FreeBSD-bsd-AB2B28?logo=freebsd&logoColor=white)](https://github.com/rfgplk/micron.cpp/tree/bsd)
 [![NetBSD on the netbsd branch](https://img.shields.io/badge/NetBSD-netbsd-FF6600?logo=netbsd&logoColor=white)](https://github.com/rfgplk/micron.cpp/tree/netbsd)
-![Version](https://img.shields.io/badge/version-1.12.0.0-green)
+![Version](https://img.shields.io/badge/version-1.12.1.0-green)
 [![License](https://img.shields.io/badge/License-Boost_1.0-lightblue.svg)](https://www.boost.org/LICENSE_1_0.txt)
 [![C++23](https://img.shields.io/badge/C++-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 
@@ -48,6 +48,40 @@ Unlike library collections such as Boost et al., *micron* does not intend to mer
 
 Include the headers you need from `src/`. Keep `external/` alongside it for the CPU and SIMD dispatch headers. On Linux, multithreaded code can use the **hosted** default that links the system `pthread` or micron's freestanding backend. See *Threading & Concurrency* below. For examples, check out the `examples/` directory.
 
+
+##### Math in Micron 1.12.1
+
+The regular trig, inverse trig, hyperbolic, exponential, logarithmic and power functions keep their existing APIs. WebAssembly has scalar and SIMD128 builds. The packed sine, cosine and tangent paths share argument reduction, and the packed exponential and logarithm families use vector arithmetic for ordinary lanes.
+
+For approximate results, include `<micron/math/quick.hpp>`. The `micron::math::quick_` functions accept `float` and `double` as well as `f32` and `f64`. Available suffixes are `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `exp2`, `log` and `log2`. Array calls accept identical or disjoint ranges.
+
+```cpp
+#include <micron/math/quick.hpp>
+
+int main()
+{
+  double angle = micron::math::quick_atan(0.75);
+  float samples[] = { 0.25f, 0.5f, 1.0f };
+  micron::math::quick_sin(samples, samples, 3);
+  return angle > 0 && samples[0] > 0 ? 0 : 1;
+}
+```
+
+On the [Haswell run](benches/results/math_vs_haswell.json), regular throughput improved by a median 2.08× over 1.12.0 across 22 operations and two precisions. The quick scalar median was 3.12× over 1.12.0, with eight cases below 3×. For 1,024 inputs the quick arrays ran 3.33× to 19.30× faster per element than the **new** regular scalar functions. The largest sampled quick error was 3.58 parts per million using `abs(result - reference) / max(1, abs(reference))`. This measures absolute error near zero. Use regular functions when small relative errors near zeros or poles matter. The comments above each overload compare throughput with the 1.12.0 scalar baseline on the benchmark inputs.
+
+Run the hosted comparison from a Linux amd64 checkout with Chef, GCC, Python 3, Git, CMake, taskset and optionally perf. The fetch script stages pinned AOCL-LibM and fdlibm builds in `bin/`. Only the benchmark links those libraries.
+
+```sh
+chef batch duckfiles/math_transcendentals.duck
+scripts/fetch_vs_math.py
+scripts/run_vs_math.py sin cos tan --perf
+scripts/run_vs_math.py --perf --json --output bin/math.jsonl
+scripts/run_vs_math.py --asm
+```
+
+Use `--baseline PATH` for another Micron checkout or `--impl micron --impl quick --impl quick_batch` to skip external libraries. Speedups use the first implementation in each group. The JSON Lines output includes the input ranges, repeated timings, error and optional counters. Each perf run counts warmed passes. On Haswell the tables include estimated front-end and back-end stalls, per-port execution, cache misses and replacements. Requests for ownership and hits on modified peer lines indicate coherence traffic. They cannot count every invalidation. Concurrent work on a sibling thread can affect these estimates.
+
+The assembly command emits `bin/functions_haswell.s` and `bin/functions_znver4.s`. The [native results](benches/results/math_vs_haswell.json) include instruction counts for each target. Only Haswell was timed on hardware. The [WebAssembly results](benches/results/wasm_transcendentals.json) include build and Node commands for the scalar and SIMD128 checks. Use `chef batch duckfiles/math_transcendentals_extended.duck` for additional Linux math suites or `chef batch duckfiles/math_transcendentals_cross.duck` with the cross toolchains, QEMU and Node.
 
 ##### Installation
 

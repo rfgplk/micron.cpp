@@ -120,6 +120,13 @@ inline constexpr F
 scalbn(F x, int exponent) noexcept
 {
   using T = format<F>;
+  if constexpr ( sizeof(F) <= 8 ) {
+    using U = typename T::uint_type;
+    const U b = __builtin_bit_cast(U, x);
+    const unsigned e = unsigned((b & U(T::infinity)) >> T::mantissa);
+    const unsigned target = e + unsigned(exponent);
+    if ( e - 1 < T::emax - 1 && target - 1 < T::emax - 1 ) return __builtin_bit_cast(F, U(b + (U(exponent) << T::mantissa)));
+  }
   if ( x == F(0) || isnan(x) || isinf(x) ) return x;
   auto p = decompose(x);
   const int leading = msb(p.significand);
@@ -134,6 +141,15 @@ inline constexpr F
 frexp(F x, int *exponent) noexcept
 {
   using T = format<F>;
+  if constexpr ( sizeof(F) <= 8 ) {
+    using U = typename T::uint_type;
+    const U b = __builtin_bit_cast(U, x);
+    const unsigned e = unsigned((b & U(T::infinity)) >> T::mantissa);
+    if ( e - 1 < T::emax - 1 ) {
+      *exponent = int(e) - T::bias + 1;
+      return __builtin_bit_cast(F, U((b & ~U(T::infinity)) | (U(T::bias - 1) << T::mantissa)));
+    }
+  }
   if ( x == F(0) || isnan(x) || isinf(x) ) {
     *exponent = 0;
     return x;
@@ -176,6 +192,10 @@ template<typename F>
 inline constexpr F
 nearest(F x) noexcept
 {
+  if !consteval {
+    if constexpr ( sizeof(F) == 4 ) return __builtin_nearbyintf(x);
+    if constexpr ( sizeof(F) == 8 ) return __builtin_nearbyint(x);
+  }
   using T = format<F>;
   if ( isnan(x) || isinf(x) || abs(x) >= from<F>(wide(T::bias + T::mantissa) << T::mantissa) ) return x;
   const F a = abs(x), integral = trunc(a), fraction = a - integral;

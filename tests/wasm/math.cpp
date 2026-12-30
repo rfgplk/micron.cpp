@@ -120,9 +120,53 @@ math_probe(unsigned op)
   operands[2] = w::bits(r);
 }
 
+template<typename V>
+static bool
+check_packed()
+{
+  namespace mk = micron::math::mk;
+  namespace simd = micron::simd;
+  using F = mk::elem_t<V>;
+  simd::__wasm_lanes<F, mk::lanes_v<V>> a{};
+  for ( unsigned i = 0; i < mk::lanes_v<V>; ++i ) a.lane[i] = F(i) * F(0.25);
+  a.lane[0] = F(-0.0);
+  a.lane[1] = w::from<F>(w::format<F>::infinity);
+  const V x = simd::__wasm_pack<V>(a);
+  V s, c;
+  mk::trig::sincos(x, s, c);
+  const auto sn = simd::__wasm_unpack<F>(s), cs = simd::__wasm_unpack<F>(c);
+  if ( w::bits(sn.lane[0]) != w::bits(F(-0.0)) || cs.lane[0] != F(1) ) return false;
+  if ( !w::isnan(sn.lane[1]) || !w::isnan(cs.lane[1]) ) return false;
+  const auto logs = simd::__wasm_unpack<F>(simd::mask_log2(x, 0xfffc, mk::exp2(x)));
+  if ( !w::isinf(logs.lane[1]) || w::bits(logs.lane[0]) != w::bits(F(-0.0)) ) return false;
+  constexpr F tolerance = sizeof(F) == 4 ? F(0x1p-20) : F(0x1p-48);
+  for ( unsigned i = 2; i < mk::lanes_v<V>; ++i ) {
+    if ( !(w::abs(sn.lane[i] - mk::trig::sin(a.lane[i])) <= tolerance) ) return false;
+    if ( !(w::abs(cs.lane[i] - mk::trig::cos(a.lane[i])) <= tolerance) ) return false;
+    if ( !(w::abs(logs.lane[i] - a.lane[i]) <= tolerance) ) return false;
+  }
+  return true;
+}
+
+template<typename F>
+static bool
+check_exponents()
+{
+  using T = w::format<F>;
+  for ( int e = 1 - T::bias - int(T::mantissa); e <= T::bias; ++e ) {
+    int k;
+    const F x = w::scalbn(F(-1), e);
+    if ( w::frexp(x, &k) != F(-0.5) || k != e + 1 ) return false;
+  }
+  volatile F half = F(0.5);
+  return w::bits(w::nearest(F(-half))) == T::sign && w::nearest(F(2) + half) == F(2) && w::nearest(F(1) + half) == F(2);
+}
+
 int
 main()
 {
+  if ( !check_exponents<float>() || !check_exponents<double>() ) return 6;
+  if ( !check_packed<micron::simd::f256>() || !check_packed<micron::simd::d512>() ) return 6;
   if ( micron::math::fsqrt(0x1p10000L) != 0x1p5000L ) return 6;
   if ( micron::math::mkbits::round_ns::trunc(0x1.0000000000000000000000000001p60L) != 0x1p60L ) return 6;
   const auto large = micron::math::mkbits::exp_ns::exp(10000.L);
