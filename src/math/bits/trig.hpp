@@ -5,15 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 #pragma once
 
-// %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-// sin cos sincos tan asin acos atan atan2 live here
-//   -> cody waite 2-word range reduction for abs(x) < 2^20
-//   -> cody waite double-double range reduction for 2^20 <= abs(x) < 2^33
-//   -> payne hanek 396-bit reduction for abs(x) >= 2^33
-//   -> Remez kernel polynomials
-//   -> atan 11-coefficient minimax + 4-entry table
-//   -> atan2 9-case special table
-//   -> asin/acos 2 region Remez
+// NOTE: reduce by half pi with a fixed point fallback for large arguments and near cancellation
 
 #include "../../bits.hpp"
 #include "../../bits/__int128.hpp"
@@ -110,11 +102,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     0xE61B08u, 0x659985u, 0x5F14A0u, 0x68408Du, 0xFFD880u, 0x4D7327u, 0x310606u, 0x1556CAu, 0x73A8C9u, 0x60E27Bu, 0xC08C6Bu,
   };
 
-  inline constexpr f64 pio2_w0 = 0x1.921fb54400000p+0;      // pi/2 to 33 bits
-  inline constexpr f64 pio2_w1 = 0x1.0b4611a626000p-34;
-  inline constexpr f64 pio2_w2 = 0x1.9880000000000p-77;
-
-  [[nodiscard, gnu::flatten]] inline constexpr int
+  [[nodiscard, gnu::noinline]] inline constexpr int
   payne_hanek(f64 x, f64 *r) noexcept
   {
     using TR = ieee::traits<f64>;
@@ -150,22 +138,20 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     const u32 int_part = u32(acc_hi >> 56);
     int q = int(int_part & 3u);
 
+    // NOTE: center the fraction before conversion to avoid rounding almost integral quotients to one
+    constexpr u128 unit = u128{ 1 } << 120;
     u128 frac = acc - (u128{ u64(int_part) } << 120);
-    const u64 frac_hi = u64(frac >> 64);
-    const u64 frac_mid = u64(frac);
-
-    f64 f_hi = f64(frac_hi) * 0x1.0p-56;
-    f64 f_lo = f64(frac_mid) * 0x1.0p-120;
-    f64 f = f_hi + f_lo;
-
-    if ( f >= 0.5 ) {
-      f -= 1.0;
+    const bool above_half = frac >= (unit >> 1);
+    if ( above_half ) {
+      frac = unit - frac;
       q = (q + 1) & 3;
     }
-
-    f64 t = f * pio2_w0;
-    t = hw::fmadd_sd(f, pio2_w1, t);
-    t = hw::fmadd_sd(f, pio2_w2, t);
+    const f64 hi = f64(u64(frac >> 68)) * 0x1p-52;
+    const f64 lo = f64(u64(frac >> 4)) * 0x1p-116;
+    constexpr f64 half_pi = 0x1.921fb54442d18p+0;
+    const f64 tail = hw::__madd_sd(hi, 0x1.1a62633145c07p-54, lo * half_pi);
+    f64 t = hw::__madd_sd(hi, half_pi, tail);
+    if ( above_half ) t = -t;
 
     if ( neg ) {
       q = (4 - q) & 3;
@@ -193,18 +179,46 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     return int(N & 3);
   }
 
+  template<bool Single>
+  [[nodiscard, gnu::always_inline]] inline constexpr int
+  __reduce(f64 x, f64 *r) noexcept
+  {
+#if defined(__micron_x86_fma) || defined(__micron_arm_fma) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon))
+    constexpr bool fused = true;
+#else
+    constexpr bool fused = false;
+#endif
+    constexpr f64 limit = fused ? 0x1p33 : 0x1p20;
+    if ( manip::fabs(x) >= limit ) [[unlikely]]
+      return __paynehanek::payne_hanek(x, r);
+
+    // NOTE: the low bits of the biased nearest integer give the quadrant without a floating point conversion
+    constexpr f64 bias = 0x1.8p52;
+    const f64 rounded = hw::fp_barrier(hw::__madd_sd(x, inv_pio2, bias));
+    const f64 n = rounded - bias;
+    if ( fused && !__builtin_is_constant_evaluated() ) {
+      // NOTE: fused subtraction retains the low bits near poles beyond the exact product range
+      const f64 a = hw::__madd_sd(n, -0x1.921fb54442d18p+0, x);
+      const f64 b = hw::__madd_sd(n, -0x1.1a62633145c07p-54, a);
+      *r = Single ? b : hw::__madd_sd(n, 0x1.f1976b7ed8fbcp-110, b);
+    } else {
+      // NOTE: the leading product is exact for twenty bit multipliers
+      if ( manip::fabs(x) >= 0x1p20 ) return __paynehanek::payne_hanek(x, r);
+      const f64 a = x - n * pio2_hi;
+      const f64 b = a - n * 0x1.0b4611a626331p-34;
+      if constexpr ( !Single ) {
+        if ( manip::fabs(b) < 0x1p-12 && n != 0 ) [[unlikely]]
+          return __paynehanek::payne_hanek(x, r);
+      }
+      *r = b;
+    }
+    return int(ieee::to_bits(rounded) & 3);
+  }
+
   [[nodiscard, gnu::always_inline]] inline constexpr int
   reduce_pio2(f64 x, f64 *r) noexcept
   {
-    const f64 ax = manip::fabs(x);
-    if ( ax < 0x1.0p20 ) return cody_waite(x, r);
-    if ( ax < 0x1.0p33 ) {
-      dd64 rd;
-      const int q = cody_waite_dd(x, &rd);
-      *r = rd.to_double();
-      return q;
-    }
-    return __paynehanek::payne_hanek(x, r);
+    return __reduce<false>(x, r);
   }
 
   [[nodiscard, gnu::flatten]] inline constexpr int
@@ -220,34 +234,6 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   }
 
   };      // namespace __rr
-
-  [[nodiscard, gnu::always_inline]] inline constexpr f64
-  ksin_f64(f64 r) noexcept
-  {
-    using namespace coeff::sin_f64_data;
-    f64 z = r * r;
-    f64 r3 = z * r;
-    f64 p = hw::fmadd_sd(S6, z, S5);
-    p = hw::fmadd_sd(p, z, S4);
-    p = hw::fmadd_sd(p, z, S3);
-    p = hw::fmadd_sd(p, z, S2);
-    p = hw::fmadd_sd(p, z, S1);
-    return r + r3 * p;
-  }
-
-  [[nodiscard, gnu::always_inline]] inline constexpr f64
-  kcos_f64(f64 r) noexcept
-  {
-    using namespace coeff::sin_f64_data;
-    f64 z = r * r;
-    f64 hz = 0.5 * z;
-    f64 p = hw::fmadd_sd(C6, z, C5);
-    p = hw::fmadd_sd(p, z, C4);
-    p = hw::fmadd_sd(p, z, C3);
-    p = hw::fmadd_sd(p, z, C2);
-    p = hw::fmadd_sd(p, z, C1);
-    return (1.0 - hz) + z * z * p;
-  }
 
   [[nodiscard, gnu::flatten]] inline constexpr dd64
   ksin_dd_f64(dd64 r) noexcept
@@ -281,410 +267,338 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     return dd::add(one_minus_hz, dd::mul(z2, p));
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f64
-  sin_f64(f64 x) noexcept
+  template<bool Single>
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  __wave(f64 r, int q) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return ieee::qnan_v<f64>();
-    if ( manip::fabs(x) < 0x1.0p-26 ) [[unlikely]]
-      return x;      // return x if small enough
-    f64 r;
-    int q = __rr::reduce_pio2(x, &r);
-    switch ( q ) {
-    case 0:
-      return ksin_f64(r);
-    case 1:
-      return kcos_f64(r);
-    case 2:
-      return -ksin_f64(r);
-    default:
-      return -kcos_f64(r);
+    using namespace coeff::sin_f64_data;
+    using hw::__madd_sd;
+    const f64 z = r * r;
+    const f64 w = z * z;
+    // NOTE: select the coefficient row and leading term together to avoid a branch on quadrant parity
+    const int parity = q & 1;
+    const u64 mask = u64(0) - u64(parity);
+    const f64 base = ieee::from_bits<f64>((ieee::to_bits(r) & ~mask) | (ieee::to_bits(f64(1)) & mask));
+    f64 p;
+    if constexpr ( Single ) {
+      // NOTE: four and five term chebyshev fits on the square of the reduced interval
+      static constexpr f64 c[2][5]
+          = { { -0x1.555555545e0acp-3, 0x1.11110def2e1c9p-7, -0x1.a013a793b98cep-13, 0x1.6dbe0838a06e9p-19, 0.0 },
+              { -0x1.fffffffffe697p-2, 0x1.555555514f774p-5, -0x1.6c16bae5ef6d4p-10, 0x1.a01298d866458p-16, -0x1.2474e1a97d143p-22 } };
+      const auto &a = c[parity];
+      p = __madd_sd(w, __madd_sd(w, a[4], __madd_sd(z, a[3], a[2])), __madd_sd(z, a[1], a[0]));
+    } else {
+      // NOTE: independent coefficient pairs feed two parallel chains of fused operations
+      static constexpr f64 c[2][7] = { { S1, S2, S3, S4, S5, S6, 0.0 }, { -0.5, C1, C2, C3, C4, C5, C6 } };
+      const auto &a = c[parity];
+      const f64 lo = __madd_sd(w, __madd_sd(z, a[3], a[2]), __madd_sd(z, a[1], a[0]));
+      const f64 hi = __madd_sd(w, a[6], __madd_sd(z, a[5], a[4]));
+      p = __madd_sd(w * w, hi, lo);
     }
+    const f64 v = __madd_sd(z * base, p, base);
+    return ieee::from_bits<f64>(ieee::to_bits(v) ^ (u64(q & 2) << 62));
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f64
-  cos_f64(f64 x) noexcept
+  template<typename F, bool Cosine>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __single_wave(F x) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return ieee::qnan_v<f64>();
-    if ( manip::fabs(x) < 0x1.0p-26 ) [[unlikely]]
-      return 1.0;
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    if ( !ieee::is_finite(x) ) [[unlikely]]
+      return ieee::is_nan(x) ? x : ieee::qnan_v<F>();
+    if ( manip::fabs(x) < F(single ? 0x1p-13 : 0x1p-27) ) [[unlikely]]
+      return Cosine ? F(1) : x;
     f64 r;
-    int q = __rr::reduce_pio2(x, &r);
-    switch ( q ) {
-    case 0:
-      return kcos_f64(r);
-    case 1:
-      return -ksin_f64(r);
-    case 2:
-      return -kcos_f64(r);
-    default:
-      return ksin_f64(r);
-    }
+    const int q = __rr::__reduce<single>(x, &r);
+    return F(__wave<single>(r, q + Cosine));
   }
 
-  [[gnu::flatten]] inline constexpr void
-  sincos_f64(f64 x, f64 *s, f64 *c) noexcept
+  template<typename F>
+  [[gnu::always_inline]] inline constexpr void
+  __sincos(F x, f64 *s, f64 *c) noexcept
   {
-    if ( ieee::is_nan(x) || ieee::is_inf(x) ) [[unlikely]] {
-      *s = ieee::qnan_v<f64>();
-      *c = ieee::qnan_v<f64>();
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    if ( !ieee::is_finite(x) ) [[unlikely]] {
+      *s = *c = ieee::qnan_v<f64>();
       return;
     }
-    if ( manip::fabs(x) < 0x1.0p-26 ) [[unlikely]] {
+    if ( manip::fabs(x) < F(single ? 0x1p-13 : 0x1p-27) ) [[unlikely]] {
       *s = x;
-      *c = 1.0;
+      *c = F(1);
       return;
     }
     f64 r;
-    int q = __rr::reduce_pio2(x, &r);
-    f64 ks = ksin_f64(r);
-    f64 kc = kcos_f64(r);
-    switch ( q ) {
-    case 0:
-      *s = ks;
-      *c = kc;
-      return;
-    case 1:
-      *s = kc;
-      *c = -ks;
-      return;
-    case 2:
-      *s = -ks;
-      *c = -kc;
-      return;
-    default:
-      *s = -kc;
-      *c = ks;
-      return;
-    }
+    const int q = __rr::__reduce<single>(x, &r);
+    const f64 a = __wave<single>(r, 0);
+    const f64 b = __wave<single>(r, 1);
+    // NOTE: odd quadrants exchange the results before the independent sign corrections
+    const u64 mask = u64(0) - u64(q & 1);
+    const u64 swap = (ieee::to_bits(a) ^ ieee::to_bits(b)) & mask;
+    *s = ieee::from_bits<f64>(ieee::to_bits(a) ^ swap ^ (u64(q & 2) << 62));
+    *c = ieee::from_bits<f64>(ieee::to_bits(b) ^ swap ^ (u64((q + 1) & 2) << 62));
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f64
-  tan_f64(f64 x) noexcept
+  template<typename F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __tan(F x) noexcept
   {
-    if ( ieee::is_nan(x) || ieee::is_inf(x) ) [[unlikely]]
-      return ieee::qnan_v<f64>();
-    if ( manip::fabs(x) < 0x1.0p-26 ) [[unlikely]]
-      return x;
-    f64 r;
-    const int q = __rr::reduce_pio2(x, &r);
-    const f64 s = ksin_f64(r);
-    const f64 c = kcos_f64(r);
-    return (q & 1) ? -c / s : s / c;
+    if consteval {
+      if ( !ieee::is_finite(x) ) return ieee::qnan_v<F>();
+    }
+    // NOTE: divide before narrowing to preserve single precision near poles
+    f64 s, c;
+    __sincos(x, &s, &c);
+    return F(s / c);
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f64
-  atan_f64(f64 x) noexcept
+  template<bool Single>
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  __asin_poly(f64 z) noexcept
+  {
+    // NOTE: chebyshev fits for the cubic remainder on the interval from zero to one quarter avoid a division
+    using hw::__madd_sd;
+    const f64 w = z * z;
+    if constexpr ( Single ) {
+      const f64 a = __madd_sd(z, 0x1.333430fcff28ep-4, 0x1.555554e435732p-3);
+      const f64 b = __madd_sd(z, 0x1.fd8da2554dd34p-6, 0x1.6d5bb95f8e653p-5);
+      const f64 c = __madd_sd(z, 0x1.13fed3dd245c1p-5, 0x1.18f91e79712c6p-6);
+      return __madd_sd(w, __madd_sd(w, c, b), a);
+    } else {
+      const f64 a = __madd_sd(z, 0x1.3333333333388p-4, 0x1.5555555555555p-3);
+      const f64 b = __madd_sd(z, 0x1.f1c71c7a52ba3p-6, 0x1.6db6db6dac1e0p-5);
+      const f64 c = __madd_sd(z, 0x1.1c4efce23019fp-6, 0x1.6e8ba123e494cp-6);
+      const f64 d = __madd_sd(z, 0x1.7b027ee1dd585p-7, 0x1.c990ad3d8fdcap-7);
+      const f64 e = __madd_sd(z, 0x1.31622469ce5adp-7, 0x1.3b49de7121487p-7);
+      const f64 f = __madd_sd(z, 0x1.406192d124629p-6, 0x1.8f193743418ffp-9);
+      const f64 g = __madd_sd(z, 0x1.e529c6fce9bb4p-6, -0x1.3b416bb7d9257p-6);
+      const f64 v = w * w;
+      const f64 lo = __madd_sd(v, __madd_sd(w, d, c), __madd_sd(w, b, a));
+      const f64 hi = __madd_sd(v, g, __madd_sd(w, f, e));
+      return __madd_sd(v * v, hi, lo);
+    }
+  }
+
+  template<bool Cosine, typename F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __arc(F x) noexcept
+  {
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    constexpr f64 hi = 0x1.921fb54442d18p+0;
+    constexpr f64 lo = 0x1.1a62633145c07p-54;
+    const f64 a = manip::fabs(x);
+    if ( ieee::is_nan(x) || a > 1.0 ) [[unlikely]]
+      return ieee::is_nan(x) ? x : ieee::qnan_v<F>();
+    if ( a < 0.5 ) {
+      const f64 z = a * a;
+      const f64 p = __asin_poly<single>(z);
+      if constexpr ( Cosine )
+        return F((hi - x) - hw::__madd_sd(z * x, p, -lo));
+      else
+        return F(hw::__madd_sd(z * x, p, x));
+    }
+
+    // NOTE: start the square root alongside the polynomial in the same squared half angle
+    const f64 z = 0.5 - 0.5 * a;
+    const f64 s = 2.0 * hw::sqrt_sd(z);
+    const f64 p = __asin_poly<single>(z);
+    if constexpr ( Cosine ) {
+      if ( manip::signbit(x) ) return F((2.0 * hi - s) - hw::__madd_sd(s * z, p, -2.0 * lo));
+      return F(hw::__madd_sd(s * z, p, s));
+    } else {
+      return manip::copysign(F((hi - s) - hw::__madd_sd(s * z, p, -lo)), x);
+    }
+  }
+
+  template<bool Single>
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  __atan_poly(f64 t) noexcept
   {
     using namespace coeff::atan_f64_data;
-    if ( ieee::is_nan(x) ) return x;
-    f64 ax = manip::fabs(x);
-    if ( ax >= 0x1.0p+61 ) return manip::copysign<f64>(0x1.921fb54442d18p+0, x);
-    if ( ax < 0x1.0p-29 ) return x;      // tiny
-
-    int idx;
-    f64 t;
-    if ( ax < 0.4375 ) {
-      idx = 0;
-      t = ax;
-    } else if ( ax < 0.6875 ) {
-      idx = 1;
-      t = (2.0 * ax - 1.0) / (2.0 + ax);
-    } else if ( ax < 1.1875 ) {
-      idx = 2;
-      t = (ax - 1.0) / (ax + 1.0);
-    } else if ( ax < 2.4375 ) {
-      idx = 3;
-      t = (ax - 1.5) / (1.0 + 1.5 * ax);
+    using hw::__madd_sd;
+    const f64 z = t * t;
+    const f64 w = z * z;
+    if constexpr ( Single ) {
+      const f64 a = __madd_sd(z, 0x1.99997b13bead1p-3, -0x1.5555554c0aef3p-2);
+      const f64 b = __madd_sd(z, 0x1.c57bad2e925f0p-4, -0x1.248a173238684p-3);
+      const f64 c = __madd_sd(z, 0x1.9d8b2344d1c3cp-5, -0x1.614448bd30a84p-4);
+      return __madd_sd(t * z, __madd_sd(w, __madd_sd(w, c, b), a), t);
     } else {
-      idx = 4;
-      t = -1.0 / ax;
+      const f64 a = __madd_sd(z, aT[1], aT[0]);
+      const f64 b = __madd_sd(z, aT[3], aT[2]);
+      const f64 c = __madd_sd(z, aT[5], aT[4]);
+      const f64 d = __madd_sd(z, aT[7], aT[6]);
+      const f64 e = __madd_sd(z, aT[9], aT[8]);
+      const f64 v = w * w;
+      const f64 lo = __madd_sd(v, __madd_sd(w, d, c), __madd_sd(w, b, a));
+      const f64 hi = __madd_sd(w, aT[10], e);
+      return __madd_sd(-t * z, __madd_sd(v * v, hi, lo), t);
     }
-
-    f64 z = t * t;
-    f64 w = z * z;
-    f64 s1 = hw::fmadd_sd(aT[10], w, aT[8]);
-    s1 = hw::fmadd_sd(s1, w, aT[6]);
-    s1 = hw::fmadd_sd(s1, w, aT[4]);
-    s1 = hw::fmadd_sd(s1, w, aT[2]);
-    s1 = hw::fmadd_sd(s1, w, aT[0]);
-    f64 s2 = hw::fmadd_sd(aT[9], w, aT[7]);
-    s2 = hw::fmadd_sd(s2, w, aT[5]);
-    s2 = hw::fmadd_sd(s2, w, aT[3]);
-    s2 = hw::fmadd_sd(s2, w, aT[1]);
-    f64 P = s1 + z * s2;
-    f64 atan_t = t - t * z * P;
-    f64 r = (idx == 0) ? atan_t : f64(atan_lo[idx] + atan_t);
-    return manip::signbit(x) ? -r : r;
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f64
-  atan2_f64(f64 y, f64 x) noexcept
+  template<typename F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __atan2(F y, F x) noexcept
   {
-    if ( ieee::is_nan(x) || ieee::is_nan(y) ) [[unlikely]]
-      return ieee::qnan_v<f64>();
-
-    constexpr f64 pi = 0x1.921fb54442d18p+1;
-    constexpr f64 pi_half = 0x1.921fb54442d18p+0;
-    constexpr f64 pi_quarter = 0x1.921fb54442d18p-1;
-    constexpr f64 three_pi_q = 0x1.2d97c7f3321d2p+1;
-
-    const bool y_neg = manip::signbit(y);
-    const bool x_neg = manip::signbit(x);
-
-    if ( y == 0 ) [[unlikely]] {
-      if ( !x_neg ) return manip::copysign<f64>(0.0, y);
-      return y_neg ? -pi : pi;
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    constexpr f64 quarter = 0x1.921fb54442d18p-1;
+    constexpr f64 tail = 0x1.1a62633145c07p-55;
+    const bool left = manip::signbit(x);
+    if ( !ieee::is_finite(x) || !ieee::is_finite(y) ) [[unlikely]] {
+      if ( ieee::is_nan(x) || ieee::is_nan(y) ) return ieee::qnan_v<F>();
+      if ( ieee::is_inf(y) && ieee::is_inf(x) ) return manip::copysign(F(left ? 3.0 * quarter : quarter), y);
+      if ( ieee::is_inf(y) ) return manip::copysign(F(2.0 * quarter), y);
+      return manip::copysign(F(left ? 4.0 * quarter : 0.0), y);
     }
-    if ( x == 0 ) [[unlikely]]
-      return y_neg ? -pi_half : pi_half;
-    if ( ieee::is_inf(x) ) [[unlikely]] {
-      if ( ieee::is_inf(y) ) {
-        if ( !x_neg ) return y_neg ? -pi_quarter : pi_quarter;
-        return y_neg ? -three_pi_q : three_pi_q;
+    const f64 ax = manip::fabs(x);
+    const f64 ay = manip::fabs(y);
+    if ( ay == 0.0 ) [[unlikely]]
+      return manip::copysign(F(left ? 4.0 * quarter : 0.0), y);
+    const bool swap = ieee::to_bits(ay) > ieee::to_bits(ax);
+    f64 a = ax < ay ? ax : ay;
+    f64 b = ax < ay ? ay : ax;
+    if constexpr ( !single ) {
+      // NOTE: scale both coordinates together to keep their sum finite and the larger coordinate normal
+      if ( b >= 0x1p1023 ) [[unlikely]] {
+        a *= 0.5;
+        b *= 0.5;
+      } else if ( b < 0x1p-970 ) [[unlikely]] {
+        a *= 0x1p54;
+        b *= 0x1p54;
       }
-      if ( !x_neg ) return manip::copysign<f64>(0.0, y);
-      return y_neg ? -pi : pi;
     }
-    if ( ieee::is_inf(y) ) [[unlikely]]
-      return y_neg ? -pi_half : pi_half;
 
-    const f64 z = atan_f64(y / x);
-    if ( !x_neg ) [[likely]]
-      return z;
-    return y_neg ? f64(z - pi) : f64(z + pi);
+    // NOTE: rotate by a quarter pi before division to keep the slope below the tangent of an eighth pi
+    const bool rotate = a > 0x1.a827999fcef32p-2 * b;
+    const u64 mask = u64(0) - u64(rotate);
+    const f64 num = a - ieee::from_bits<f64>(ieee::to_bits(b) & mask);
+    const f64 den = b + ieee::from_bits<f64>(ieee::to_bits(a) & mask);
+    const f64 t = num / den;
+    const int octant = rotate ? 1 : 2 * int(swap);
+    const f64 k = left ? 4 - octant : octant;
+    const f64 angle = __atan_poly<single>(t);
+    const f64 delta = ieee::from_bits<f64>(ieee::to_bits(angle) ^ (u64(swap != left) << 63));
+    return manip::copysign(F(k * quarter + hw::__madd_sd(k, tail, delta)), y);
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f64
+  template<typename F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  __atan(F x) noexcept
+  {
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    if ( ieee::is_nan(x) ) [[unlikely]]
+      return x;
+    const f64 a = manip::fabs(x);
+    if ( a < 0x1.a827999fcef32p-2 ) return manip::copysign(F(__atan_poly<single>(a)), x);
+    if ( a >= 0x1p54 ) [[unlikely]]
+      return manip::copysign(F(0x1.921fb54442d18p+0), x);
+
+    // NOTE: select the quarter pi or half pi transformation before the single division
+    const bool middle = a < 0x1.3504f333f9de6p+1;
+    const u64 mask = u64(0) - u64(middle);
+    const f64 num = ieee::from_bits<f64>(ieee::to_bits(a) & mask) - 1.0;
+    const f64 den = a + ieee::from_bits<f64>(ieee::to_bits(f64(1)) & mask);
+    const f64 delta = __atan_poly<single>(num / den);
+    const f64 k = 2 - int(middle);
+    return manip::copysign(F(k * 0x1.921fb54442d18p-1 + hw::__madd_sd(k, 0x1.1a62633145c07p-55, delta)), x);
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  sin_f64(f64 x) noexcept
+  {
+    return __single_wave<f64, false>(x);
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  cos_f64(f64 x) noexcept
+  {
+    return __single_wave<f64, true>(x);
+  }
+
+  [[gnu::always_inline]] inline constexpr void
+  sincos_f64(f64 x, f64 *s, f64 *c) noexcept
+  {
+    __sincos(x, s, c);
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  tan_f64(f64 x) noexcept
+  {
+    return __tan(x);
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
   asin_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    f64 ax = manip::fabs(x);
-    if ( ax > 1.0 ) [[unlikely]]
-      return ieee::qnan_v<f64>();
-    if ( ax < 0x1.0p-27 ) [[unlikely]]
-      return x;
-    constexpr f64 pS0 = 1.66666666666666657415e-01;
-    constexpr f64 pS1 = -3.25565818622400915405e-01;
-    constexpr f64 pS2 = 2.01212532134862925881e-01;
-    constexpr f64 pS3 = -4.00555345006794114027e-02;
-    constexpr f64 pS4 = 7.91534994289814532176e-04;
-    constexpr f64 pS5 = 3.47933107596021167570e-05;
-    constexpr f64 qS1 = -2.40339491173441421878e+00;
-    constexpr f64 qS2 = 2.02094576023350569471e+00;
-    constexpr f64 qS3 = -6.88283971605453293030e-01;
-    constexpr f64 qS4 = 7.70381505559019352791e-02;
-    constexpr f64 pio2_hi = 1.57079632679489655800e+00;
-    constexpr f64 pio2_lo = 6.12323399573676603587e-17;
-
-    if ( ax < 0.5 ) {
-      f64 t = x * x;
-      f64 p = t * (pS0 + t * (pS1 + t * (pS2 + t * (pS3 + t * (pS4 + t * pS5)))));
-      f64 q = 1.0 + t * (qS1 + t * (qS2 + t * (qS3 + t * qS4)));
-      return x + x * (p / q);
-    }
-    f64 w = 1.0 - ax;
-    f64 t = w * 0.5;
-    f64 p = t * (pS0 + t * (pS1 + t * (pS2 + t * (pS3 + t * (pS4 + t * pS5)))));
-    f64 q = 1.0 + t * (qS1 + t * (qS2 + t * (qS3 + t * qS4)));
-    f64 s = sqrt_ns::sqrt<f64>(t);
-
-    f64 result;
-    if ( ax >= 0.975 ) {
-      f64 wq = p / q;
-      result = pio2_hi - (2.0 * (s + s * wq) - pio2_lo);
-    } else {
-      using T = ieee::traits<f64>;
-      using U = T::uint_type;
-      U sb = ieee::to_bits(s) & 0xffffffff00000000ULL;
-      f64 ws = ieee::from_bits<f64>(sb);
-      f64 c = (t - ws * ws) / (s + ws);
-      f64 r = p / q;
-      f64 pp = 2.0 * s * r - (pio2_lo - 2.0 * c);
-      f64 qq = pio2_hi - 2.0 * ws;
-      result = qq - pp;
-    }
-    return manip::signbit(x) ? -result : result;
+    return __arc<false>(x);
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f64
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
   acos_f64(f64 x) noexcept
   {
-    if ( ieee::is_nan(x) ) return x;
-    f64 ax = manip::fabs(x);
-    if ( ax > 1.0 ) return ieee::qnan_v<f64>();
-    constexpr f64 pio2_hi = 0x1.921fb54442d18p+0;
-    constexpr f64 pio2_lo = 0x1.1a62633145c07p-54;
-    if ( ax < 0.5 ) {
-      if ( ax < 0x1.0p-57 ) return pio2_hi + pio2_lo;
-      return pio2_hi - (asin_f64(x) - pio2_lo);
-    }
-    if ( manip::signbit(x) ) {
-      constexpr f64 pi_hi = 0x1.921fb54442d18p+1;
-      constexpr f64 pi_lo = 0x1.1a62633145c07p-53;
-      f64 w = (1.0 + x) * 0.5;
-      f64 s = sqrt_ns::sqrt<f64>(w);
-      f64 r = asin_f64(s);
-      return pi_hi - (2.0 * r - pi_lo);
-    }
-    f64 w = (1.0 - x) * 0.5;
-    f64 s = sqrt_ns::sqrt<f64>(w);
-    return 2.0 * asin_f64(s);
+    return __arc<true>(x);
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  atan_f64(f64 x) noexcept
+  {
+    return __atan(x);
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f64
+  atan2_f64(f64 y, f64 x) noexcept
+  {
+    return __atan2(y, x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
-  ksin_f32(f32 r) noexcept
-  {
-    using namespace coeff::sin_f32_data;
-    const f32 z = r * r;
-    const f32 r3 = z * r;
-    f32 p = hw::fmadd_ss(S4, z, S3);
-    p = hw::fmadd_ss(p, z, S2);
-    p = hw::fmadd_ss(p, z, S1);
-    return r + r3 * p;
-  }
-
-  [[nodiscard, gnu::always_inline]] inline constexpr f32
-  kcos_f32(f32 r) noexcept
-  {
-    using namespace coeff::sin_f32_data;
-    const f32 z = r * r;
-    const f32 hz = 0.5f * z;
-    f32 p = hw::fmadd_ss(C4, z, C3);
-    p = hw::fmadd_ss(p, z, C2);
-    p = hw::fmadd_ss(p, z, C1);
-    return (1.0f - hz) + z * z * p;
-  }
-
-  [[nodiscard, gnu::flatten]] inline constexpr f32
   sin_f32(f32 x) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return ieee::qnan_v<f32>();
-    if ( manip::fabs(x) < 0x1.0p-12f ) [[unlikely]]
-      return x;
-    f64 rd;
-    const int q = __rr::reduce_pio2(f64(x), &rd);
-    const f32 r = f32(rd);
-    switch ( q ) {
-    case 0:
-      return ksin_f32(r);
-    case 1:
-      return kcos_f32(r);
-    case 2:
-      return -ksin_f32(r);
-    default:
-      return -kcos_f32(r);
-    }
+    return __single_wave<f32, false>(x);
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f32
+  [[nodiscard, gnu::always_inline]] inline constexpr f32
   cos_f32(f32 x) noexcept
   {
-    if ( ieee::is_nan(x) ) [[unlikely]]
-      return x;
-    if ( ieee::is_inf(x) ) [[unlikely]]
-      return ieee::qnan_v<f32>();
-    if ( manip::fabs(x) < 0x1.0p-12f ) [[unlikely]]
-      return 1.0f;
-    f64 rd;
-    const int q = __rr::reduce_pio2(f64(x), &rd);
-    const f32 r = f32(rd);
-    switch ( q ) {
-    case 0:
-      return kcos_f32(r);
-    case 1:
-      return -ksin_f32(r);
-    case 2:
-      return -kcos_f32(r);
-    default:
-      return ksin_f32(r);
-    }
+    return __single_wave<f32, true>(x);
   }
 
-  [[gnu::flatten]] inline constexpr void
+  [[gnu::always_inline]] inline constexpr void
   sincos_f32(f32 x, f32 *s, f32 *c) noexcept
   {
-    if ( ieee::is_nan(x) || ieee::is_inf(x) ) [[unlikely]] {
-      *s = ieee::qnan_v<f32>();
-      *c = ieee::qnan_v<f32>();
-      return;
-    }
-    if ( manip::fabs(x) < 0x1.0p-12f ) [[unlikely]] {
-      *s = x;
-      *c = 1.0f;
-      return;
-    }
-    f64 rd;
-    const int q = __rr::reduce_pio2(f64(x), &rd);
-    const f32 r = f32(rd);
-    const f32 ks = ksin_f32(r);
-    const f32 kc = kcos_f32(r);
-    switch ( q ) {
-    case 0:
-      *s = ks;
-      *c = kc;
-      return;
-    case 1:
-      *s = kc;
-      *c = -ks;
-      return;
-    case 2:
-      *s = -ks;
-      *c = -kc;
-      return;
-    default:
-      *s = -kc;
-      *c = ks;
-      return;
-    }
+    f64 ss, cc;
+    __sincos(x, &ss, &cc);
+    *s = f32(ss);
+    *c = f32(cc);
   }
 
-  [[nodiscard, gnu::flatten]] inline constexpr f32
+  [[nodiscard, gnu::always_inline]] inline constexpr f32
   tan_f32(f32 x) noexcept
   {
-    if ( ieee::is_nan(x) || ieee::is_inf(x) ) [[unlikely]]
-      return ieee::qnan_v<f32>();
-    if ( manip::fabs(x) < 0x1.0p-12f ) [[unlikely]]
-      return x;
-    f64 rd;
-    const int q = __rr::reduce_pio2(f64(x), &rd);
-    const f32 r = f32(rd);
-    const f32 ks = ksin_f32(r);
-    const f32 kc = kcos_f32(r);
-    return (q & 1) ? -kc / ks : ks / kc;
-  }
-
-  [[nodiscard, gnu::always_inline]] inline constexpr f32
-  atan_f32(f32 x) noexcept
-  {
-    return f32(atan_f64(f64(x)));
-  }
-
-  [[nodiscard, gnu::always_inline]] inline constexpr f32
-  atan2_f32(f32 y, f32 x) noexcept
-  {
-    return f32(atan2_f64(f64(y), f64(x)));
+    return __tan(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   asin_f32(f32 x) noexcept
   {
-    return f32(asin_f64(f64(x)));
+    return __arc<false>(x);
   }
 
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   acos_f32(f32 x) noexcept
   {
-    return f32(acos_f64(f64(x)));
+    return __arc<true>(x);
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f32
+  atan_f32(f32 x) noexcept
+  {
+    return __atan(x);
+  }
+
+  [[nodiscard, gnu::always_inline]] inline constexpr f32
+  atan2_f32(f32 y, f32 x) noexcept
+  {
+    return __atan2(y, x);
   }
 
   template<ieee754_floating F>
