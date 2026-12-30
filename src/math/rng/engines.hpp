@@ -699,6 +699,20 @@ next64(Rng &g) noexcept
   }
 }
 
+// NOTE: the top 53 bits fit exactly in binary64
+[[nodiscard]] inline constexpr f64
+unit_f64(u64 word) noexcept
+{
+  return f64(word >> 11) * 0x1.0p-53;
+}
+
+// NOTE: an odd numerator excludes both endpoints without another draw
+[[nodiscard]] inline constexpr f64
+open_unit_f64(u64 word) noexcept
+{
+  return f64((word >> 11) | 1ULL) * 0x1.0p-53;
+}
+
 };      // namespace __impl
 
 };      // namespace rng
