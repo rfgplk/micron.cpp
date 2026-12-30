@@ -1,8 +1,7 @@
-//  Copyright (c) 2024- David Lucius Severus
+//  copyright since 2026 david lucius severus
 //
-//  Distributed under the Boost Software License, Version 1.0.
-//  See accompanying file LICENSE_1_0.txt or copy at
-//  http://www.boost.org/LICENSE_1_0.txt
+//  distributed under the boost software license version one point zero
+//  see the accompanying license file
 
 #include "../../src/math/bits/trig.hpp"
 
@@ -98,8 +97,13 @@ main()
     }
   }
   constexpr f64 big = 0x1.fffffffffffffp+1023;
-  constexpr f64 tiny = 0x1p-1074;
+  volatile f64 small = 0x1p-1074;
+  const f64 tiny = small;
+  volatile f64 angle = -479205.97605446994;
+  volatile f64 inf = ie::inf_v<f64>();
+  if ( !ie::is_nan(tg::tan(f64(inf))) || !near(tg::sin(f64(angle)), f64(0.0009535026185498971)) ) return 6;
   if ( !near(tg::atan2(big, big), f64(0x1.921fb54442d18p-1)) || !near(tg::atan2(-big, big / 2), f64(-0x1.1b6e192ebbe44p+0)) ) return 6;
+  if ( ie::to_bits(tg::atan2(tiny, f64(1))) != 1 ) return 6;
   if ( !near(tg::atan2(tiny, tiny), f64(0x1.921fb54442d18p-1)) ) return 6;
   return 1;
 }

@@ -69,16 +69,28 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
       const f64 low = hw::__madd_sd(z, hw::__madd_sd(z, q, p), b);
       if constexpr ( Binary ) return { hw::__madd_sd(a + (r + low), 0x1.71547652b82fep+0, k), 0.0 };
       return { a, dd::__keep(r + low) };
+    } else if constexpr ( Split ) {
+      // NOTE: a large exponent magnifies the quadratic rounding error when the base is near one
+      const auto sum = dd::fast_two_sum(a, r);
+      const f64 tail = hw::__madd_sd(z, hw::__madd_sd(r, -0.1, 1.0 / 9), hw::__madd_sd(r, -0.125, 1.0 / 7));
+      const f64 head = hw::__madd_sd(r, -1.0 / 6, 0.2);
+      const f64 rest = hw::__madd_sd(z, hw::__madd_sd(z, tail, head), hw::__madd_sd(r, -0.25, 1.0 / 3));
+      const f64 corr = hw::__madd_sd(z * r, rest, b);
+      const auto d = dd::fast_two_sum(sum.hi, -0.5 * z);
+#if defined(__micron_hw_fma)
+      const f64 err = hw::__madd_sd(-0.5 * r, r, 0.5 * z);
+#else
+      const f64 rh = ieee::from_bits<f64>(ieee::to_bits(r) & ~u64(0x7ffffff));
+      const f64 rl = r - rh;
+      const f64 err = -0.5 * (((rh * rh - z) + 2 * rh * rl) + rl * rl);
+#endif
+      return dd::fast_two_sum(d.hi, d.lo + sum.lo + (corr + err));
     } else {
       const f64 h = hw::__madd_sd(r, 1.0 / 7.0, -1.0 / 6.0);
       const f64 u = hw::__madd_sd(z, -0.125, h);
       const f64 poly = hw::__madd_sd(z * z, u, hw::__madd_sd(z, q, p));
       const f64 low = hw::__madd_sd(z, poly, b + correction);
       if constexpr ( Binary ) return { hw::__madd_sd(a + (r + low), 0x1.71547652b82fep+0, k), 0.0 };
-      if constexpr ( Split ) {
-        const auto sum = dd::fast_two_sum(a, r);
-        return dd::fast_two_sum(sum.hi, sum.lo + low);
-      }
       return { a, dd::__keep(r + low) };
     }
   }
@@ -104,9 +116,15 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
       if ( manip::fabs(x) < (single ? 0x1p-25 : 0x1p-54) ) [[unlikely]] return x;
       u = hw::fp_barrier(1.0 + f64(x));
     }
-    u64 bits = ieee::to_bits(u);
+    u64 bits = ieee::__classification_bits(u);
     if ( bits - unit >= infinity - unit ) [[unlikely]] {
       if ( ieee::is_nan(x) || bits == infinity ) return x;
+      if constexpr ( single && !PlusOne ) {
+        // NOTE: recover the integer significand before widening a flushed subnormal
+        const u32 raw = ieee::__classification_bits(x);
+        if ( raw - 1 < 0x007fffffu ) return F(__log<Base>(f64(raw) * 0x1p-149));
+        if ( raw > 0x80000000u ) return ieee::qnan_v<F>();
+      }
       if ( (bits << 1) == 0 ) return ieee::inf_v<F>(1);
       if ( bits >> 63 ) return ieee::qnan_v<F>();
       bits = __normalize(bits);

@@ -1,8 +1,7 @@
-//  Copyright (c) 2026 David Lucius Severus
+//  copyright since 2026 david lucius severus
 //
-//  Distributed under the Boost Software License, Version 1.0.
-//  See accompanying file LICENSE_1_0.txt or copy at
-//  http://www.boost.org/LICENSE_1_0.txt
+//  distributed under the boost software license version one point zero
+//  see the accompanying license file
 
 #include "../../src/math/bits/hyp.hpp"
 #include "../../src/math/bits/pow.hpp"
@@ -31,7 +30,7 @@ near(F x, F expected, u64 bound = 2)
   return (a < b ? b - a : a - b) <= bound;
 }
 
-}      // namespace
+}
 
 static_assert(mk::exp_ns::exp_f64(0.0) == 1.0);
 static_assert(mk::log_ns::log2_f64(0x1p-1074) == -1074.0);
@@ -41,7 +40,7 @@ static_assert(mk::hyp_ns::acosh_f64(1.0) == 0.0);
 int
 main()
 {
-  // NOTE: references rounded to nearest with mpfr at two hundred fifty six bits
+  // NOTE: round each reference once at the target precision
   sb::test_case("exponential reduction boundaries");
   sb::require_true(near(mk::exp_ns::exp_f64(input(f64(0x1.62e42fefa39efp+9))), f64(0x1.fffffffffff2ap+1023)));
   sb::require_true(near(mk::exp_ns::exp_f64(input(f64(0x1.6900000000000p+5))), f64(0x1.12ae5b1faa8a6p+65)));
@@ -94,6 +93,9 @@ main()
   sb::end_test_case();
 
   sb::test_case("power with small logarithms and negative exponents");
+  sb::require_true(near(mk::pow_ns::pow(input(0x1.01fd3d26b439ep+0), input(0x1.5e76c40e97b25p+16)), 0x1.d88aaa383019cp+1001, 1));
+  sb::require_true(ieee::is_inf(mk::pow_ns::pow(input(0x1.01de9e8e8280bp+0), input(0x1.7d0701c663b4cp+16))));
+  sb::require_true(mk::pow_ns::pow(input(0x1.016affef07791p+0), input(0x1.f5f2c9b60f6bp+16)) == 0x1.fffffffffffffp+1023);
   sb::require_true(near(mk::pow_ns::pow(input(f64(0x1.0000000000001p+0)), input(f64(4503599627370496.0))), f64(0x1.5bf0a8b145769p+1)));
   sb::require_true(near(mk::pow_ns::pow(input(f64(0x1.f765fd8adab9fp-1)), input(f64(411.6))), f64(0x1.eadddf35e86f3p-11)));
   sb::require_true(near(mk::pow_ns::pow(input(f64(0x1.8cccccccccccdp+1)), input(f64(-40.2))), f64(0x1.4dcb79081e9edp-66)));
@@ -124,6 +126,10 @@ main()
     ok &= mk::exp_ns::exp2_f64(input(f64(e))) == x;
   }
   sb::require_true(ok);
+  sb::require_true(ieee::to_bits(mk::hyp_ns::sinh_f64(input(0x1p-1074))) == 1);
+  sb::require_true(ieee::to_bits(mk::hyp_ns::tanh_f64(input(0x1p-1074))) == 1);
+  sb::require_true(ieee::to_bits(mk::hyp_ns::sinh_f32(input(0x1p-149f))) == 1);
+  sb::require_true(ieee::to_bits(mk::hyp_ns::tanh_f32(input(0x1p-149f))) == 1);
   if ( input(f64(0x1p-1022)) * 0.5 != 0.0 ) {
     sb::require_true(ieee::to_bits(mk::exp_ns::exp_f64(input(-745.132))) == 1);
     sb::require_true(ieee::to_bits(mk::exp_ns::exp10_f64(input(-323.5))) == 1);
@@ -136,6 +142,12 @@ main()
   sb::test_case("special values");
   const auto inf = ieee::inf_v<f64>(0);
   const auto nan = ieee::qnan_v<f64>();
+  sb::require_true(ieee::is_nan(mk::pow_ns::pow(input(nan), input(f64(2)))));
+  sb::require_true(ieee::is_nan(mk::pow_ns::pow(input(f64(2)), input(nan))));
+  sb::require_true(ieee::to_bits(mk::exp_ns::exp_f32(input(100.f))) == 0x7f800000);
+  sb::require_true(ieee::to_bits(mk::exp_ns::expm1_f32(input(100.f))) == 0x7f800000);
+  sb::require_true(ieee::to_bits(mk::log_ns::log2_f32(input(0.f))) == 0xff800000);
+  sb::require_true(ieee::to_bits(mk::log_ns::log1p_f32(input(-1.f))) == 0xff800000);
   sb::require_true(ieee::is_nan(mk::log_ns::log_f64(input(-1.0))));
   sb::require_true(ieee::is_nan(mk::hyp_ns::acosh_f64(input(0.9))));
   sb::require_true(ieee::is_nan(mk::hyp_ns::atanh_f64(input(1.1))));

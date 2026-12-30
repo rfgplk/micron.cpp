@@ -77,7 +77,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
 #if defined(__micron_arch_wasm_any)
     if constexpr ( sizeof(F) == 16 ) return micron::wasm::math::pow(x, y);
 #endif
-    if ( y == F(0) || x == F(1) ) return F(1);
+    if ( ieee::to_bits(manip::fabs(y)) == 0 || ieee::to_bits(x) == ieee::to_bits(F(1)) ) return F(1);
     if ( ieee::is_nan(x) || ieee::is_nan(y) ) return ieee::qnan_v<F>();
     const F ax = manip::fabs(x);
     const F ay = manip::fabs(y);
@@ -119,7 +119,11 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     } else {
       const dd64 l = log_ns::__positive<false, true>(bits);
       // NOTE: retain the product error through exponential range reduction
-#if defined(__micron_x86_fma) || defined(__micron_arm_fma) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon))
+#if defined(__micron_arch_x86) && defined(__micron_x86_fma)
+      // NOTE: keep the residual in hardware when scalar expressions use the x87 stack
+      const f64 product = dd::__keep(f64(y) * l.hi);
+      const dd64 p{ product, hw::__madd_sd(f64(y), l.hi, -product) };
+#elif defined(__micron_hw_fma)
       const auto p = dd::two_prod(f64(y), l.hi);
 #else
       // NOTE: the bounded exponent and logarithm make both splits safe from overflow

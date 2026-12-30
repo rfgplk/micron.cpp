@@ -35,6 +35,9 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   {
     constexpr bool single = sizeof(F) == sizeof(f32);
     const F ax = manip::fabs(x);
+    if constexpr ( Odd ) {
+      if ( ieee::to_bits(ax) < ieee::to_bits(F(0x1p-28)) ) [[unlikely]] return x;
+    }
     f64 result;
     if ( ieee::to_bits(ax) >= ieee::to_bits(F(single ? 10 : 20)) ) [[unlikely]] {
       if ( ieee::is_nan(x) ) return x;
@@ -65,6 +68,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   {
     constexpr bool single = sizeof(F) == sizeof(f32);
     const F ax = manip::fabs(x);
+    if ( ieee::to_bits(ax) < ieee::to_bits(F(0x1p-28)) ) [[unlikely]] return x;
     if ( ieee::to_bits(ax) >= ieee::to_bits(F(single ? 10 : 20)) ) [[unlikely]]
       return ieee::is_nan(x) ? x : manip::copysign(F(1), x);
     const auto parts = exp_ns::__reduce<0, single>(2.0 * ax);

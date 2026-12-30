@@ -27,6 +27,11 @@
 #include "../../bits/wasm/math/extended.hpp"
 #endif
 // NOTE: we __must__ disable fast-math and associated opts since reordering/collapsing fp operations will yield *wrong* results
+#if defined(__micron_compiler_clang) && defined(__micron_fast_math) && !defined(__micron_arch_wasm_any) && !defined(__micron_arch_arm32)
+#pragma float_control(push)
+#pragma float_control(precise, on)
+#endif
+
 __micron_push_options __micron_optimize_no_fast_math namespace micron
 {
   namespace math
@@ -58,33 +63,6 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     t = t - fN * pio2_lo;
     *r = t;
     return int(N & 3);
-  }
-
-  [[nodiscard, gnu::always_inline]] inline constexpr int
-  iter_cody_waite(f64 x, f64 *r) noexcept
-  {
-    int N_total = 0;
-    f64 t = x;
-    for ( int pass = 0; pass < 2 && manip::fabs(t) >= 0x1.0p20; ++pass ) {
-      f64 fN = round_ns::rint<f64>(t * inv_pio2);
-      if ( fN > 0x1.0p20 )
-        fN = 0x1.0p20;
-      else if ( fN < -0x1.0p20 )
-        fN = -0x1.0p20;
-      i64 N = i64(fN);
-      t = t - fN * pio2_hi;
-      t = t - fN * pio2_mid;
-      t = t - fN * pio2_lo;
-      N_total += int(N);
-    }
-    f64 fN = round_ns::rint<f64>(t * inv_pio2);
-    i64 N = i64(fN);
-    t = t - fN * pio2_hi;
-    t = t - fN * pio2_mid;
-    t = t - fN * pio2_lo;
-    N_total += int(N);
-    *r = t;
-    return N_total & 3;
   }
 
   // payne hanek pi/2 reductions
@@ -204,7 +182,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     } else {
       // NOTE: the leading product is exact for twenty bit multipliers
       if ( manip::fabs(x) >= 0x1p20 ) return __paynehanek::payne_hanek(x, r);
-      const f64 a = x - n * pio2_hi;
+      const f64 a = hw::fp_barrier(x - n * pio2_hi);
       const f64 b = a - n * 0x1.0b4611a626331p-34;
       if constexpr ( !Single ) {
         if ( manip::fabs(b) < 0x1p-12 && n != 0 ) [[unlikely]]
@@ -225,7 +203,6 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   reduce_pio2_dd(f64 x, dd64 *r) noexcept
   {
     const f64 ax = manip::fabs(x);
-    if ( ax < 0x1.0p20 ) return cody_waite_dd(x, r);
     if ( ax < 0x1.0p33 ) return cody_waite_dd(x, r);
     f64 rf;
     const int q = __paynehanek::payne_hanek(x, &rf);
@@ -342,9 +319,8 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   [[nodiscard, gnu::always_inline]] inline constexpr F
   __tan(F x) noexcept
   {
-    if consteval {
-      if ( !ieee::is_finite(x) ) return ieee::qnan_v<F>();
-    }
+    if ( !ieee::is_finite(x) ) [[unlikely]] return ieee::qnan_v<F>();
+    if ( manip::fabs(x) < F(0x1p-28) ) [[unlikely]] return x;
     // NOTE: divide before narrowing to preserve single precision near poles
     f64 s, c;
     __sincos(x, &s, &c);
@@ -388,6 +364,9 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     const f64 a = manip::fabs(x);
     if ( ieee::is_nan(x) || a > 1.0 ) [[unlikely]]
       return ieee::is_nan(x) ? x : ieee::qnan_v<F>();
+    if constexpr ( !Cosine ) {
+      if ( a < 0x1p-28 ) [[unlikely]] return x;
+    }
     if ( a < 0.5 ) {
       const f64 z = a * a;
       const f64 p = __asin_poly<single>(z);
@@ -496,8 +475,20 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
       if ( ieee::is_inf(y) ) return manip::copysign(F(2.0 * quarter), y);
       return manip::copysign(F(left ? 4.0 * quarter : 0.0), y);
     }
-    const f64 ax = manip::fabs(x);
-    const f64 ay = manip::fabs(y);
+    f64 ax = manip::fabs(x);
+    f64 ay = manip::fabs(y);
+#if defined(__micron_fast_math)
+    using T = ieee::traits<F>;
+    const auto bx = ieee::__classification_bits(x) & ~T::sign_mask;
+    const auto by = ieee::__classification_bits(y) & ~T::sign_mask;
+    if ( bx < T::implicit_one || by < T::implicit_one ) [[unlikely]] {
+      // NOTE: scale both magnitudes together before the processor can flush subnormal inputs
+      constexpr f64 scale = single ? 0x1p23 : 0x1p52;
+      constexpr f64 unit = single ? 0x1p-126 : 0x1p-1022;
+      ax = bx < T::implicit_one ? f64(bx) * unit : (ax >= 0x1p970 ? 0x1p1023 : ax * scale);
+      ay = by < T::implicit_one ? f64(by) * unit : (ay >= 0x1p970 ? 0x1p1023 : ay * scale);
+    }
+#endif
     if ( ay == 0.0 ) [[unlikely]]
       return manip::copysign(F(left ? 4.0 * quarter : 0.0), y);
     const bool swap = ieee::to_bits(ay) > ieee::to_bits(ax);
@@ -505,6 +496,14 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     const f64 b = ax < ay ? ay : ax;
     // NOTE: the smaller magnitude belongs in the numerator even for subnormal pairs
     const f64 t = a / b;
+#if defined(__micron_fast_math)
+    if ( !swap && !left && t < (single ? 0x1p-126 : 0x1p-1022) ) [[unlikely]] {
+      // NOTE: reconstruct a tiny angle in units of the smallest subnormal before narrowing
+      const f64 scaled = single ? (a * 0x1p149) / b : hw::fp_barrier(a * 0x1p1022) / hw::fp_barrier(b * 0x1p-52);
+      const u64 bits = ieee::to_bits(hw::fp_barrier(scaled + 0x1p52)) - ieee::to_bits(f64(0x1p52));
+      return manip::copysign(ieee::from_bits<F>(typename T::uint_type(bits)), y);
+    }
+#endif
     const f64 k = swap ? 2 : 4 * int(left);
     const f64 angle = __atan_unit<single>(t);
     const f64 delta = ieee::from_bits<f64>(ieee::to_bits(angle) ^ (u64(swap != left) << 63));
@@ -519,6 +518,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
     if ( ieee::is_nan(x) ) [[unlikely]]
       return x;
     const f64 a = manip::fabs(x);
+    if ( a < 0x1p-28 ) [[unlikely]] return x;
     // NOTE: reciprocal reduction needs no coordinate swap and keeps the reduced argument below the tangent of an eighth pi
     if ( a > 0x1.3504f333f9de6p+1 ) {
       const f64 delta = __atan_poly<single>(-1.0 / a);
@@ -592,6 +592,13 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   [[gnu::always_inline]] inline constexpr void
   sincos_f32(f32 x, f32 *s, f32 *c) noexcept
   {
+#if defined(__micron_fast_math)
+    if ( manip::fabs(x) < 0x1p-13f ) [[unlikely]] {
+      *s = x;
+      *c = 1;
+      return;
+    }
+#endif
     f64 ss, cc;
     __sincos(x, &ss, &cc);
     *s = f32(ss);
@@ -816,3 +823,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
 };      // namespace micron
 
 __micron_pop_options
+
+#if defined(__micron_compiler_clang) && defined(__micron_fast_math) && !defined(__micron_arch_wasm_any) && !defined(__micron_arch_arm32)
+#pragma float_control(pop)
+#endif
