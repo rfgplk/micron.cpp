@@ -76,12 +76,8 @@ inv_sympd(const mat<F, N, N> &A) noexcept
     r.spd = false;
     return r;
   }
-  for ( usize j = 0; j < N; ++j ) {
-    vec<F, N> e{};
-    for ( usize i = 0; i < N; ++i ) e.data[i] = (i == j) ? F(1) : F(0);
-    chol_solve<F, N>(c.L, e);
-    for ( usize i = 0; i < N; ++i ) r.X.data[i * N + j] = e.data[i];
-  }
+  for ( usize i = 0; i < N; ++i ) r.X.at(i, i) = F(1);
+  decomp::detail::__solve_rows<true>(c.L.data, N, r.X.data, N, N);
   return r;
 }
 
@@ -101,24 +97,31 @@ template<ieee754_floating F>
 chol(const dynmat<F> &A) noexcept
 {
   const usize N = A.rows;
+  if ( A.cols != N || !decomp::detail::valid_storage(A) ) return { {}, false };
   chol_result_dyn<F> r{ dynmat<F>::zero(N, N), true };
   F *__restrict__ L = r.L.data();
   const usize ld = r.L.ld;
   const F *__restrict__ Ad = A.data();
   const usize ldA = A.ld;
-  for ( usize i = 0; i < N; ++i ) {
-    for ( usize j = 0; j <= i; ++j ) {
-      F s = Ad[i * ldA + j];
-      for ( usize k = 0; k < j; ++k ) s = math::fma<F>(-L[i * ld + k], L[j * ld + k], s);
-      if ( i == j ) {
-        if ( s <= F(0) ) {
-          r.spd = false;
-          return r;
-        }
-        L[i * ld + j] = math::fsqrt(s);
-      } else {
-        L[i * ld + j] = s / L[j * ld + j];
-      }
+  // NOTE: keep the trailing lower triangle transposed so each rank one update is contiguous
+  for ( usize i = 0; i < N; ++i )
+    for ( usize j = 0; j <= i; ++j ) L[j * ld + i] = Ad[i * ldA + j];
+  for ( usize k = 0; k < N; ++k ) {
+    F *pivot = L + k * ld;
+    if ( !(pivot[k] > F(0)) ) [[unlikely]] {
+      r.spd = false;
+      for ( usize i = k; i < N; ++i )
+        for ( usize j = i == k ? k : 0; j < N; ++j ) L[i * ld + j] = F(0);
+      return r;
+    }
+    const F d = math::fsqrt(pivot[k]);
+    pivot[k] = d;
+    for ( usize j = k + 1; j < N; ++j ) pivot[j] /= d;
+    for ( usize i = k + 1; i < N; ++i ) {
+      F *row = L + i * ld;
+      row[k] = pivot[i];
+      decomp::detail::__subtract_row(row + i, pivot + i, pivot[i], N - i);
+      pivot[i] = F(0);
     }
   }
   return r;
@@ -135,12 +138,8 @@ inv_sympd(const dynmat<F> &A) noexcept
     r.spd = false;
     return r;
   }
-  for ( usize j = 0; j < N; ++j ) {
-    dynvec<F> e(N, F(0));
-    e[j] = F(1);
-    chol_solve<F>(c.L, e);
-    for ( usize i = 0; i < N; ++i ) r.X.at(i, j) = e[i];
-  }
+  for ( usize i = 0; i < N; ++i ) r.X.at(i, i) = F(1);
+  decomp::detail::__solve_rows<true>(c.L.data(), c.L.ld, r.X.data(), N, N);
   return r;
 }
 
@@ -186,10 +185,6 @@ chol_pivot(const dynmat<F> &A, F tol = F(0)) noexcept
   micron::vector<F, micron::allocator_serial<>, false> diag(N);
   for ( usize i = 0; i < N; ++i ) diag.data()[i] = A.at(i, i);
 
-  dynmat<F> M(N, N);
-  for ( usize i = 0; i < N; ++i )
-    for ( usize j = 0; j < N; ++j ) M.at(i, j) = A.at(i, j);
-
   F max_diag = F(0);
   for ( usize i = 0; i < N; ++i )
     if ( diag.data()[i] > max_diag ) max_diag = diag.data()[i];
@@ -228,7 +223,7 @@ chol_pivot(const dynmat<F> &A, F tol = F(0)) noexcept
       F *__restrict__ L_pi_row = L_data + pi * ld_L;
       F sub = F(0);
       for ( usize j = 0; j < k; ++j ) sub = math::fma<F>(L_pi_row[j], L_pk_row[j], sub);
-      const F lik = (M.at(pi, pk) - sub) * inv_lkk;
+      const F lik = (A.at(pi, pk) - sub) * inv_lkk;
       L_pi_row[k] = lik;
       diag_p[pi] -= lik * lik;
     }
