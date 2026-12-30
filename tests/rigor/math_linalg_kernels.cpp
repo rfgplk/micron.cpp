@@ -217,5 +217,19 @@ main()
     require_true(dc::solve(a, b, dc::solve_method::partial_lu).status == dc::solve_status::nonfinite);
   }
   sb::end_test_case();
+  sb::test_case("norm and normalization survive squares outside the floating range");
+  for ( f64 scale : { 0x1p600, 0x1p-600 } ) {
+    const vec<f64, 4> v{ scale * 3, 0, scale * 4, 0 };
+    const auto unit = ops::normalize(v);
+    require_true(micron::math::fabs(ops::norm(v) / scale - 5) < 1e-14);
+    require_true(micron::math::fabs(unit.data[0] - 0.6) < 1e-14 && micron::math::fabs(unit.data[2] - 0.8) < 1e-14);
+  }
+  for ( f32 scale : { 0x1p80f, 0x1p-80f } ) {
+    const vec<f32, 3> v{ scale * 3, 0, scale * 4 };
+    const auto unit = ops::normalize(v);
+    require_true(micron::math::fabs(ops::norm(v) / scale - 5) < 1e-5f);
+    require_true(micron::math::fabs(unit.data[0] - 0.6f) < 1e-5f && micron::math::fabs(unit.data[2] - 0.8f) < 1e-5f);
+  }
+  sb::end_test_case();
   return 1;
 }
