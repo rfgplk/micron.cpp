@@ -127,17 +127,15 @@ normal_ziggurat(Rng &g, F mu = F(0), F sigma = F(1)) noexcept
       f64 xt;
       f64 yt;
       do {
-        const u64 r1 = ((rng::__impl::next64(g) >> 12) << 1) | 1ULL;
-        const u64 r2 = ((rng::__impl::next64(g) >> 12) << 1) | 1ULL;
-        const f64 u1 = r1 * 0x1.0p-53;
-        const f64 u2 = r2 * 0x1.0p-53;
+        const f64 u1 = rng::__impl::open_unit_f64(rng::__impl::next64(g));
+        const f64 u2 = rng::__impl::open_unit_f64(rng::__impl::next64(g));
         xt = -math::mkbits::log_ns::log_f64(u1) / R;
         yt = -math::mkbits::log_ns::log_f64(u2);
       } while ( yt + yt < xt * xt );
       f64 v = (hz > 0) ? (R + xt) : -(R + xt);
       return F(mu + sigma * F(v));
     }
-    const f64 u1 = (rng::__impl::next64(g) >> 11) * 0x1.0p-53;
+    const f64 u1 = rng::__impl::unit_f64(rng::__impl::next64(g));
     f64 fy = ft[iz] + u1 * (ft[iz - 1] - ft[iz]);
     f64 ax = x < 0 ? -x : x;
     f64 phi_x = math::mkbits::exp_ns::exp_f64(-ax * ax * 0.5);

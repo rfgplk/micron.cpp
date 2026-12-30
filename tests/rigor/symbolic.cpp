@@ -20,13 +20,31 @@ ok(sym::result value)
 }
 
 void
+require_kind(const sym::arena &owner, sym::node_id id, sym::kind expected)
+{
+  const auto *node = owner.get(id);
+  sb::require_true(node && node->type == expected);
+}
+
+void
+require_fraction(const sym::arena &owner, sym::node_id id, i64 numerator, i64 denominator)
+{
+  const auto *q = owner.coefficient(id);
+  sb::require_true(q && *q == micron::math::make_rational(numerator, denominator).value);
+}
+
+void
 require_integer(const sym::arena &owner, sym::node_id id, i64 expected)
 {
   const auto *q = owner.coefficient(id);
-  sb::require_true(q != nullptr);
-  sb::require_true(q->is_integer());
-  sb::require_true(q->numerator() == expected);
+  sb::require_true(q && q->is_integer() && q->numerator() == expected);
 }
+
+struct tracked_term {
+  static inline usize live = 0;
+  tracked_term() { ++live; }
+  ~tracked_term() { --live; }
+};
 
 struct output {
   char bytes[4096]{};
@@ -57,6 +75,34 @@ struct output {
 int
 main()
 {
+  sb::test_case("symbolic scratch constructs and destroys only live terms");
+  {
+    sym::__impl::buffer<tracked_term> terms;
+    sb::require_true(!terms.initialize(usize(__PTRDIFF_MAX__) + 1));
+    sb::require_true(terms.initialize(4) && terms.try_resize(4));
+    sb::require_true(terms.try_resize(4) && tracked_term::live == 4);
+    sb::require_true(terms.try_resize(1) && tracked_term::live == 1);
+    sb::require_true(!terms.try_resize(5) && terms.size() == 1 && tracked_term::live == 1);
+    sb::require_true(terms.try_resize(0) && tracked_term::live == 0);
+    sb::require_true(terms.try_resize(2) && tracked_term::live == 2);
+  }
+  sb::require_true(tracked_term::live == 0);
+  sb::end_test_case();
+
+  sb::test_case("invalid names and nodes never reach the output sink");
+  {
+    sym::arena owner;
+    sb::require(owner.symbol("").code, sym::error::invalid_symbol);
+    sb::require(owner.symbol(sym::text_view{ nullptr, 1 }).code, sym::error::invalid_symbol);
+    sb::require_true(!owner.symbol_name(ok(owner.integer(7))).data);
+    output text;
+    sb::require(owner.write_csexp(sym::invalid_node, text), sym::error::invalid_node);
+    sb::require_true(text.equal(""));
+    sb::require(owner.write_csexp(ok(owner.symbol("7")), text), sym::error::none);
+    sb::require_true(text.equal("(sym.symbol \"7\")"));
+  }
+  sb::end_test_case();
+
   sb::test_case("immutable DAG interning stable views and independent owned clones");
   {
     sym::arena owner;
@@ -68,8 +114,9 @@ main()
     sb::require(owner.symbol("x", sym::assumptions::positive).code, sym::error::assumption_conflict);
     sb::require(ok(owner.add(x, y)), ok(owner.add(y, x)));
     const auto square = ok(owner.multiply(x, x));
-    sb::require(owner.get(square)->type, sym::kind::power);
-    sb::require(owner.get(square)->exponent, i64{ 2 });
+    require_kind(owner, square, sym::kind::power);
+    const auto *power = owner.get(square);
+    sb::require_true(power && power->exponent == 2);
     for ( i64 i = 0; i < 512; ++i ) ok(owner.integer(i));
     sb::require_true(view == owner.get(x));
     sb::require(name.data[0], 'x');
@@ -90,14 +137,14 @@ main()
     const auto x = ok(owner.symbol("x", sym::assumptions::real));
     const auto z = ok(owner.symbol("z"));
     const auto positive = ok(owner.symbol("p", sym::assumptions::positive));
-    sb::require(owner.get(ok(owner.divide(x, x)))->type, sym::kind::divide);
+    require_kind(owner, ok(owner.divide(x, x)), sym::kind::divide);
     require_integer(owner, ok(owner.divide(positive, positive)), 1);
     const auto root = ok(owner.function(sym::kind::sqrt, ok(owner.power(x, 2))));
-    sb::require(owner.get(root)->type, sym::kind::abs);
-    sb::require(owner.get(ok(owner.function(sym::kind::sqrt, ok(owner.power(z, 2)))))->type, sym::kind::sqrt);
+    require_kind(owner, root, sym::kind::abs);
+    require_kind(owner, ok(owner.function(sym::kind::sqrt, ok(owner.power(z, 2)))), sym::kind::sqrt);
     sb::require(ok(owner.function(sym::kind::exp, ok(owner.function(sym::kind::log, positive)))), positive);
     sb::require(ok(owner.function(sym::kind::log, ok(owner.function(sym::kind::exp, x)))), x);
-    sb::require(owner.get(ok(owner.function(sym::kind::log, ok(owner.function(sym::kind::exp, z)))))->type, sym::kind::log);
+    require_kind(owner, ok(owner.function(sym::kind::log, ok(owner.function(sym::kind::exp, z)))), sym::kind::log);
     sb::require(owner.function(sym::kind::log, ok(owner.integer(0))).code, sym::error::domain);
     sb::require(owner.function(sym::kind::sqrt, ok(owner.integer(-1))).code, sym::error::domain);
     sb::require(owner.divide(x, ok(owner.integer(0))).code, sym::error::domain);
@@ -124,9 +171,7 @@ main()
     const auto quotient = ok(owner.divide(cube, ok(owner.add(x, ok(owner.integer(1))))));
     const auto quotient_derivative = ok(owner.differentiate(quotient, x));
     const auto actual = ok(owner.substitute(quotient_derivative, x, ok(owner.integer(2))));
-    const auto *q = owner.coefficient(actual);
-    sb::require_true(q != nullptr);
-    sb::require_true(*q == micron::math::make_rational(28, 9).value);
+    require_fraction(owner, actual, 28, 9);
     const auto sine = ok(owner.function(sym::kind::sin, ok(owner.power(x, 2))));
     const auto chained = ok(owner.differentiate(sine, x));
     require_integer(owner, ok(owner.substitute(chained, x, ok(owner.integer(0)))), 0);
@@ -142,7 +187,8 @@ main()
     const auto at = [&](sym::node_id term, i64 point) { return ok(owner.substitute(term, x, ok(owner.integer(point)))); };
     const auto primitive = [&](sym::node_id term) {
       const auto root = ok(owner.integrate(term, x));
-      sb::require(owner.get(root)->type != sym::kind::integral);
+      const auto *node = owner.get(root);
+      sb::require_true(node && node->type != sym::kind::integral);
       return root;
     };
     const auto sine = ok(owner.function(sym::kind::sin, x));
@@ -154,17 +200,17 @@ main()
     const auto logarithm = primitive(ok(owner.function(sym::kind::log, argument)));
     const auto radical = primitive(ok(owner.function(sym::kind::sqrt, argument)));
     const auto magnitude = primitive(ok(owner.function(sym::kind::abs, argument)));
-    sb::require_true(*owner.coefficient(at(logarithm, 0)) == micron::math::make_rational(-1, 2).value);
-    sb::require_true(*owner.coefficient(at(radical, 0)) == micron::math::make_rational(1, 3).value);
-    sb::require_true(*owner.coefficient(at(magnitude, -1)) == micron::math::make_rational(-1, 4).value);
+    require_fraction(owner, at(logarithm, 0), -1, 2);
+    require_fraction(owner, at(radical, 0), 1, 3);
+    require_fraction(owner, at(magnitude, -1), -1, 4);
     sb::require(owner.substitute(logarithm, x, ok(owner.integer(-1))).code, sym::error::domain);
     sb::require(owner.substitute(radical, x, ok(owner.integer(-1))).code, sym::error::domain);
     const auto reciprocal = primitive(ok(owner.divide(two, argument)));
     require_integer(owner, at(reciprocal, -1), 0);
     require_integer(owner, at(ok(owner.differentiate(reciprocal, x)), -1), -2);
     const auto inverse_cube = primitive(ok(owner.power(argument, -3)));
-    sb::require_true(*owner.coefficient(at(inverse_cube, 1)) == micron::math::make_rational(-1, 36).value);
-    sb::require(owner.get(ok(owner.integrate(ok(owner.power(y, -1)), y)))->type == sym::kind::integral);
+    require_fraction(owner, at(inverse_cube, 1), -1, 36);
+    require_kind(owner, ok(owner.integrate(ok(owner.power(y, -1)), y)), sym::kind::integral);
     const auto combination = primitive(ok(owner.add(ok(owner.multiply(sine, y)), ok(owner.divide(cosine, two)))));
     require_integer(owner, ok(owner.substitute(at(combination, 0), y, two)), -2);
 
@@ -184,7 +230,7 @@ main()
       const auto value = at(integrated, t);
       const auto pa = (t * t * t + 3 * t + 2) * a * a * a, pb = (3 * t * t + 3) * a * a, pc = 6 * t * a;
       const auto expected = phase == sym::kind::exp ? pa - pb + pc - 6 : phase == sym::kind::sin ? -pa + pc : pb - 6;
-      sb::require_true(owner.coefficient(value) && *owner.coefficient(value) == micron::math::make_rational(expected, a * a * a * a).value);
+      require_fraction(owner, value, expected, a * a * a * a);
       sb::require(at(ok(owner.differentiate(integrated, x)), t), at(f, t));
     }
     sb::require(primitive(zero), zero);
@@ -201,8 +247,7 @@ main()
     const auto sine = ok(owner.function(sym::kind::sin, x));
     const auto exact = [&](sym::node_id expression, sym::node_id center, u32 degree, sym::node_id point, i64 n, i64 d) {
       const auto expansion = ok(owner.taylor(expression, x, center, degree));
-      const auto *q = owner.coefficient(ok(owner.substitute(expansion, x, point)));
-      sb::require_true(q && *q == micron::math::make_rational(n, d).value);
+      require_fraction(owner, ok(owner.substitute(expansion, x, point)), n, d);
     };
     exact(exponential, zero, 0, two, 1, 1);
     exact(exponential, zero, 6, one, 1957, 720);
@@ -234,10 +279,10 @@ main()
     require_integer(owner, ok(owner.limit(quotient(sine, x), x, zero)), 1);
     require_integer(owner, ok(owner.limit(quotient(ok(owner.subtract(square, one)), ok(owner.subtract(x, one))), x, one)), 2);
     const auto half = ok(owner.limit(quotient(ok(owner.subtract(one, cosine)), square), x, zero));
-    sb::require_true(owner.coefficient(half) && *owner.coefficient(half) == micron::math::make_rational(1, 2).value);
+    require_fraction(owner, half, 1, 2);
     const auto difference = ok(owner.subtract(x, sine));
     const auto sixth = ok(owner.limit(quotient(difference, ok(owner.power(x, 3))), x, zero));
-    sb::require_true(owner.coefficient(sixth) && *owner.coefficient(sixth) == micron::math::make_rational(1, 6).value);
+    require_fraction(owner, sixth, 1, 6);
     sb::require(owner.limit(quotient(x, square), x, zero).code, sym::error::domain);
     sb::require(owner.limit(quotient(one, x), x, zero).code, sym::error::domain);
     sb::require(owner.limit(quotient(ok(owner.function(sym::kind::abs, x)), x), x, zero).code, sym::error::domain);
@@ -263,10 +308,10 @@ main()
     sym::arena owner;
     const auto x = ok(owner.symbol("x", sym::assumptions::real));
     const auto absolute = ok(owner.function(sym::kind::abs, x));
-    sb::require(owner.get(ok(owner.differentiate(absolute, x)))->type, sym::kind::derivative);
+    require_kind(owner, ok(owner.differentiate(absolute, x)), sym::kind::derivative);
     const auto sine = ok(owner.function(sym::kind::sin, ok(owner.power(x, 2))));
     const auto integral = ok(owner.integrate(sine, x));
-    sb::require(owner.get(integral)->type, sym::kind::integral);
+    require_kind(owner, integral, sym::kind::integral);
     sb::require(ok(owner.differentiate(integral, x)), sine);
     output text;
     sb::require(owner.write_csexp(integral, text), sym::error::none);

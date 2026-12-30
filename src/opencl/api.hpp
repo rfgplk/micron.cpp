@@ -256,14 +256,14 @@ open_queue(platform *parent, device *dev, bool profile, context *&ctx, queue *&q
 {
   const micron::aggregate_array<intptr_t, 3> properties{ context_platform, reinterpret_cast<intptr_t>(parent), 0 };
   i32 err{};
-  auto *context = clCreateContext(properties.data(), 1, &dev, nullptr, nullptr, &err);
-  if ( err || !context ) return err ? err : out_of_resources;
-  auto *commands = clCreateCommandQueue(context, dev, profile ? profiling : 0, &err);
+  auto *pending_context = clCreateContext(properties.data(), 1, &dev, nullptr, nullptr, &err);
+  if ( err || !pending_context ) return err ? err : out_of_resources;
+  auto *commands = clCreateCommandQueue(pending_context, dev, profile ? profiling : 0, &err);
   if ( err || !commands ) {
-    clReleaseContext(context);
+    clReleaseContext(pending_context);
     return err ? err : out_of_resources;
   }
-  ctx = context;
+  ctx = pending_context;
   q = commands;
   return 0;
 }
