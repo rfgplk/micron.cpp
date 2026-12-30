@@ -231,5 +231,15 @@ main()
     require_true(micron::math::fabs(unit.data[0] - 0.6f) < 1e-5f && micron::math::fabs(unit.data[2] - 0.8f) < 1e-5f);
   }
   sb::end_test_case();
+  sb::test_case("givens rotations annihilate the second component at both scale extremes");
+  for ( f64 scale : { 0x1p600, 1.0, 0x1p-600 } )
+    for ( int x = -4; x <= 4; ++x )
+      for ( int y = -4; y <= 4; ++y ) {
+        const auto rotation = dc::givens_rotation(x * scale, y * scale);
+        const f64 c = rotation.c, s = rotation.s;
+        require_true(micron::math::fabs(c * c + s * s - 1) < 1e-14);
+        require_true(micron::math::fabs(c * y - s * x) < 1e-14 && c * x + s * y >= 0);
+      }
+  sb::end_test_case();
   return 1;
 }
