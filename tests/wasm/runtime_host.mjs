@@ -63,11 +63,16 @@ await rejects(() => createMicron(application, {dedicatedWorker: true, workerImpo
               /must export hostImports/);
 await rejects(() => createMicron(application, {dedicatedWorker: true, workerImports: new URL('#boot', workerImports)}),
               /Micron worker failed/);
-const failing = await createMicron(application, {dedicatedWorker: true, workerImports: new URL('#call', workerImports)});
-try {
-  await rejects(() => failing.runMain(), /worker import failed/);
-  await rejects(() => failing.runMain(), /stopped/);
-} finally { await failing.terminate(); }
+for (const [mode, pattern] of [['#call', /worker import failed/], ['#state', /application state error/]]) {
+  const failing = await createMicron(application, {dedicatedWorker: true, workerImports: new URL(mode, workerImports)});
+  try {
+    await rejects(() => failing.runMain(), pattern);
+    await rejects(() => failing.readMemory(0, 1), /stopped/);
+  } finally { await failing.terminate(); }
+}
+if (typeof globalThis.dispatchEvent === 'function')
+  await rejects(() => createMicron(application, {dedicatedWorker: true, workerImports: new URL('#decode', workerImports)}),
+                /could not be decoded/);
 for (const options of [{dedicatedWorker: true}, {threads: true, poolSize: 1}]) {
   const r = await createMicron(application, {...options, initialPages: 3, maximumPages: 4, workerImports});
   try {

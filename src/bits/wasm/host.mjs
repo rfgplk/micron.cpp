@@ -185,6 +185,7 @@ export async function createLocal(module, memory, options = {}) {
   if (!options.deferInitialize) initialize();
   return {
     memory, instance, exports: e, initialize, flushOutput,
+    get stopped() { return stopped; },
     view: (offset, length) => bytes(memory, offset, length),
     call(name, ...args) {
       requireRunning();
@@ -333,13 +334,16 @@ export async function createMicron(source, options = {}) {
       } catch (error) { poison(error); }
     });
     failure(w, error => { if (all[index] === w && !retiring.has(w)) poison(error); });
-    if (node) w.on("exit", code => {
-      if (!termination && all[index] === w && !retiring.has(w))
-        poison(new Error(`Micron worker exited unexpectedly with status ${code}`));
-    });
-    else w.addEventListener("messageerror", () => {
+    const decodeFailure = () => {
       if (all[index] === w && !retiring.has(w)) poison(new Error("Micron worker message could not be decoded"));
-    });
+    };
+    if (node) {
+      w.on("messageerror", decodeFailure);
+      w.on("exit", code => {
+        if (!termination && all[index] === w && !retiring.has(w))
+          poison(new Error(`Micron worker exited unexpectedly with status ${code}`));
+      });
+    } else w.addEventListener("messageerror", decodeFailure);
     w.postMessage({type: "boot", module, memory, memoryOptions, scheduler, workerImports});
     return readiness;
   }

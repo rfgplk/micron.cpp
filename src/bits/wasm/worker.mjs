@@ -15,7 +15,7 @@ function report(error, id, copy = false) {
     const stack = error?.stack;
     if (typeof stack === "string" && stack) message.error = stack.includes(reason) ? stack : reason + "\n" + stack;
     if (error instanceof MicronExit) message.name = "MicronExit";
-    if (id !== undefined && (error instanceof MicronStateError || (copy && error instanceof RangeError))) {
+    if (id !== undefined && !runtime.stopped && (error instanceof MicronStateError || (copy && error instanceof RangeError))) {
       message.type = "reply";
       message.name = copy ? "RangeError" : "MicronStateError";
     }
@@ -90,4 +90,11 @@ async function receive(message) {
     }
   }
 }
-if (node) port.on("message", receive); else port.addEventListener("message", e => receive(e.data));
+const decodeFailure = () => send({type: "failed", error: "Micron worker message could not be decoded"});
+if (node) {
+  port.on("messageerror", decodeFailure);
+  port.on("message", receive);
+} else {
+  port.addEventListener("messageerror", decodeFailure);
+  port.addEventListener("message", e => receive(e.data));
+}
