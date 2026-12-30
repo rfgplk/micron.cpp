@@ -61,6 +61,18 @@ struct constant64 {
   }
 };
 
+struct scripted_draws {
+  u64 words[5];
+  usize used = 0;
+
+  u64
+  next() noexcept
+  {
+    require_true(used < 5);
+    return words[used++];
+  }
+};
+
 [[nodiscard]] bool
 poisson_histogram() noexcept
 {
@@ -104,7 +116,7 @@ poisson_histogram() noexcept
 
 template<usize Bins>
 [[nodiscard]] bool
-binomial_histogram(i64 n, f64 p, usize samples, f64 chi_limit, u64 seed) noexcept
+binomial_histogram(i64 n, f64 p, u32 samples, f64 chi_limit, u64 seed) noexcept
 {
   if ( n < 0 || usize(n + 1) > Bins ) return false;
   u64 counts[Bins]{};
@@ -152,11 +164,28 @@ main()
     constant64 zero{ 0 };
     constant64 ones{ ~u64(0) };
     require_true(dist::uniform_real<f64>(zero) == 0.0);
-    require_true(dist::uniform_real<f64>(ones) < 1.0);
+    require_true(dist::uniform_real<f64>(ones) == 0x1.fffffffffffffp-1);
     const f64 low = dist::uniform_open_real<f64>(zero);
     const f64 high = dist::uniform_open_real<f64>(ones);
-    require_true(low == 0x1.0p-53 && high > 0.0 && high < 1.0);
+    require_true(low == 0x1.0p-53 && high == 0x1.fffffffffffffp-1);
+    require_true(dist::uniform_open_real<f32>(zero) == 0x1.0p-24f);
+    require_true(dist::uniform_open_real<f32>(ones) == 0x1.fffffep-1f);
+    constant64 midpoint{ 0x8000000080000000ULL };
+    require_true(dist::uniform_real<f64>(midpoint) == 0.5 + 0x1.0p-33);
+    require_true(dist::uniform_open_real<f64>(midpoint) == 0.5 + 0x1.0p-33 + 0x1.0p-53);
+    require_true(dist::uniform_open_real<f32>(midpoint) == 0.5f + 0x1.0p-24f);
     require_true(dist::exp_dist<f64>(zero) > 0.0);
+  }
+  end_test_case();
+
+  test_case("ziggurat tail rejection and strip retry consume the expected words");
+  {
+    scripted_draws tail{ { 0xfffffffffffff800ULL, 0, ~u64(0), 0x8000000000000000ULL, 0 } };
+    require_true(near(dist::normal_ziggurat<f64>(tail), 3.8438404004446767, 1e-14));
+    require_true(tail.used == 5);
+    scripted_draws strip{ { 0x8000000000000002ULL, ~u64(0), 0 } };
+    require_true(dist::normal_ziggurat<f64>(strip) == 0.0);
+    require_true(strip.used == 3);
   }
   end_test_case();
 
