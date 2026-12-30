@@ -5,6 +5,7 @@
 //  http://www.boost.org/LICENSE_1_0.txt
 
 #include "../../src/math/linalg.hpp"
+#include "../../src/math/linalg/pseudoinv.hpp"
 #include "../../src/math/linalg/spd.hpp"
 #include "../../src/math/rng/engines.hpp"
 #include "../snowball/snowball.hpp"
@@ -150,6 +151,44 @@ main()
       }
     }
   }
+  sb::end_test_case();
+  sb::test_case("symmetric eigenpairs stay aligned on diagonal and clustered spectra");
+  for ( f64 scale : { 0x1p-600, 1.0, 0x1p600 } ) {
+    for ( const auto &v : { mat<f64, 2, 2>{ 1, 0, 0, 4 }, mat<f64, 2, 2>{ 1, 1e-10, 1e-10, 1 }, mat<f64, 2, 2>{ 4, -2, -2, 3 },
+                            mat<f64, 2, 2>{ 1, -2, -2, 3 } } ) {
+      auto a = v;
+      for ( usize i = 0; i < 4; ++i ) a.data[i] *= scale;
+      const auto eig = dc::eigen_sym2(a);
+      require_true(eig.values.data[0] >= eig.values.data[1]);
+      for ( usize i = 0; i < 2; ++i )
+        for ( usize j = 0; j < 2; ++j ) {
+          const f64 av = v.at(i, 0) * eig.vectors.at(0, j) + v.at(i, 1) * eig.vectors.at(1, j);
+          require_true(micron::math::fabs(av - eig.vectors.at(i, j) * (eig.values.data[j] / scale)) < 1e-13);
+          const f64 vv = eig.vectors.at(0, i) * eig.vectors.at(0, j) + eig.vectors.at(1, i) * eig.vectors.at(1, j);
+          require_true(micron::math::fabs(vv - f64(i == j)) < 1e-13);
+        }
+    }
+  }
+  sb::end_test_case();
+  sb::test_case("jacobi svd reconstructs scaled tall and wide inputs with padding");
+  for ( f64 scale : { 0x1p-600, 1.0, 0x1p600 } )
+    for ( usize rows = 1; rows <= 16; ++rows ) {
+      const usize cols = 7, count = rows < cols ? rows : cols;
+      auto a = dynmat<f64>::with_ld(rows, cols, cols + 3);
+      for ( usize i = 0; i < rows; ++i ) {
+        for ( usize j = 0; j < cols; ++j ) a.at(i, j) = scale * (i32(g.next() >> 48) - 32768) * 0x1p-15;
+        a.data()[i * a.ld + cols] = micron::math::ieee::qnan_v<f64>();
+      }
+      const auto s = pseudoinv::svd(a);
+      require_true(s.converged && s.S.size() == count && s.U.rows == rows && s.V.rows == cols);
+      for ( usize k = 1; k < count; ++k ) require_true(s.S[k - 1] >= s.S[k] && s.S[k] >= 0);
+      for ( usize i = 0; i < rows; ++i )
+        for ( usize j = 0; j < cols; ++j ) {
+          f64 sum = 0;
+          for ( usize k = 0; k < count; ++k ) sum += s.U.at(i, k) * (s.S[k] / scale) * s.V.at(j, k);
+          require_true(micron::math::fabs(sum - a.at(i, j) / scale) < 1e-12);
+        }
+    }
   sb::end_test_case();
   return 1;
 }

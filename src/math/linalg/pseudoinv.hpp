@@ -45,112 +45,19 @@ svd(const dynmat<F> &A) noexcept
 {
   const usize R = A.rows;
   const usize C = A.cols;
+  if ( R < C ) {
+    svd_result_dyn<F> r{ dynmat<F>::identity(R), dynvec<F>(R), dynmat<F>::zero(C, C), false };
+    dynmat<F> w(R, C);
+    for ( usize i = 0; i < R; ++i )
+      for ( usize j = 0; j < C; ++j ) w.at(i, j) = A.at(i, j);
+    r.converged = decomp::detail::__jacobi_svd(w.data(), r.U.data(), r.V.data(), r.S.data(), C, R);
+    return r;
+  }
   svd_result_dyn<F> r{ dynmat<F>::zero(R, R), dynvec<F>(C), dynmat<F>::identity(C), false };
-
-  dynmat<F> W = A;
-  constexpr int max_sweeps = 30;
-  F *__restrict__ Wp = W.data();
-  F *__restrict__ Vp = r.V.data();
-  const usize ld_W = W.ld;
-  const usize ld_V = r.V.ld;
-
-  for ( int sweep = 0; sweep < max_sweeps; ++sweep ) {
-    usize rotations = 0;
-    for ( usize p = 0; p + 1 < C; ++p ) {
-      for ( usize q = p + 1; q < C; ++q ) {
-        F *__restrict__ col_p = Wp + p;
-        F *__restrict__ col_q = Wp + q;
-        F a = F(0), b = F(0), c = F(0);
-        for ( usize i = 0; i < R; ++i ) {
-          const F wp = col_p[i * ld_W];
-          const F wq = col_q[i * ld_W];
-          a = math::fma<F>(wp, wp, a);
-          b = math::fma<F>(wq, wq, b);
-          c = math::fma<F>(wp, wq, c);
-        }
-        // scale-free skip
-        const F dd = math::fsqrt(a) * math::fsqrt(b) * F(R);
-        if ( math::fabs(c) + dd == dd ) continue;
-        ++rotations;
-        const F theta = (b - a) / (F(2) * c);
-        const F t
-            = (theta >= F(0)) ? F(1) / (theta + math::fsqrt(F(1) + theta * theta)) : F(1) / (theta - math::fsqrt(F(1) + theta * theta));
-        const F cs = F(1) / math::fsqrt(F(1) + t * t);
-        const F sn = t * cs;
-        for ( usize i = 0; i < R; ++i ) {
-          F *__restrict__ wp_p = col_p + i * ld_W;
-          F *__restrict__ wp_q = col_q + i * ld_W;
-          const F wp = *wp_p;
-          const F wq = *wp_q;
-          *wp_p = cs * wp - sn * wq;
-          *wp_q = sn * wp + cs * wq;
-        }
-        F *__restrict__ vcol_p = Vp + p;
-        F *__restrict__ vcol_q = Vp + q;
-        for ( usize i = 0; i < C; ++i ) {
-          F *__restrict__ vp_p = vcol_p + i * ld_V;
-          F *__restrict__ vp_q = vcol_q + i * ld_V;
-          const F vp = *vp_p;
-          const F vq = *vp_q;
-          *vp_p = cs * vp - sn * vq;
-          *vp_q = sn * vp + cs * vq;
-        }
-      }
-    }
-    if ( rotations == 0 ) {
-      r.converged = true;
-      break;
-    }
-  }
-
-  F *__restrict__ Up = r.U.data();
-  const usize ld_U = r.U.ld;
-  for ( usize j = 0; j < C; ++j ) {
-    const F *__restrict__ wcol = Wp + j;
-    F s = F(0);
-    for ( usize i = 0; i < R; ++i ) {
-      const F wij = wcol[i * ld_W];
-      s = math::fma<F>(wij, wij, s);
-    }
-    s = math::fsqrt(s);
-    r.S[j] = s;
-    F *__restrict__ ucol = Up + j;
-    if ( s > F(0) ) {
-      const F inv = F(1) / s;
-      for ( usize i = 0; i < R; ++i ) ucol[i * ld_U] = wcol[i * ld_W] * inv;
-    } else {
-      for ( usize i = 0; i < R; ++i ) ucol[i * ld_U] = F(0);
-    }
-  }
-
-  for ( usize i = 0; i + 1 < C; ++i ) {
-    usize maxj = i;
-    for ( usize j = i + 1; j < C; ++j )
-      if ( r.S[j] > r.S[maxj] ) maxj = j;
-    if ( maxj != i ) {
-      F tmp = r.S[i];
-      r.S[i] = r.S[maxj];
-      r.S[maxj] = tmp;
-      F *__restrict__ ucol_i = Up + i;
-      F *__restrict__ ucol_j = Up + maxj;
-      for ( usize rr = 0; rr < R; ++rr ) {
-        F *p_i = ucol_i + rr * ld_U;
-        F *p_j = ucol_j + rr * ld_U;
-        F t2 = *p_i;
-        *p_i = *p_j;
-        *p_j = t2;
-      }
-      F *__restrict__ vcol_i = Vp + i;
-      F *__restrict__ vcol_j = Vp + maxj;
-      for ( usize rr = 0; rr < C; ++rr ) {
-        F *p_i = vcol_i + rr * ld_V;
-        F *p_j = vcol_j + rr * ld_V;
-        F t2 = *p_i;
-        *p_i = *p_j;
-        *p_j = t2;
-      }
-    }
-  }
+  dynmat<F> w(C, R);
+  for ( usize i = 0; i < R; ++i )
+    for ( usize j = 0; j < C; ++j ) w.at(j, i) = A.at(i, j);
+  r.converged = decomp::detail::__jacobi_svd(w.data(), r.V.data(), r.U.data(), r.S.data(), R, C);
   return r;
 }
 
