@@ -387,6 +387,22 @@ gemv(const mat<T, R, C> &m, const vec<T, C> &v) noexcept
   const T *__restrict__ a = m.data;
   const T *__restrict__ vp = v.data;
   vec<T, R> r{};
+  if constexpr ( R % 4 == 0 && C >= 4 && micron::is_floating_point_v<T> ) {
+    for ( usize i = 0; i < R; i += 4 ) {
+      T x{}, y{}, z{}, w{};
+      for ( usize j = 0; j < C; ++j ) {
+        x = math::fma<T>(a[i * C + j], vp[j], x);
+        y = math::fma<T>(a[(i + 1) * C + j], vp[j], y);
+        z = math::fma<T>(a[(i + 2) * C + j], vp[j], z);
+        w = math::fma<T>(a[(i + 3) * C + j], vp[j], w);
+      }
+      r.data[i] = x;
+      r.data[i + 1] = y;
+      r.data[i + 2] = z;
+      r.data[i + 3] = w;
+    }
+    return r;
+  }
   for ( usize i = 0; i < R; ++i ) {
     const T *__restrict__ row = a + i * C;
     T acc{};
@@ -446,6 +462,27 @@ gemm(const mat<T, M, K> &A, const mat<T, K, N> &B) noexcept
       return Cm;
     }
 #endif
+  }
+  if constexpr ( micron::is_floating_point_v<T> && M >= 4 && K >= 4 && N >= 4 ) {
+    // NOTE: keep a small group of output rows live and stream the right operand in row order
+    constexpr usize rows = M % 4 == 0 ? 4 : M % 2 == 0 ? 2 : 1;
+    mat<T, M, N> out{};
+#pragma GCC unroll 1
+    for ( usize i = 0; i < M; i += rows ) {
+      T tile[rows][N]{};
+#pragma GCC unroll 1
+      for ( usize p = 0; p < K; ++p ) {
+        const T *b = B.data + p * N;
+#pragma GCC unroll 4
+        for ( usize r = 0; r < rows; ++r ) {
+          const T a = A.data[(i + r) * K + p];
+          for ( usize j = 0; j < N; ++j ) tile[r][j] = math::fma<T>(a, b[j], tile[r][j]);
+        }
+      }
+      for ( usize r = 0; r < rows; ++r )
+        for ( usize j = 0; j < N; ++j ) out.data[(i + r) * N + j] = tile[r][j];
+    }
+    return out;
   }
   const T *__restrict__ a = A.data;
   const T *__restrict__ b = B.data;
