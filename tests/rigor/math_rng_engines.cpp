@@ -221,6 +221,20 @@ main()
   }
   end_test_case();
 
+  test_case("seed normalization avoids both multiply with carry fixed points");
+  {
+    constexpr u64 multipliers[] = { rng::mwc64::A_HI, rng::mwc64::A_LO };
+    for ( const u64 a : multipliers ) {
+      const u64 upper = (a << 32) - 1;
+      const u64 states[] = { 0, upper, upper - 1 };
+      for ( u64 raw : states ) {
+        const u64 state = rng::mwc64::__normalize(raw, a);
+        require_true(a * u64(u32(state)) + (state >> 32) != state);
+      }
+    }
+  }
+  end_test_case();
+
   test_case("scalar engines match independent recurrences");
   require_true(oracle_sequences());
   end_test_case();
