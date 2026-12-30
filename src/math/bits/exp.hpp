@@ -87,15 +87,19 @@ __micron_push_options __micron_optimize_no_unsafe_math namespace micron
   [[nodiscard, gnu::always_inline]] inline constexpr f64
   __finish(__exp_parts p) noexcept
   {
+#if defined(__micron_compiler_clang)
+#pragma clang fp reassociate(off)
+#endif
     constexpr u64 unit = u64(1) << 52;
     if constexpr ( !NormalScale ) {
       if ( p.scale - unit >= 2046 * unit ) [[unlikely]] {
         if ( (p.scale & (u64(1) << 63)) || p.scale < unit ) {
           const f64 s = ieee::from_bits<f64>(p.scale + 64 * unit);
-          return hw::__madd_sd(s, p.delta, s) * 0x1p-64;
+          return dd::__keep(hw::__madd_sd(s, p.delta, s)) * 0x1p-64;
         }
         const f64 s = ieee::from_bits<f64>(p.scale - unit);
-        return hw::__madd_sd(s, p.delta, s) * 2.0;
+        // NOTE: a compiler must not double the scale before the negative correction
+        return dd::__keep(hw::__madd_sd(s, p.delta, s)) * 2.0;
       }
     }
     const f64 s = ieee::from_bits<f64>(p.scale);
