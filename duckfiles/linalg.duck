@@ -1,0 +1,31 @@
+test tests/rigor/math_linalg.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_linalg_generic.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_linalg_extended.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_linalg_banded.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_defects_linalg.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_decomp_lu_qr.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_decomp_spd.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_decomp_eig_pinv.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/lu_fullpiv.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/qr_colpiv.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/qr_fullpiv.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/qr_cod.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_mat_ops.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_mat4_simd.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_matfunc_schur.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_poly.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/svd_bdc.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/svd_bdc_dnc.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/matfunc_pow.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/matfunc_trig.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_linalg_kernels.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+test tests/rigor/math_portable.cpp -i . -i src -i tests --std c++23 -O2 --no-lto --timeout 120 -o bin
+
+test tests/rigor/math_linalg_kernels.cpp --std c++23 --no-lto --timeout 180 -i . -i src -i tests -o bin -f --isa base -O2
+test tests/rigor/math_linalg_kernels.cpp --std c++23 --no-lto --timeout 180 -i . -i src -i tests -o bin -f --def MICRON_NO_SIMD -O2
+test tests/rigor/math_linalg_kernels.cpp --std c++23 --no-lto --timeout 180 -i . -i src -i tests -o bin -f --clang -O2
+test tests/rigor/math_linalg_kernels.cpp --std c++23 --no-lto --timeout 180 -i . -i src -i tests -o bin -f -Ofast
+test tests/rigor/math_linalg_kernels.cpp --std c++23 --no-lto --timeout 180 -i . -i src -i tests -o bin -f --clang --asan --ubsan -O1
+test tests/rigor/math_linalg_kernels.cpp --std c++23 --no-lto --timeout 180 -i . -i src -i tests -o bin -f --arm -s -O2
+test tests/rigor/math_linalg_kernels.cpp --std c++23 --no-lto --timeout 180 -i . -i src -i tests -o bin -f --arm64 -s -O2
+test tests/rigor/math_linalg_kernels.cpp --std c++23 --no-lto --timeout 180 -i . -i src -i tests -o bin -f --clang --i386 -O1 -k -s --start start
