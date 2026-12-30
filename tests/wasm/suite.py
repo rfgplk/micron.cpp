@@ -190,6 +190,12 @@ def main():
                 log += '\n' + checked.stdout
                 if checked.returncode != 0:
                     raise RuntimeError('host UTF-8 stream checks failed')
+                if not settings['threads']:
+                    dedicated = subprocess.run(['node', 'tests/wasm/runtime_dedicated.mjs', str(module)], text=True,
+                                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout + 5)
+                    log += '\n' + dedicated.stdout
+                    if dedicated.returncode != 0:
+                        raise RuntimeError('dedicated worker checks failed')
             if record['lifecycle']:
                 lifecycle = ['node', 'tests/wasm/runtime_lifecycle.mjs', str(module)]
                 if settings['threads']:

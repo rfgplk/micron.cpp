@@ -134,6 +134,18 @@ try {
           console.error(`FAIL ${engine} ${entry.name}: ${error.message}`);
         } finally { await page.close(); }
       }
+      for (const entry of manifest.modules.filter(x => x.hostProbe && !x.threads)) {
+        const page = await browser.newPage();
+        try {
+          await page.goto(origin + '/unisolated');
+          await deadline(page.evaluate(async file => {
+            if (crossOriginIsolated) throw new Error('Dedicated worker test requires a nonisolated page');
+            const {checkDedicated} = await import('/tests/wasm/runtime_dedicated.mjs');
+            await checkDedicated('/' + file);
+          }, entry.file), 30);
+          results.push({engine, name: entry.name + '/dedicated', status: 'PASS', isolated: false});
+        } finally { await page.close(); }
+      }
       const shared = manifest.modules.find(x => x.threads);
       if (shared) {
         const page = await browser.newPage();

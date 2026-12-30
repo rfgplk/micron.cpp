@@ -42,6 +42,10 @@ await rejects(() => createMicron(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])),
 await rejects(() => createMicron(moduleWithVersion(2)), /version 2 is unsupported/);
 await rejects(() => createMicron(moduleWithVersion(1)), /missing.*startup exports/);
 const memory = new WebAssembly.Memory({initial: 1, maximum: 2});
+for (const options of [{threads: true}, {poolSize: 1}, {memory}])
+  await rejects(() => createMicron(application, {...options, dedicatedWorker: true}), /private worker memory/);
+await rejects(() => createMicron(application, {dedicatedWorker: true, hostImports: () => ({})}), /local profile/);
+await rejects(() => createMicron(moduleWithVersion(2), {dedicatedWorker: true}), /version 2 is unsupported/);
 await rejects(() => createMicron(moduleWithVersion(1), {threads: true, memory}), /shared-memory profile/);
 await rejects(() => createMicron(moduleWithVersion(1), {threads: true, hostImports: () => ({})}), /requires the local profile/);
 await rejects(() => createMicron(moduleWithVersion(1), {hostImports: () => ({env: {}})}), /namespace env is reserved/);

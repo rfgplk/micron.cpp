@@ -216,22 +216,29 @@ export async function createLocal(module, memory, options = {}) {
 
 export async function createMicron(source, options = {}) {
   const threads = options.threads ?? false;
-  if (threads && options.hostImports !== undefined)
+  const dedicated = options.dedicatedWorker ?? false;
+  if (typeof threads !== "boolean" || typeof dedicated !== "boolean")
+    throw new TypeError("Micron threads and dedicatedWorker must be booleans");
+  if (dedicated && (threads || options.memory !== undefined || options.poolSize !== undefined))
+    throw new TypeError("Micron dedicatedWorker requires private worker memory and no thread pool");
+  if ((threads || dedicated) && options.hostImports !== undefined)
     throw new TypeError("Micron hostImports requires the local profile");
   if (threads && !node && !globalThis.crossOriginIsolated)
     throw new Error("Micron threads require cross-origin isolation (COOP: same-origin and COEP: require-corp)");
   const module = await compile(source);
-  const memory = options.memory ?? new WebAssembly.Memory({
+  const memoryOptions = {
     initial: options.initialPages ?? 256, maximum: options.maximumPages ?? 8192, shared: threads
-  });
-  if (threads !== (typeof SharedArrayBuffer !== "undefined" && memory.buffer instanceof SharedArrayBuffer))
+  };
+  // NOTE: ordinary memory cannot be shared with a worker
+  const memory = dedicated ? undefined : options.memory ?? new WebAssembly.Memory(memoryOptions);
+  if (!dedicated && threads !== (typeof SharedArrayBuffer !== "undefined" && memory.buffer instanceof SharedArrayBuffer))
     throw new Error("Micron shared-memory profile does not match the supplied memory");
-  if (!threads) return createLocal(module, memory, options);
-  if (!WorkerClass) throw new Error("Micron threads require module workers");
-  const poolSize = options.poolSize ?? 4;
-  if (!Number.isInteger(poolSize) || poolSize < 1 || poolSize > 1023)
+  if (!threads && !dedicated) return createLocal(module, memory, options);
+  if (!WorkerClass) throw new Error("Micron requires module workers for this profile");
+  const poolSize = dedicated ? 0 : options.poolSize ?? 4;
+  if (threads && (!Number.isInteger(poolSize) || poolSize < 1 || poolSize > 1023))
     throw new RangeError("Micron poolSize must be in 1..1023");
-  const scheduler = new Int32Array(new SharedArrayBuffer((poolSize + 1) * 4));
+  const scheduler = threads ? new Int32Array(new SharedArrayBuffer((poolSize + 1) * 4)) : null;
   const all = [];
   try { for (let i = 0; i <= poolSize; ++i) all.push(newWorker()); }
   catch (error) { await Promise.allSettled(all.map(w => w.terminate())); throw error; }
@@ -257,7 +264,7 @@ export async function createMicron(source, options = {}) {
   function poison(error) {
     if (poisoned) return;
     poisoned = true; stopped = true;
-    Atomics.store(scheduler, 0, 1);
+    if (scheduler) Atomics.store(scheduler, 0, 1);
     for (const entry of ready) entry.reject(error);
     rejectPending(error);
     stopWorkers();
@@ -289,7 +296,8 @@ export async function createMicron(source, options = {}) {
           const item = pending.get(message.id);
           if (!item) return;
           pending.delete(message.id);
-          if (message.error) item.reject(message.name === "MicronStateError"
+          if (message.name === "RangeError") item.reject(new RangeError(message.error));
+          else if (message.error) item.reject(message.name === "MicronStateError"
             ? new MicronStateError(message.error, message.code) : new Error(message.error));
           else item.resolve(message.result);
         }
@@ -303,7 +311,7 @@ export async function createMicron(source, options = {}) {
     else w.addEventListener("messageerror", () => {
       if (all[index] === w && !retiring.has(w)) poison(new Error("Micron worker message could not be decoded"));
     });
-    w.postMessage({type: "boot", module, memory, primary: index === 0, scheduler, pool: index - 1});
+    w.postMessage({type: "boot", module, memory, memoryOptions, scheduler});
     return readiness;
   }
   async function replaceWorker(previous, index, message) {
@@ -317,21 +325,33 @@ export async function createMicron(source, options = {}) {
     await bootWorker(replacement, index);
     if (!stopped) replacement.postMessage({...message, type: "cleanup"});
   }
-  function rpc(operation, args = []) {
+  function rpc(operation, args = [], transfer = []) {
     if (stopped) return Promise.reject(new Error("Micron runtime has stopped"));
     if (shutdownPromise && operation !== "shutdown")
       return Promise.reject(new MicronStateError("Micron runtime is shutting down", -16));
     const id = ++serial;
     return new Promise((resolve, reject) => {
       pending.set(id, {resolve, reject});
-      try { worker.postMessage({type: "call", id, operation, args}); }
+      try { worker.postMessage({type: "call", id, operation, args}, transfer); }
       catch (error) { pending.delete(id); reject(error); }
     });
   }
   try { await Promise.all(all.map(bootWorker)); await rpc("initialize"); }
   catch (error) { poison(error); await stopWorkers(); throw error; }
+  const access = dedicated ? {
+    async readMemory(offset, length) {
+      if (!Number.isInteger(offset) || !Number.isInteger(length)) throw new RangeError("Micron readMemory requires offset and length");
+      return rpc("readMemory", [offset, length]);
+    },
+    async writeMemory(offset, data) {
+      if (!Number.isInteger(offset)) throw new RangeError("Micron writeMemory requires an offset");
+      if (!(data instanceof Uint8Array)) throw new TypeError("Micron writeMemory requires a Uint8Array");
+      const copy = new Uint8Array(data);
+      return rpc("writeMemory", [offset, copy], [copy.buffer]);
+    }
+  } : {memory, view: (offset, length) => bytes(memory, offset, length)};
   return {
-    memory, view: (offset, length) => bytes(memory, offset, length),
+    ...access,
     call: (name, ...args) => rpc("call", [name, ...args]),
     runMain: (argc = 0, argv = 0) => rpc("runMain", [argc, argv]),
     shutdown() {
@@ -341,7 +361,7 @@ export async function createMicron(source, options = {}) {
         try {
           const result = await rpc("shutdown");
           stopped = true;
-          Atomics.store(scheduler, 0, 1);
+          if (scheduler) Atomics.store(scheduler, 0, 1);
           rejectPending(new Error("Micron runtime has stopped"));
           await stopWorkers();
           return result;

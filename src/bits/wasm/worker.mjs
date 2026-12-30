@@ -3,8 +3,15 @@
 import {createLocal, MicronStateError} from "./host.mjs";
 const node = typeof process !== "undefined" && Boolean(process.versions?.node);
 const port = node ? (await import("node:worker_threads")).parentPort : globalThis;
-const send = message => port.postMessage(message);
+const send = (message, transfer = []) => port.postMessage(message, transfer);
 let runtime, scheduler, memory, active, busy = false;
+function report(error, id, recoverable = false) {
+  // NOTE: webkit stacks can omit the error message
+  const reason = String(error);
+  const stack = error?.stack;
+  const detail = stack ? (stack.includes(reason) ? stack : reason + "\n" + stack) : reason;
+  send({type: recoverable ? "reply" : "failed", id, error: detail, name: error?.name, code: error?.code});
+}
 function exitWorker() {
   if (!active || !busy) throw new Error("Invalid Micron worker exit state");
   const park = new Int32Array(new SharedArrayBuffer(4));
@@ -15,13 +22,14 @@ function exitWorker() {
 async function receive(message) {
   if (message.type === "boot") {
     try {
-      scheduler = message.scheduler; memory = message.memory;
+      scheduler = message.scheduler;
+      memory = message.memory ?? new WebAssembly.Memory(message.memoryOptions);
       runtime = await createLocal(message.module, memory, {
-        worker: true, deferInitialize: true, scheduler, dispatch: send, threadExit: exitWorker,
+        worker: !!scheduler, deferInitialize: true, scheduler, dispatch: send, threadExit: scheduler ? exitWorker : undefined,
         onWrite: (text, stream) => send({type: "write", text, stream})
       });
       send({type: "ready"});
-    } catch (error) { send({type: "failed", error: String(error?.stack ?? error), name: error?.name, code: error?.code}); }
+    } catch (error) { report(error); }
   } else if (message.type === "run" || message.type === "cleanup") {
     if (busy || Atomics.load(scheduler, 0)) { send({type: "failed", error: "Invalid Micron worker state"}); return; }
     busy = true; active = message;
@@ -43,15 +51,25 @@ async function receive(message) {
       send({type: "complete", pool: message.pool, control: message.control, result});
     } catch (error) {
       Atomics.store(scheduler, 0, 1);
-      send({type: "failed", error: String(error?.stack ?? error), name: error?.name, code: error?.code});
+      report(error);
     }
   } else if (message.type === "call") {
+    const {operation, args, id} = message;
+    const copy = operation === "readMemory" || operation === "writeMemory";
     try {
-      const result = await runtime[message.operation](...message.args);
-      send({type: "reply", id: message.id, result});
+      if (operation === "readMemory") {
+        const result = runtime.view(...args).slice();
+        send({type: "reply", id, result}, [result.buffer]);
+      } else if (operation === "writeMemory") {
+        runtime.view(args[0], args[1].byteLength).set(args[1]);
+        send({type: "reply", id});
+      } else {
+        const result = runtime[operation](...args);
+        send({type: "reply", id, result});
+      }
     } catch (error) {
-      send({type: error instanceof MicronStateError ? "reply" : "failed", id: message.id,
-        error: String(error?.stack ?? error), name: error?.name, code: error?.code});
+      const recoverable = error instanceof MicronStateError || (copy && error instanceof RangeError);
+      report(error, id, recoverable);
     }
   }
 }
