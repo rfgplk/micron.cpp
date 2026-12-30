@@ -236,6 +236,7 @@ main()
     require_true(math::ieee::is_nan(bad_beta(g)));
     require_true(bad_binomial(g) == 0);
     require_true(dist::poisson<i64>(g, nan) == 0);
+    require_true(dist::poisson<i64>(g, 0x1p63) == 0);
     require_true(dist::poisson<i64>(g, math::ieee::inf_v<f64>(0)) == 0);
   }
   end_test_case();
@@ -297,6 +298,34 @@ main()
     const moments m32 = sample_moments(200000, [&] { return dist::normal<f32>(g32); });
     require_true(near(m32.mean, 0.0, 0.015));
     require_true(near(m32.variance, 1.0, 0.03));
+  }
+  end_test_case();
+
+  test_case("upper quantiles from high precision probability sums use a single draw");
+  {
+    scripted_draws top{ { ~u64(0), ~u64(0), ~u64(0), ~u64(0), ~u64(0) } };
+    require_true(dists::binomial_dist<>(100000, 1e-5)(top) == 17);
+    require_true(dists::binomial_dist<>(100000, 1.0 - 1e-5)(top) == 99983);
+    require_true(dists::poisson_dist<>(4.0)(top) == 29);
+    require_true(dists::poisson_dist<>(8.0)(top) == 41);
+    require_true(dists::poisson_dist<>(9.9)(top) == 45);
+    require_true(top.used == 5);
+    scripted_draws high{ { 0xffff000000000000ULL, 0xffffffffffffffffULL, 0xffffffffffffffffULL } };
+    require_true(dists::binomial_dist<>(100, 0.07)(high) == 20);
+    require_true((dists::binomial_dist<i32, f32>(100000, 1e-5f)(high) == 10));
+    require_true(dists::binomial_dist<i32>(numeric_limits<i32>::max(), 1e-9)(high) == 23);
+    require_true(high.used == 3);
+  }
+  end_test_case();
+
+  test_case("transformed rejection discards unrepresentable proposals before conversion");
+  {
+    scripted_draws large{ { ~u64(0), ~u64(0), 0x8000000000000000ULL, 0x8000000000000000ULL } };
+    require_true(dist::poisson<i64>(large, 1.0e9) == 1000000000);
+    require_true(large.used == 4);
+    scripted_draws broad{ { ~u64(0), ~u64(0), 0x4000000000000000ULL } };
+    require_true(dists::binomial_dist<i32>(100, 0.3)(broad) == 30);
+    require_true(broad.used == 3);
   }
   end_test_case();
 
@@ -363,6 +392,31 @@ main()
       }
     }
     require_true(ok);
+  }
+  end_test_case();
+
+  test_case("binomial inversion matches scalar cumulative probabilities across the table boundary");
+  {
+    auto g = xoshiro256ss::from_seed(0x9bbdd4815791aa23ULL);
+    auto oracle = g;
+    constexpr i64 trials[] = { 17, 100, 10000 };
+    for ( i64 n : trials ) {
+      const f64 p = n == 17 ? 0.49 : 9.95 / f64(n);
+      dists::binomial_dist<> distribution(n, p);
+      const f64 start = math::mk::pow_ns::pow<f64>(1 - p, f64(n));
+      for ( usize i = 0; i < 8192; ++i ) {
+        const f64 u = dist::uniform_real<f64>(oracle);
+        f64 mass = start, cumulative = mass;
+        i64 k = 0;
+        while ( u > cumulative && k < n ) {
+          mass *= (n - k) * p / ((k + 1) * (1 - p));
+          cumulative += mass;
+          ++k;
+        }
+        require_true(distribution(g) == k);
+      }
+    }
+    require_true(g.next() == oracle.next());
   }
   end_test_case();
 
