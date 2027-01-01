@@ -16,7 +16,8 @@
 #include <CL/cl_function_types.h>
 #include <CL/cl_layer.h>
 #include <CL/opencl.h>
-#if __has_include(<va/va.h>) && __has_include(<CL/cl_va_api_media_sharing_intel.h>)
+#include <micron/bits/__arch.hpp>
+#if __micron_has_include("va/va.h") && __micron_has_include("CL/cl_va_api_media_sharing_intel.h")
 #include <CL/cl_va_api_media_sharing_intel.h>
 #endif
 #include <micron/opencl.hpp>
