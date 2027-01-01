@@ -68,6 +68,7 @@ cubic_horner_batch(const poly_coeffs<f32, 3> &p, f32 origin, const f32 *__restri
   const simd::f256 c18 = simd::avx::splat_f32(float(p[1]));
   const simd::f256 c28 = simd::avx::splat_f32(float(p[2]));
   const simd::f256 c38 = simd::avx::splat_f32(float(p[3]));
+#pragma GCC unroll 4
   for ( ; i + 8 <= count; i += 8 ) {
     const simd::f256 u = simd::avx::sub_f32(simd::avx::loadu_f32(reinterpret_cast<const float *>(x + i)), o8);
     simd::f256 value = __madd(c38, u, c28);
@@ -80,6 +81,7 @@ cubic_horner_batch(const poly_coeffs<f32, 3> &p, f32 origin, const f32 *__restri
   const simd::f128 c14 = simd::sse::splat_f32(float(p[1]));
   const simd::f128 c24 = simd::sse::splat_f32(float(p[2]));
   const simd::f128 c34 = simd::sse::splat_f32(float(p[3]));
+#pragma GCC unroll 4
   for ( ; i + 4 <= count; i += 4 ) {
     const simd::f128 u = simd::sse::sub_f32(simd::sse::loadu_f32(reinterpret_cast<const float *>(x + i)), o4);
     simd::f128 value = __madd(c34, u, c24);
@@ -104,6 +106,7 @@ cubic_horner_batch(const poly_coeffs<f64, 3> &p, f64 origin, const f64 *__restri
   const simd::d256 c14 = simd::avx::splat_f64(double(p[1]));
   const simd::d256 c24 = simd::avx::splat_f64(double(p[2]));
   const simd::d256 c34 = simd::avx::splat_f64(double(p[3]));
+#pragma GCC unroll 4
   for ( ; i + 4 <= count; i += 4 ) {
     const simd::d256 u = simd::avx::sub_f64(simd::avx::loadu_f64(reinterpret_cast<const double *>(x + i)), o4);
     simd::d256 value = __madd(c34, u, c24);
@@ -116,6 +119,7 @@ cubic_horner_batch(const poly_coeffs<f64, 3> &p, f64 origin, const f64 *__restri
   const simd::d128 c12 = simd::sse::splat_f64(double(p[1]));
   const simd::d128 c22 = simd::sse::splat_f64(double(p[2]));
   const simd::d128 c32 = simd::sse::splat_f64(double(p[3]));
+#pragma GCC unroll 4
   for ( ; i + 2 <= count; i += 2 ) {
     const simd::d128 u = simd::sse::sub_f64(simd::sse::loadu_f64(reinterpret_cast<const double *>(x + i)), o2);
     simd::d128 value = __madd(c32, u, c22);
@@ -138,6 +142,7 @@ linear_batch(f32 origin, f32 y0, f32 slope, const f32 *__restrict__ x, f32 *__re
   const simd::f256 o8 = simd::avx::splat_f32(float(origin));
   const simd::f256 y8 = simd::avx::splat_f32(float(y0));
   const simd::f256 m8 = simd::avx::splat_f32(float(slope));
+#pragma GCC unroll 4
   for ( ; i + 8 <= count; i += 8 ) {
     const simd::f256 u = simd::avx::sub_f32(simd::avx::loadu_f32(reinterpret_cast<const float *>(x + i)), o8);
     simd::avx::storeu_f32(reinterpret_cast<float *>(out + i), __madd(m8, u, y8));
@@ -146,6 +151,7 @@ linear_batch(f32 origin, f32 y0, f32 slope, const f32 *__restrict__ x, f32 *__re
   const simd::f128 o4 = simd::sse::splat_f32(float(origin));
   const simd::f128 y4 = simd::sse::splat_f32(float(y0));
   const simd::f128 m4 = simd::sse::splat_f32(float(slope));
+#pragma GCC unroll 4
   for ( ; i + 4 <= count; i += 4 ) {
     const simd::f128 u = simd::sse::sub_f32(simd::sse::loadu_f32(reinterpret_cast<const float *>(x + i)), o4);
     simd::sse::storeu_f32(reinterpret_cast<float *>(out + i), __madd(m4, u, y4));
@@ -161,6 +167,7 @@ linear_batch(f64 origin, f64 y0, f64 slope, const f64 *__restrict__ x, f64 *__re
   const simd::d256 o4 = simd::avx::splat_f64(double(origin));
   const simd::d256 y4 = simd::avx::splat_f64(double(y0));
   const simd::d256 m4 = simd::avx::splat_f64(double(slope));
+#pragma GCC unroll 4
   for ( ; i + 4 <= count; i += 4 ) {
     const simd::d256 u = simd::avx::sub_f64(simd::avx::loadu_f64(reinterpret_cast<const double *>(x + i)), o4);
     simd::avx::storeu_f64(reinterpret_cast<double *>(out + i), __madd(m4, u, y4));
@@ -169,6 +176,7 @@ linear_batch(f64 origin, f64 y0, f64 slope, const f64 *__restrict__ x, f64 *__re
   const simd::d128 o2 = simd::sse::splat_f64(double(origin));
   const simd::d128 y2 = simd::sse::splat_f64(double(y0));
   const simd::d128 m2 = simd::sse::splat_f64(double(slope));
+#pragma GCC unroll 4
   for ( ; i + 2 <= count; i += 2 ) {
     const simd::d128 u = simd::sse::sub_f64(simd::sse::loadu_f64(reinterpret_cast<const double *>(x + i)), o2);
     simd::sse::storeu_f64(reinterpret_cast<double *>(out + i), __madd(m2, u, y2));
@@ -176,9 +184,26 @@ linear_batch(f64 origin, f64 y0, f64 slope, const f64 *__restrict__ x, f64 *__re
   for ( ; i < count; ++i ) out[i] = math::fma<f64>(slope, x[i] - origin, y0);
 }
 
+// use temporal stores for a partial cache line and for runs shorter than a full line
+template<ieee754_floating F>
+[[nodiscard, gnu::always_inline]] inline usize
+__stream_prefix(const F *out, usize count) noexcept
+{
+  // on i386 a double array can start four bytes past an eight byte boundary
+  if constexpr ( alignof(F) < sizeof(F) )
+    if ( reinterpret_cast<uintptr_t>(out) % sizeof(F) ) return count;
+  const usize prefix = ((-reinterpret_cast<uintptr_t>(out)) & 63u) / sizeof(F);
+  return count < prefix + 64 / sizeof(F) ? count : prefix;
+}
+
 inline void
 cubic_horner_stream_batch(const poly_coeffs<f32, 3> &p, f32 origin, const f32 *__restrict__ x, f32 *__restrict__ out, usize count) noexcept
 {
+#if defined(__micron_x86_fma)
+  usize i = __stream_prefix(out, count);
+  if ( i ) cubic_horner_batch(p, origin, x, out, i);
+  if ( i == count ) return;
+#else
   usize i = 0;
   while ( i < count && (reinterpret_cast<uintptr_t>(out + i) & 63u) != 0 ) {
     const f32 u = x[i] - origin;
@@ -187,6 +212,7 @@ cubic_horner_stream_batch(const poly_coeffs<f32, 3> &p, f32 origin, const f32 *_
     out[i] = math::fma<f32>(value, u, p[0]);
     ++i;
   }
+#endif
   const usize stream_end = i + ((count - i) & ~usize(15));
 #if defined(__micron_x86_avx2)
   const simd::f256 o8 = simd::avx::splat_f32(float(origin));
@@ -194,6 +220,7 @@ cubic_horner_stream_batch(const poly_coeffs<f32, 3> &p, f32 origin, const f32 *_
   const simd::f256 c18 = simd::avx::splat_f32(float(p[1]));
   const simd::f256 c28 = simd::avx::splat_f32(float(p[2]));
   const simd::f256 c38 = simd::avx::splat_f32(float(p[3]));
+#pragma GCC unroll 4
   for ( ; i + 8 <= stream_end; i += 8 ) {
     const simd::f256 u = simd::avx::sub_f32(simd::avx::loadu_f32(reinterpret_cast<const float *>(x + i)), o8);
     simd::f256 value = __madd(c38, u, c28);
@@ -206,6 +233,7 @@ cubic_horner_stream_batch(const poly_coeffs<f32, 3> &p, f32 origin, const f32 *_
   const simd::f128 c14 = simd::sse::splat_f32(float(p[1]));
   const simd::f128 c24 = simd::sse::splat_f32(float(p[2]));
   const simd::f128 c34 = simd::sse::splat_f32(float(p[3]));
+#pragma GCC unroll 4
   for ( ; i + 4 <= stream_end; i += 4 ) {
     const simd::f128 u = simd::sse::sub_f32(simd::sse::loadu_f32(reinterpret_cast<const float *>(x + i)), o4);
     simd::f128 value = __madd(c34, u, c24);
@@ -213,12 +241,17 @@ cubic_horner_stream_batch(const poly_coeffs<f32, 3> &p, f32 origin, const f32 *_
     simd::sse::store_nt_f32(reinterpret_cast<float *>(out + i), __madd(value, u, c04));
   }
 #endif
-  cubic_horner_batch(p, origin, x + i, out + i, count - i);
+  if ( i < count ) cubic_horner_batch(p, origin, x + i, out + i, count - i);
 }
 
 inline void
 cubic_horner_stream_batch(const poly_coeffs<f64, 3> &p, f64 origin, const f64 *__restrict__ x, f64 *__restrict__ out, usize count) noexcept
 {
+#if defined(__micron_x86_fma)
+  usize i = __stream_prefix(out, count);
+  if ( i ) cubic_horner_batch(p, origin, x, out, i);
+  if ( i == count ) return;
+#else
   usize i = 0;
   while ( i < count && (reinterpret_cast<uintptr_t>(out + i) & 63u) != 0 ) {
     const f64 u = x[i] - origin;
@@ -227,6 +260,7 @@ cubic_horner_stream_batch(const poly_coeffs<f64, 3> &p, f64 origin, const f64 *_
     out[i] = math::fma<f64>(value, u, p[0]);
     ++i;
   }
+#endif
   const usize stream_end = i + ((count - i) & ~usize(7));
 #if defined(__micron_x86_avx2)
   const simd::d256 o4 = simd::avx::splat_f64(double(origin));
@@ -234,6 +268,7 @@ cubic_horner_stream_batch(const poly_coeffs<f64, 3> &p, f64 origin, const f64 *_
   const simd::d256 c14 = simd::avx::splat_f64(double(p[1]));
   const simd::d256 c24 = simd::avx::splat_f64(double(p[2]));
   const simd::d256 c34 = simd::avx::splat_f64(double(p[3]));
+#pragma GCC unroll 4
   for ( ; i + 4 <= stream_end; i += 4 ) {
     const simd::d256 u = simd::avx::sub_f64(simd::avx::loadu_f64(reinterpret_cast<const double *>(x + i)), o4);
     simd::d256 value = __madd(c34, u, c24);
@@ -246,6 +281,7 @@ cubic_horner_stream_batch(const poly_coeffs<f64, 3> &p, f64 origin, const f64 *_
   const simd::d128 c12 = simd::sse::splat_f64(double(p[1]));
   const simd::d128 c22 = simd::sse::splat_f64(double(p[2]));
   const simd::d128 c32 = simd::sse::splat_f64(double(p[3]));
+#pragma GCC unroll 4
   for ( ; i + 2 <= stream_end; i += 2 ) {
     const simd::d128 u = simd::sse::sub_f64(simd::sse::loadu_f64(reinterpret_cast<const double *>(x + i)), o2);
     simd::d128 value = __madd(c32, u, c22);
@@ -253,22 +289,29 @@ cubic_horner_stream_batch(const poly_coeffs<f64, 3> &p, f64 origin, const f64 *_
     simd::sse::store_nt_f64(reinterpret_cast<double *>(out + i), __madd(value, u, c02));
   }
 #endif
-  cubic_horner_batch(p, origin, x + i, out + i, count - i);
+  if ( i < count ) cubic_horner_batch(p, origin, x + i, out + i, count - i);
 }
 
 inline void
 linear_stream_batch(f32 origin, f32 y0, f32 slope, const f32 *__restrict__ x, f32 *__restrict__ out, usize count) noexcept
 {
+#if defined(__micron_x86_fma)
+  usize i = __stream_prefix(out, count);
+  if ( i ) linear_batch(origin, y0, slope, x, out, i);
+  if ( i == count ) return;
+#else
   usize i = 0;
   while ( i < count && (reinterpret_cast<uintptr_t>(out + i) & 63u) != 0 ) {
     out[i] = math::fma<f32>(slope, x[i] - origin, y0);
     ++i;
   }
+#endif
   const usize stream_end = i + ((count - i) & ~usize(15));
 #if defined(__micron_x86_avx2)
   const simd::f256 o8 = simd::avx::splat_f32(float(origin));
   const simd::f256 y8 = simd::avx::splat_f32(float(y0));
   const simd::f256 m8 = simd::avx::splat_f32(float(slope));
+#pragma GCC unroll 4
   for ( ; i + 8 <= stream_end; i += 8 ) {
     const simd::f256 u = simd::avx::sub_f32(simd::avx::loadu_f32(reinterpret_cast<const float *>(x + i)), o8);
     simd::avx::store_nt_f32(reinterpret_cast<float *>(out + i), __madd(m8, u, y8));
@@ -277,27 +320,35 @@ linear_stream_batch(f32 origin, f32 y0, f32 slope, const f32 *__restrict__ x, f3
   const simd::f128 o4 = simd::sse::splat_f32(float(origin));
   const simd::f128 y4 = simd::sse::splat_f32(float(y0));
   const simd::f128 m4 = simd::sse::splat_f32(float(slope));
+#pragma GCC unroll 4
   for ( ; i + 4 <= stream_end; i += 4 ) {
     const simd::f128 u = simd::sse::sub_f32(simd::sse::loadu_f32(reinterpret_cast<const float *>(x + i)), o4);
     simd::sse::store_nt_f32(reinterpret_cast<float *>(out + i), __madd(m4, u, y4));
   }
 #endif
-  linear_batch(origin, y0, slope, x + i, out + i, count - i);
+  if ( i < count ) linear_batch(origin, y0, slope, x + i, out + i, count - i);
 }
 
 inline void
 linear_stream_batch(f64 origin, f64 y0, f64 slope, const f64 *__restrict__ x, f64 *__restrict__ out, usize count) noexcept
 {
+#if defined(__micron_x86_fma)
+  usize i = __stream_prefix(out, count);
+  if ( i ) linear_batch(origin, y0, slope, x, out, i);
+  if ( i == count ) return;
+#else
   usize i = 0;
   while ( i < count && (reinterpret_cast<uintptr_t>(out + i) & 63u) != 0 ) {
     out[i] = math::fma<f64>(slope, x[i] - origin, y0);
     ++i;
   }
+#endif
   const usize stream_end = i + ((count - i) & ~usize(7));
 #if defined(__micron_x86_avx2)
   const simd::d256 o4 = simd::avx::splat_f64(double(origin));
   const simd::d256 y4 = simd::avx::splat_f64(double(y0));
   const simd::d256 m4 = simd::avx::splat_f64(double(slope));
+#pragma GCC unroll 4
   for ( ; i + 4 <= stream_end; i += 4 ) {
     const simd::d256 u = simd::avx::sub_f64(simd::avx::loadu_f64(reinterpret_cast<const double *>(x + i)), o4);
     simd::avx::store_nt_f64(reinterpret_cast<double *>(out + i), __madd(m4, u, y4));
@@ -306,12 +357,13 @@ linear_stream_batch(f64 origin, f64 y0, f64 slope, const f64 *__restrict__ x, f6
   const simd::d128 o2 = simd::sse::splat_f64(double(origin));
   const simd::d128 y2 = simd::sse::splat_f64(double(y0));
   const simd::d128 m2 = simd::sse::splat_f64(double(slope));
+#pragma GCC unroll 4
   for ( ; i + 2 <= stream_end; i += 2 ) {
     const simd::d128 u = simd::sse::sub_f64(simd::sse::loadu_f64(reinterpret_cast<const double *>(x + i)), o2);
     simd::sse::store_nt_f64(reinterpret_cast<double *>(out + i), __madd(m2, u, y2));
   }
 #endif
-  linear_batch(origin, y0, slope, x + i, out + i, count - i);
+  if ( i < count ) linear_batch(origin, y0, slope, x + i, out + i, count - i);
 }
 
 inline void

@@ -25,6 +25,7 @@ cubic_horner_batch(const poly_coeffs<f32, 3> &p, f32 origin, const f32 *__restri
   const simd::f128 c2 = simd::neon::splat_f32(float(p[2]));
   const simd::f128 c3 = simd::neon::splat_f32(float(p[3]));
   usize i = 0;
+#pragma GCC unroll 4
   for ( ; i + 4 <= count; i += 4 ) {
     const simd::f128 u = simd::neon::sub(simd::neon::load_f32(reinterpret_cast<const float *>(x + i)), o);
     simd::f128 value = simd::neon::fma_f32(c2, c3, u);
@@ -46,6 +47,7 @@ linear_batch(f32 origin, f32 y0, f32 slope, const f32 *__restrict__ x, f32 *__re
   const simd::f128 y = simd::neon::splat_f32(float(y0));
   const simd::f128 slope4 = simd::neon::splat_f32(float(slope));
   usize i = 0;
+#pragma GCC unroll 4
   for ( ; i + 4 <= count; i += 4 ) {
     const simd::f128 u = simd::neon::sub(simd::neon::load_f32(reinterpret_cast<const float *>(x + i)), o);
     simd::neon::store_f32(reinterpret_cast<float *>(out + i), simd::neon::fma_f32(y, slope4, u));
