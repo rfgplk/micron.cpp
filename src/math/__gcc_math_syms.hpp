@@ -31,6 +31,7 @@
 #include "bits/rem.hpp"
 #include "bits/round.hpp"
 #include "bits/special.hpp"
+#include "bits/sqrt.hpp"
 
 namespace micron
 {
@@ -170,11 +171,7 @@ __micron_diagnostic_push      // we are deliberately (re)defining functions the 
         __MC_M1(sqrt, micron::math::hw::sqrt_sd(x), micron::math::hw::sqrt_ss(x),
                 static_cast<long double>(micron::math::hw::sqrt_sd(static_cast<double>(x))))
 
-    // __builtin_fabs is a pure bit-op on every arch
-    __MC_M1(cbrt, __builtin_copysign(micron::math::powerf(__builtin_fabs(x), 1.0 / 3.0), x),
-            __builtin_copysignf(micron::math::powerf32(__builtin_fabsf(x), static_cast<float>(1.0 / 3.0)), x),
-            static_cast<long double>(__builtin_copysign(micron::math::powerf(__builtin_fabs(static_cast<double>(x)), 1.0 / 3.0),
-                                                        static_cast<double>(x))))
+    __MC_M1(cbrt, micron::math::mkbits::sqrt_ns::cbrt(x), micron::math::mkbits::sqrt_ns::cbrt(x), micron::math::mkbits::sqrt_ns::cbrt(x))
 
         __MC_M1(exp, micron::math::expf64(x), micron::math::expf32(x), micron::math::expf128(x))
             __MC_M1(exp2, micron::math::powerf(2.0, x), micron::math::powerf32(2.0f, x), micron::math::powerflong(2.0L, x))
