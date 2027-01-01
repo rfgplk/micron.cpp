@@ -217,6 +217,10 @@ template<typename F>
 inline constexpr F
 sqrt(F x) noexcept
 {
+  if !consteval {
+    if constexpr ( sizeof(F) == 4 ) return __builtin_sqrtf(x);
+    if constexpr ( sizeof(F) == 8 ) return __builtin_sqrt(x);
+  }
   using T = format<F>;
   if ( isnan(x) ) return from<F>(bits(x) | T::quiet);
   if ( x == F(0) ) return x;

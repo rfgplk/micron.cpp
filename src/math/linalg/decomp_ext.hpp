@@ -375,10 +375,10 @@ __jacobi_svd(F *__restrict__ w, F *__restrict__ vt, F *__restrict__ u, F *__rest
         usize i = 0;
         for ( ; i + 4 <= rows; i += 4 ) {
           for ( usize k = 0; k < 4; ++k ) {
-            const F u = x[i + k], v = y[i + k];
-            xx[k] = math::fma<F>(u, u, xx[k]);
-            yy[k] = math::fma<F>(v, v, yy[k]);
-            xy[k] = math::fma<F>(u, v, xy[k]);
+            const F xi = x[i + k], yi = y[i + k];
+            xx[k] = math::fma<F>(xi, xi, xx[k]);
+            yy[k] = math::fma<F>(yi, yi, yy[k]);
+            xy[k] = math::fma<F>(xi, yi, xy[k]);
           }
         }
         F a = (xx[0] + xx[1]) + (xx[2] + xx[3]);

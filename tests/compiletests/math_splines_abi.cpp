@@ -44,6 +44,12 @@ static_assert(sizeof(bspline<f32>) == 64 && sizeof(bspline<f64>) == 64);
 static_assert(sizeof(cubic_curve_nd<f32, 6>) == 64 && sizeof(cubic_curve_nd<f64, 6>) == 64);
 static_assert(sizeof(regular_cubic_curve_nd<f32, 6>) == 40);
 static_assert(sizeof(regular_cubic_curve_nd<f64, 6>) == 48);
+static_assert(sizeof(constant_1d<f64>) == 64 && sizeof(quadratic_spline_1d<f64>) == 64 && sizeof(quintic_spline_1d<f64>) == 64);
+static_assert(sizeof(piecewise_polynomial_1d<f64>) == 72 && sizeof(periodic_cubic_spline_1d<f64>) == 72);
+static_assert(sizeof(packed_cubic_curve_nd<f64, 6>) == 64);
+static_assert(sizeof(bezier_curve_nd<f64, 6>) == 32 && sizeof(rational_bezier_curve_nd<f64, 6>) == 56);
+static_assert(sizeof(bspline_curve_nd<f64, 6>) == 96 && sizeof(nurbs_curve_nd<f64, 6>) == 120);
+static_assert(sizeof(tensor_bspline<f64, f64, 2>) == 168 && sizeof(tensor_nurbs<f64, f64, 2>) == 192);
 #endif
 
 using make_cubic_f64_t
@@ -61,6 +67,31 @@ constexpr eval_cubic_f64_t __abi_evaluate = &evaluate<f64>;
 constexpr eval_cubic_batch_f64_t __abi_evaluate_batch = &evaluate<f64>;
 constexpr make_curve_f64_6_t __abi_make_cubic_curve = &make_cubic_curve<f64, 6>;
 constexpr locate_f64_t __abi_locate_segment = &__impl_splines_bits::locate_segment<f64>;
+
+using cubic = cubic_spline_1d<f64>;
+using surface = tensor_bspline<f64, f64, 2>;
+using point = vec<f64, 6>;
+using samples = raw_slice<const f64>;
+
+static_assert(sizeof(spline_cursor) == 64 && alignof(spline_cursor) == 64);
+constexpr f64 (*__abi_cursor)(const cubic &, f64, spline_cursor &) noexcept = &evaluate<f64>;
+constexpr eval_cubic_batch_f64_t __abi_sorted = &evaluate_sorted<f64>;
+constexpr eval_cubic_batch_f64_t __abi_streaming = &evaluate_streaming<f64>;
+constexpr void (*__abi_derivative)(const cubic &, const f64 *, f64 *, usize, u32) noexcept = &derivative<f64>;
+constexpr void (*__abi_integral)(const cubic &, f64, const f64 *, f64 *, usize) noexcept = &splines::integral<f64>;
+constexpr f64 (*__abi_power)(const piecewise_polynomial_1d<f64> &, f64, f64) noexcept = &splines::integral<f64>;
+constexpr cubic (*__abi_adaptive)(samples, samples, f64, usize, build_info<f64> *) noexcept = &make_adaptive_knots<f64>;
+constexpr cubic (*__abi_smoothing)(samples, samples, samples, f64, build_info<f64> *) noexcept = &make_smoothing<f64>;
+constexpr cubic (*__abi_steffen)(samples, samples, build_info<f64> *) noexcept = &make_steffen<f64>;
+constexpr cubic (*__abi_pchip)(samples, samples, build_info<f64> *) noexcept = &make_pchip<f64>;
+constexpr void (*__abi_deboor)(const bspline<f64> &, const f64 *, f64 *, usize) noexcept = &evaluate<f64>;
+constexpr void (*__abi_basis)(const bspline<f64> &, f64, f64 *, usize) noexcept = &basis<f64>;
+constexpr point (*__abi_bezier)(const bezier_curve_nd<f64, 6> &, f64) noexcept = &evaluate<f64, 6>;
+constexpr point (*__abi_rational)(const rational_bezier_curve_nd<f64, 6> &, f64) noexcept = &evaluate<f64, 6>;
+constexpr point (*__abi_nurbs)(const nurbs_curve_nd<f64, 6> &, f64, u32) noexcept = &derivative<f64, 6>;
+constexpr point (*__abi_bspline_curve)(const bspline_curve_nd<f64, 6> &, f64, u32) noexcept = &derivative<f64, 6>;
+constexpr f64 (*__abi_tensor)(const surface &, const f64 *) noexcept = &evaluate<f64, f64, 2>;
+constexpr vec<f64, 2> (*__abi_gradient)(const surface &, const f64 *) noexcept = &gradient<f64, 2>;
 
 int
 main()

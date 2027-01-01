@@ -1,0 +1,1 @@
+build benches/micro/roots_logs.cpp -i . -i src --std c++23 --perf --fp --no-ssp --no-lto -o bin/benches

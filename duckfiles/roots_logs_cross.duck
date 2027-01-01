@@ -1,0 +1,22 @@
+test tests/rigor/math_square_roots.cpp --std c++23 --arm -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-arm
+test tests/rigor/math_cbrt.cpp --std c++23 --arm -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-arm
+test tests/rigor/math_nth_root.cpp --std c++23 --arm -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-arm
+test tests/rigor/math_log_kernels.cpp --std c++23 --arm -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-arm
+test tests/rigor/math_square_roots.cpp --std c++23 --arm64 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-arm64
+test tests/rigor/math_cbrt.cpp --std c++23 --arm64 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-arm64
+test tests/rigor/math_nth_root.cpp --std c++23 --arm64 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-arm64
+test tests/rigor/math_log_kernels.cpp --std c++23 --arm64 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-arm64
+test tests/rigor/math_square_roots.cpp --std c++23 --i386 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-i386
+test tests/rigor/math_cbrt.cpp --std c++23 --i386 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-i386
+test tests/rigor/math_nth_root.cpp --std c++23 --i386 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-i386
+test tests/rigor/math_log_kernels.cpp --std c++23 --i386 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-i386
+test tests/rigor/math_square_roots.cpp --std c++23 --wasm32 --wasm-scalar --start ./start -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/wasm/smoke
+test tests/rigor/math_cbrt.cpp --std c++23 --wasm32 --wasm-scalar --start ./start -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/wasm/smoke
+test tests/rigor/math_nth_root.cpp --std c++23 --wasm32 --wasm-scalar --start ./start -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/wasm/smoke
+test tests/rigor/math_log_kernels.cpp --std c++23 --wasm32 --wasm-scalar --start ./start -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/wasm/smoke
+test tests/wasm/square_roots.cpp --std c++23 --wasm32 --wasm-scalar --start ./start -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/wasm/smoke
+test tests/rigor/math_square_roots.cpp --std c++23 --wasm32 --wasm-simd128 --start ./start -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/wasm/simd
+test tests/rigor/math_cbrt.cpp --std c++23 --wasm32 --wasm-simd128 --start ./start -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/wasm/simd
+test tests/rigor/math_nth_root.cpp --std c++23 --wasm32 --wasm-simd128 --start ./start -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/wasm/simd
+test tests/rigor/math_log_kernels.cpp --std c++23 --wasm32 --wasm-simd128 --start ./start -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/wasm/simd
+test tests/wasm/square_roots.cpp --std c++23 --wasm32 --wasm-simd128 --start ./start -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/wasm/simd

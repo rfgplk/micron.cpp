@@ -2,19 +2,25 @@
 // Distributed under the Boost Software License, Version 1.0.
 // See accompanying file LICENSE_1_0.txt or http://www.boost.org/LICENSE_1_0.txt
 #pragma once
+#include "../../../math/bits/root.hpp"
 #include "../../../math/bits/trig.hpp"
 #include "../simd/math.hpp"
 #include "packed_types.hpp"
 
 namespace micron::math::mk
 {
+template<packed_real V>
+[[gnu::always_inline]] inline V
+rsqrt(V x) noexcept
+{
+  return simd::__wasm_sqrt<true, true>(x);
+}
+
 #define __MC_WASM_PACKED(NAME, NS)                                                                                                         \
   template<packed_real V> inline V NAME(V x) noexcept                                                                                      \
   {                                                                                                                                        \
     return simd::__wasm_math_map<elem_t<V>>(x, [](elem_t<V> a) { return mkbits::NS::NAME<elem_t<V>>(a); });                                \
   }
-__MC_WASM_PACKED(sqrt, sqrt_ns)
-__MC_WASM_PACKED(rsqrt, sqrt_ns)
 __MC_WASM_PACKED(fabs, manip)
 __MC_WASM_PACKED(fneg, manip)
 __MC_WASM_PACKED(ceil, round_ns)
@@ -25,6 +31,8 @@ __MC_WASM_PACKED(rint, round_ns)
 
 #define __MC_WASM_NUMERIC(NAME)                                                                                                            \
   template<packed_real V> inline V NAME(V x) noexcept { return simd::NAME(x); }
+__MC_WASM_NUMERIC(sqrt)
+__MC_WASM_NUMERIC(cbrt)
 __MC_WASM_NUMERIC(exp)
 __MC_WASM_NUMERIC(exp2)
 __MC_WASM_NUMERIC(exp10)
@@ -34,6 +42,19 @@ __MC_WASM_NUMERIC(log2)
 __MC_WASM_NUMERIC(log10)
 __MC_WASM_NUMERIC(log1p)
 #undef __MC_WASM_NUMERIC
+
+template<packed_real V>
+[[nodiscard, gnu::always_inline]] inline V
+nth_root(V x, i64 n) noexcept
+{
+  if ( n == 1 ) return x;
+  if ( n == 2 ) return mk::fabs(simd::sqrt(x));
+  if ( n == 3 ) return simd::cbrt(x);
+  if ( n == 4 ) return mk::fabs(simd::sqrt(simd::sqrt(x)));
+  if ( n == -2 ) return mk::rsqrt(x);
+  // TODO: split exponents by degree on simd128 and use scalar roots only for exceptional lanes
+  return simd::__wasm_math_map<elem_t<V>>(x, [n](elem_t<V> a) { return mkbits::sqrt_ns::nth_root(a, n); });
+}
 
 template<packed_real V>
 inline V

@@ -21,6 +21,63 @@ __wasm_math_map(B value, Fn fn) noexcept
   return __wasm_pack<B>(a);
 }
 
+template<bool Inverse, bool PositiveZero = false, __wasm_real_packet B>
+[[gnu::always_inline]] inline B
+__wasm_sqrt(B value) noexcept
+{
+  using F = typename __wasm_packet_traits<B>::element;
+#if defined(__micron_wasm_simd128)
+  if constexpr ( sizeof(B) > 16 ) {
+    for ( auto &block : value.block ) block = __wasm_sqrt<Inverse, PositiveZero>(block);
+    return value;
+  } else {
+    const B root = __builtin_elementwise_sqrt(value);
+    if constexpr ( !Inverse ) return root;
+    // the math kernel maps both zeros to positive infinity
+    if constexpr ( PositiveZero ) return F(1) / __builtin_elementwise_abs(root);
+    return F(1) / root;
+  }
+#else
+  return __wasm_math_map<F>(value, [](F x) {
+    if constexpr ( PositiveZero ) return math::mkbits::sqrt_ns::rsqrt(x);
+    const F root = wasm::math::sqrt(x);
+    return Inverse ? F(1) / root : root;
+  });
+#endif
+}
+
+template<bool Inverse, __wasm_real_packet B>
+[[gnu::always_inline]] inline B
+__wasm_cbrt(B value) noexcept
+{
+  using F = typename __wasm_packet_traits<B>::element;
+#if defined(__micron_wasm_simd128)
+  if constexpr ( sizeof(B) > 16 ) {
+    for ( auto &block : value.block ) block = __wasm_cbrt<Inverse>(block);
+    return value;
+  } else {
+    namespace impl = math::mkbits::sqrt_ns::__cbrt_impl;
+    using K = wasm::math::__kernel<B>;
+    using I = typename K::I;
+    using S = typename K::S;
+    using T = math::ieee::traits<F>;
+    const I raw = __builtin_bit_cast(I, value);
+    const I mag = raw & ~T::sign_mask;
+    const auto valid = __builtin_bit_cast(S, mag + T::implicit_one) >= micron::make_signed_t<typename K::U>(T::implicit_one * 2);
+    const B seed = __builtin_bit_cast(B, impl::seed<F>(mag) | (raw & T::sign_mask));
+    B root = impl::refine<F>(K::select(valid, value, B{}), seed);
+    if ( !K::all(valid) ) [[unlikely]] root = K::repair(value, root, valid, [](F x) { return impl::special(x); });
+    if constexpr ( Inverse ) return F(1) / root;
+    return root;
+  }
+#else
+  return __wasm_math_map<F>(value, [](F x) {
+    const F root = math::mkbits::sqrt_ns::cbrt(x);
+    return Inverse ? F(1) / root : root;
+  });
+#endif
+}
+
 template<typename F, is_simd_type B, typename Fn>
 inline B
 __wasm_math_zip(B a, B b, Fn fn) noexcept
@@ -45,7 +102,7 @@ __wasm_math_mask(B src, M mask, B value) noexcept
 #define __MC_WASM_EVAL1(NAME, BODY)                                                                                                        \
   template<__wasm_real_packet B> inline B NAME(B value) noexcept                                                                           \
   {                                                                                                                                        \
-    using F = typename __wasm_packet_traits<B>::element;                                                                                   \
+    using F [[maybe_unused]] = typename __wasm_packet_traits<B>::element;                                                                  \
     return BODY;                                                                                                                           \
   }                                                                                                                                        \
   template<__wasm_real_packet B, typename M> inline B mask_##NAME(B src, M k, B value) noexcept                                            \
@@ -59,12 +116,12 @@ __wasm_math_mask(B src, M mask, B value) noexcept
 #define __MC_WASM_MATH1(NAME, BODY) __MC_WASM_EVAL1(NAME, __wasm_math_map<F>(value, [](F x) { return BODY; }))
 #define __MC_WASM_NUMERIC(NAME, NS)                                                                                                        \
   __MC_WASM_EVAL1(NAME, wasm::math::__numeric<wasm::math::__op::NAME>(value, [](F x) { return math::mkbits::NS::NAME<F>(x); }))
-__MC_WASM_MATH1(sqrt, math::mkbits::sqrt_ns::sqrt<F>(x))
-__MC_WASM_MATH1(cbrt, math::mkbits::sqrt_ns::cbrt<F>(x))
-__MC_WASM_MATH1(invsqrt, F(1) / math::mkbits::sqrt_ns::sqrt<F>(x))
-__MC_WASM_MATH1(invcbrt, F(1) / math::mkbits::sqrt_ns::cbrt<F>(x))
+__MC_WASM_EVAL1(sqrt, __wasm_sqrt<false>(value))
+__MC_WASM_EVAL1(cbrt, __wasm_cbrt<false>(value))
+__MC_WASM_EVAL1(invsqrt, __wasm_sqrt<true>(value))
+__MC_WASM_EVAL1(invcbrt, __wasm_cbrt<true>(value))
 __MC_WASM_MATH1(rcp14, F(1) / x)
-__MC_WASM_MATH1(rsqrt14, F(1) / math::mkbits::sqrt_ns::sqrt<F>(x))
+__MC_WASM_EVAL1(rsqrt14, __wasm_sqrt<true>(value))
 __MC_WASM_NUMERIC(exp, exp_ns)
 __MC_WASM_NUMERIC(exp2, exp_ns)
 __MC_WASM_NUMERIC(exp10, exp_ns)
@@ -79,7 +136,7 @@ __MC_WASM_MATH1(floor, math::mkbits::round_ns::floor<F>(x))
 __MC_WASM_MATH1(trunc, math::mkbits::round_ns::trunc<F>(x))
 __MC_WASM_MATH1(rint, math::mkbits::round_ns::rint<F>(x))
 __MC_WASM_MATH1(nearbyint, math::mkbits::round_ns::rint<F>(x))
-__MC_WASM_MATH1(svml_sqrt, math::mkbits::sqrt_ns::sqrt<F>(x))
+__MC_WASM_EVAL1(svml_sqrt, __wasm_sqrt<false>(value))
 __MC_WASM_MATH1(svml_ceil, math::mkbits::round_ns::ceil<F>(x))
 __MC_WASM_MATH1(svml_floor, math::mkbits::round_ns::floor<F>(x))
 __MC_WASM_MATH1(svml_round, math::mkbits::round_ns::round<F>(x))

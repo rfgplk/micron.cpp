@@ -34,7 +34,7 @@ log(double x) noexcept
 constexpr long double
 log(long double x) noexcept
 {
-  return static_cast<long double>(mkbits::log_ns::log<f64>(f64(x)));
+  return mkbits::log_ns::log(x);
 }
 
 constexpr float
@@ -52,7 +52,7 @@ log10(double x) noexcept
 constexpr long double
 log10(long double x) noexcept
 {
-  return static_cast<long double>(mkbits::log_ns::log10<f64>(f64(x)));
+  return mkbits::log_ns::log10(x);
 }
 
 #if defined(__micron_stdfloat16) && defined(_GLIBCXX_FLOAT_IS_IEEE_BINARY32)
@@ -98,7 +98,7 @@ flog(double x) noexcept
 constexpr long double
 flog(long double x) noexcept
 {
-  return static_cast<long double>(mkbits::log_ns::log<f64>(f64(x)));
+  return mkbits::log_ns::log(x);
 }
 
 constexpr float
@@ -116,7 +116,7 @@ flog10(double x) noexcept
 constexpr long double
 flog10(long double x) noexcept
 {
-  return static_cast<long double>(mkbits::log_ns::log10<f64>(f64(x)));
+  return mkbits::log_ns::log10(x);
 }
 
 namespace log_impl

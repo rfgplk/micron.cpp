@@ -11,4 +11,5 @@
 #include "simd/log.hpp"
 #include "simd/manip.hpp"
 #include "simd/sqrt.hpp"
+#include "simd/root.hpp"
 #include "simd/trig.hpp"

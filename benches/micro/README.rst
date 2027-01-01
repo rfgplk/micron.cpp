@@ -620,3 +620,247 @@ headers, including template constraints, defaults and exception
 specifications. GCC gave identical sizes, alignments, field offsets,
 standard-layout status, trivial copyability and aggregate status for
 114 float and double specializations on amd64, i386, ARMv7 and AArch64.
+
+Roots and logarithms
+---------------------
+
+``roots_logs.cpp`` measures scalar and packed square roots, reciprocal square
+roots, cube roots, integer-degree roots and logarithms. A run uses 1024
+positive values from 0.125 to 8, generated from seed ``0x184b9e57c73a8d1b``.
+The variable degree ranges from 5 through 36. The unsigned square root
+uses all 64 input bits. Each sample covers 256 passes when a case is
+selected and 16 when listing all cases. Time is the median of seven thread
+CPU samples after two warmups. The checksum is a coarse repeatability
+check. The rigor tests check numerical accuracy independently.
+
+Reproduce the paired run from the checkout root on Haswell. Select a CPU
+in the process affinity mask. The reference revision is on master.
+
+.. code-block:: sh
+
+   before=$(mktemp -d)
+   git archive 3e530de0 src micron benches/_math_bench.hpp | tar -xf - -C "$before"
+   bin/duck build benches/micro/roots_logs.cpp -i "$before" -i "$before/src" --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_BENCH_BEFORE -o "$before" -f
+   bin/duck batch duckfiles/roots_logs_bench.duck
+   python3 scripts/bench_micro.py "$before/roots_logs" bin/benches/roots_logs --cpu 6 --rounds 5 --pressure
+   objdump -dC --no-show-raw-insn -Mintel bin/benches/roots_logs
+   taskset -c 6 perf stat -e cycles:u,other_assists.avx_to_sse:u,other_assists.sse_to_avx:u bin/benches/roots_logs rsqrt_fast_f32
+   bin/duck batch duckfiles/roots_logs.duck
+   bin/duck batch duckfiles/roots_logs_cross.duck
+
+The prior revision uses ``pow(x, 1/n)`` for general roots. Its ``vcbrt``,
+``vroot4``, ``vroot5`` and ``vlog1p`` rows are scalar controls because it
+lacked those packed entry points. ``cbrt`` measures the legacy public
+functions and ``cbrt_kernel`` calls the numerical kernel directly.
+
+Haswell measurements
+~~~~~~~~~~~~~~~~~~~~~
+
+``benches/results/roots_logs_micro_baseline.csv`` summarizes five paired
+rounds by median. Each event counts the whole process in user mode,
+divided by nine times the results per sample. Startup and output costs
+are visible for short kernels. Counter groups run separately.
+Measurements used GCC 16.2.1 on logical CPU 6 of a shared Core i7-5960X
+with simultaneous multithreading. Frequency and sibling activity varied
+between samples. Small timing differences may be noise.
+
+==================== ========= ========= ============ ============
+Case                    Old ns    New ns    Old insns    New insns
+==================== ========= ========= ============ ============
+sqrt_f64                  3.52      3.57         16.2          4.6
+sqrt_u64                  3.61      3.65         21.9         16.0
+rsqrt_fast_f32           50.74      1.44         26.0         13.2
+rsqrt_fast_f64            7.42      4.18         20.2         23.2
+vrsqrt_f32                0.16      0.27          2.1          3.1
+cbrt_kernel_f64          35.27      6.86        102.3         37.2
+root4_f64                22.92      7.06        125.6          7.6
+root5_f64                22.76     14.10        125.6         76.2
+root_variable_f64        30.05     15.92        160.4         93.2
+log_cr_f64               71.94     13.65        220.4         78.3
+log1p_f64                 8.49      7.61         54.3         49.2
+vlog_f32                  1.71      0.69          6.8          5.7
+vlog_f64                  4.73      2.32         16.4         14.2
+==================== ========= ========= ============ ============
+
+Each time and instruction count is per element. A separate transition
+probe measured 2097165 AVX to SSE assists and 2097152 SSE to AVX assists
+in the original fast float reciprocal root. Replacing legacy ``rsqrtss``
+in AVX builds with ``vrsqrtss`` reduced both to zero. The packed float
+reciprocal root now checks for exceptional lanes and pays a measurable
+cost on ordinary inputs. Exact square root and double reciprocal square
+root still use the hardware square root and division units.
+
+The HSW entries in ``/code/C++/instructions.xml`` give register-form
+``vdivpd ymm`` a reciprocal throughput of 16.13 cycles and a longest
+latency of 35 cycles. The packed double log now uses independent polynomial
+pairs and fused multiply-add instructions, which can issue every half
+cycle on ports 0 and 1. Its disassembly drops one packed divide and two
+integer lane extractions. One mask test handles exceptional lanes. In the
+warmed comparison below, port 0 and port 1 averaged 0.402 and 0.392
+micro-ops per cycle for double log, and 0.445 and 0.444 for float log.
+The counters show balanced use of these ports under this workload.
+They do not establish peak throughput on an idle core.
+
+The old double cube-root wrapper contained an unsigned 64-bit divide in a
+fallback block. The HSW entry gives it 32 micro-ops and 21 cycles of
+reciprocal throughput. The revised wrapper contains no integer or floating
+divides. Scalar double ``log1p`` also loses a divide. A variable-degree
+root keeps one scalar floating divide for the reciprocal of the degree
+on ordinary inputs. The fourth and fifth roots fold the degree at compile
+time. The unsigned square root corrects the candidate against the original
+integer, including the case where the square wraps at the 64-bit boundary.
+
+Library comparisons
+~~~~~~~~~~~~~~~~~~~
+
+``benches/results/roots_logs_vs_haswell.json`` records the instruction
+costs, static wrapper counts, 204 timings with sampled errors, and warmed
+Micron counters. Each group uses identical seeded inputs. It alternates
+implementation order over nine runs of 768 passes. The reference is
+the system long-double operation rounded to the lane precision. The
+reported ULPs describe that sample and can include double rounding.
+The approximate quick variants use the scaled error criterion.
+
+.. code-block:: sh
+
+   export DUCK=bin/duck
+   python3 scripts/fetch_vs_math.py
+   python3 scripts/run_vs_math.py --asm
+   python3 scripts/run_vs_math.py sqrt rsqrt cbrt root4 root5 root_variable log log2 log10 log1p --baseline "$before" --cpu 6 --passes 768 --repeat 9 --perf --json
+   for shape in f32_4 f32_8 f64_2 f64_4; do
+     python3 scripts/run_vs_math.py sqrt rsqrt cbrt root4 root5 log log2 log10 log1p --precision "${shape%_*}" --lanes "${shape#*_}" --impl micron --impl libm --impl aocl --cpu 6 --passes 768 --repeat 9 --perf --json
+   done
+
+The comparison uses glibc's scalar ``rootn`` and ``rsqrt`` when exported.
+AOCL-LibM and fdlibm use powers and reciprocal square roots composed
+from their scalar functions. The vector comparisons use libmvec and
+AOCL where those libraries export the selected width. For fixed root
+degrees the AOCL vector benchmark uses ``powx`` with a scalar exponent.
+The JSON identifies the method for each implementation.
+
+The public ``micron::math::nth_root(x, n)`` takes a signed 64-bit degree.
+Zero degree and even roots of negative nonzero values return NaN.
+Negative degrees take the reciprocal. Odd degrees preserve the sign
+of zero. Packed calls take one degree for the whole packet.
+WebAssembly uses native float and double square roots and SIMD128
+square roots when enabled. Wider packets are handled in 128-bit chunks.
+Extended precision keeps the software binary128 implementation.
+
+Spline construction and evaluation
+----------------------------------
+
+The 51 cases in ``splines.cpp`` cover scalar lookup, ordered and shuffled
+batches, derivatives, integrals, construction, smoothing, adaptive knots,
+B-splines, curves and tensor products. The one-dimensional cubic cases
+use 257 knots unless the case names a different interval count. The
+default query set has 4096 elements. ``cubic_sorted_4`` has four queries
+per interval. ``cubic_checked`` includes the order check and
+``cubic_sorted`` calls the sorted entry point directly. ``adaptive``
+includes sampling the fit at the original knots. Construction times are
+per input knot, arc sampling times per output point and other times per
+query.
+
+Reproduce the Linux measurements with the same driver against both
+header trees. The baseline is the last master commit before this pass.
+Select a CPU allowed by the local affinity mask. The pressure events
+require a Haswell PMU and permission to use perf.
+
+.. code-block:: sh
+
+   before=$(mktemp -d)
+   git archive 7209e52b src micron benches/_math_bench.hpp | tar -xf - -C "$before"
+   bin/duck build benches/micro/splines.cpp -i "$before" -i "$before/src" --std c++23 --perf --fp --no-ssp --no-lto -o "$before/bin" -f
+   bin/duck batch duckfiles/splines_bench.duck
+   python3 scripts/bench_micro.py "$before/bin/splines" bin/benches/splines --cpu 6 --rounds 5 --pressure
+   objdump -dC --no-show-raw-insn -Mintel bin/benches/splines
+   bin/duck batch duckfiles/splines.duck
+   bin/duck batch duckfiles/splines_cross.duck
+
+The driver measures thread CPU time, discards two warmups and takes the
+median of seven samples. The filtered invocation runs more passes than
+the case listing. The comparison alternates build order, checks item
+counts and weighted checksums, and reports medians across the runs.
+Hardware events cover the entire process, including setup and checksum
+work, divided by the number of items across all nine samples.
+``benches/results/splines_micro_haswell.csv`` records these results for
+GCC 16.2.1 on logical CPU 6 of a shared Core i7-5960X. Sibling activity
+and clock speed varied between measurements.
+
+======================= ========== ========== ============ ============
+Case                        Old ns     New ns    Old insns    New insns
+======================= ========== ========== ============ ============
+cubic_coherent_f64           5.482      5.684         44.8         45.0
+cubic_random_batch_f64      29.082     12.188        122.6         65.2
+cubic_sorted_f64             1.917      0.968         15.2          8.0
+cubic_long_run_f32           0.600      0.134          8.0          1.9
+cubic_derivative             7.175      1.326         48.5         11.4
+quintic_sorted               5.282      1.286         50.3         12.9
+build_steffen               25.050     10.098         91.1         54.8
+adaptive                   241.315     93.011       1481.7        608.8
+power_integral            4434.990    776.467      32045.5       5380.0
+deboor_3                    51.263     41.560        189.2        170.6
+deboor_sorted               21.609     11.835        123.8         22.3
+nurbs_derivative           232.038     48.607       1378.3        352.6
+bezier_3                    21.857      6.137        237.3         69.2
+gradient                   446.527     75.525       2198.0        667.3
+======================= ========== ========== ============ ============
+
+On a scalar lookup miss the Haswell disassembly uses memory operands
+for ``vucomisd`` followed by ``cmovae``. Two packed compares, two
+``vmovmskpd`` instructions and ``tzcnt`` finish the last eight double
+intervals. The HSW measurements in ``/code/C++/instructions.xml`` place
+the compares and bit scan on port 1 and the mask extracts on port 0.
+The shuffled batch interleaves four searches. Retired branches fell
+from 22.39 to 4.96 per query and misses from 0.385 to 0.015.
+
+For sorted runs, independent Horner chains let fused multiply-adds issue
+on ports 0 and 1. Haswell lists five cycles of latency and 0.50 cycles
+of reciprocal throughput for register ``vfmadd132ps ymm``. The long float
+run measured 0.374 and 0.457 micro-ops per cycle on those ports. The
+counters were collected in separate groups, so these ratios estimate
+utilization and cannot establish peak throughput.
+
+Scalar cubic de Boor evaluation uses three ``vdivpd xmm`` instructions
+for the six ratios on a positive span. Each has the same 8.02-cycle
+reciprocal throughput as one ``vdivsd`` on Haswell. Divider micro-ops
+fell from 6.02 to 3.02 per query. Steffen construction reuses neighboring
+secants and computes only the two PCHIP endpoint slopes. It went from
+5.52 to 1.92 divider micro-ops per knot. Both object files contained
+integer divides in allocator code. The inspected spline arithmetic
+contained none.
+
+WebAssembly SIMD128 evaluates polynomial packets with a compensated
+multiply-add. Lanes outside its safe exponent range or with an inexact
+residual sum use the scalar fused operation. Run the cross-target
+manifest to check both Wasm modes.
+
+Spline library comparisons
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The elementary math libraries in ``run_vs_math.py`` have no equivalent
+spline interfaces. The hosted comparison uses GSL 2.8 for linear,
+natural cubic and Akima interpolation, Boost.Math 1.90 for PCHIP,
+Makima and cubic and quintic Hermite interpolation, and Eigen 5.0.1 for
+cubic B-splines. Only this benchmark needs their development headers and
+the GSL libraries. Use ``--impl gsl``, ``--impl boost`` or ``--impl eigen``
+to run a subset.
+
+.. code-block:: sh
+
+   python3 scripts/run_vs_splines.py --baseline "$before" --arch haswell --cpu 6 --passes 128 --repeat 9
+
+``benches/results/splines_vs_haswell.csv`` separates scalar and batch
+calls. Each input set contains 2048 double queries on 257 data points
+or control points. Construction is outside the measurement. The driver
+checks every output against the corresponding library before timing,
+then alternates library order over nine runs. The difference column
+measures agreement on these inputs. It does not bound interpolation
+error on other curves.
+
+Across the 16 family and query-order combinations, the largest absolute
+difference was 4.45e-16 or less. For shuffled natural cubic queries,
+scalar Micron took 16.03 ns against 45.20 ns for GSL. PCHIP took 16.12 ns
+against 30.86 ns for Boost.Math. Cubic B-splines took 28.64 ns against
+81.57 ns for Eigen. Two small slowdowns relative to the old headers were
+coherent scalar double cubic queries in the microbenchmark and sorted
+scalar linear queries in the library comparison, both about four percent.

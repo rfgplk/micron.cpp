@@ -114,7 +114,7 @@ inline constexpr bool has_arm_directed_rounding = false;
 #endif
 
 #if defined(__micron_x86_sse2) || defined(__micron_arm_neon) || defined(__micron_arch_amd64) || defined(__micron_arch_arm64)               \
-    || defined(__micron_arch_arm32)
+    || defined(__micron_arch_arm32) || defined(__micron_arch_wasm_any)
 inline constexpr bool has_fsqrt = true;
 #else
 inline constexpr bool has_fsqrt = false;

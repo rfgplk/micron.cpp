@@ -10,6 +10,10 @@
 #include "../math/constants.hpp"
 #include "../math/generic.hpp"
 #include "../math/log.hpp"
+#if defined(__micron_math_packed) && !defined(__micron_simd_generic)
+#include "../math/simd/log.hpp"
+#include "../math/simd/sqrt.hpp"
+#endif
 #include "../math/sqrt.hpp"
 #include "../math/trig.hpp"
 #include "../memory/actions.hpp"
@@ -106,39 +110,83 @@ exp(T &cont) noexcept
   return cont;
 }
 
+namespace __impl
+{
+enum class __math_op { log, log10, sqrt, cbrt };
+
+template<__math_op Op, is_iterable_container T>
+constexpr T &
+__math_inplace(T &cont) noexcept
+{
+  auto *it = cont.begin();
+  using F = remove_cvref_t<decltype(*it)>;
+  const auto *end = cont.end();
+  if ( it == end ) return cont;
+#if defined(__micron_math_packed) && !defined(__micron_simd_generic)
+  if !consteval {
+    auto packets = [&]<typename V>() {
+      constexpr usize lanes = sizeof(V) / sizeof(F);
+      while ( usize(end - it) >= lanes ) {
+        V x;
+        __builtin_memcpy(&x, it, sizeof(V));
+        if constexpr ( Op == __math_op::log ) x = math::mk::log(x);
+        if constexpr ( Op == __math_op::log10 ) x = math::mk::log10(x);
+        if constexpr ( Op == __math_op::sqrt ) x = math::mk::sqrt(x);
+        if constexpr ( Op == __math_op::cbrt ) x = math::mk::cbrt(x);
+        __builtin_memcpy(it, &x, sizeof(V));
+        it += lanes;
+      }
+    };
+    if constexpr ( is_floating_point_v<F> ) {
+#if defined(__micron_x86_avx2)
+      if constexpr ( sizeof(F) == 4 ) packets.template operator()<simd::f256>();
+      if constexpr ( sizeof(F) == 8 ) packets.template operator()<simd::d256>();
+#else
+      if constexpr ( sizeof(F) == 4 ) packets.template operator()<simd::f128>();
+#if !defined(__micron_arch_arm32)
+      if constexpr ( sizeof(F) == 8 ) packets.template operator()<simd::d128>();
+#endif
+#endif
+    }
+  }
+#endif
+  using R = conditional_t<is_floating_point_v<F> && sizeof(F) == 4, f32, f64>;
+  for ( ; it != end; ++it ) {
+    if constexpr ( Op == __math_op::log ) *it = math::mkbits::log_ns::log(R(*it));
+    if constexpr ( Op == __math_op::log10 ) *it = math::mkbits::log_ns::log10(R(*it));
+    if constexpr ( Op == __math_op::sqrt ) *it = math::mkbits::sqrt_ns::sqrt(R(*it));
+    if constexpr ( Op == __math_op::cbrt ) *it = math::mkbits::sqrt_ns::cbrt(R(*it));
+  }
+  return cont;
+}
+}
+
 template<is_iterable_container T>
 constexpr T &
 log(T &cont) noexcept
 {
-  for ( auto *it = cont.begin(); it != cont.end(); ++it ) *it = math::log(static_cast<double>(*it));
-  return cont;
+  return __impl::__math_inplace<__impl::__math_op::log>(cont);
 }
 
 template<is_iterable_container T>
 constexpr T &
 log10(T &cont) noexcept
 {
-  // micron::math has log10f32/log10f64 but no unqualified log10. Use the
-  // identity log10(x) = log(x) / log(10) via the generic log overload.
-  constexpr double ln10 = 2.30258509299404568402;
-  for ( auto *it = cont.begin(); it != cont.end(); ++it ) *it = math::log(static_cast<double>(*it)) / ln10;
-  return cont;
+  return __impl::__math_inplace<__impl::__math_op::log10>(cont);
 }
 
 template<is_iterable_container T>
 constexpr T &
 sqrt(T &cont) noexcept
 {
-  for ( auto *it = cont.begin(); it != cont.end(); ++it ) *it = math::sqrt(static_cast<double>(*it));
-  return cont;
+  return __impl::__math_inplace<__impl::__math_op::sqrt>(cont);
 }
 
 template<is_iterable_container T>
 constexpr T &
 cbrt(T &cont) noexcept
 {
-  for ( auto *it = cont.begin(); it != cont.end(); ++it ) *it = math::mkbits::sqrt_ns::cbrt(static_cast<f64>(*it));
-  return cont;
+  return __impl::__math_inplace<__impl::__math_op::cbrt>(cont);
 }
 
 template<is_iterable_container T>
@@ -314,8 +362,7 @@ template<is_mutable_map M>
 constexpr M &
 log10(M &m) noexcept
 {
-  constexpr double ln10 = 2.30258509299404568402;
-  __impl::visit_kv(m, [](const auto &, auto &v) { v = math::log(static_cast<double>(v)) / ln10; });
+  __impl::visit_kv(m, [](const auto &, auto &v) { v = math::log10(static_cast<double>(v)); });
   return m;
 }
 

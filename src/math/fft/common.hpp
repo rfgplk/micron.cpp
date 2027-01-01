@@ -7,6 +7,7 @@
 
 #include "../../except.hpp"
 #include "../../vector/vector.hpp"
+#include "../__asm/hw.hpp"
 #include "../complex.hpp"
 
 namespace micron::math::fft
@@ -72,6 +73,10 @@ template<fft_scalar F>
 F
 __sqrt(F x) noexcept
 {
+#if defined(__micron_arch_wasm_any)
+  return hw::sqrt(x);
+#else
+  if constexpr ( sizeof(F) <= sizeof(double) ) return hw::sqrt(x);
   if ( x == F(0) ) return x;
   F scale = 1;
   while ( x > F(4) ) {
@@ -85,6 +90,7 @@ __sqrt(F x) noexcept
   F y = (x + F(1)) / F(2);
   for ( unsigned i = 0; i < 12; ++i ) y = (y + x / y) / F(2);
   return y * scale;
+#endif
 }
 
 // exp(-2*pi*i*k/n), with integer quadrant reduction before floating conversion.

@@ -396,31 +396,6 @@ make_adaptive_knots(raw_slice<const F> xs, raw_slice<const F> ys, F max_abs_err,
   active.emplace_back(n / 3);
   active.emplace_back((2 * n) / 3);
   active.emplace_back(n - 1);
-  vector<usize> uniq(0);
-  uniq.reserve(active.size());
-  for ( usize i = 0; i < active.size(); ++i ) {
-    if ( uniq.size() == 0 || uniq[uniq.size() - 1] != active[i] ) uniq.emplace_back(active[i]);
-  }
-  active = uniq;
-  if ( active.size() < 4 ) {
-    usize k = 1;
-    while ( active.size() < 4 && k + 1 < n ) {
-      bool present = false;
-      for ( usize j = 0; j < active.size(); ++j )
-        if ( active[j] == k ) {
-          present = true;
-          break;
-        }
-      if ( !present ) {
-        usize j = 0;
-        while ( j < active.size() && active[j] < k ) ++j;
-        active.emplace_back(F(0));
-        for ( usize jj = active.size() - 1; jj > j; --jj ) active[jj] = active[jj - 1];
-        active[j] = k;
-      }
-      ++k;
-    }
-  }
 
   vector<F> kx(0), ky(0);
   kx.reserve(max_knots);
@@ -442,18 +417,21 @@ make_adaptive_knots(raw_slice<const F> xs, raw_slice<const F> ys, F max_abs_err,
     F worst = F(0);
     usize worst_i = 0;
     bool found = false;
-    usize active_pos = 0;
-    for ( usize i = 0; i < n; ++i ) {
-      if ( active_pos < active.size() && active[active_pos] == i ) {
-        ++active_pos;
-        continue;
-      }
-      const F y_pred = evaluate<F>(result, xs[i]);
-      const F err = (ys[i] >= y_pred) ? (ys[i] - y_pred) : (y_pred - ys[i]);
-      if ( err > worst ) {
-        worst = err;
-        worst_i = i;
-        found = true;
+    const auto *indices = active.data();
+    const auto *segments = result.seg.data();
+    for ( usize j = 0; j + 1 < active.size(); ++j ) {
+      const usize begin = indices[j] + 1, end = indices[j + 1];
+      if ( begin == end ) continue;
+      if ( result.seg.size() ) result.last_hit = j;
+      const F origin = xs[indices[j]];
+      for ( usize i = begin; i < end; ++i ) {
+        const F predicted = result.seg.size() ? __impl_splines_bits::eval_cubic_local<F>(segments[j], xs[i] - origin) : F(0);
+        const F err = (ys[i] >= predicted) ? (ys[i] - predicted) : (predicted - ys[i]);
+        if ( err > worst ) {
+          worst = err;
+          worst_i = i;
+          found = true;
+        }
       }
     }
 
