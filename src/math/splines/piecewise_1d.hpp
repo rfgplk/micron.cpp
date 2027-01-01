@@ -102,11 +102,7 @@ make_from_slopes(raw_slice<const F> xs, raw_slice<const F> ys, const F *slopes, 
   cubic_spline_1d<F> out{};
   out.bc = bc_kind::clamped;
   const usize n = xs.size();
-  out.xs.reserve(n);
-  out.seg.reserve(n - 1);
-  for ( usize i = 0; i < n; ++i ) out.xs.emplace_back(xs[i]);
-  const poly_coeffs<F, 3> zero{ { F(0), F(0), F(0), F(0) } };
-  for ( usize i = 1; i < n; ++i ) out.seg.emplace_back(zero);
+  __impl_cubic_1d::prepare_segments(out, xs.ptr, n);
   __impl_splines_bits::build_cubic_segments_from_slopes<F>(xs.ptr, ys.ptr, slopes, out.seg.data(), n);
   if ( info ) info->status = build_status::ok;
   return out;
@@ -136,6 +132,43 @@ eval_power_derivative(const F *coeff, u32 degree, F x, u32 order) noexcept
     value = math::fma<F>(value, x, scale * coeff[k]);
   }
   return value;
+}
+
+template<typename S, ieee754_floating F>
+inline void
+evaluate_fixed_batch(const S &s, const F *__restrict__ xq, F *__restrict__ out, usize count) noexcept
+{
+  const usize n = s.xs.size();
+  if ( n < 2 || s.mode == extension_mode::periodic || s.mode == extension_mode::reflect ) {
+    for ( usize i = 0; i < count; ++i ) out[i] = evaluate(s, xq[i]);
+    return;
+  }
+  const F *xs = s.xs.data();
+  const auto *segments = s.seg.data();
+  if ( !__impl_splines_bits::is_sorted_nondecreasing(xq, count) ) {
+    __impl_splines_bits::unsorted_batch(s, xq, out, count, [&](usize k, F x) { return math::horner(segments[k], x - xs[k]); });
+    return;
+  }
+  usize i = 0;
+  while ( i < count && xq[i] <= xs[0] ) {
+    out[i] = evaluate(s, xq[i]);
+    ++i;
+  }
+  while ( i < count && xq[i] < xs[n - 1] ) {
+    const usize k = __impl_splines_bits::locate_segment(xs, n, xq[i], s.last_hit);
+    const usize end = __spline_arch::sorted_run_end(xq, count, i + 1, xs[k + 1], xs[n - 1]);
+#if defined(__micron_optimizing) && defined(__micron_wasm_simd128) && !defined(__micron_simd_generic) && !defined(MICRON_NO_SIMD)
+    if constexpr ( sizeof(F) == 4 || sizeof(F) == 8 )
+      __spline_arch::__polynomial_batch(segments[k], xs[k], xq + i, out + i, end - i);
+    else
+#endif
+      for ( usize j = i; j < end; ++j ) out[j] = math::horner(segments[k], xq[j] - xs[k]);
+    i = end;
+  }
+  while ( i < count ) {
+    out[i] = evaluate(s, xq[i]);
+    ++i;
+  }
 }
 
 };      // namespace __impl_piecewise_1d
@@ -374,7 +407,7 @@ template<ieee754_floating F>
 inline void
 evaluate(const quadratic_spline_1d<F> &s, const F *__restrict__ xq, F *__restrict__ out, usize n) noexcept
 {
-  for ( usize i = 0; i < n; ++i ) out[i] = evaluate<F>(s, xq[i]);
+  __impl_piecewise_1d::evaluate_fixed_batch(s, xq, out, n);
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -464,12 +497,13 @@ make_steffen(raw_slice<const F> xs, raw_slice<const F> ys, build_info<F> *info =
   const usize n = xs.size();
   vector<F> slopes(n, F(0));
   slopes.set_size(n);
-  __impl_splines_bits::pchip_slopes<F>(xs.ptr, ys.ptr, slopes.data(), n);
+  __impl_splines_bits::pchip_endpoints<F>(xs.ptr, ys.ptr, slopes.data(), n);
+  F h1 = xs[1] - xs[0];
+  F d1 = (ys[1] - ys[0]) / h1;
   for ( usize i = 1; i + 1 < n; ++i ) {
-    const F h0 = xs[i] - xs[i - 1];
-    const F h1 = xs[i + 1] - xs[i];
-    const F d0 = (ys[i] - ys[i - 1]) / h0;
-    const F d1 = (ys[i + 1] - ys[i]) / h1;
+    const F h0 = h1, d0 = d1;
+    h1 = xs[i + 1] - xs[i];
+    d1 = (ys[i + 1] - ys[i]) / h1;
     if ( d0 * d1 <= F(0) ) {
       slopes[i] = F(0);
       continue;
@@ -621,7 +655,7 @@ template<ieee754_floating F>
 inline void
 evaluate(const quintic_spline_1d<F> &s, const F *__restrict__ xq, F *__restrict__ out, usize n) noexcept
 {
-  for ( usize i = 0; i < n; ++i ) out[i] = evaluate<F>(s, xq[i]);
+  __impl_piecewise_1d::evaluate_fixed_batch(s, xq, out, n);
 }
 
 // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -823,12 +857,16 @@ derivative_spline(const piecewise_polynomial_1d<F> &s, u32 order = 1) noexcept
   for ( usize i = 0; i < s.breaks.size(); ++i ) out.breaks.emplace_back(s.breaks[i]);
   const usize width = usize(out.degree + 1);
   out.coeff.reserve((s.breaks.size() - 1) * width);
+  if ( order > s.degree ) {
+    for ( usize i = 1; i < s.breaks.size(); ++i ) out.coeff.emplace_back(F(0));
+    return out;
+  }
   for ( usize i = 0; i + 1 < s.breaks.size(); ++i ) {
     const F *p = s.coeff.data() + i * usize(s.degree + 1);
     for ( u32 k = 0; k <= out.degree; ++k ) {
       F scale = F(1);
       for ( u32 j = 0; j < order; ++j ) scale *= F(k + order - j);
-      out.coeff.emplace_back(order > s.degree ? F(0) : scale * p[k + order]);
+      out.coeff.emplace_back(scale * p[k + order]);
     }
   }
   return out;
@@ -856,27 +894,59 @@ antiderivative_spline(const piecewise_polynomial_1d<F> &s) noexcept
   return out;
 }
 
+namespace __impl_piecewise_1d
+{
+// retain the carry from the first break so cancellation matches the materialized antiderivative
+template<ieee754_floating F, typename Coefficients>
+[[nodiscard]] inline F
+integrate_power(const F *xs, usize n, u32 degree, Coefficients coefficients, F a, F b) noexcept
+{
+  if ( a == b || n < 2 || degree >= 16 ) return F(0);
+  usize hit = 0;
+  const usize ia = __impl_splines_bits::locate_segment(xs, n, a, hit);
+  const usize ib = __impl_splines_bits::locate_segment(xs, n, b, hit);
+  const usize end = ia > ib ? ia : ib;
+  F carry = F(0), left = F(0), right = F(0);
+  for ( usize i = 0; i <= end; ++i ) {
+    const F *p = coefficients(i);
+    auto primitive = [&](F t) {
+      if ( degree == 3 ) {
+        F r = math::fma<F>(p[3] * F(0.25), t, p[2] / F(3));
+        r = math::fma<F>(r, t, p[1] * F(0.5));
+        return math::fma<F>(math::fma<F>(r, t, p[0]), t, carry);
+      }
+      F r = p[degree] / F(degree + 1);
+      for ( u32 j = degree; j > 0; --j ) r = math::fma<F>(r, t, p[j - 1] / F(j));
+      return math::fma<F>(r, t, carry);
+    };
+    if ( i == ia ) left = primitive(a - xs[i]);
+    if ( i == ib ) right = primitive(b - xs[i]);
+    if ( i < end ) carry = primitive(xs[i + 1] - xs[i]);
+  }
+  return right - left;
+}
+}      // namespace __impl_piecewise_1d
+
 template<ieee754_floating F>
 [[nodiscard]] inline F
 integral(const piecewise_polynomial_1d<F> &s, F a, F b) noexcept
 {
-  if ( a == b ) return F(0);
-  const auto anti = antiderivative_spline<F>(s);
-  return evaluate<F>(anti, b) - evaluate<F>(anti, a);
+  return __impl_piecewise_1d::integrate_power(
+      s.breaks.data(), s.breaks.size(), s.degree, [&](usize i) { return s.coeff.data() + i * usize(s.degree + 1); }, a, b);
 }
 
 template<ieee754_floating F>
 [[nodiscard]] inline F
 integral(const quadratic_spline_1d<F> &s, F a, F b) noexcept
 {
-  return integral<F>(to_power_basis<F>(s), a, b);
+  return __impl_piecewise_1d::integrate_power(s.xs.data(), s.xs.size(), 2, [&](usize i) { return s.seg.data()[i].data; }, a, b);
 }
 
 template<ieee754_floating F>
 [[nodiscard]] inline F
 integral(const quintic_spline_1d<F> &s, F a, F b) noexcept
 {
-  return integral<F>(to_power_basis<F>(s), a, b);
+  return __impl_piecewise_1d::integrate_power(s.xs.data(), s.xs.size(), 5, [&](usize i) { return s.seg.data()[i].data; }, a, b);
 }
 
 namespace __impl_piecewise_roots
@@ -1029,11 +1099,7 @@ make_periodic_cubic(raw_slice<const F> xs, raw_slice<const F> ys, build_info<F> 
 
   out.spline.bc = bc_kind::natural;
   out.spline.mode = extrap::clamp_to_endpoints;
-  out.spline.xs.reserve(n);
-  out.spline.seg.reserve(n - 1);
-  for ( usize i = 0; i < n; ++i ) out.spline.xs.emplace_back(xs[i]);
-  const poly_coeffs<F, 3> zero{ { F(0), F(0), F(0), F(0) } };
-  for ( usize i = 1; i < n; ++i ) out.spline.seg.emplace_back(zero);
+  __impl_cubic_1d::prepare_segments(out.spline, xs.ptr, n);
   vector<F> moments(n, F(0));
   moments.set_size(n);
   for ( usize i = 0; i < m; ++i ) moments[i] = solution[i];
