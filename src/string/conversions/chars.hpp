@@ -101,13 +101,12 @@ to_chars(char *buf, usize cap, I v, u32 base = 10u, bool upper = false)
   char *start = (base == 10u) ? __impl::uint_to_buf_backward(tend, static_cast<u64>(mag))
                               : __impl::uint_to_buf_base_backward(tend, static_cast<u64>(mag), base, upper);
 
-  const usize len = static_cast<usize>(tend - start) + (neg ? 1u : 0u);
+  if ( neg ) *--start = '-';
+  const usize len = static_cast<usize>(tend - start);
   if ( cap < len ) return 0;
 
-  usize pos = 0;
-  if ( neg ) buf[pos++] = '-';
-  for ( char *q = start; q != tend; ++q ) buf[pos++] = *q;
-  return pos;
+  micron::memcpy(buf, start, len);
+  return len;
 }
 
 template<__tc_int I>
