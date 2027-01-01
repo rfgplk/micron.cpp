@@ -10,6 +10,12 @@ test tests/rigor/math_splines_piecewise_ext.cpp  -i . -i src -i tests -o bin/spl
 test tests/rigor/math_splines_rational.cpp       -i . -i src -i tests -o bin/splines/native --timeout 180 -f
 test tests/rigor/math_splines_tensor.cpp         -i . -i src -i tests -o bin/splines/native --timeout 180 -f
 test tests/fuzz/math_splines_extensions_fuzz.cpp -i . -i src -i tests -o bin/splines/native --timeout 180 -f
+test tests/rigor/math_splines_lookup.cpp --std c++23 -O3 --no-lto -i . -i src -i tests -o bin/splines/kernels --timeout 180 -f
+test tests/rigor/math_splines_construction.cpp --std c++23 -O3 --no-lto -i . -i src -i tests -o bin/splines/kernels --timeout 180 -f
+test tests/rigor/math_splines_basis.cpp --std c++23 -O3 --no-lto -i . -i src -i tests -o bin/splines/kernels --timeout 180 -f
+test tests/rigor/math_splines_batch.cpp --std c++23 -O3 --no-lto -i . -i src -i tests -o bin/splines/kernels --timeout 180 -f
+test tests/rigor/math_splines_curve_kernels.cpp --std c++23 -O3 --no-lto -i . -i src -i tests -o bin/splines/kernels --timeout 180 -f
+test tests/rigor/math_defects_splines_geom.cpp --std c++23 -O3 --no-lto -i . -i src -i tests -o bin/splines/kernels --timeout 180 -f
 
 # %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 # portable x86 and compiler cells
