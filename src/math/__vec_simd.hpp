@@ -84,6 +84,9 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   [[nodiscard, gnu::always_inline]] inline constexpr F
   __inv_sqrt_exact_s(F n2) noexcept
   {
+#if defined(__micron_arch_wasm_any)
+    if constexpr ( sizeof(F) == 16 ) return F(1) / hw::sqrt(n2);
+#endif
     if constexpr ( sizeof(F) == sizeof(f32) )
       return F(__div_exact_ss(1.0f, hw::sqrt_ss(f32(n2))));
     else
@@ -93,16 +96,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   [[nodiscard, gnu::always_inline]] inline constexpr f32
   __inv_sqrt_fast_s(f32 n2) noexcept
   {
-    // estimate + NR refinement, ~2^-22 relative (consteval: exact)
-    f32 r = hw::rsqrt_approx_ss(n2);
-    const f32 h = n2 * 0.5f;
-    r = r * (1.5f - h * r * r);
-    if !consteval {
-#if defined(__micron_arch_arm_any) && defined(__micron_arm_neon)
-      r = r * (1.5f - h * r * r);
-#endif
-    }
-    return r;
+    return hw::__rsqrt_fast_ss(n2);
   }
 
 #if defined(__micron_gfx_simd)
@@ -277,14 +271,7 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   [[nodiscard, gnu::always_inline]] inline simd::f128
   __inv_sqrt_fast(simd::f128 n2) noexcept
   {
-    const simd::f128 r = simd::sse::rsqrt_f32(n2);
-    const simd::f128 hr = simd::sse::mul_f32(simd::sse::mul_f32(simd::sse::splat_f32(0.5f), n2), r);
-#if defined(__micron_x86_fma)
-    const simd::f128 t = simd::fma::fnma_f32(hr, r, simd::sse::splat_f32(1.5f));
-#else
-    const simd::f128 t = simd::sse::sub_f32(simd::sse::splat_f32(1.5f), simd::sse::mul_f32(hr, r));
-#endif
-    return simd::sse::mul_f32(r, t);
+    return hw::__rsqrt_fast_ps(n2);
   }
 
   // cross product in lanes 0..2; lane 3 = a3*b3 - a3*b3 (0 for finite padding)

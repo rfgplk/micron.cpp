@@ -9,7 +9,6 @@
 // sqrt rsqrt cbrt hypot live here
 //  sqrt  = hardware sqrt
 //  rsqrt = 1/sqrt with policy-driven precision
-//  cbrt  = bit-hack seed + NR refinement
 //  hypot = Borges alg
 
 #include "../../bits.hpp"
@@ -39,12 +38,24 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   [[nodiscard, gnu::always_inline]] inline constexpr F
   sqrt(F x) noexcept
   {
-#if defined(__micron_arch_wasm_any)
-    if constexpr ( sizeof(F) == 16 ) return micron::wasm::math::sqrt(x);
+    if constexpr ( ieee::__has_bits<F> ) {
+      if consteval {
+        if ( ieee::is_nan(x) || x == F(0) ) return x;
+        if ( x < F(0) ) return ieee::qnan_v<F>();
+      }
+#if defined(__micron_fast_math) && !defined(__micron_arch_wasm_any)
+      // reconstruct denormals from the integer significand when the host flushes inputs
+      using T = ieee::traits<F>;
+      const auto bits = ieee::__classification_bits(x);
+      if ( (bits & ~T::sign_mask) - 1 < T::mant_mask ) [[unlikely]] {
+        if ( bits & T::sign_mask ) return ieee::qnan_v<F>();
+        if constexpr ( sizeof(F) == 4 )
+          return F(hw::sqrt_ss(f32(bits << 1)) * 0x1p-75f);
+        else
+          return F(hw::sqrt_sd(f64(bits)) * 0x1p-537);
+      }
 #endif
-    if ( ieee::is_nan(x) ) return x;
-    if ( x < F(0) ) return ieee::qnan_v<F>();
-    if ( x == F(0) ) return x;
+    }
     return hw::sqrt<F>(x);
   }
 
@@ -54,72 +65,162 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
   {
 #if defined(__micron_arch_wasm_any)
     policy::__validate_extended<F, P>();
-#endif
-#if defined(__micron_arch_wasm_any)
     if constexpr ( sizeof(F) == 16 ) return F(1) / micron::wasm::math::sqrt(x);
-#endif
-    if ( ieee::is_nan(x) ) return x;
-    if ( x < F(0) ) return ieee::qnan_v<F>();
-    if ( x == F(0) ) return ieee::inf_v<F>(0);
-    if constexpr ( micron::is_same_v<P, policy::fast_tag> && sizeof(F) == 4 ) {
-      f32 r = hw::rsqrt_approx_ss(f32(x));
-      f32 h = f32(x) * 0.5f;
-      r = r * (1.5f - h * r * r);
-      r = r * (1.5f - h * r * r);
-      return F(r);
+    if !consteval {
+      return F(1) / __builtin_elementwise_abs(hw::sqrt(x));
     }
-    return F(1) / hw::sqrt<F>(x);
+#endif
+    if constexpr ( ieee::__has_bits<F> ) {
+      const auto bits = ieee::__classification_bits(x);
+      if consteval {
+        if ( ieee::is_nan(x) ) return x;
+        if ( x < F(0) ) return ieee::qnan_v<F>();
+      } else {
+#if defined(__micron_x86_sse) || defined(__micron_arm_neon)
+        if constexpr ( micron::is_same_v<P, policy::fast_tag> && sizeof(F) == 4 ) {
+          if ( bits - 0x00800000u < 0x7f000000u ) [[likely]]
+            return hw::__rsqrt_fast_ss(x);
+        }
+#endif
+#if defined(__micron_arch_amd64) && defined(__micron_x86_fma)
+        if constexpr ( micron::is_same_v<P, policy::fast_tag> && sizeof(F) == 8 ) {
+          constexpr u64 lower = ieee::to_bits(f64(0x1p-126));
+          constexpr u64 upper = ieee::to_bits(f64(0x1.fffffep127));
+          if ( bits - lower <= upper - lower ) [[likely]]
+            return hw::__rsqrt_fast_sd(x);
+        }
+#endif
+      }
+      if ( (bits << 1) == 0 ) [[unlikely]]
+        return ieee::inf_v<F>();
+    }
+    return F(1) / sqrt_ns::sqrt(x);
   }
 
   namespace __cbrt_impl
   {
 
-  [[nodiscard, gnu::always_inline]] inline constexpr f64
-  seed_f64(f64 x) noexcept
+  // four thirds of the exponent bias minus a quarter centers the reciprocal cube root seed
+  template<typename F> inline constexpr auto bias = [] {
+    using T = ieee::traits<F>;
+    using U = typename T::uint_type;
+    return (U(16 * T::exp_bias - 3) << (T::mant_bits - 2)) / 3;
+  }();
+
+  template<typename F, typename I>
+  [[nodiscard, gnu::always_inline]] inline constexpr I
+  seed(I mag) noexcept
   {
-    u64 b = ieee::to_bits(x);
-    u64 sign = b & ieee::traits<f64>::sign_mask;
-    u64 abs_b = b & ~ieee::traits<f64>::sign_mask;
-    abs_b = abs_b / 3 + 0x2A9F76253119D328ULL;
-    return ieee::from_bits<f64>(sign | abs_b);
+    using U = typename ieee::traits<F>::uint_type;
+    constexpr int shift = sizeof(F) * 4;
+    return bias<F> - (mag >> shift) * ((U(1) << shift) / U(3));
   }
 
-  [[nodiscard, gnu::always_inline]] inline constexpr f32
-  seed_f32(f32 x) noexcept
+  template<typename F, typename V>
+  [[nodiscard, gnu::always_inline]] inline constexpr V
+  refine(V x, V y) noexcept
   {
-    u32 b = ieee::to_bits(x);
-    u32 sign = b & ieee::traits<f32>::sign_mask;
-    u32 abs_b = b & ~ieee::traits<f32>::sign_mask;
-    abs_b = abs_b / 3 + 0x2A511CC0u;
-    return ieee::from_bits<f32>(sign | abs_b);
+#if defined(__micron_compiler_clang)
+#pragma clang fp reassociate(off)
+#endif
+    // grouping the products keeps both factors normal at either exponent limit
+    const V t = (x * y) * (y * y);
+    // interpolate the reciprocal cube root at chebyshev nodes on the scaled interval
+    if constexpr ( sizeof(F) == 4 ) {
+      // the interval spans 622 to 754 thousandths
+#if defined(__micron_hw_fma)
+      y *= F(0x1.c3ba1ap0f) - t * (F(0x1.492caap0f) - t * F(0x1.11817ep-1f));
+#else
+      // one extra term compensates for separate rounding in the residual
+      const V lo = F(0x1.f5ee86p0f) - t * F(0x1.127b56p1f);
+      const V hi = F(0x1.c8be88p0f) - t * F(0x1.35dee4p-1f);
+      y *= lo + (t * t) * hi;
+#endif
+    } else {
+      // the interval spans 624 to 746 thousandths
+      const V lo = F(0x1.1039c74d63518p1) - t * F(0x1.8ea42fe5fadf9p1);
+      const V hi = F(0x1.f3de5e4f6901dp1) - t * F(0x1.54eb32d0b9c8fp1);
+      const V z = t * t;
+      y *= lo + z * (hi + z * F(0x1.7ee1c6fd9105cp-1));
+    }
+
+    // correct the root with the binomial series for one minus e to the power minus two thirds
+    const V r = (x * y) * y;
+    const V e = F(1) - r * y;
+    if constexpr ( sizeof(F) == 4 )
+      return r + e * (r * F(2.0 / 3.0));
+    else
+      return r + e * (r * (F(2.0 / 3.0) + e * F(5.0 / 9.0)));
+  }
+
+  template<ieee754_floating F>
+  [[nodiscard, gnu::always_inline]] inline constexpr F
+  normal(F x) noexcept
+  {
+    return refine<F>(x, ieee::from_bits<F>(seed<F>(ieee::to_bits(x))));
+  }
+
+  template<ieee754_floating F>
+  [[nodiscard, gnu::cold, gnu::noinline]] inline constexpr F
+  special(F x) noexcept
+  {
+    using T = ieee::traits<F>;
+    const auto mag = ieee::__classification_bits(x) & ~T::sign_mask;
+    if ( mag == 0 || mag >= T::exp_mask ) return x;
+    // convert the integer significand before scaling so denormals survive flush to zero
+    if constexpr ( sizeof(F) == 4 )
+      return manip::copysign(normal(F(mag * 2)) * F(0x1p-50), x);
+    else
+      return manip::copysign(normal(F(mag)) * F(0x1p-358), x);
   }
 
   };      // namespace __cbrt_impl
 
   template<ieee754_floating F>
-  [[nodiscard]] inline constexpr F
+  [[nodiscard, gnu::always_inline]] inline constexpr F
   cbrt(F x) noexcept
   {
+    if constexpr ( sizeof(F) == 4 || sizeof(F) == 8 ) {
+      using T = ieee::traits<F>;
+      const auto bits = ieee::__classification_bits(x);
+      const auto mag = bits & ~T::sign_mask;
+      if consteval {
+        if ( mag == 0 || mag >= T::exp_mask ) return x;
+        // use the full cube residual in constant evaluation where contraction is unavailable
+        const int k = manip::ilogb(x) / 3;
+        const f64 m = f64(manip::ldexp(manip::fabs(x), -3 * k));
+        const f64 a = __cbrt_impl::normal(m);
+        const auto cube = dd::mul(dd::two_prod(a, a), a);
+        const F root = F(a + ((m - cube.hi) - cube.lo) / (3 * a * a));
+        return manip::copysign(manip::ldexp(root, k), x);
+      }
+      if ( mag - T::implicit_one >= T::exp_mask - T::implicit_one ) [[unlikely]] return __cbrt_impl::special(x);
+      const auto seed = __cbrt_impl::seed<F>(mag) | (bits & T::sign_mask);
+      return __cbrt_impl::refine<F>(x, ieee::from_bits<F>(seed));
+    } else if constexpr ( sizeof(F) < 4 ) {
+      return F(cbrt(f32(x)));
+    } else {
 #if defined(__micron_arch_wasm_any)
-    if constexpr ( sizeof(F) == 16 ) return micron::wasm::math::cbrt(x);
+      return micron::wasm::math::cbrt(x);
+#else
+      // reduce extended inputs by exact powers of eight before taking a double precision seed
+      if ( x == F(0) ) return x;
+      F m = x < F(0) ? -x : x;
+      F scale = x < F(0) ? F(-1) : F(1);
+      for ( int i = 0; i < 16 && m > F(0x1p1020); ++i ) {
+        m *= F(0x1p-1020);
+        scale *= F(0x1p340);
+      }
+      for ( int i = 0; i < 16 && m < F(0x1p-1020); ++i ) {
+        m *= F(0x1p1020);
+        scale *= F(0x1p-340);
+      }
+      if ( !ieee::is_finite(f64(m)) ) return x;
+      const F a = F(__cbrt_impl::normal(f64(m)));
+      const F cube = a * a * a;
+      return scale * (a + a * ((m - cube) / (F(2) * cube + m)));
 #endif
-    if ( ieee::is_nan(x) || ieee::is_inf(x) || x == F(0) ) return x;
-    // NOTE: the iteration forms a**3, so the argument is first pulled into [1,8)
-    const int ex = manip::ilogb<F>(x);
-    int k = ex / 3;
-    if ( ex % 3 < 0 ) --k;
-    const F m = manip::ldexp<F>(manip::fabs(x), -3 * k);
-    F a;
-    if constexpr ( sizeof(F) == 4 )
-      a = F(__cbrt_impl::seed_f32(f32(m)));
-    else
-      a = F(__cbrt_impl::seed_f64(f64(m)));
-    // halley's iteration: a * (a**3 + 2m) / (2*(a**3) + m)
-    for ( int i = 0; i < (sizeof(F) == 4 ? 2 : 3); ++i ) {
-      F a3 = a * a * a;
-      a = a * (a3 + F(2) * m) / (F(2) * a3 + m);
     }
-    return manip::copysign<F>(manip::ldexp<F>(a, k), x);
   }
 
   template<ieee754_floating F>
