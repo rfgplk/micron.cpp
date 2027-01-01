@@ -7,9 +7,13 @@
 // include the standalone header first to catch missing coefficient declarations
 #define __packed __attribute__((__packed__))
 #include "../../src/math/simd/log.hpp"
-#ifndef __packed
-#error "the log header must preserve the caller macro"
-#endif
+
+struct __packed packed_probe {
+  u8 first;
+  u32 second;
+};
+
+static_assert(sizeof(packed_probe) == 5);
 #undef __packed
 
 #if defined(__micron_math_packed) && !defined(__micron_simd_generic) && !defined(__micron_arch_wasm_any)
