@@ -92,46 +92,68 @@ make_uniform_clamped_knots(usize n_ctrl, u32 degree, F t_min, F t_max) noexcept
 namespace __impl_bspline
 {
 
-template<u32 Degree, ieee754_floating F>
-[[gnu::always_inline]] inline void
-bspline_basis_fixed(const F *__restrict__ u, usize k, F x, F *__restrict__ B) noexcept
+template<bool Fixed, ieee754_floating F>
+[[gnu::noinline]] inline void
+bspline_basis_dynamic(const F *__restrict__ u, usize k, u32 p, F x, F *__restrict__ B) noexcept
 {
-  F left[Degree + 1];
-  F right[Degree + 1];
+  F left[bspline_max_degree + 1];
+  F right[bspline_max_degree + 1];
   B[0] = F(1);
-  for ( u32 j = 1; j <= Degree; ++j ) {
+  for ( u32 j = 1; j <= p; ++j ) {
     left[j] = x - u[k + 1 - j];
     right[j] = u[k + j] - x;
     F saved = F(0);
     for ( u32 r = 0; r < j; ++r ) {
       const F denom = right[r + 1] + left[j - r];
       const F temp = denom > F(0) ? B[r] / denom : F(0);
-      B[r] = math::fma<F>(right[r + 1], temp, saved);
+      B[r] = Fixed ? math::fma<F>(right[r + 1], temp, saved) : saved + right[r + 1] * temp;
       saved = left[j - r] * temp;
     }
     B[j] = saved;
   }
 }
 
+template<u32 Degree, bool Prepared, ieee754_floating F>
+[[gnu::always_inline]] inline void
+basis_rows(const F *__restrict__ hi, F x, const F *__restrict__ inverse, F *__restrict__ B) noexcept
+{
+  if constexpr ( Degree ) {
+    const F *lo = hi - Degree;
+    F previous[Degree];
+    basis_rows<Degree - 1, Prepared, F>(hi, x, inverse, previous);
+    F saved = F(0);
+    for ( u32 j = 0; j < Degree; ++j ) {
+      const F left = x - lo[j];
+      const F right = hi[j] - x;
+      F temp;
+      if constexpr ( Prepared )
+        temp = previous[j] * inverse[Degree * (Degree - 1) / 2 + j];
+      else
+        temp = previous[j] / (right + left);
+      B[j] = math::fma<F>(right, temp, saved);
+      saved = left * temp;
+    }
+    B[Degree] = saved;
+  } else
+    B[0] = F(1);
+}
+
+template<u32 Degree, ieee754_floating F>
+[[gnu::always_inline]] inline void
+bspline_basis_fixed(const F *__restrict__ u, usize k, F x, F *__restrict__ B) noexcept
+{
+  // inside a positive span all left and right distances sum to a positive width
+  if ( x >= u[k] && x <= u[k + 1] && u[k + 1] > u[k] )
+    basis_rows<Degree, false, F>(u + k + 1, x, nullptr, B);
+  else
+    bspline_basis_dynamic<true, F>(u, k, Degree, x, B);
+}
+
 template<u32 Degree, ieee754_floating F>
 [[gnu::always_inline]] inline void
 bspline_basis_fixed_prepared(const F *__restrict__ u, usize k, F x, const F *__restrict__ inverse, F *__restrict__ B) noexcept
 {
-  F left[Degree + 1];
-  F right[Degree + 1];
-  usize inverse_index = 0;
-  B[0] = F(1);
-  for ( u32 j = 1; j <= Degree; ++j ) {
-    left[j] = x - u[k + 1 - j];
-    right[j] = u[k + j] - x;
-    F saved = F(0);
-    for ( u32 r = 0; r < j; ++r ) {
-      const F temp = B[r] * inverse[inverse_index++];
-      B[r] = math::fma<F>(right[r + 1], temp, saved);
-      saved = left[j - r] * temp;
-    }
-    B[j] = saved;
-  }
+  basis_rows<Degree, true, F>(u + k + 1, x, inverse, B);
 }
 
 template<ieee754_floating F>
@@ -150,23 +172,7 @@ bspline_basis(const F *__restrict__ u, usize k, u32 p, F x, F *__restrict__ B) n
   case 5:
     return bspline_basis_fixed<5, F>(u, k, x, B);
   default:
-    break;
-  }
-  F left[bspline_max_degree + 1];
-  F right[bspline_max_degree + 1];
-  B[0] = F(1);
-  for ( u32 j = 1; j <= p; ++j ) {
-    left[j] = x - u[k + 1 - j];
-    right[j] = u[k + j] - x;
-    F saved = F(0);
-    for ( u32 r = 0; r < j; ++r ) {
-      const F denom = right[r + 1] + left[j - r];
-      F temp = F(0);
-      if ( denom > F(0) ) temp = B[r] / denom;
-      B[r] = saved + right[r + 1] * temp;
-      saved = left[j - r] * temp;
-    }
-    B[j] = saved;
+    return bspline_basis_dynamic<false, F>(u, k, p, x, B);
   }
 }
 
@@ -253,117 +259,182 @@ template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline usize
 bspline_span(const F *u, usize n_ctrl, u32 degree, F x, usize &last) noexcept
 {
-  if ( x >= u[n_ctrl] ) {
-    last = n_ctrl - 1;
-    return last;
+  if ( x >= u[n_ctrl] ) return last = n_ctrl - 1;
+  if ( !(x > u[degree]) ) return last = degree;
+  const usize count = n_ctrl - degree;
+  if ( last - degree < count ) {
+    if ( (x >= u[last]) == (x < u[last + 1]) ) return last;
+    if ( last + 1 < n_ctrl && ((x >= u[last + 1]) == (x < u[last + 2])) ) return ++last;
   }
-  if ( x <= u[degree] ) {
-    last = degree;
-    return last;
-  }
-  if ( last >= degree && last < n_ctrl ) {
-    if ( x >= u[last] && x < u[last + 1] ) return last;
-    if ( last + 1 < n_ctrl && x >= u[last + 1] && x < u[last + 2] ) {
-      ++last;
-      return last;
+  return last = degree + __impl_splines_bits::search_intervals(u + degree, count, x);
+}
+
+template<ieee754_floating F>
+[[nodiscard, gnu::noinline]] inline F
+deboor_dynamic(const F *__restrict__ knots, const F *__restrict__ ctrl, usize span, u32 degree, F x) noexcept
+{
+  F d[bspline_max_degree + 1];
+  for ( u32 j = 0; j <= degree; ++j ) d[j] = ctrl[span - degree + j];
+  for ( u32 r = 1; r <= degree; ++r ) {
+    for ( u32 j = degree; j >= r; --j ) {
+      const F lo = knots[span + j - degree];
+      const F denom = knots[span + 1 + j - r] - lo;
+      const F alpha = denom > F(0) ? (x - lo) / denom : F(0);
+      d[j] = math::fma<F>(alpha, d[j] - d[j - 1], d[j - 1]);
     }
   }
-#if defined(__micron_optimizing) && defined(__micron_arch_amd64)
-  if ( n_ctrl >= 32 ) {
-    usize lo = degree;
-    const usize max_delta = n_ctrl - 1 - degree;
-    usize step = micron::bit_floor(max_delta);
-    if ( step != 0 && max_delta == (step << 1) - 1 ) {
-      for ( ; step != 0; step >>= 1 ) {
-        const usize candidate = lo + step;
-        __impl_splines_bits::binary_advance<F>(u[candidate], x, candidate, lo);
-      }
-    } else {
-      for ( ; step != 0; step >>= 1 ) {
-        const usize unbounded = lo + step;
-        const usize candidate = unbounded < n_ctrl ? unbounded : n_ctrl - 1;
-        __impl_splines_bits::binary_advance<F>(u[candidate], x, candidate, lo);
-      }
-    }
-    last = lo;
-    return lo;
+  return d[degree];
+}
+
+template<u32 Width, ieee754_floating F>
+[[nodiscard, gnu::always_inline]] inline F
+deboor_row(const F *__restrict__ hi, const F *__restrict__ d, F x) noexcept
+{
+  const F *lo = hi - Width;
+  F next[Width];
+  for ( u32 j = 0; j < Width; ++j ) {
+    const F alpha = (x - lo[j]) / (hi[j] - lo[j]);
+    next[j] = math::fma<F>(alpha, d[j + 1] - d[j], d[j]);
   }
-#endif
-  usize lo = degree;
-  usize hi = n_ctrl;
-  while ( hi - lo > 1 ) {
-    const usize mid = lo + ((hi - lo) >> 1);
-    if ( u[mid] <= x )
-      lo = mid;
-    else
-      hi = mid;
-  }
-  last = lo;
-  return lo;
+  if constexpr ( Width > 1 )
+    return deboor_row<Width - 1, F>(hi, next, x);
+  else
+    return next[0];
 }
 
 template<u32 Degree, ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline F
 deboor_fixed(const F *__restrict__ knots, const F *__restrict__ ctrl, usize span, F x) noexcept
 {
-  F d[Degree + 1];
-  for ( u32 j = 0; j <= Degree; ++j ) d[j] = ctrl[span - Degree + j];
-  for ( u32 r = 1; r <= Degree; ++r ) {
-    for ( u32 j = Degree; j >= r; --j ) {
-      const F lo = knots[span + j - Degree];
-      const F denom = knots[span + 1 + j - r] - lo;
-      const F alpha = denom > F(0) ? (x - lo) / denom : F(0);
-      d[j] = math::fma<F>(alpha, d[j] - d[j - 1], d[j - 1]);
-    }
+  // every knot interval used below contains the selected span
+  if ( !(knots[span + 1] > knots[span]) ) [[unlikely]]
+    return deboor_dynamic<F>(knots, ctrl, span, Degree, x);
+
+#if defined(__micron_optimizing) && !defined(__micron_simd_generic) && !defined(MICRON_NO_SIMD)                                            \
+    && (defined(__micron_x86_fma) || (defined(__micron_arch_arm64) && defined(__micron_arm_neon)))
+  if constexpr ( Degree == 3 && sizeof(F) == 8 ) {
+    using V = simd::d128;
+    const auto load = [](const F *p) {
+      V pair;
+      __builtin_memcpy(&pair, p, sizeof(pair));
+      return pair;
+    };
+    const auto blend = [](V a, V b, V t) {
+#if defined(__micron_x86_fma)
+      return simd::fma::fma_f64(t, b - a, a);
+#else
+      return simd::neon::fma_f64(a, t, b - a);
+#endif
+    };
+    const F *lo = knots + span - 2, *hi = knots + span + 1;
+    const F *d = ctrl + span - 3;
+    // pair the last blend of the first row with the final blend to issue all six ratios together
+    const V q{ double(x), double(x) }, end{ double(hi[2]), double(hi[0]) };
+    const V k0 = load(lo), k1 = load(lo + 1), k2{ double(lo[2]), double(lo[2]) };
+    const V top = load(hi);
+    const V a = (q - k0) / (top - k0);
+    const V b = (q - k1) / (top - k1);
+    const V c = (q - k2) / (end - k2);
+    const V uv = blend(load(d), load(d + 1), a);
+    const F w = math::fma<F>(c[0], d[3] - d[2], d[2]);
+    const V pq = blend(uv, V{ uv[1], double(w) }, b);
+    return math::fma<F>(c[1], pq[1] - pq[0], pq[0]);
   }
-  return d[Degree];
+#endif
+  return deboor_row<Degree, F>(knots + span + 1, ctrl + span - Degree, x);
 }
 
-};      // namespace __impl_bspline
-
-// De Boor's algorithm
 template<ieee754_floating F>
-[[nodiscard, gnu::flatten]] inline F
-evaluate(const bspline<F> &s, F x) noexcept
+[[nodiscard, gnu::always_inline]] inline F
+evaluate(const bspline<F> &s, F x, usize &last) noexcept
 {
   const usize n_ctrl = s.ctrl.size();
-  if ( n_ctrl == 0 ) return F(0);
-  if ( s.degree == 0 ) return F(0);
-
   const u32 p = s.degree;
+  if ( n_ctrl == 0 || p == 0 ) return F(0);
+
   const F *__restrict__ u = s.knots.data();
   const F *__restrict__ P = s.ctrl.data();
   if ( x < u[p] ) x = u[p];
   if ( x > u[n_ctrl] ) x = u[n_ctrl];
-  const usize k = __impl_bspline::bspline_span<F>(u, n_ctrl, p, x, s.last_hit);
+  const usize k = bspline_span<F>(u, n_ctrl, p, x, last);
 
   switch ( p ) {
   case 1:
-    return __impl_bspline::deboor_fixed<1, F>(u, P, k, x);
+    return deboor_fixed<1, F>(u, P, k, x);
   case 2:
-    return __impl_bspline::deboor_fixed<2, F>(u, P, k, x);
+    return deboor_fixed<2, F>(u, P, k, x);
   case 3:
-    return __impl_bspline::deboor_fixed<3, F>(u, P, k, x);
+    return deboor_fixed<3, F>(u, P, k, x);
   case 4:
-    return __impl_bspline::deboor_fixed<4, F>(u, P, k, x);
+    return deboor_fixed<4, F>(u, P, k, x);
   case 5:
-    return __impl_bspline::deboor_fixed<5, F>(u, P, k, x);
+    return deboor_fixed<5, F>(u, P, k, x);
   default:
-    break;
+    return deboor_dynamic<F>(u, P, k, p, x);
   }
+}
 
-  F d[bspline_max_degree + 1];
-  for ( u32 j = 0; j <= p; ++j ) d[j] = P[k - p + j];
+template<u32 Degree, ieee754_floating F>
+inline void
+deboor_run(const F *__restrict__ hi, const F *__restrict__ ctrl, F x, const F *__restrict__ xq, F *__restrict__ out, usize count) noexcept
+{
+  out[0] = deboor_row<Degree, F>(hi, ctrl, x);
+  for ( usize j = 1; j < count; ++j ) out[j] = deboor_row<Degree, F>(hi, ctrl, xq[j]);
+}
 
-  for ( u32 r = 1; r <= p; ++r ) {
-    for ( u32 j = p; j >= r; --j ) {
-      const F denom = u[k + 1 + j - r] - u[k + j - p];
-      F alpha = F(0);
-      if ( denom > F(0) ) alpha = (x - u[k + j - p]) / denom;
-      d[j] = math::fma<F>(alpha, d[j] - d[j - 1], d[j - 1]);
+template<ieee754_floating F>
+inline void
+evaluate_many(const bspline<F> &s, const F *__restrict__ xq, F *__restrict__ out, usize count, usize &last) noexcept
+{
+  const usize n = s.ctrl.size();
+  const u32 p = s.degree;
+  if ( !n || !p ) {
+    for ( usize i = 0; i < count; ++i ) out[i] = F(0);
+    return;
+  }
+  const F *__restrict__ u = s.knots.data();
+  const F *__restrict__ ctrl = s.ctrl.data();
+  for ( usize i = 0; i < count; ) {
+    F x = xq[i];
+    if ( x < u[p] ) x = u[p];
+    if ( x > u[n] ) x = u[n];
+    const usize k = bspline_span<F>(u, n, p, x, last);
+    if ( p > 5 || !(u[k + 1] > u[k]) ) {
+      out[i++] = deboor_dynamic<F>(u, ctrl, k, p, x);
+      continue;
+    }
+    // only strict interior queries share the span without another endpoint check
+    const usize begin = i++;
+    while ( i < count && xq[i] > u[k] && xq[i] < u[k + 1] ) ++i;
+    const F *hi = u + k + 1;
+    const F *points = ctrl + k - p;
+    switch ( p ) {
+    case 1:
+      deboor_run<1, F>(hi, points, x, xq + begin, out + begin, i - begin);
+      break;
+    case 2:
+      deboor_run<2, F>(hi, points, x, xq + begin, out + begin, i - begin);
+      break;
+    case 3:
+      deboor_run<3, F>(hi, points, x, xq + begin, out + begin, i - begin);
+      break;
+    case 4:
+      deboor_run<4, F>(hi, points, x, xq + begin, out + begin, i - begin);
+      break;
+    case 5:
+      deboor_run<5, F>(hi, points, x, xq + begin, out + begin, i - begin);
+      break;
     }
   }
-  return d[p];
+}
+
+};      // namespace __impl_bspline
+
+template<ieee754_floating F>
+[[nodiscard, gnu::flatten]] inline F
+evaluate(const bspline<F> &s, F x) noexcept
+{
+  return __impl_bspline::evaluate<F>(s, x, s.last_hit);
 }
 
 template<ieee754_floating F>
