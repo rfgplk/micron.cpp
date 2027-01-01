@@ -42,7 +42,8 @@ def aocl(args):
 def fdlibm():
     src = checkout("freemint/fdlibm", FDLIBM)
     sources = {
-        "s": "sin cos tan atan asinh tanh expm1 log1p fabs copysign floor scalbn finite isnan isinf rint issig trunc ceil",
+        "s": "sin cos tan atan asinh tanh expm1 log1p fabs copysign floor scalbn finite isnan isinf rint issig trunc ceil "
+             "cbrt frexp ldexp fpclassify",
         "e": "asin acos atan2 acosh atanh sinh cosh exp exp2 exp10 log log2 log10 pow rem_pio2 sqrt",
         "k": "sin cos tan rem_pio2",
     }
@@ -50,9 +51,9 @@ def fdlibm():
              for name in names.split() for suffix in ("", "f")]
     # NOTE: disable the x87 replacements and hide aliases that could interpose on the oracle
     exports = BIN / "fd.map"
-    exports.write_text("{ global: __ieee754_*; local: *; };\n")
+    exports.write_text("{ global: __ieee754_*; __cbrt; __cbrtf; local: *; };\n")
     compat = [f"-D__{side}_NAMESPACE_{ns}=" for side in ("BEGIN", "END") for ns in ("STD", "C99")]
-    sp.run(["gcc", "-std=gnu11", "-Iinclude", *compat, "-D__NO_MATH_INLINES", "-D_IEEE_LIBM",
+    sp.run(["gcc", "-std=gnu11", "-Iinclude", *compat, "-D__NO_MATH_INLINES", "-D_IEEE_LIBM", "-D__set_errno(e)=(errno=(e))",
             "-O3", "-march=native", "-ffp-contract=off", "-fno-builtin", "-fPIC",
             "-ffunction-sections", "-fdata-sections", "-shared", "-Wl,-Bsymbolic,--gc-sections,-z,defs",
             f"-Wl,--version-script={exports}", "-o", BIN / "libfdlibm.so", *files, "-lm"], cwd=src, check=True)

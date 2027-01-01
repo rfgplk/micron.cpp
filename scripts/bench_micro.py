@@ -37,7 +37,11 @@ def benchmark_rows(result):
 def sample(binary, case, events):
     group = "{" + ",".join(event + ":u" for event in events) + "}"
     command = ["perf", "stat", "-x", ";", "-e", group, "--", str(binary), case]
-    result = subprocess.run(command, env=dict(os.environ, LC_ALL="C"), capture_output=True, text=True)
+    # short samples can finish before a busy pmu schedules the group
+    for _ in range(5):
+        result = subprocess.run(command, env=dict(os.environ, LC_ALL="C"), capture_output=True, text=True)
+        if result.returncode or "<not counted>" not in result.stderr:
+            break
     if result.returncode:
         raise RuntimeError(f"{binary} {case} failed with {result.returncode} {result.stderr}")
     rows = benchmark_rows(result)

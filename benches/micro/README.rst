@@ -620,3 +620,128 @@ headers, including template constraints, defaults and exception
 specifications. GCC gave identical sizes, alignments, field offsets,
 standard-layout status, trivial copyability and aggregate status for
 114 float and double specializations on amd64, i386, ARMv7 and AArch64.
+
+Roots and logarithms
+---------------------
+
+``roots_logs.cpp`` measures scalar and packed square roots, reciprocal square
+roots, cube roots, integer-degree roots and logarithms. A run uses 1024
+positive values from 0.125 to 8, generated from seed ``0x184b9e57c73a8d1b``.
+The variable degree ranges from 5 through 36. The unsigned square root
+uses all 64 input bits. Each sample covers 256 passes when a case is
+selected and 16 when listing all cases. Time is the median of seven thread
+CPU samples after two warmups. The checksum is a coarse repeatability
+check. The rigor tests check numerical accuracy independently.
+
+Reproduce the paired run from the checkout root on Haswell. Select a CPU
+in the process affinity mask. The reference revision is on master.
+
+.. code-block:: sh
+
+   before=$(mktemp -d)
+   git archive 3e530de0 src micron benches/_math_bench.hpp | tar -xf - -C "$before"
+   bin/duck build benches/micro/roots_logs.cpp -i "$before" -i "$before/src" --std c++23 --perf --fp --no-ssp --no-lto --def MICRON_BENCH_BEFORE -o "$before" -f
+   bin/duck batch duckfiles/roots_logs_bench.duck
+   python3 scripts/bench_micro.py "$before/roots_logs" bin/benches/roots_logs --cpu 6 --rounds 5 --pressure
+   objdump -dC --no-show-raw-insn -Mintel bin/benches/roots_logs
+   taskset -c 6 perf stat -e cycles:u,other_assists.avx_to_sse:u,other_assists.sse_to_avx:u bin/benches/roots_logs rsqrt_fast_f32
+   bin/duck batch duckfiles/roots_logs.duck
+   bin/duck batch duckfiles/roots_logs_cross.duck
+
+The prior revision uses ``pow(x, 1/n)`` for general roots. Its ``vcbrt``,
+``vroot4``, ``vroot5`` and ``vlog1p`` rows are scalar controls because it
+lacked those packed entry points. ``cbrt`` measures the legacy public
+functions and ``cbrt_kernel`` calls the numerical kernel directly.
+
+Haswell measurements
+~~~~~~~~~~~~~~~~~~~~~
+
+``benches/results/roots_logs_micro_baseline.csv`` summarizes five paired
+rounds by median. Each event counts the whole process in user mode,
+divided by nine times the results per sample. Startup and output costs
+are visible for short kernels. Counter groups run separately.
+Measurements used GCC 16.2.1 on logical CPU 6 of a shared Core i7-5960X
+with simultaneous multithreading. Frequency and sibling activity varied
+between samples. Small timing differences may be noise.
+
+==================== ========= ========= ============ ============
+Case                    Old ns    New ns    Old insns    New insns
+==================== ========= ========= ============ ============
+sqrt_f64                  3.52      3.57         16.2          4.6
+sqrt_u64                  3.61      3.65         21.9         16.0
+rsqrt_fast_f32           50.74      1.44         26.0         13.2
+rsqrt_fast_f64            7.42      4.18         20.2         23.2
+vrsqrt_f32                0.16      0.27          2.1          3.1
+cbrt_kernel_f64          35.27      6.86        102.3         37.2
+root4_f64                22.92      7.06        125.6          7.6
+root5_f64                22.76     14.10        125.6         76.2
+root_variable_f64        30.05     15.92        160.4         93.2
+log_cr_f64               71.94     13.65        220.4         78.3
+log1p_f64                 8.49      7.61         54.3         49.2
+vlog_f32                  1.71      0.69          6.8          5.7
+vlog_f64                  4.73      2.32         16.4         14.2
+==================== ========= ========= ============ ============
+
+Each time and instruction count is per element. A separate transition
+probe measured 2097165 AVX to SSE assists and 2097152 SSE to AVX assists
+in the original fast float reciprocal root. Replacing legacy ``rsqrtss``
+in AVX builds with ``vrsqrtss`` reduced both to zero. The packed float
+reciprocal root now checks for exceptional lanes and pays a measurable
+cost on ordinary inputs. Exact square root and double reciprocal square
+root still use the hardware square root and division units.
+
+The HSW entries in ``/code/C++/instructions.xml`` give register-form
+``vdivpd ymm`` a reciprocal throughput of 16.13 cycles and a longest
+latency of 35 cycles. The packed double log now uses independent polynomial
+pairs and fused multiply-add instructions, which can issue every half
+cycle on ports 0 and 1. Its disassembly drops one packed divide and two
+integer lane extractions. One mask test handles exceptional lanes. In the
+warmed comparison below, port 0 and port 1 averaged 0.402 and 0.392
+micro-ops per cycle for double log, and 0.445 and 0.444 for float log.
+The counters show balanced use of these ports under this workload.
+They do not establish peak throughput on an idle core.
+
+The old double cube-root wrapper contained an unsigned 64-bit divide in a
+fallback block. The HSW entry gives it 32 micro-ops and 21 cycles of
+reciprocal throughput. The revised wrapper contains no integer or floating
+divides. Scalar double ``log1p`` also loses a divide. A variable-degree
+root keeps one scalar floating divide for the reciprocal of the degree
+on ordinary inputs. The fourth and fifth roots fold the degree at compile
+time. The unsigned square root corrects the candidate against the original
+integer, including the case where the square wraps at the 64-bit boundary.
+
+Library comparisons
+~~~~~~~~~~~~~~~~~~~
+
+``benches/results/roots_logs_vs_haswell.json`` records the instruction
+costs, static wrapper counts, 204 timings with sampled errors, and warmed
+Micron counters. Each group uses identical seeded inputs. It alternates
+implementation order over nine runs of 768 passes. The reference is
+the system long-double operation rounded to the lane precision. The
+reported ULPs describe that sample and can include double rounding.
+The approximate quick variants use the scaled error criterion.
+
+.. code-block:: sh
+
+   export DUCK=bin/duck
+   python3 scripts/fetch_vs_math.py
+   python3 scripts/run_vs_math.py --asm
+   python3 scripts/run_vs_math.py sqrt rsqrt cbrt root4 root5 root_variable log log2 log10 log1p --baseline "$before" --cpu 6 --passes 768 --repeat 9 --perf --json
+   for shape in f32_4 f32_8 f64_2 f64_4; do
+     python3 scripts/run_vs_math.py sqrt rsqrt cbrt root4 root5 log log2 log10 log1p --precision "${shape%_*}" --lanes "${shape#*_}" --impl micron --impl libm --impl aocl --cpu 6 --passes 768 --repeat 9 --perf --json
+   done
+
+The comparison uses glibc's scalar ``rootn`` and ``rsqrt`` when exported.
+AOCL-LibM and fdlibm use powers and reciprocal square roots composed
+from their scalar functions. The vector comparisons use libmvec and
+AOCL where those libraries export the selected width. For fixed root
+degrees the AOCL vector benchmark uses ``powx`` with a scalar exponent.
+The JSON identifies the method for each implementation.
+
+The public ``micron::math::nth_root(x, n)`` takes a signed 64-bit degree.
+Zero degree and even roots of negative nonzero values return NaN.
+Negative degrees take the reciprocal. Odd degrees preserve the sign
+of zero. Packed calls take one degree for the whole packet.
+WebAssembly uses native float and double square roots and SIMD128
+square roots when enabled. Wider packets are handled in 128-bit chunks.
+Extended precision keeps the software binary128 implementation.
