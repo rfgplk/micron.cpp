@@ -56,8 +56,9 @@ __micron_math_precise_begin
     return math::fsqrt(sum);
   }
 
-  template<ieee754_floating F, usize N> constexpr vec<F, N> unit_direction(vec<F, N> v, F *offset = nullptr) noexcept
+  template<ieee754_floating F, usize N> constexpr vec<F, N> unit_direction(const vec<F, N> &direction, F *offset = nullptr) noexcept
   {
+    auto v = direction;
     const auto scale = rescale(v);
     if ( scale == F(0) ) return v;
     const auto length = scaled_length(v);
