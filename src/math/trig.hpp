@@ -53,7 +53,23 @@ __micron_trig_unary_fn(sinh, hyp_ns, sinh);
 __micron_trig_unary_fn(cosh, hyp_ns, cosh);
 __micron_trig_unary_fn(tanh, hyp_ns, tanh);
 __micron_trig_unary_fn(exp, exp_ns, exp);
+#if defined(__micron_arch_wasm_any)
+constexpr float
+sqrt(float x) noexcept
+{
+  return mkbits::sqrt_ns::sqrt(x);
+}
+
+constexpr double
+sqrt(double x) noexcept
+{
+  return mkbits::sqrt_ns::sqrt(x);
+}
+
+__micron_trig_long_double(sqrt(long double x), mkbits::sqrt_ns::sqrt(x))
+#else
 __micron_trig_unary_fn(sqrt, sqrt_ns, sqrt);
+#endif
 __micron_trig_binary_fn(pow, pow_ns, pow);
 __micron_trig_unary_fn(floor, round_ns, floor);
 __micron_trig_unary_fn(ceil, round_ns, ceil);

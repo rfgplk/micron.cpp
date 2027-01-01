@@ -9,6 +9,7 @@
 #include "../../concepts.hpp"
 #include "../../simd/aliases.hpp"
 #include "../../simd/intrin.hpp"
+#include "../../simd/types.hpp"
 #include "../../types.hpp"
 #include "../ieee.hpp"
 #if defined(__micron_arch_wasm_any)
@@ -102,7 +103,9 @@ sqrt_ss(f32 x) noexcept
     return __constexpr_sqrt(x);
 #endif
   }
-#if defined(__micron_arch_x86_any) && defined(__micron_x86_sse)
+#if defined(__micron_arch_wasm_any)
+  return micron::wasm::math::sqrt(x);
+#elif defined(__micron_arch_x86_any) && defined(__micron_x86_sse)
   f32 r;
   // Keep scalar square roots in AVX code from forcing a transition to legacy SSE.
 #if defined(__micron_x86_avx)
@@ -139,7 +142,9 @@ sqrt_sd(f64 x) noexcept
     return __constexpr_sqrt(x);
 #endif
   }
-#if defined(__micron_arch_x86_any) && defined(__micron_x86_sse2)
+#if defined(__micron_arch_wasm_any)
+  return micron::wasm::math::sqrt(x);
+#elif defined(__micron_arch_x86_any) && defined(__micron_x86_sse2)
   f64 r;
 #if defined(__micron_x86_avx)
   __asm__("vsqrtsd %1, %1, %0" : "=x"(r) : "x"(x));
@@ -187,7 +192,11 @@ rsqrt_approx_ss(f32 x) noexcept
   }
 #if defined(__micron_arch_x86_any) && defined(__micron_x86_sse)
   f32 r;
+#if defined(__micron_x86_avx)
+  __asm__("vrsqrtss %1, %1, %0" : "=x"(r) : "x"(x));
+#else
   __asm__("rsqrtss %1, %0" : "=x"(r) : "x"(x));
+#endif
   return r;
 #elif defined(__micron_arch_arm_any) && defined(__micron_arm_neon)
   return simd::neon::get_lane_f32<0>(simd::neon::rsqrt_est(simd::neon::splat_f32(x)));
@@ -195,6 +204,79 @@ rsqrt_approx_ss(f32 x) noexcept
   return 1.0f / sqrt_ss(x);
 #endif
 }
+
+#if defined(__micron_compiler_clang) && defined(__micron_fast_math) && !defined(__micron_arch_arm32)
+#pragma float_control(precise, on, push)
+
+// keep clang from substituting reciprocal estimates for packed roots
+template<typename V>
+[[nodiscard, gnu::always_inline]] inline V
+__sqrt_exact(V x) noexcept
+{
+  return __builtin_elementwise_sqrt(x);
+}
+#endif
+
+[[nodiscard, gnu::always_inline]] inline constexpr f32
+__rsqrt_fast_ss(f32 x) noexcept
+{
+  if consteval {
+    return 1.0f / sqrt_ss(x);
+  }
+#if defined(__micron_x86_sse)
+  const f32 r = rsqrt_approx_ss(x);
+  // the two independent products stay normal over the full input range
+#if defined(__micron_x86_fma)
+  return __builtin_fmaf(0.5f * r, __builtin_fmaf(-(x * r), r, 1.0f), r);
+#else
+  return r * (1.5f - fp_barrier(x * r) * (0.5f * r));
+#endif
+#elif defined(__micron_arm_neon)
+  const auto a = simd::neon::splat_f32(x);
+  auto r = simd::neon::rsqrt_est(a);
+  for ( int i = 0; i < 2; ++i ) r = simd::neon::mul(r, simd::neon::rsqrt_step(simd::neon::mul(a, r), r));
+  return simd::neon::get_lane_f32<0>(r);
+#else
+  return 1.0f / sqrt_ss(x);
+#endif
+}
+
+#if defined(__micron_x86_sse2) && !defined(__micron_simd_generic)
+[[nodiscard, gnu::always_inline]] inline simd::f128
+__rsqrt_fast_ps(simd::f128 x) noexcept
+{
+  const auto r = simd::sse::rsqrt_f32(x);
+  const auto xr = simd::sse::mul_f32(x, r);
+  const auto half_r = simd::sse::mul_f32(simd::sse::splat_f32(0.5f), r);
+#if defined(__micron_x86_fma)
+  const auto residual = simd::fma::fnma_f32(xr, r, simd::sse::splat_f32(1.0f));
+  return simd::fma::fma_f32(half_r, residual, r);
+#else
+  const auto t = simd::sse::sub_f32(simd::sse::splat_f32(1.5f), simd::sse::mul_f32(fp_barrier(xr), half_r));
+  return simd::sse::mul_f32(r, t);
+#endif
+}
+#endif
+
+#if defined(__micron_arch_amd64) && defined(__micron_x86_fma)
+[[nodiscard, gnu::always_inline]] inline f64
+__rsqrt_fast_sd(f64 x) noexcept
+{
+  // NOTE: the caller guarantees that the float seed is normal
+  const f64 r = f64(rsqrt_approx_ss(f32(x)));
+  const f64 t = __builtin_fma(-(x * r), r, 1.0);
+  // five binomial terms suffice when the residual is below one thousandth
+  const f64 w = t * t;
+  const f64 lo = __builtin_fma(t, 0.375, 0.5);
+  const f64 hi = __builtin_fma(t, 0.2734375, 0.3125);
+  const f64 p = __builtin_fma(w, __builtin_fma(w, 0.24609375, hi), lo);
+  return __builtin_fma(t * r, p, r);
+}
+#endif
+
+#if defined(__micron_compiler_clang) && defined(__micron_fast_math) && !defined(__micron_arch_arm32)
+#pragma float_control(pop)
+#endif
 
 [[nodiscard, gnu::always_inline]] inline constexpr f32
 fmadd_ss(f32 a, f32 b, f32 c) noexcept

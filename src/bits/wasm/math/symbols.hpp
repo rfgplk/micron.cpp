@@ -73,13 +73,13 @@ __MC_WASM_SIMPLE(fabs, abs)
 extern "C" __attribute__((weak, used)) float
 sqrtf(float x) noexcept
 {
-  return __builtin_sqrtf(x);
+  return micron::wasm::math::sqrt(x);
 }
 
 extern "C" __attribute__((weak, used)) double
 sqrt(double x) noexcept
 {
-  return __builtin_sqrt(x);
+  return micron::wasm::math::sqrt(x);
 }
 
 extern "C" __attribute__((weak, used)) long double
