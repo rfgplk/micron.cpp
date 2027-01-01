@@ -22,6 +22,18 @@ namespace log_f64_data
 inline constexpr f64 ln2_hi = 0x1.62e42fefa3800p-1;
 inline constexpr f64 ln2_lo = 0x1.ef35793c76730p-45;
 
+// bsd system headers may define this name as a packing attribute
+#pragma push_macro("__packed")
+#undef __packed
+// quadratic remainder coefficients for the reduced interval from minus one third to one third
+inline constexpr f64 __packed[]
+    = { -0x1.fffffffffffffp-2, 0x1.555555555554dp-2,  -0x1.000000000057ap-2, 0x1.999999999c2fcp-3,  -0x1.555555548b721p-3,
+        0x1.249249229eff2p-3,  -0x1.0000005a182c8p-3, 0x1.c71c731fd006ep-4,  -0x1.999970dc696b5p-4, 0x1.745cd6068e3afp-4,
+        -0x1.555a9af57c931p-4, 0x1.3b1b16ea0329ep-4,  -0x1.24288bdb8f4eep-4, 0x1.108b45dcaafcap-4,  -0x1.05140d83b5dfbp-4,
+        0x1.edb387fc4dbe8p-5,  -0x1.7d14d21128af6p-5, 0x1.5ed8417a26aeep-5,  -0x1.5b0da1a2efcb3p-4, 0x1.542ddcc5da0edp-4 };
+#pragma pop_macro("__packed")
+
+
 inline constexpr f64 Lg1 = 0x1.5555555555593p-1;
 inline constexpr f64 Lg2 = 0x1.999999997fa04p-2;
 inline constexpr f64 Lg3 = 0x1.2492494229359p-2;

@@ -539,9 +539,11 @@ log(F x, P = {}) noexcept
 #if defined(__micron_arch_wasm_any)
   policy::__validate_extended<F, P>();
 #endif
+#if !defined(__micron_compiler_clang)
   if consteval {
     return mkbits::bi_log<F>(x);
   }
+#endif
   if constexpr ( micron::is_same_v<P, policy::cr_tag> )
     return cr::log<F>(x);
   else
@@ -555,9 +557,11 @@ log2(F x, P = {}) noexcept
 #if defined(__micron_arch_wasm_any)
   policy::__validate_extended<F, P>();
 #endif
+#if !defined(__micron_compiler_clang)
   if consteval {
     return mkbits::bi_log2<F>(x);
   }
+#endif
   return mkbits::log_ns::log2<F>(x);
 }
 
@@ -568,9 +572,11 @@ log10(F x, P = {}) noexcept
 #if defined(__micron_arch_wasm_any)
   policy::__validate_extended<F, P>();
 #endif
+#if !defined(__micron_compiler_clang)
   if consteval {
     return mkbits::bi_log10<F>(x);
   }
+#endif
   return mkbits::log_ns::log10<F>(x);
 }
 
@@ -581,9 +587,11 @@ log1p(F x, P = {}) noexcept
 #if defined(__micron_arch_wasm_any)
   policy::__validate_extended<F, P>();
 #endif
+#if !defined(__micron_compiler_clang)
   if consteval {
     return mkbits::bi_log1p<F>(x);
   }
+#endif
   return mkbits::log_ns::log1p<F>(x);
 }
 
@@ -1040,6 +1048,13 @@ log10(V x) noexcept
 {
   return mk::log10(x);
 }
+
+template<mk::packed_real V>
+[[nodiscard, gnu::always_inline]] inline V
+log1p(V x) noexcept
+{
+  return mk::log1p(x);
+}
 };      // namespace log_ns
 
 namespace pow_ns
@@ -1218,8 +1233,6 @@ sincos_cordic(F x, F &s, F &c) noexcept
 
 #undef __micron_math_export_cordic
 
-// these pull the *packed* mk::{sin,cos,tan,sincos}[_cordic] into micron::math alongside the scalar
-// forms exported above, so they exist only where a vector backend does
 #if defined(__micron_math_packed)
 using mk::cos;
 using mk::cos_cordic;
@@ -1229,6 +1242,12 @@ using mk::sincos;
 using mk::sincos_cordic;
 using mk::tan;
 using mk::tan_cordic;
+#if (defined(__micron_arch_wasm_any) || !defined(__micron_simd_generic))
+using mk::log;
+using mk::log10;
+using mk::log1p;
+using mk::log2;
+#endif
 #endif
 
 // hyp
