@@ -159,28 +159,62 @@ __micron_push_options __micron_optimize_no_fast_math namespace micron
 
   // %%% log %%%
 
+  // retry near rounding boundaries with the reduced logarithm in double double precision
+  [[nodiscard, gnu::cold, gnu::noinline]] inline constexpr f64
+  __log_refine(f64 x) noexcept
+  {
+#if defined(__micron_compiler_clang)
+#pragma clang fp reassociate(off)
+#endif
+    using namespace mkbits::coeff::log_f64_data;
+    constexpr auto series = [] {
+      struct table {
+        dd64 term[15];
+      } result{};
+      for ( int i = 1; i <= 15; ++i ) result.term[i - 1] = dd::div({ i & 1 ? 1.0 : -1.0, 0.0 }, { f64(i), 0.0 });
+      return result;
+    }();
+    const u64 bits = mkbits::log_ns::__normalize(ieee::to_bits(x));
+    const u64 t = bits - 0x3fe6000000000000ULL;
+    const auto &entry = __log_table[(t >> 45) & 127];
+    const f64 m = ieee::from_bits<f64>(bits - (t & ~ieee::traits<f64>::mant_mask));
+    const auto r = dd::add(dd::two_prod(m, entry.inv), -1.0);
+    auto tail = series.term[14];
+    for ( int i = 13; i >= 0; --i ) tail = dd::add(series.term[i], dd::mul(r, tail));
+    const auto k = dd::mul({ ln2_hi, ln2_lo }, f64(i64(t) >> 52));
+    const auto center = dd::add(k, { entry.hi, entry.lo });
+    return round_dd_to_f64(dd::add(center, dd::mul(r, tail)));
+  }
+
   [[nodiscard, gnu::flatten]] inline constexpr f64
   log_f64(f64 x) noexcept
   {
+#if defined(__micron_compiler_clang)
+#pragma clang fp reassociate(off)
+#endif
     bool handled = false;
-    const dd64 y = mkbits::log_ns::log_dd_f64_with_special(x, &handled);
-    if ( handled ) return round_dd_to_f64(y);
-    const f64 err = ziv_impl::abs_err_bound(y);
-    if ( round_test_f64(y, err) ) [[likely]]
-      return round_dd_to_f64(y);
-    return round_dd_to_f64(y);
+    const auto y = mkbits::log_ns::log_dd_f64_with_special(x, &handled);
+    if ( handled ) [[unlikely]] return y.hi;
+    const f64 err = mkbits::manip::fabs(y.hi) * 0x1p-64;
+    const f64 lower = dd::__keep(y.hi + dd::__keep(y.lo - err));
+    const f64 upper = dd::__keep(y.hi + dd::__keep(y.lo + err));
+    if ( lower == upper ) [[likely]] return lower;
+    return __log_refine(x);
   }
+
 
   [[nodiscard, gnu::flatten]] inline constexpr f32
   log_f32(f32 x) noexcept
   {
-    bool handled = false;
-    const dd64 y = mkbits::log_ns::log_dd_f64_with_special(f64(x), &handled);
-    if ( handled ) {
-      const f64 sum = y.hi + y.lo;
-      return f32(sum);
-    }
-    return round_dd_to_f32(y);
+    const u32 raw = ieee::__classification_bits(x);
+    if ( raw - 1 >= ieee::traits<f32>::exp_mask - 1 ) [[unlikely]]
+      return mkbits::log_ns::log_f32(x);
+    const f64 value = raw < ieee::traits<f32>::implicit_one ? f64(raw) * 0x1p-149 : f64(x);
+    const dd64 y = mkbits::log_ns::log_dd_kernel_f64(value);
+    // only exact midpoints of adjacent floats need the low part for rounding
+    if ( (ieee::to_bits(y.hi) & 0x1fffffffu) == 0x10000000u ) [[unlikely]]
+      return round_dd_to_f32(y);
+    return f32(y.hi);
   }
 
   template<ieee754_floating F>
