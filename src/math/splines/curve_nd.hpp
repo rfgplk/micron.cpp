@@ -29,6 +29,19 @@ namespace math
 namespace splines
 {
 
+namespace __impl_curve_nd
+{
+template<typename T>
+inline void
+copy_array(vector<T> &out, const T *source, usize count) noexcept
+{
+  static_assert(micron::is_trivially_copyable_v<T>);
+  out.reserve(count);
+  out.set_size(count);
+  if ( count ) __builtin_memcpy(out.data(), source, count * sizeof(T));
+}
+};      // namespace __impl_curve_nd
+
 template<ieee754_floating F, usize D>
   requires(D >= 2 && D <= 16)
 struct alignas(vec_align_v<F, D>) curve_seg {
@@ -61,12 +74,8 @@ make_nearest_curve(raw_slice<const F> ts, const vec<F, D> *points, usize n, buil
     if ( info ) info->status = build_status::non_monotonic_x;
     return c;
   }
-  c.ts.reserve(n);
-  c.pts.reserve(n);
-  for ( usize i = 0; i < n; ++i ) {
-    c.ts.emplace_back(ts[i]);
-    c.pts.emplace_back(points[i]);
-  }
+  __impl_curve_nd::copy_array(c.ts, ts.ptr, n);
+  __impl_curve_nd::copy_array(c.pts, points, n);
   if ( info ) info->status = build_status::ok;
   return c;
 }
@@ -89,7 +98,8 @@ evaluate(const nearest_curve_nd<F, D> &c, F t) noexcept
     return pts[n - 1];
   }
   const usize i = __impl_splines_bits::locate_segment<F>(ts, n, t, c.last_hit);
-  return ((t + t) < (ts[i] + ts[i + 1])) ? pts[i] : pts[i + 1];
+  const bool left = (t + t) < (ts[i] + ts[i + 1]);
+  return pts[i + !left];
 }
 
 template<ieee754_floating F, usize D>
@@ -118,12 +128,8 @@ make_linear_curve(raw_slice<const F> ts, const vec<F, D> *points, usize n, build
     if ( info ) info->status = build_status::non_monotonic_x;
     return c;
   }
-  c.ts.reserve(n);
-  c.pts.reserve(n);
-  for ( usize i = 0; i < n; ++i ) {
-    c.ts.emplace_back(ts[i]);
-    c.pts.emplace_back(points[i]);
-  }
+  __impl_curve_nd::copy_array(c.ts, ts.ptr, n);
+  __impl_curve_nd::copy_array(c.pts, points, n);
   if ( info ) info->status = build_status::ok;
   return c;
 }
@@ -138,24 +144,18 @@ evaluate(const linear_curve_nd<F, D> &c, F t) noexcept
   if ( n == 0 ) return vec<F, D>{};
   if ( n == 1 ) return pts[0];
 
+  usize i;
   if ( t <= ts[0] ) {
     if ( c.mode == extrap::error_value ) return vec<F, D>{};
     if ( c.mode == extrap::clamp_to_endpoints ) return pts[0];
-
-    const F u = (t - ts[0]) / (ts[1] - ts[0]);
-    vec<F, D> r{};
-    for ( usize d = 0; d < D; ++d ) r.data[d] = math::fma<F>(u, pts[1].data[d] - pts[0].data[d], pts[0].data[d]);
-    return r;
-  }
-  if ( t >= ts[n - 1] ) {
+    i = 0;
+  } else if ( t >= ts[n - 1] ) {
     if ( c.mode == extrap::error_value ) return vec<F, D>{};
     if ( c.mode == extrap::clamp_to_endpoints ) return pts[n - 1];
-    const F u = (t - ts[n - 2]) / (ts[n - 1] - ts[n - 2]);
-    vec<F, D> r{};
-    for ( usize d = 0; d < D; ++d ) r.data[d] = math::fma<F>(u, pts[n - 1].data[d] - pts[n - 2].data[d], pts[n - 2].data[d]);
-    return r;
+    i = n - 2;
+  } else {
+    i = __impl_splines_bits::locate_segment<F>(ts, n, t, c.last_hit);
   }
-  const usize i = __impl_splines_bits::locate_segment<F>(ts, n, t, c.last_hit);
   const F u = (t - ts[i]) / (ts[i + 1] - ts[i]);
   vec<F, D> r{};
   for ( usize d = 0; d < D; ++d ) r.data[d] = math::fma<F>(u, pts[i + 1].data[d] - pts[i].data[d], pts[i].data[d]);
@@ -176,35 +176,82 @@ namespace __impl_curve_nd
 {
 
 template<ieee754_floating F, usize D>
+inline void
+solve_curve_moments(__impl_cubic_1d::cubic_system_factor<F> &factor, const F *ts, const vec<F, D> *pts, usize n,
+                    const vec<F, D> &left_slope, const vec<F, D> &right_slope, vec<F, D> *moments) noexcept
+{
+  if ( n == 2 || (n == 3 && factor.quadratic_case) ) {
+    for ( usize d = 0; d < D; ++d ) {
+      F values[3]{}, axis[3];
+      for ( usize i = 0; i < n; ++i ) values[i] = pts[i][d];
+      __impl_cubic_1d::solve_cubic_factored<F>(factor, ts, values, n, left_slope[d], right_slope[d], axis);
+      for ( usize i = 0; i < n; ++i ) moments[i][d] = axis[i];
+    }
+    return;
+  }
+
+  // store each secant once then form the right hand sides backwards in place
+  for ( usize i = 0; i + 1 < n; ++i ) {
+    const F h = ts[i + 1] - ts[i];
+    for ( usize d = 0; d < D; ++d ) moments[i][d] = (pts[i + 1][d] - pts[i][d]) / h;
+  }
+  const bool reduced = factor.bc == bc_kind::not_a_knot;
+  const F h0 = ts[1] - ts[0], h1 = ts[2] - ts[1];
+  const F hp = ts[n - 2] - ts[n - 3], hn = ts[n - 1] - ts[n - 2];
+  if ( reduced ) {
+    for ( usize d = 0; d < D; ++d ) moments[n - 2][d] = F(6) * hp * (moments[n - 2][d] - moments[n - 3][d]) / (hp + hn);
+  } else {
+    moments[n - 1] = factor.bc == bc_kind::natural ? vec<F, D>{} : F(6) * (right_slope - moments[n - 2]);
+  }
+  const usize first = reduced ? 1 : 0;
+  const usize last = n - 1 - first;
+  for ( usize i = last; i-- > first + 1; ) moments[i] = F(6) * (moments[i] - moments[i - 1]);
+  if ( reduced ) {
+    for ( usize d = 0; d < D; ++d ) moments[1][d] = F(6) * h1 * (moments[1][d] - moments[0][d]) / (h0 + h1);
+  } else {
+    moments[0] = factor.bc == bc_kind::natural ? vec<F, D>{} : F(6) * (moments[0] - left_slope);
+  }
+
+  // each row carries all coordinates through the same tridiagonal solve
+  const usize m = factor.size;
+  auto *rhs = moments + first;
+  const F *lower = factor.lower();
+  const F *inverse = factor.inverse_diagonal();
+  const F *upper = factor.upper();
+  rhs[0] *= inverse[0];
+  for ( usize i = 1; i < m; ++i ) rhs[i] = (rhs[i] - lower[i] * rhs[i - 1]) * inverse[i];
+  for ( usize i = m - 1; i-- > 0; ) rhs[i] -= upper[i] * rhs[i + 1];
+
+  if ( reduced ) {
+    for ( usize d = 0; d < D; ++d ) {
+      moments[0][d] = (h0 + h1) * moments[1][d] / h1 - h0 * moments[2][d] / h1;
+      moments[n - 1][d] = (hn + hp) * moments[n - 2][d] / hp - hn * moments[n - 3][d] / hp;
+    }
+  }
+}
+
+template<ieee754_floating F, usize D>
 inline bool
 build_cubic_curve_segments(const F *ts, const vec<F, D> *pts, usize n, bc_kind bc, const vec<F, D> &left_slope,
                            const vec<F, D> &right_slope, curve_seg<F, D> *seg_out) noexcept
 {
   __impl_cubic_1d::cubic_system_factor<F> factor;
   if ( !__impl_cubic_1d::factor_cubic_system<F>(ts, n, bc, factor) ) return false;
-  vector<F> workspace(D * n * 2, F(0));
-  workspace.set_size(D * n * 2);
-  F *values = workspace.data();
-  F *moments = workspace.data() + D * n;
-  for ( usize d = 0; d < D; ++d ) {
-    F *axis_values = values + d * n;
-    F *axis_moments = moments + d * n;
-    for ( usize i = 0; i < n; ++i ) axis_values[i] = pts[i].data[d];
-    __impl_cubic_1d::solve_cubic_factored<F>(factor, ts, axis_values, n, left_slope.data[d], right_slope.data[d], axis_moments);
-  }
+  vector<vec<F, D>> moments;
+  moments.reserve(n);
+  moments.set_size(n);
+  solve_curve_moments(factor, ts, pts, n, left_slope, right_slope, moments.data());
   const F sixth = F(1) / F(6);
   for ( usize i = 0; i + 1 < n; ++i ) {
     const F h = ts[i + 1] - ts[i];
     const F inv_h = F(1) / h;
     for ( usize d = 0; d < D; ++d ) {
-      const F *axis_values = values + d * n;
-      const F *axis_moments = moments + d * n;
-      const F m0 = axis_moments[i];
-      const F m1 = axis_moments[i + 1];
-      seg_out[i].a.data[d] = axis_values[i];
-      seg_out[i].b.data[d] = (axis_values[i + 1] - axis_values[i]) * inv_h - h * (F(2) * m0 + m1) * sixth;
-      seg_out[i].c.data[d] = F(0.5) * m0;
-      seg_out[i].d.data[d] = (m1 - m0) * inv_h * sixth;
+      const F m0 = moments[i][d];
+      const F m1 = moments[i + 1][d];
+      seg_out[i].a[d] = pts[i][d];
+      seg_out[i].b[d] = (pts[i + 1][d] - pts[i][d]) * inv_h - h * (F(2) * m0 + m1) * sixth;
+      seg_out[i].c[d] = F(0.5) * m0;
+      seg_out[i].d[d] = (m1 - m0) * inv_h * sixth;
     }
   }
   return true;
@@ -232,12 +279,11 @@ make_cubic_curve(raw_slice<const F> ts, const vec<F, D> *points, usize n, bc_kin
     return c;
   }
 
-  c.ts.reserve(n);
-  for ( usize i = 0; i < n; ++i ) c.ts.emplace_back(ts[i]);
+  __impl_curve_nd::copy_array(c.ts, ts.ptr, n);
   c.seg.reserve(n - 1);
-  curve_seg<F, D> zero{};
-  for ( usize i = 0; i + 1 < n; ++i ) c.seg.emplace_back(zero);
+  c.seg.set_size(n - 1);
   if ( !__impl_curve_nd::build_cubic_curve_segments<F, D>(ts.ptr, points, n, bc, left_slope, right_slope, c.seg.data()) ) {
+    for ( usize i = 0; i + 1 < n; ++i ) c.seg[i] = {};
     if ( info ) info->status = build_status::singular_system;
     return c;
   }
@@ -322,9 +368,9 @@ make_regular_cubic_curve(F t0, F dt, const vec<F, D> *points, usize n, bc_kind b
   ts.set_size(n);
   for ( usize i = 0; i < n; ++i ) ts[i] = t0 + dt * F(i);
   c.seg.reserve(n - 1);
-  curve_seg<F, D> zero{};
-  for ( usize i = 0; i + 1 < n; ++i ) c.seg.emplace_back(zero);
+  c.seg.set_size(n - 1);
   if ( !__impl_curve_nd::build_cubic_curve_segments<F, D>(ts.data(), points, n, bc, left_slope, right_slope, c.seg.data()) ) {
+    for ( usize i = 0; i + 1 < n; ++i ) c.seg[i] = {};
     if ( info ) info->status = build_status::singular_system;
     return c;
   }

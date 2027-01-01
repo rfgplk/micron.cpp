@@ -1,0 +1,47 @@
+test tests/rigor/math_splines_lookup.cpp --std c++23 --isa base -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-sse2 --timeout 180 -f
+test tests/rigor/math_splines_construction.cpp --std c++23 --isa base -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-sse2 --timeout 180 -f
+test tests/rigor/math_splines_basis.cpp --std c++23 --isa base -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-sse2 --timeout 180 -f
+test tests/rigor/math_splines_batch.cpp --std c++23 --isa base -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-sse2 --timeout 180 -f
+test tests/rigor/math_splines_curve_kernels.cpp --std c++23 --isa base -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-sse2 --timeout 180 -f
+
+test tests/rigor/math_splines_lookup.cpp --std c++23 --def MICRON_NO_SIMD -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-generic --timeout 180 -f
+test tests/rigor/math_splines_construction.cpp --std c++23 --def MICRON_NO_SIMD -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-generic --timeout 180 -f
+test tests/rigor/math_splines_basis.cpp --std c++23 --def MICRON_NO_SIMD -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-generic --timeout 180 -f
+test tests/rigor/math_splines_batch.cpp --std c++23 --def MICRON_NO_SIMD -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-generic --timeout 180 -f
+test tests/rigor/math_splines_curve_kernels.cpp --std c++23 --def MICRON_NO_SIMD -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-generic --timeout 180 -f
+
+test tests/rigor/math_splines_lookup.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-clang --timeout 180 -f
+test tests/rigor/math_splines_construction.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-clang --timeout 180 -f
+test tests/rigor/math_splines_basis.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-clang --timeout 180 -f
+test tests/rigor/math_splines_batch.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-clang --timeout 180 -f
+test tests/rigor/math_splines_curve_kernels.cpp --std c++23 --clang -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-clang --timeout 180 -f
+
+test tests/rigor/math_splines_lookup.cpp --std c++23 --i386 -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-i386 --timeout 180 -f
+test tests/rigor/math_splines_construction.cpp --std c++23 --i386 -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-i386 --timeout 180 -f
+test tests/rigor/math_splines_basis.cpp --std c++23 --i386 -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-i386 --timeout 180 -f
+test tests/rigor/math_splines_batch.cpp --std c++23 --i386 -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-i386 --timeout 180 -f
+test tests/rigor/math_splines_curve_kernels.cpp --std c++23 --i386 -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-i386 --timeout 180 -f
+
+test tests/rigor/math_splines_lookup.cpp --std c++23 --arm -s -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-arm --timeout 180 -f
+test tests/rigor/math_splines_construction.cpp --std c++23 --arm -s -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-arm --timeout 180 -f
+test tests/rigor/math_splines_basis.cpp --std c++23 --arm -s -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-arm --timeout 180 -f
+test tests/rigor/math_splines_batch.cpp --std c++23 --arm -s -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-arm --timeout 180 -f
+test tests/rigor/math_splines_curve_kernels.cpp --std c++23 --arm -s -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-arm --timeout 180 -f
+
+test tests/rigor/math_splines_lookup.cpp --std c++23 --arm64 -s -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-arm64 --timeout 180 -f
+test tests/rigor/math_splines_construction.cpp --std c++23 --arm64 -s -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-arm64 --timeout 180 -f
+test tests/rigor/math_splines_basis.cpp --std c++23 --arm64 -s -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-arm64 --timeout 180 -f
+test tests/rigor/math_splines_batch.cpp --std c++23 --arm64 -s -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-arm64 --timeout 180 -f
+test tests/rigor/math_splines_curve_kernels.cpp --std c++23 --arm64 -s -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-arm64 --timeout 180 -f
+
+test tests/rigor/math_splines_lookup.cpp --std c++23 --wasm32 --wasm-scalar --start ./start -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-scalar --timeout 180 -f
+test tests/rigor/math_splines_construction.cpp --std c++23 --wasm32 --wasm-scalar --start ./start -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-scalar --timeout 180 -f
+test tests/rigor/math_splines_basis.cpp --std c++23 --wasm32 --wasm-scalar --start ./start -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-scalar --timeout 180 -f
+test tests/rigor/math_splines_batch.cpp --std c++23 --wasm32 --wasm-scalar --start ./start -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-scalar --timeout 180 -f
+test tests/rigor/math_splines_curve_kernels.cpp --std c++23 --wasm32 --wasm-scalar --start ./start -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-scalar --timeout 180 -f
+
+test tests/rigor/math_splines_lookup.cpp --std c++23 --wasm32 --wasm-simd128 --start ./start -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-simd128 --timeout 180 -f
+test tests/rigor/math_splines_construction.cpp --std c++23 --wasm32 --wasm-simd128 --start ./start -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-simd128 --timeout 180 -f
+test tests/rigor/math_splines_basis.cpp --std c++23 --wasm32 --wasm-simd128 --start ./start -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-simd128 --timeout 180 -f
+test tests/rigor/math_splines_batch.cpp --std c++23 --wasm32 --wasm-simd128 --start ./start -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-simd128 --timeout 180 -f
+test tests/rigor/math_splines_curve_kernels.cpp --std c++23 --wasm32 --wasm-simd128 --start ./start -O2 --no-lto -i . -i src -i tests -o bin/splines/kernels-simd128 --timeout 180 -f
