@@ -8,13 +8,14 @@
 #include "../../bits/__arch.hpp"
 #if defined(__micron_arch_wasm_any)
 #include "../../bits/wasm/math/packed.hpp"
-#else
+#elif defined(__micron_math_packed) && !defined(__micron_simd_generic)
 
 #include "../../simd/aliases.hpp"
 #include "../../simd/intrin.hpp"
 #include "../../types.hpp"
 #include "../bits/coeff/log_f32.hpp"
 #include "../bits/coeff/log_f64.hpp"
+#include "../bits/log.hpp"
 #include "../ieee.hpp"
 #include "_dispatch.hpp"
 
@@ -24,298 +25,309 @@ __micron_diagnostic_push __micron_diagnostic_ignored("-Wpedantic") __micron_diag
   {
   namespace mk
   {
+  namespace __log_simd
+  {
 
+  // isolate exceptional lanes so the common path only tests one mask
+  template<int Base, typename V>
+  [[gnu::cold, gnu::noinline]] inline V
+  __repair(V u, V y) noexcept
+  {
+    using F = elem_t<V>;
+    using T = ieee::traits<F>;
+
+    struct __packet {
+      F lane[lanes_v<V>];
+    };
+
+    const auto in = __builtin_bit_cast(__packet, u);
+    auto out = __builtin_bit_cast(__packet, y);
+    for ( usize i = 0; i < lanes_v<V>; ++i ) {
+      const auto raw = ieee::__classification_bits(in.lane[i]);
+      if ( raw - (T::mant_mask + 1) < T::exp_mask - (T::mant_mask + 1) ) continue;
+      if ( (raw << 1) == 0 )
+        out.lane[i] = ieee::inf_v<F>(1);
+      else if ( raw == T::exp_mask )
+        out.lane[i] = in.lane[i];
+      else if ( raw > T::exp_mask )
+        out.lane[i] = ieee::from_bits<F>(raw | ieee::to_bits(ieee::qnan_v<F>()));
+      else
+        out.lane[i] = mkbits::log_ns::__log<Base>(in.lane[i]);
+    }
+    return __builtin_bit_cast(V, out);
+  }
+
+  template<typename V>
+  [[gnu::always_inline]] inline V
+  __splat(elem_t<V> a) noexcept
+  {
+#if defined(__micron_arm_neon)
+#if defined(__micron_arch_arm64)
+    if constexpr ( sizeof(elem_t<V>) == 8 )
+      return simd::neon::splat_f64(a);
+    else
+#endif
+      return simd::neon::splat_f32(a);
+#else
+    if constexpr ( sizeof(elem_t<V>) == 8 )
+      return simd::avx::splat_f64(a);
+    else
+      return simd::avx::splat_f32(a);
+#endif
+  }
+
+  template<typename V>
+  [[gnu::always_inline]] inline V
+  __mul(V a, V b) noexcept
+  {
+#if defined(__micron_arm_neon)
+    return simd::neon::mul(a, b);
+#else
+    if constexpr ( sizeof(elem_t<V>) == 8 )
+      return simd::avx::mul_f64(a, b);
+    else
+      return simd::avx::mul_f32(a, b);
+#endif
+  }
+
+  template<typename V>
+  [[gnu::always_inline]] inline V
+  __madd(V a, V b, V c) noexcept
+  {
+#if defined(__micron_arm_neon)
+#if defined(__micron_arch_arm64)
+    if constexpr ( sizeof(elem_t<V>) == 8 )
+      return simd::neon::fma_f64(c, a, b);
+    else
+#endif
+      return simd::neon::fma_f32(c, a, b);
+#else
+    if constexpr ( sizeof(elem_t<V>) == 8 )
+      return simd::fma::fma_f64(a, b, c);
+    else
+      return simd::fma::fma_f32(a, b, c);
+#endif
+  }
+
+// bsd system headers may define this name as a packing attribute
+#pragma push_macro("__packed")
+#undef __packed
+  // truncate the chebyshev series for the quadratic remainder on plus or minus one third
+  // evaluate pairs independently to expose both multiply add ports
+  template<int Base, typename V>
+  [[gnu::always_inline]] inline V
+  __eval(V r, V k) noexcept
+  {
+    using F = elem_t<V>;
+    constexpr bool single = sizeof(F) == sizeof(f32);
+    namespace sf = mkbits::coeff::log_f32_data;
+    namespace df = mkbits::coeff::log_f64_data;
+    const auto c = [](usize i) {
+      if constexpr ( single )
+        return __splat<V>(sf::__packed[i]);
+      else
+        return __splat<V>(df::__packed[i]);
+    };
+#pragma pop_macro("__packed")
+    const auto z = __mul(r, r);
+    const auto w = __mul(z, z);
+    const auto v = __mul(w, w);
+    const auto block = [&](usize i) { return __madd(z, __madd(r, c(i + 3), c(i + 2)), __madd(r, c(i + 1), c(i))); };
+    const auto low = __madd(w, block(4), block(0));
+    V high;
+    if constexpr ( single )
+      high = __madd(r, c(9), c(8));
+    else
+      high = __madd(v, block(16), __madd(w, block(12), block(8)));
+    const auto p = __madd(v, high, low);
+    if constexpr ( Base == 2 ) return __madd(__madd(z, p, r), __splat<V>(F(0x1.71547652b82fep+0)), k);
+    const auto m = __madd(z, p, r);
+    const auto lo = __madd(k, __splat<V>(F(single ? sf::ln2_lo : df::ln2_lo)), m);
+    const auto y = __madd(k, __splat<V>(F(single ? sf::ln2_hi : df::ln2_hi)), lo);
+    if constexpr ( Base == 10 ) return __mul(y, __splat<V>(F(0x1.bcb7b1526e50ep-2)));
+    return y;
+  }
+
+  // offset the exponent boundary to reduce the mantissa into two thirds through four thirds
+  // for log one plus use the original input in the residual and scale by four to keep every factor normal
 #if defined(__micron_x86_avx2) && defined(__micron_x86_fma)
-
-  [[gnu::flatten]] inline simd::d256
-  log(simd::d256 x) noexcept
+  template<int Base, bool PlusOne>
+  [[gnu::always_inline]] inline simd::f256
+  __kernel(simd::f256 x) noexcept
   {
-    using namespace mkbits::coeff::log_f64_data;
-
-    const simd::d256 subn = simd::avx::cmp_f64<_CMP_LT_OQ>(x, simd::avx::splat_f64(0x1.0p-1022));
-    const simd::d256 xn = simd::avx::blendv_f64(x, simd::avx::mul_f64(x, simd::avx::splat_f64(0x1.0p54)), subn);
-    const simd::i256 xi = simd::avx::cast_f64_to_i256(xn);
-
-    const simd::i256 exp_field = simd::avx2::shr_i64(xi, 52);
-    simd::i256 k = simd::avx2::sub_i64(simd::avx2::and_i256(exp_field, simd::avx::splat_i64(0x7FF)), simd::avx::splat_i64(1023));
-    k = simd::avx2::sub_i64(k, simd::avx2::and_i256(simd::avx::cast_f64_to_i256(subn), simd::avx::splat_i64(54)));
-    const simd::i256 mant_mask = simd::avx::splat_i64(0x000FFFFFFFFFFFFFLL);
-    const simd::i256 bias_field = simd::avx::splat_i64(0x3FF0000000000000LL);
-    simd::d256 m = simd::avx::cast_i256_to_f64(simd::avx2::or_i256(simd::avx2::and_i256(xi, mant_mask), bias_field));
-
-    const simd::d256 sqrt_two = simd::avx::splat_f64(0x1.6a09e667f3bcdp+0);
-    const simd::d256 mask = simd::avx::cmp_f64<_CMP_GE_OQ>(m, sqrt_two);
-    m = simd::avx::blendv_f64(m, simd::avx::mul_f64(m, simd::avx::splat_f64(0.5)), mask);
-    k = simd::avx2::add_i64(k, simd::avx2::and_i256(simd::avx::cast_f64_to_i256(mask), simd::avx::splat_i64(1)));
-
-    const simd::d256 f = simd::avx::sub_f64(m, simd::avx::splat_f64(1.0));
-    const simd::d256 s = simd::avx::div_f64(f, simd::avx::add_f64(simd::avx::splat_f64(2.0), f));
-    const simd::d256 z = simd::avx::mul_f64(s, s);
-    const simd::d256 w = simd::avx::mul_f64(z, z);
-
-    simd::d256 t1 = simd::fma::fma_f64(simd::avx::splat_f64(Lg6), w, simd::avx::splat_f64(Lg4));
-    t1 = simd::fma::fma_f64(t1, w, simd::avx::splat_f64(Lg2));
-    t1 = simd::avx::mul_f64(t1, w);
-
-    simd::d256 t2 = simd::fma::fma_f64(simd::avx::splat_f64(Lg7), w, simd::avx::splat_f64(Lg5));
-    t2 = simd::fma::fma_f64(t2, w, simd::avx::splat_f64(Lg3));
-    t2 = simd::fma::fma_f64(t2, w, simd::avx::splat_f64(Lg1));
-    t2 = simd::avx::mul_f64(t2, z);
-    const simd::d256 R = simd::avx::add_f64(t1, t2);
-    const simd::d256 hfsq = simd::avx::mul_f64(simd::avx::splat_f64(0.5), simd::avx::mul_f64(f, f));
-    const simd::d256 log_m = simd::avx::add_f64(simd::avx::mul_f64(s, simd::avx::add_f64(hfsq, R)), simd::avx::sub_f64(f, hfsq));
-
-    const simd::d256 fk = simd::avx::setr_f64(f64(simd::avx2::extract_i64<0>(k)), f64(simd::avx2::extract_i64<1>(k)),
-                                              f64(simd::avx2::extract_i64<2>(k)), f64(simd::avx2::extract_i64<3>(k)));
-    simd::d256 y = simd::fma::fma_f64(fk, simd::avx::splat_f64(ln2_hi), simd::fma::fma_f64(fk, simd::avx::splat_f64(ln2_lo), log_m));
-
-    const simd::d256 zero = simd::avx::zero_f64();
-    y = simd::avx::blendv_f64(y, x, simd::avx::cmp_f64<_CMP_EQ_OQ>(x, simd::avx::splat_f64(ieee::inf_v<f64>(0))));
-    // NGE catches x < 0 and NaN in one compare; the or_f64 quiets a NaN input without losing its payload
-    y = simd::avx::blendv_f64(y, simd::avx::or_f64(x, simd::avx::splat_f64(ieee::qnan_v<f64>())), simd::avx::cmp_f64<_CMP_NGE_UQ>(x, zero));
-    return simd::avx::blendv_f64(y, simd::avx::splat_f64(ieee::inf_v<f64>(1)), simd::avx::cmp_f64<_CMP_EQ_OQ>(x, zero));
+    namespace v = simd::avx;
+    namespace i = simd::avx2;
+    const auto one = v::splat_f32(1);
+    const auto u = PlusOne ? v::add_f32(x, one) : x;
+    const auto bits = v::cast_f32_to_i256(u);
+    const auto bad = i::gt_i32(i::add_i32(bits, v::splat_i32(0x7f800000)), v::splat_i32(-0x01000001));
+    const auto t = i::sub_i32(bits, v::splat_i32(0x3f2aaaab));
+    const auto exponent = i::and_i256(t, v::splat_i32(-0x00800000));
+    const auto k = v::convert_i32_to_f32(i::shr_arith_i32(t, 23));
+    simd::f256 r;
+    if constexpr ( PlusOne ) {
+      const auto scale = v::cast_i256_to_f32(i::sub_i32(v::splat_i32(0x40800000), exponent));
+      r = v::mul_f32(__madd(x, scale, v::sub_f32(scale, v::splat_f32(4))), v::splat_f32(0.25f));
+    } else {
+      r = v::sub_f32(v::cast_i256_to_f32(i::sub_i32(bits, exponent)), one);
+    }
+    auto y = __eval<Base>(r, k);
+    if constexpr ( PlusOne ) y = v::blendv_f32(y, x, v::cmp_f32<_CMP_EQ_OQ>(u, one));
+    if ( v::movemask_f32(v::cast_i256_to_f32(bad)) ) [[unlikely]]
+      return __repair<Base>(u, y);
+    return y;
   }
 
-  [[gnu::flatten]] inline simd::f256
-  log(simd::f256 x) noexcept
+  template<int Base, bool PlusOne>
+  [[gnu::always_inline]] inline simd::d256
+  __kernel(simd::d256 x) noexcept
   {
-    using namespace mkbits::coeff::log_f32_data;
-    const simd::f256 subn = simd::avx::cmp_f32<_CMP_LT_OQ>(x, simd::avx::splat_f32(0x1.0p-126f));
-    const simd::f256 xn = simd::avx::blendv_f32(x, simd::avx::mul_f32(x, simd::avx::splat_f32(0x1.0p25f)), subn);
-    const simd::i256 xi = simd::avx::cast_f32_to_i256(xn);
-    simd::i256 k
-        = simd::avx2::sub_i32(simd::avx2::and_i256(simd::avx2::shr_i32(xi, 23), simd::avx::splat_i32(0xFF)), simd::avx::splat_i32(127));
-    k = simd::avx2::sub_i32(k, simd::avx2::and_i256(simd::avx::cast_f32_to_i256(subn), simd::avx::splat_i32(25)));
-    simd::f256 m = simd::avx::cast_i256_to_f32(
-        simd::avx2::or_i256(simd::avx2::and_i256(xi, simd::avx::splat_i32(0x007FFFFF)), simd::avx::splat_i32(0x3F800000)));
-    const simd::f256 sqrt_two = simd::avx::splat_f32(0x1.6a09e6p+0f);
-    const simd::f256 mask = simd::avx::cmp_f32<_CMP_GE_OQ>(m, sqrt_two);
-    m = simd::avx::blendv_f32(m, simd::avx::mul_f32(m, simd::avx::splat_f32(0.5f)), mask);
-    k = simd::avx2::add_i32(k, simd::avx2::and_i256(simd::avx::cast_f32_to_i256(mask), simd::avx::splat_i32(1)));
-    const simd::f256 f = simd::avx::sub_f32(m, simd::avx::splat_f32(1.0f));
-    const simd::f256 s = simd::avx::div_f32(f, simd::avx::add_f32(simd::avx::splat_f32(2.0f), f));
-    const simd::f256 z = simd::avx::mul_f32(s, s);
-    const simd::f256 w = simd::avx::mul_f32(z, z);
-    simd::f256 t1 = simd::fma::fma_f32(simd::avx::splat_f32(Lg4), w, simd::avx::splat_f32(Lg2));
-    t1 = simd::avx::mul_f32(t1, w);
-    simd::f256 t2 = simd::fma::fma_f32(simd::avx::splat_f32(Lg3), w, simd::avx::splat_f32(Lg1));
-    t2 = simd::avx::mul_f32(t2, z);
-    const simd::f256 R = simd::avx::add_f32(t1, t2);
-    const simd::f256 hfsq = simd::avx::mul_f32(simd::avx::splat_f32(0.5f), simd::avx::mul_f32(f, f));
-    const simd::f256 log_m = simd::avx::add_f32(simd::avx::mul_f32(s, simd::avx::add_f32(hfsq, R)), simd::avx::sub_f32(f, hfsq));
-    const simd::f256 fk = simd::avx::convert_i32_to_f32(k);
-    simd::f256 y = simd::fma::fma_f32(fk, simd::avx::splat_f32(ln2_hi), simd::fma::fma_f32(fk, simd::avx::splat_f32(ln2_lo), log_m));
-
-    const simd::f256 zero = simd::avx::zero_f32();
-    y = simd::avx::blendv_f32(y, x, simd::avx::cmp_f32<_CMP_EQ_OQ>(x, simd::avx::splat_f32(ieee::inf_v<f32>(0))));
-    y = simd::avx::blendv_f32(y, simd::avx::or_f32(x, simd::avx::splat_f32(ieee::qnan_v<f32>())), simd::avx::cmp_f32<_CMP_NGE_UQ>(x, zero));
-    return simd::avx::blendv_f32(y, simd::avx::splat_f32(ieee::inf_v<f32>(1)), simd::avx::cmp_f32<_CMP_EQ_OQ>(x, zero));
+    namespace v = simd::avx;
+    namespace i = simd::avx2;
+    const auto one = v::splat_f64(1);
+    const auto u = PlusOne ? v::add_f64(x, one) : x;
+    const auto bits = v::cast_f64_to_i256(u);
+    const auto bad = i::gt_i32(i::add_i32(bits, v::splat_i32(0x7ff00000)), v::splat_i32(-0x00200001));
+    const auto t = i::add_i64(bits, v::splat_i64(0x000aaaaaaaaaaaabLL));
+    // encode the biased exponent in the low bits of a double with unit spacing
+    const auto biased = i::or_i256(i::shr_i64(t, 52), v::splat_i64(0x4330000000000000LL));
+    const auto k = v::sub_f64(v::cast_i256_to_f64(biased), v::splat_f64(0x1p52 + 1023));
+    simd::d256 r;
+    if constexpr ( PlusOne ) {
+      const auto exponent = i::and_i256(t, v::splat_i64(-0x0010000000000000LL));
+      const auto scale = v::cast_i256_to_f64(i::sub_i64(v::splat_i64(i64(0x8000000000000000ULL)), exponent));
+      r = v::mul_f64(__madd(x, scale, v::sub_f64(scale, v::splat_f64(4))), v::splat_f64(0.25));
+    } else {
+      const auto mantissa = i::and_i256(t, v::splat_i64(0x000fffffffffffffLL));
+      const auto m = i::add_i64(mantissa, v::splat_i64(0x3fe5555555555555LL));
+      r = v::sub_f64(v::cast_i256_to_f64(m), one);
+    }
+    auto y = __eval<Base>(r, k);
+    if constexpr ( PlusOne ) y = v::blendv_f64(y, x, v::cmp_f64<_CMP_EQ_OQ>(u, one));
+    if ( v::movemask_f64(v::cast_i256_to_f64(bad)) ) [[unlikely]]
+      return __repair<Base>(u, y);
+    return y;
   }
 
-  [[gnu::flatten]] inline simd::d256
-  log2(simd::d256 x) noexcept
+  template<int Base, bool PlusOne>
+  [[gnu::always_inline]] inline simd::f128
+  __kernel(simd::f128 x) noexcept
   {
-    return simd::avx::mul_f64(log(x), simd::avx::splat_f64(0x1.71547652b82fep+0));
+    namespace v = simd::avx;
+    return v::cast_f32_to_lo128(__kernel<Base, PlusOne>(v::insert_f128_f32<1>(v::cast_lo128_to_f32(x), x)));
   }
 
-  [[gnu::flatten]] inline simd::f256
-  log2(simd::f256 x) noexcept
+  template<int Base, bool PlusOne>
+  [[gnu::always_inline]] inline simd::d128
+  __kernel(simd::d128 x) noexcept
   {
-    return simd::avx::mul_f32(log(x), simd::avx::splat_f32(0x1.715476p+0f));
+    namespace v = simd::avx;
+    return v::cast_f64_to_lo128(__kernel<Base, PlusOne>(v::insert_f128_f64<1>(v::cast_lo128_to_f64(x), x)));
   }
 
-  [[gnu::flatten]] inline simd::d256
-  log10(simd::d256 x) noexcept
+#if defined(__micron_x86_avx512f)
+  template<int Base, bool PlusOne, typename V>
+    requires(sizeof(V) == 64)
+  [[gnu::always_inline]] inline V
+  __kernel(V x) noexcept
   {
-    return simd::avx::mul_f64(log(x), simd::avx::splat_f64(0x1.bcb7b1526e50ep-2));
-  }
+    using half = micron::conditional_t<sizeof(elem_t<V>) == 4, simd::f256, simd::d256>;
 
-  [[gnu::flatten]] inline simd::f256
-  log10(simd::f256 x) noexcept
-  {
-    return simd::avx::mul_f32(log(x), simd::avx::splat_f32(0x1.bcb7b2p-2f));
-  }
+    struct __pair {
+      half lo, hi;
+    };
 
-  [[gnu::flatten]] inline simd::d128
-  log(simd::d128 x) noexcept
-  {
-    return simd::avx::cast_f64_to_lo128(log(simd::avx::cast_lo128_to_f64(x)));
+    const auto h = __builtin_bit_cast(__pair, x);
+    return __builtin_bit_cast(V, __pair{ __kernel<Base, PlusOne>(h.lo), __kernel<Base, PlusOne>(h.hi) });
   }
-
-  [[gnu::flatten]] inline simd::f128
-  log(simd::f128 x) noexcept
-  {
-    return simd::avx::cast_f32_to_lo128(log(simd::avx::cast_lo128_to_f32(x)));
-  }
-
-  [[gnu::flatten]] inline simd::d128
-  log2(simd::d128 x) noexcept
-  {
-    return simd::avx::cast_f64_to_lo128(log2(simd::avx::cast_lo128_to_f64(x)));
-  }
-
-  [[gnu::flatten]] inline simd::f128
-  log2(simd::f128 x) noexcept
-  {
-    return simd::avx::cast_f32_to_lo128(log2(simd::avx::cast_lo128_to_f32(x)));
-  }
-
-  [[gnu::flatten]] inline simd::d128
-  log10(simd::d128 x) noexcept
-  {
-    return simd::avx::cast_f64_to_lo128(log10(simd::avx::cast_lo128_to_f64(x)));
-  }
-
-  [[gnu::flatten]] inline simd::f128
-  log10(simd::f128 x) noexcept
-  {
-    return simd::avx::cast_f32_to_lo128(log10(simd::avx::cast_lo128_to_f32(x)));
-  }
-
 #endif
 
-#if defined(__micron_arch_arm_any) && defined(__micron_arm_neon)
-
-  [[gnu::flatten]] inline simd::f128
-  log(simd::f128 x) noexcept
+#elif defined(__micron_arm_neon)
+  template<int Base, bool PlusOne>
+  [[gnu::always_inline]] inline simd::f128
+  __kernel(simd::f128 x) noexcept
   {
-    using namespace mkbits::coeff::log_f32_data;
-    const uint32x4_t subn = simd::neon::lt(x, simd::neon::splat_f32(0x1.0p-126f));
-    const float32x4_t xn = simd::neon::select(subn, simd::neon::mul(x, simd::neon::splat_f32(0x1.0p25f)), x);
-    const int32x4_t xi = simd::neon::reinterpret_s32_from_f32(xn);
-
-    int32x4_t k
-        = simd::neon::sub(simd::neon::and_(simd::neon::shr_arith_i32<23>(xi), simd::neon::splat_i32(0xFF)), simd::neon::splat_i32(127));
-    k = simd::neon::sub(k, simd::neon::and_(simd::neon::reinterpret_s32_from_u32(subn), simd::neon::splat_i32(25)));
-
-    const int32x4_t mant_mask = simd::neon::splat_i32(0x007FFFFF);
-    const int32x4_t bias = simd::neon::splat_i32(0x3F800000);
-    float32x4_t m = simd::neon::reinterpret_f32_from_s32(simd::neon::or_(simd::neon::and_(xi, mant_mask), bias));
-
-    // m is rebuilt with the implicit bit forced on, so it lands in [1,2) and the split point the
-    // Lg1..Lg4 fit assumes is sqrt(2), not the sqrt(1/2) frexp() hands the scalar twin
-    const float32x4_t sqrt_two = simd::neon::splat_f32(0x1.6a09e6p+0f);
-    const uint32x4_t ge2 = simd::neon::ge(m, sqrt_two);
-    m = simd::neon::select(ge2, simd::neon::mul(m, simd::neon::splat_f32(0.5f)), m);
-    k = simd::neon::add(k, simd::neon::and_(simd::neon::reinterpret_s32_from_u32(ge2), simd::neon::splat_i32(1)));
-    const float32x4_t f = simd::neon::sub(m, simd::neon::splat_f32(1.0f));
+    namespace v = simd::neon;
+    const auto one = v::splat_f32(1);
+    const auto u = PlusOne ? v::add(x, one) : x;
+    const auto bits = v::reinterpret_s32_from_f32(u);
+    const auto check = __builtin_bit_cast(uint32x4_t, v::sub(bits, v::splat_i32(0x00800000)));
 #if defined(__micron_arch_arm64)
-    const float32x4_t s = simd::neon::div(f, simd::neon::add(simd::neon::splat_f32(2.0f), f));
+    const auto bad = v::reduce_max(check) >= 0x7f000000u;
 #else
-
-    const float32x4_t denom = simd::neon::add(simd::neon::splat_f32(2.0f), f);
-    float32x4_t recip = simd::neon::rcp_est(denom);
-    recip = simd::neon::mul(recip, simd::neon::rcp_step(denom, recip));
-    recip = simd::neon::mul(recip, simd::neon::rcp_step(denom, recip));
-    const float32x4_t s = simd::neon::mul(f, recip);
+    const auto mask = __builtin_bit_cast(int64x2_t, v::gt(check, v::splat_u32(0x7effffffu)));
+    const auto bad = v::get_lane_i64<0>(mask) | v::get_lane_i64<1>(mask);
 #endif
-    const float32x4_t z = simd::neon::mul(s, s);
-    const float32x4_t w = simd::neon::mul(z, z);
-#if defined(__micron_arm_fma) || defined(__micron_arch_arm64)
-    float32x4_t t1 = simd::neon::fma_f32(simd::neon::splat_f32(Lg2), simd::neon::splat_f32(Lg4), w);
-    t1 = simd::neon::mul(t1, w);
-    float32x4_t t2 = simd::neon::fma_f32(simd::neon::splat_f32(Lg1), simd::neon::splat_f32(Lg3), w);
-    t2 = simd::neon::mul(t2, z);
-#else
-    float32x4_t t1 = simd::neon::mul(simd::neon::add(simd::neon::splat_f32(Lg2), simd::neon::mul(simd::neon::splat_f32(Lg4), w)), w);
-    float32x4_t t2 = simd::neon::mul(simd::neon::add(simd::neon::splat_f32(Lg1), simd::neon::mul(simd::neon::splat_f32(Lg3), w)), z);
-#endif
-    const float32x4_t R = simd::neon::add(t1, t2);
-    const float32x4_t hfsq = simd::neon::mul(simd::neon::splat_f32(0.5f), simd::neon::mul(f, f));
-    const float32x4_t log_m = simd::neon::add(simd::neon::mul(s, simd::neon::add(hfsq, R)), simd::neon::sub(f, hfsq));
-    const float32x4_t fk = simd::neon::convert_i32_to_f32(k);
-#if defined(__micron_arm_fma) || defined(__micron_arch_arm64)
-    float32x4_t y = simd::neon::fma_f32(simd::neon::fma_f32(log_m, fk, simd::neon::splat_f32(ln2_lo)), fk, simd::neon::splat_f32(ln2_hi));
-#else
-    float32x4_t y = simd::neon::add(
-        simd::neon::add(simd::neon::mul(fk, simd::neon::splat_f32(ln2_hi)), simd::neon::mul(fk, simd::neon::splat_f32(ln2_lo))), log_m);
-#endif
-    const float32x4_t zero = simd::neon::splat_f32(0.0f);
-    y = simd::neon::select(simd::neon::eq(x, simd::neon::splat_f32(ieee::inf_v<f32>(0))), x, y);
-    // ge() is false for NaN, so the negative and NaN lanes fall through the same select
-    const float32x4_t qn = simd::neon::reinterpret_f32_from_u32(simd::neon::or_(
-        simd::neon::reinterpret_u32_from_f32(x), simd::neon::reinterpret_u32_from_f32(simd::neon::splat_f32(ieee::qnan_v<f32>()))));
-    y = simd::neon::select(simd::neon::ge(x, zero), y, qn);
-    return simd::neon::select(simd::neon::eq(x, zero), simd::neon::splat_f32(ieee::inf_v<f32>(1)), y);
-  }
-
-  [[gnu::flatten]] inline simd::f128
-  log2(simd::f128 x) noexcept
-  {
-    return simd::neon::mul(log(x), simd::neon::splat_f32(0x1.715476p+0f));
-  }
-
-  [[gnu::flatten]] inline simd::f128
-  log10(simd::f128 x) noexcept
-  {
-    return simd::neon::mul(log(x), simd::neon::splat_f32(0x1.bcb7b2p-2f));
+    const auto t = v::sub(bits, v::splat_i32(0x3f2aaaab));
+    const auto exponent = v::and_(t, v::splat_i32(-0x00800000));
+    const auto k = v::convert_i32_to_f32(v::shr_arith_i32<23>(t));
+    simd::f128 r;
+    if constexpr ( PlusOne ) {
+      const auto scale = v::reinterpret_f32_from_s32(v::sub(v::splat_i32(0x40800000), exponent));
+      r = v::mul(__madd(x, scale, v::sub(scale, v::splat_f32(4))), v::splat_f32(0.25f));
+    } else {
+      r = v::sub(v::reinterpret_f32_from_s32(v::sub(bits, exponent)), one);
+    }
+    auto y = __eval<Base>(r, k);
+    if constexpr ( PlusOne ) y = v::select(v::eq(u, one), x, y);
+    if ( bad ) [[unlikely]]
+      return __repair<Base>(u, y);
+    return y;
   }
 
 #if defined(__micron_arch_arm64)
-
-  [[gnu::flatten]] inline simd::d128
-  log(simd::d128 x) noexcept
+  template<int Base, bool PlusOne>
+  [[gnu::always_inline]] inline simd::d128
+  __kernel(simd::d128 x) noexcept
   {
-    using namespace mkbits::coeff::log_f64_data;
-    const uint64x2_t subn = simd::neon::lt(x, simd::neon::splat_f64(0x1.0p-1022));
-    const float64x2_t xn = simd::neon::select(subn, simd::neon::mul(x, simd::neon::splat_f64(0x1.0p54)), x);
-    const int64x2_t xi = simd::neon::reinterpret_s64_from_f64(xn);
-    int64x2_t k
-        = simd::neon::sub(simd::neon::and_(simd::neon::shr_arith_i64<52>(xi), simd::neon::splat_i64(0x7FF)), simd::neon::splat_i64(1023));
-    k = simd::neon::sub(k, simd::neon::and_(simd::neon::reinterpret_s64_from_u64(subn), simd::neon::splat_i64(54)));
-    const int64x2_t mant_mask = simd::neon::splat_i64(0x000FFFFFFFFFFFFFLL);
-    const int64x2_t bias = simd::neon::splat_i64(0x3FF0000000000000LL);
-    float64x2_t m = simd::neon::reinterpret_f64_from_s64(simd::neon::or_(simd::neon::and_(xi, mant_mask), bias));
-    const float64x2_t sqrt_two = simd::neon::splat_f64(0x1.6a09e667f3bcdp+0);
-    const uint64x2_t ge2 = simd::neon::ge(m, sqrt_two);
-    m = simd::neon::select(ge2, simd::neon::mul(m, simd::neon::splat_f64(0.5)), m);
-    k = simd::neon::add(k, simd::neon::and_(simd::neon::reinterpret_s64_from_u64(ge2), simd::neon::splat_i64(1)));
-    const float64x2_t f = simd::neon::sub(m, simd::neon::splat_f64(1.0));
-    const float64x2_t s = simd::neon::div(f, simd::neon::add(simd::neon::splat_f64(2.0), f));
-    const float64x2_t z = simd::neon::mul(s, s);
-    const float64x2_t w = simd::neon::mul(z, z);
-    float64x2_t t1 = simd::neon::fma_f64(simd::neon::splat_f64(Lg4), simd::neon::splat_f64(Lg6), w);
-    t1 = simd::neon::fma_f64(simd::neon::splat_f64(Lg2), t1, w);
-    t1 = simd::neon::mul(t1, w);
-    float64x2_t t2 = simd::neon::fma_f64(simd::neon::splat_f64(Lg5), simd::neon::splat_f64(Lg7), w);
-    t2 = simd::neon::fma_f64(simd::neon::splat_f64(Lg3), t2, w);
-    t2 = simd::neon::fma_f64(simd::neon::splat_f64(Lg1), t2, w);
-    t2 = simd::neon::mul(t2, z);
-    const float64x2_t R = simd::neon::add(t1, t2);
-    const float64x2_t hfsq = simd::neon::mul(simd::neon::splat_f64(0.5), simd::neon::mul(f, f));
-    const float64x2_t log_m = simd::neon::add(simd::neon::mul(s, simd::neon::add(hfsq, R)), simd::neon::sub(f, hfsq));
-
-    const float64x2_t fk = simd::neon::convert_i64_to_f64(k);
-    float64x2_t y = simd::neon::fma_f64(simd::neon::fma_f64(log_m, fk, simd::neon::splat_f64(ln2_lo)), fk, simd::neon::splat_f64(ln2_hi));
-
-    const float64x2_t zero = simd::neon::splat_f64(0.0);
-    const uint64x2_t nneg = simd::neon::ge(x, zero);
-    // nothing exceeds +inf, so ge() against it IS the equality test; the alias layer has no eq() for f64 lanes
-    y = simd::neon::select(simd::neon::ge(x, simd::neon::splat_f64(ieee::inf_v<f64>(0))), x, y);
-    const float64x2_t qn = simd::neon::reinterpret_f64_from_u64(simd::neon::or_(
-        simd::neon::reinterpret_u64_from_f64(x), simd::neon::reinterpret_u64_from_f64(simd::neon::splat_f64(ieee::qnan_v<f64>()))));
-    y = simd::neon::select(nneg, y, qn);
-    return simd::neon::select(simd::neon::and_(nneg, simd::neon::le(x, zero)), simd::neon::splat_f64(ieee::inf_v<f64>(1)), y);
-  }
-
-  [[gnu::flatten]] inline simd::d128
-  log2(simd::d128 x) noexcept
-  {
-    return simd::neon::mul(log(x), simd::neon::splat_f64(0x1.71547652b82fep+0));
-  }
-
-  [[gnu::flatten]] inline simd::d128
-  log10(simd::d128 x) noexcept
-  {
-    return simd::neon::mul(log(x), simd::neon::splat_f64(0x1.bcb7b1526e50ep-2));
+    namespace v = simd::neon;
+    const auto one = v::splat_f64(1);
+    const auto u = PlusOne ? v::add(x, one) : x;
+    const auto bits = v::reinterpret_s64_from_f64(u);
+    const auto check = v::shr_arith_i64<52>(v::sub(bits, v::splat_i64(0x0010000000000000LL)));
+    const auto bad = v::reduce_max(__builtin_bit_cast(uint32x4_t, check)) >= 2046u;
+    const auto t = v::sub(bits, v::splat_i64(0x3fe5555555555555LL));
+    const auto exponent = v::and_(t, v::splat_i64(-0x0010000000000000LL));
+    const auto k = v::convert_i64_to_f64(v::shr_arith_i64<52>(t));
+    simd::d128 r;
+    if constexpr ( PlusOne ) {
+      const auto scale = v::reinterpret_f64_from_s64(v::sub(v::splat_i64(0x4010000000000000LL), exponent));
+      r = v::mul(__madd(x, scale, v::sub(scale, v::splat_f64(4))), v::splat_f64(0.25));
+    } else {
+      r = v::sub(v::reinterpret_f64_from_s64(v::sub(bits, exponent)), one);
+    }
+    auto y = __eval<Base>(r, k);
+    if constexpr ( PlusOne ) y = v::select(v::eq(bits, v::splat_i64(0x3ff0000000000000LL)), x, y);
+    if ( bad ) [[unlikely]]
+      return __repair<Base>(u, y);
+    return y;
   }
 #endif
-
 #endif
+  }      // namespace __log_simd
 
-  };      // namespace mk
-  };      // namespace math
-};      // namespace micron
+#define __micron_log_packet(V)                                                                                                             \
+  [[gnu::always_inline]] inline V log(V x) noexcept { return __log_simd::__kernel<0, false>(x); }                                          \
+  [[gnu::always_inline]] inline V log2(V x) noexcept { return __log_simd::__kernel<2, false>(x); }                                         \
+  [[gnu::always_inline]] inline V log10(V x) noexcept { return __log_simd::__kernel<10, false>(x); }                                       \
+  [[gnu::always_inline]] inline V log1p(V x) noexcept { return __log_simd::__kernel<0, true>(x); }
+
+  __micron_log_packet(simd::f128);
+#if defined(__micron_arch_arm64) || defined(__micron_x86_avx2)
+  __micron_log_packet(simd::d128);
+#endif
+#if defined(__micron_x86_avx2)
+  __micron_log_packet(simd::f256);
+  __micron_log_packet(simd::d256);
+#endif
+#if defined(__micron_x86_avx512f)
+  __micron_log_packet(simd::f512);
+  __micron_log_packet(simd::d512);
+#endif
+#undef __micron_log_packet
+  }      // namespace mk
+  }      // namespace math
+}
 
 __micron_diagnostic_pop
-#endif      // __micron_arch_wasm_any
+#endif
