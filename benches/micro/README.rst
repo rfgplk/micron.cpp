@@ -745,3 +745,122 @@ of zero. Packed calls take one degree for the whole packet.
 WebAssembly uses native float and double square roots and SIMD128
 square roots when enabled. Wider packets are handled in 128-bit chunks.
 Extended precision keeps the software binary128 implementation.
+
+Spline construction and evaluation
+----------------------------------
+
+The 51 cases in ``splines.cpp`` cover scalar lookup, ordered and shuffled
+batches, derivatives, integrals, construction, smoothing, adaptive knots,
+B-splines, curves and tensor products. The one-dimensional cubic cases
+use 257 knots unless the case names a different interval count. The
+default query set has 4096 elements. ``cubic_sorted_4`` has four queries
+per interval. ``cubic_checked`` includes the order check and
+``cubic_sorted`` calls the sorted entry point directly. ``adaptive``
+includes sampling the fit at the original knots. Construction times are
+per input knot, arc sampling times per output point and other times per
+query.
+
+Reproduce the Linux measurements with the same driver against both
+header trees. The baseline is the last master commit before this pass.
+Select a CPU allowed by the local affinity mask. The pressure events
+require a Haswell PMU and permission to use perf.
+
+.. code-block:: sh
+
+   before=$(mktemp -d)
+   git archive 7209e52b src micron benches/_math_bench.hpp | tar -xf - -C "$before"
+   bin/duck build benches/micro/splines.cpp -i "$before" -i "$before/src" --std c++23 --perf --fp --no-ssp --no-lto -o "$before/bin" -f
+   bin/duck batch duckfiles/splines_bench.duck
+   python3 scripts/bench_micro.py "$before/bin/splines" bin/benches/splines --cpu 6 --rounds 5 --pressure
+   objdump -dC --no-show-raw-insn -Mintel bin/benches/splines
+   bin/duck batch duckfiles/splines.duck
+   bin/duck batch duckfiles/splines_cross.duck
+
+The driver measures thread CPU time, discards two warmups and takes the
+median of seven samples. The filtered invocation runs more passes than
+the case listing. The comparison alternates build order, checks item
+counts and weighted checksums, and reports medians across the runs.
+Hardware events cover the entire process, including setup and checksum
+work, divided by the number of items across all nine samples.
+``benches/results/splines_micro_haswell.csv`` records these results for
+GCC 16.2.1 on logical CPU 6 of a shared Core i7-5960X. Sibling activity
+and clock speed varied between measurements.
+
+======================= ========== ========== ============ ============
+Case                        Old ns     New ns    Old insns    New insns
+======================= ========== ========== ============ ============
+cubic_coherent_f64           5.482      5.684         44.8         45.0
+cubic_random_batch_f64      29.082     12.188        122.6         65.2
+cubic_sorted_f64             1.917      0.968         15.2          8.0
+cubic_long_run_f32           0.600      0.134          8.0          1.9
+cubic_derivative             7.175      1.326         48.5         11.4
+quintic_sorted               5.282      1.286         50.3         12.9
+build_steffen               25.050     10.098         91.1         54.8
+adaptive                   241.315     93.011       1481.7        608.8
+power_integral            4434.990    776.467      32045.5       5380.0
+deboor_3                    51.263     41.560        189.2        170.6
+deboor_sorted               21.609     11.835        123.8         22.3
+nurbs_derivative           232.038     48.607       1378.3        352.6
+bezier_3                    21.857      6.137        237.3         69.2
+gradient                   446.527     75.525       2198.0        667.3
+======================= ========== ========== ============ ============
+
+On a scalar lookup miss the Haswell disassembly uses memory operands
+for ``vucomisd`` followed by ``cmovae``. Two packed compares, two
+``vmovmskpd`` instructions and ``tzcnt`` finish the last eight double
+intervals. The HSW measurements in ``/code/C++/instructions.xml`` place
+the compares and bit scan on port 1 and the mask extracts on port 0.
+The shuffled batch interleaves four searches. Retired branches fell
+from 22.39 to 4.96 per query and misses from 0.385 to 0.015.
+
+For sorted runs, independent Horner chains let fused multiply-adds issue
+on ports 0 and 1. Haswell lists five cycles of latency and 0.50 cycles
+of reciprocal throughput for register ``vfmadd132ps ymm``. The long float
+run measured 0.374 and 0.457 micro-ops per cycle on those ports. The
+counters were collected in separate groups, so these ratios estimate
+utilization and cannot establish peak throughput.
+
+Scalar cubic de Boor evaluation uses three ``vdivpd xmm`` instructions
+for the six ratios on a positive span. Each has the same 8.02-cycle
+reciprocal throughput as one ``vdivsd`` on Haswell. Divider micro-ops
+fell from 6.02 to 3.02 per query. Steffen construction reuses neighboring
+secants and computes only the two PCHIP endpoint slopes. It went from
+5.52 to 1.92 divider micro-ops per knot. Both object files contained
+integer divides in allocator code. The inspected spline arithmetic
+contained none.
+
+WebAssembly SIMD128 evaluates polynomial packets with a compensated
+multiply-add. Lanes outside its safe exponent range or with an inexact
+residual sum use the scalar fused operation. Run the cross-target
+manifest to check both Wasm modes.
+
+Spline library comparisons
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The elementary math libraries in ``run_vs_math.py`` have no equivalent
+spline interfaces. The hosted comparison uses GSL 2.8 for linear,
+natural cubic and Akima interpolation, Boost.Math 1.90 for PCHIP,
+Makima and cubic and quintic Hermite interpolation, and Eigen 5.0.1 for
+cubic B-splines. Only this benchmark needs their development headers and
+the GSL libraries. Use ``--impl gsl``, ``--impl boost`` or ``--impl eigen``
+to run a subset.
+
+.. code-block:: sh
+
+   python3 scripts/run_vs_splines.py --baseline "$before" --arch haswell --cpu 6 --passes 128 --repeat 9
+
+``benches/results/splines_vs_haswell.csv`` separates scalar and batch
+calls. Each input set contains 2048 double queries on 257 data points
+or control points. Construction is outside the measurement. The driver
+checks every output against the corresponding library before timing,
+then alternates library order over nine runs. The difference column
+measures agreement on these inputs. It does not bound interpolation
+error on other curves.
+
+Across the 16 family and query-order combinations, the largest absolute
+difference was 4.45e-16 or less. For shuffled natural cubic queries,
+scalar Micron took 16.03 ns against 45.20 ns for GSL. PCHIP took 16.12 ns
+against 30.86 ns for Boost.Math. Cubic B-splines took 28.64 ns against
+81.57 ns for Eigen. Two small slowdowns relative to the old headers were
+coherent scalar double cubic queries in the microbenchmark and sorted
+scalar linear queries in the library comparison, both about four percent.
