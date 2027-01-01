@@ -10,12 +10,16 @@
 #include "../../../types.hpp"
 #include "../../bits/impl.hpp"
 
-#if defined(__micron_optimizing) && !defined(__micron_simd_generic) && defined(__micron_arch_x86_any) && defined(__micron_x86_sse2)
+#if defined(__micron_optimizing) && !defined(__micron_simd_generic) && !defined(MICRON_NO_SIMD)
+#if defined(__micron_arch_x86_any) && defined(__micron_x86_sse2)
 #include "arch/kernels_amd64.hpp"
-#elif defined(__micron_optimizing) && !defined(__micron_simd_generic) && defined(__micron_arch_arm32) && defined(__micron_arm_neon)
+#elif defined(__micron_arch_arm32) && defined(__micron_arm_neon)
 #include "arch/kernels_arm32.hpp"
-#elif defined(__micron_optimizing) && !defined(__micron_simd_generic) && defined(__micron_arch_arm64) && defined(__micron_arm_neon)
+#elif defined(__micron_arch_arm64) && defined(__micron_arm_neon)
 #include "arch/kernels_arm64.hpp"
+#elif defined(__micron_wasm_simd128)
+#include "arch/kernels_wasm.hpp"
+#endif
 #endif
 
 namespace micron
@@ -26,6 +30,36 @@ namespace splines
 {
 namespace __spline_arch
 {
+
+template<bool Closed, ieee754_floating F>
+[[nodiscard, gnu::always_inline]] inline usize
+__run_end(const F *__restrict__ x, usize count, usize begin, F right) noexcept
+{
+  // in a sorted run the last query in a block bounds the entire block
+#pragma GCC unroll 1
+  while ( count - begin >= 16 && (Closed ? x[begin + 15] <= right : x[begin + 15] < right) ) begin += 16;
+#pragma GCC unroll 1
+  while ( count - begin >= 4 && (Closed ? x[begin + 3] <= right : x[begin + 3] < right) ) begin += 4;
+#pragma GCC unroll 1
+  while ( begin < count && (Closed ? x[begin] <= right : x[begin] < right) ) ++begin;
+  return begin;
+}
+
+template<ieee754_floating F>
+[[nodiscard, gnu::always_inline]] inline usize
+sorted_run_end(const F *__restrict__ x, usize count, usize begin, F right, F domain_end) noexcept
+{
+  // only the last segment excludes its right endpoint
+  if ( right < domain_end ) return __run_end<true>(x, count, begin, right);
+  return __run_end<false>(x, count, begin, right);
+}
+
+template<ieee754_floating F>
+inline void
+nearest_batch(F left, F right, F lo, F hi, const F *__restrict__ x, F *__restrict__ out, usize count) noexcept
+{
+  for ( usize i = 0; i < count; ++i ) out[i] = x[i] - left < right - x[i] ? lo : hi;
+}
 
 template<ieee754_floating F>
 inline void
@@ -70,7 +104,7 @@ linear_stream_batch(F origin, F y0, F slope, const F *__restrict__ x, F *__restr
 [[gnu::always_inline]] inline void
 spline_store_fence() noexcept
 {
-#if defined(__micron_arch_x86_any)
+#if defined(__micron_x86_sse2) && !defined(__micron_simd_generic) && !defined(MICRON_NO_SIMD)
   asm volatile("sfence" : : : "memory");
 #endif
 }

@@ -15,8 +15,7 @@
 #include "../bits/impl.hpp"
 #include "../ieee.hpp"
 #include "../linalg/banded.hpp"
-#include "bits/impl.hpp"
-#include "bits/kernels.hpp"
+#include "bits/sorted.hpp"
 #include "concepts.hpp"
 #include "tags.hpp"
 
@@ -313,36 +312,35 @@ solve_cubic_factored(const cubic_system_factor<F> &factor, const F *xs, const F 
   }
 
   const usize m = factor.size;
-  F *rhs = moments;
+  F *rhs = moments + (factor.bc == bc_kind::not_a_knot);
   if ( factor.bc == bc_kind::not_a_knot ) {
     const F h0 = xs[1] - xs[0];
     const F h1 = xs[2] - xs[1];
     const F delta0 = (ys[1] - ys[0]) / h0;
     const F delta1 = (ys[2] - ys[1]) / h1;
     rhs[0] = F(6) * h1 * (delta1 - delta0) / (h0 + h1);
-    for ( usize i = 2; i + 1 < n - 1; ++i ) {
-      const F hp = xs[i] - xs[i - 1];
-      const F hn = xs[i + 1] - xs[i];
-      rhs[i - 1] = F(6) * ((ys[i + 1] - ys[i]) / hn - (ys[i] - ys[i - 1]) / hp);
+    F previous = delta1;
+    for ( usize i = 2; i + 2 < n; ++i ) {
+      const F delta = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]);
+      rhs[i - 1] = F(6) * (delta - previous);
+      previous = delta;
     }
-    if ( m >= 2 ) {
-      const F hp = xs[n - 2] - xs[n - 3];
-      const F hn = xs[n - 1] - xs[n - 2];
-      rhs[m - 1] = F(6) * hp * ((ys[n - 1] - ys[n - 2]) / hn - (ys[n - 2] - ys[n - 3]) / hp) / (hp + hn);
-    }
+    const F hp = xs[n - 2] - xs[n - 3];
+    const F hn = xs[n - 1] - xs[n - 2];
+    rhs[m - 1] = F(6) * hp * ((ys[n - 1] - ys[n - 2]) / hn - previous) / (hp + hn);
   } else {
+    const F first = (ys[1] - ys[0]) / (xs[1] - xs[0]);
+    F previous = first;
     for ( usize i = 1; i + 1 < n; ++i ) {
-      const F hp = xs[i] - xs[i - 1];
-      const F hn = xs[i + 1] - xs[i];
-      rhs[i] = F(6) * ((ys[i + 1] - ys[i]) / hn - (ys[i] - ys[i - 1]) / hp);
+      const F delta = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]);
+      rhs[i] = F(6) * (delta - previous);
+      previous = delta;
     }
     if ( factor.bc == bc_kind::natural ) {
       rhs[0] = rhs[n - 1] = F(0);
     } else {
-      const F h0 = xs[1] - xs[0];
-      const F hn = xs[n - 1] - xs[n - 2];
-      rhs[0] = F(6) * ((ys[1] - ys[0]) / h0 - left_slope);
-      rhs[n - 1] = F(6) * (right_slope - (ys[n - 1] - ys[n - 2]) / hn);
+      rhs[0] = F(6) * (first - left_slope);
+      rhs[n - 1] = F(6) * (right_slope - previous);
     }
   }
 
@@ -354,7 +352,6 @@ solve_cubic_factored(const cubic_system_factor<F> &factor, const F *xs, const F 
   for ( usize i = m - 1; i-- > 0; ) rhs[i] -= upper[i] * rhs[i + 1];
 
   if ( factor.bc == bc_kind::not_a_knot ) {
-    for ( usize i = m; i-- > 0; ) moments[i + 1] = moments[i];
     const F h0 = xs[1] - xs[0];
     const F h1 = xs[2] - xs[1];
     moments[0] = (h0 + h1) * moments[1] / h1 - h0 * moments[2] / h1;
@@ -362,6 +359,18 @@ solve_cubic_factored(const cubic_system_factor<F> &factor, const F *xs, const F 
     const F hn = xs[n - 1] - xs[n - 2];
     moments[n - 1] = (hn + hp) * moments[n - 2] / hp - hn * moments[n - 3] / hp;
   }
+}
+
+template<ieee754_floating F>
+inline void
+prepare_segments(cubic_spline_1d<F> &s, const F *xs, usize n) noexcept
+{
+  s.xs.reserve(n);
+  s.xs.set_size(n);
+  __builtin_memcpy(s.xs.data(), xs, n * sizeof(F));
+  // all four coefficients are written by the segment builder
+  s.seg.reserve(n - 1);
+  s.seg.set_size(n - 1);
 }
 
 };      // namespace __impl_cubic_1d
@@ -408,12 +417,7 @@ make_cubic(raw_slice<const F> xs, raw_slice<const F> ys, bc_kind bc = bc_kind::n
   }
   __impl_cubic_1d::solve_cubic_factored<F>(factor, xs.ptr, ys.ptr, n, left_slope, right_slope, M.data());
 
-  s.xs.reserve(n);
-  s.seg.reserve(n - 1);
-  for ( usize i = 0; i < n; ++i ) s.xs.emplace_back(xs[i]);
-  poly_coeffs<F, 3> zero{};
-  zero.data[0] = zero.data[1] = zero.data[2] = zero.data[3] = F(0);
-  for ( usize i = 0; i + 1 < n; ++i ) s.seg.emplace_back(zero);
+  __impl_cubic_1d::prepare_segments(s, xs.ptr, n);
   __impl_splines_bits::build_cubic_segments<F>(xs.ptr, ys.ptr, M.data(), s.seg.data(), n);
 
   if ( info ) info->status = build_status::ok;
@@ -460,44 +464,13 @@ inline void
 evaluate(const cubic_spline_1d<F> &s, const F *__restrict__ xq, F *__restrict__ out, usize n) noexcept
 {
   if ( !__impl_splines_bits::is_sorted_nondecreasing<F>(xq, n) ) {
-    for ( usize i = 0; i < n; ++i ) out[i] = evaluate<F>(s, xq[i]);
+    __impl_splines_bits::unsorted_batch(s, xq, out, n, [&](usize i, F x) {
+      const F *xs = s.xs.data();
+      return __impl_splines_bits::eval_cubic_local<F>(s.seg.data()[i], x - xs[i]);
+    });
     return;
   }
-
-  const usize ns = s.xs.size();
-  if ( ns < 2 ) {
-    for ( usize i = 0; i < n; ++i ) out[i] = evaluate<F>(s, xq[i]);
-    return;
-  }
-  const F *__restrict__ xs = s.xs.data();
-  const auto *__restrict__ seg = s.seg.data();
-
-  usize query = 0;
-  while ( query < n && xq[query] <= xs[0] ) {
-    out[query] = evaluate<F>(s, xq[query]);
-    ++query;
-  }
-
-  usize idx = 0;
-  if ( query < n && xq[query] < xs[ns - 1] ) idx = __impl_splines_bits::locate_segment<F>(xs, ns, xq[query], idx);
-  while ( query < n && xq[query] < xs[ns - 1] ) {
-    while ( idx + 1 < ns - 1 && xq[query] > xs[idx + 1] ) ++idx;
-    const usize begin = query;
-    while ( query < n && xq[query] < xs[ns - 1] && xq[query] <= xs[idx + 1] ) ++query;
-    __spline_arch::cubic_horner_batch(seg[idx], xs[idx], xq + begin, out + begin, query - begin);
-  }
-  while ( query < n ) {
-    out[query] = evaluate<F>(s, xq[query]);
-    ++query;
-  }
-  if ( n != 0 ) {
-    if ( xq[n - 1] <= xs[0] )
-      s.last_hit = 0;
-    else if ( xq[n - 1] >= xs[ns - 1] )
-      s.last_hit = ns - 2;
-    else
-      s.last_hit = idx;
-  }
+  __impl_splines_bits::__sorted_batch<false>(s, xq, out, n);
 }
 
 template<ieee754_floating F>

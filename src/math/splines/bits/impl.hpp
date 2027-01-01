@@ -9,6 +9,7 @@
 #include "../../../types.hpp"
 #include "../../bits/impl.hpp"
 #include "../../ieee.hpp"
+#include "search.hpp"
 
 namespace micron
 {
@@ -34,7 +35,7 @@ template<ieee754_floating F>
 [[gnu::always_inline]] inline void
 binary_advance(F knot, F query, usize candidate, usize &index) noexcept
 {
-#if defined(__micron_optimizing) && defined(__micron_arch_amd64)
+#if defined(__micron_optimizing) && defined(__micron_arch_amd64) && !defined(__micron_simd_generic) && !defined(MICRON_NO_SIMD)
   if constexpr ( sizeof(F) == 8 ) {
 #if defined(__micron_x86_avx)
     asm volatile("vucomisd %[knot], %[query]\n\t"
@@ -43,7 +44,7 @@ binary_advance(F knot, F query, usize candidate, usize &index) noexcept
 #endif
                  "cmovae %[candidate], %[index]"
                  : [index] "+&r"(index)
-                 : [candidate] "r"(candidate), [knot] "x"(knot), [query] "x"(query)
+                 : [candidate] "r"(candidate), [knot] "xm"(knot), [query] "x"(query)
                  : "cc");
   } else if constexpr ( sizeof(F) == 4 ) {
 #if defined(__micron_x86_avx)
@@ -53,7 +54,7 @@ binary_advance(F knot, F query, usize candidate, usize &index) noexcept
 #endif
                  "cmovae %[candidate], %[index]"
                  : [index] "+&r"(index)
-                 : [candidate] "r"(candidate), [knot] "x"(knot), [query] "x"(query)
+                 : [candidate] "r"(candidate), [knot] "xm"(knot), [query] "x"(query)
                  : "cc");
   } else {
     // long double / f128 have no xmm register class; ucomis* cannot take them
@@ -64,59 +65,85 @@ binary_advance(F knot, F query, usize candidate, usize &index) noexcept
 #endif
 }
 
+// the first probe leaves two overlapping power of two ranges
+template<ieee754_floating F>
+[[nodiscard, gnu::always_inline]] inline usize
+search_intervals(const F *xs, usize count, F x) noexcept
+{
+  const usize width = micron::bit_floor(count);
+  usize lo = 0;
+  if ( count != width ) binary_advance<F>(xs[count - width], x, count - width, lo);
+  usize step = width >> 1;
+  constexpr usize lanes = search_lanes<F>;
+  if constexpr ( lanes ) {
+    if ( width >= 2 * lanes ) {
+      for ( ; step >= 2 * lanes; step >>= 1 ) {
+        const usize candidate = lo + step;
+        binary_advance<F>(xs[candidate], x, candidate, lo);
+      }
+      // xs at the right boundary is strictly above the query
+      const u32 first = ordered_mask<true>(xs + lo + 1, x);
+      const u32 second = ordered_mask<true>(xs + lo + lanes + 1, x);
+      return lo + __builtin_ctz(~(first | (second << lanes)));
+    }
+  }
+  for ( ; step; step >>= 1 ) {
+    const usize candidate = lo + step;
+    binary_advance<F>(xs[candidate], x, candidate, lo);
+  }
+  return lo;
+}
+
 template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline usize
 locate_segment(const F *__restrict__ xs, usize n, F x, usize &last) noexcept
 {
-  const usize last_seg = (n >= 2) ? (n - 2) : 0;
+  if ( n < 2 || !(x > xs[0]) ) return last = 0;
+  if ( !(x < xs[n - 1]) ) return last = n - 2;
+  // on increasing knots these comparisons agree only inside the closed interval
+  const usize i = last;
+  if ( i < n - 1 && ((x >= xs[i]) == (x <= xs[i + 1])) ) return i;
+  if ( i < n - 2 && ((x >= xs[i + 1]) == (x <= xs[i + 2])) ) return last = i + 1;
+  return last = search_intervals(xs, n - 1, x);
+}
 
-  if ( !(x > xs[0]) ) {
-    last = 0;
-    return 0;
-  }
-  if ( !(x < xs[n - 1]) ) {
-    last = last_seg;
-    return last_seg;
-  }
-
-  const usize i = last <= last_seg ? last : last_seg;
-  if ( x >= xs[i] && x <= xs[i + 1] ) {
-    last = i;
-    return i;
-  }
-  if ( i + 1 <= last_seg && x >= xs[i + 1] && x <= xs[i + 2] ) {
-    last = i + 1;
-    return i + 1;
-  }
-
-#if defined(__micron_optimizing) && defined(__micron_arch_amd64)
-  usize lo = 0;
-  usize step = micron::bit_floor(last_seg);
-  if ( step != 0 && last_seg == (step << 1) - 1 ) {
-    for ( ; step != 0; step >>= 1 ) {
-      const usize candidate = lo + step;
-      binary_advance<F>(xs[candidate], x, candidate, lo);
+// interleave independent probe chains and commit cursor changes in query order
+template<typename S, ieee754_floating F, typename Local>
+inline void
+unsorted_batch(const S &s, const F *__restrict__ xq, F *__restrict__ out, usize count, Local local) noexcept
+{
+  const usize n = s.xs.size();
+  const F *xs = s.xs.data();
+  usize i = 0;
+  if ( count >= 16 && n >= 16 ) {
+    const usize width = micron::bit_floor(n - 1);
+    const usize offset = n - 1 - width;
+    for ( ; count - i >= 4; i += 4 ) {
+      usize index[4]{};
+      if ( offset )
+        for ( usize j = 0; j < 4; ++j ) binary_advance<F>(xs[offset], xq[i + j], offset, index[j]);
+#pragma GCC unroll 1
+      for ( usize step = width >> 1; step; step >>= 1 ) {
+#pragma GCC unroll 4
+        for ( usize j = 0; j < 4; ++j ) {
+          const usize candidate = index[j] + step;
+          binary_advance<F>(xs[candidate], xq[i + j], candidate, index[j]);
+        }
+      }
+      for ( usize j = 0; j < 4; ++j ) {
+        const F x = xq[i + j];
+        const usize k = index[j];
+        // exact knots can select the previous interval through the cursor
+        if ( x > xs[k] && x < xs[n - 1] ) {
+          s.last_hit = k;
+          out[i + j] = local(k, x);
+        } else {
+          out[i + j] = evaluate(s, x);
+        }
+      }
     }
-  } else {
-    for ( ; step != 0; step >>= 1 ) {
-      const usize unbounded = lo + step;
-      const usize candidate = unbounded < last_seg ? unbounded : last_seg;
-      binary_advance<F>(xs[candidate], x, candidate, lo);
-    }
   }
-#else
-  usize lo = 0;
-  usize hi = n - 1;
-  while ( hi - lo > 1 ) {
-    const usize mid = lo + ((hi - lo) >> 1);
-    if ( xs[mid] <= x )
-      lo = mid;
-    else
-      hi = mid;
-  }
-#endif
-  last = lo;
-  return lo;
+  for ( ; i < count; ++i ) out[i] = evaluate(s, xq[i]);
 }
 
 template<ieee754_floating F>
@@ -194,7 +221,7 @@ build_cubic_segments_from_slopes(const F *__restrict__ xs, const F *__restrict__
 
 template<ieee754_floating F>
 inline void
-pchip_slopes(const F *__restrict__ xs, const F *__restrict__ ys, F *__restrict__ m, usize n) noexcept
+pchip_endpoints(const F *__restrict__ xs, const F *__restrict__ ys, F *__restrict__ m, usize n) noexcept
 {
   if ( n == 0 ) return;
   if ( n == 1 ) {
@@ -206,20 +233,6 @@ pchip_slopes(const F *__restrict__ xs, const F *__restrict__ ys, F *__restrict__
     m[0] = s;
     m[1] = s;
     return;
-  }
-
-  for ( usize i = 1; i + 1 < n; ++i ) {
-    const F h0 = xs[i] - xs[i - 1];
-    const F h1 = xs[i + 1] - xs[i];
-    const F s0 = (ys[i] - ys[i - 1]) / h0;
-    const F s1 = (ys[i + 1] - ys[i]) / h1;
-    if ( s0 * s1 <= F(0) ) {
-      m[i] = F(0);
-    } else {
-      const F w0 = F(2) * h1 + h0;
-      const F w1 = h1 + F(2) * h0;
-      m[i] = (w0 + w1) / (w0 / s0 + w1 / s1);
-    }
   }
 
   {
@@ -249,14 +262,46 @@ pchip_slopes(const F *__restrict__ xs, const F *__restrict__ ys, F *__restrict__
 }
 
 template<ieee754_floating F>
+inline void
+pchip_slopes(const F *__restrict__ xs, const F *__restrict__ ys, F *__restrict__ m, usize n) noexcept
+{
+  pchip_endpoints(xs, ys, m, n);
+  if ( n < 3 ) return;
+  F h0 = xs[1] - xs[0];
+  F s0 = (ys[1] - ys[0]) / h0;
+  for ( usize i = 1; i + 1 < n; ++i ) {
+    const F h1 = xs[i + 1] - xs[i];
+    const F s1 = (ys[i + 1] - ys[i]) / h1;
+    if ( s0 * s1 <= F(0) ) {
+      m[i] = F(0);
+    } else {
+      const F w0 = F(2) * h1 + h0;
+      const F w1 = h1 + F(2) * h0;
+      m[i] = (w0 + w1) / (w0 / s0 + w1 / s1);
+    }
+    h0 = h1;
+    s0 = s1;
+  }
+}
+
+template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline bool
 is_sorted_nondecreasing(const F *__restrict__ x, usize n, usize probe = 8) noexcept
 {
   (void)probe;
-  if ( n == 0 ) return true;
-  if ( !(x[0] == x[0]) ) return false;
-  for ( usize i = 1; i < n; ++i )
-    if ( !(x[i] >= x[i - 1]) ) return false;
+  if ( n < 2 ) return n == 0 || x[0] == x[0];
+  usize i = 0;
+  constexpr usize lanes = search_lanes<F>;
+  if constexpr ( lanes ) {
+    constexpr u32 full = (1u << lanes) - 1;
+    for ( ; n - i > 2 * lanes; i += 2 * lanes ) {
+      const auto a = ordered_mask<false>(x + i, F(0));
+      const auto b = ordered_mask<false>(x + i + lanes, F(0));
+      if ( (a & b) != full ) return false;
+    }
+  }
+  for ( ; i + 1 < n; ++i )
+    if ( !(x[i] <= x[i + 1]) ) return false;
   return true;
 }
 
