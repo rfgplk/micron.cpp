@@ -42,10 +42,49 @@ to_vec(const f64 *buf, usize n)
 
 static constexpr f64 pi64 = 3.14159265358979323846;
 
+template<typename F>
+static bool
+check_packets()
+{
+  namespace math = micron::math;
+  namespace ieee = math::ieee;
+  const F values[] = { F(0), F(-0.0), F(-8), F(0.625), F(1), F(2), F(10), F(64), ieee::inf_v<F>(0), ieee::qnan_v<F>() };
+  for ( usize n = 0; n <= 33; ++n ) {
+    auto check = [&](auto apply, auto scalar) {
+      micron::vector<F> v(n, F(0));
+      for ( usize i = 0; i < n; ++i ) v[i] = values[(i + n) % 10];
+      if ( &apply(v) != &v || v.size() != n ) return false;
+      for ( usize i = 0; i < n; ++i ) {
+        const auto expected = scalar(values[(i + n) % 10]);
+        const auto a = ieee::to_bits(v[i]);
+        const auto b = ieee::to_bits(expected);
+        if ( ieee::is_nan(expected) ) {
+          if ( !ieee::is_nan(v[i]) ) return false;
+        } else if ( !ieee::is_finite(expected) || expected == 0 ) {
+          if ( a != b ) return false;
+        } else if ( a - b + 3 > 6 ) {
+          return false;
+        }
+      }
+      return true;
+    };
+    if ( !check([](auto &v) -> auto & { return micron::sqrt(v); }, [](F x) { return math::fsqrt(x); }) ) return false;
+    if ( !check([](auto &v) -> auto & { return micron::cbrt(v); }, [](F x) { return math::mkbits::sqrt_ns::cbrt(x); }) ) return false;
+    if ( !check([](auto &v) -> auto & { return micron::log(v); }, [](F x) { return math::mkbits::log_ns::log(x); }) ) return false;
+    if ( !check([](auto &v) -> auto & { return micron::log10(v); }, [](F x) { return math::mkbits::log_ns::log10(x); }) ) return false;
+  }
+  return true;
+}
+
 int
 main()
 {
   sb::print("=== ALGO/MATH RIGOR SUITE ===");
+
+  test_case("in place roots and logs across packet boundaries");
+  require_true(check_packets<f32>());
+  require_true(check_packets<f64>());
+  end_test_case();
 
   // ════════════════════════════════════════════════════════════════════
   // Trig — sin / cos / tan
