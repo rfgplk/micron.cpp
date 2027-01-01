@@ -13,7 +13,7 @@ compile-time interface to the target environment.
 </div>
 
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
-![Version](https://img.shields.io/badge/version-1.12.1.0-green)
+![Version](https://img.shields.io/badge/version-1.12.2.0-green)
 ![C++23+](https://img.shields.io/badge/C%2B%2B-23%2B-blue.svg)
 [![Boost License](https://img.shields.io/badge/License-Boost_1_0-lightblue.svg)](LICENSE_1_0.txt)
 
@@ -51,6 +51,7 @@ The backend is selected at compile time. `MICRON_PORT_KERNEL` and `MICRON_PORT_M
 | Bare metal | `duck ... --metal` or `examples/metal/Makefile` | board hooks | `micron::bb` | linked image |
 | WebAssembly | `bin/duck ... --wasm32` | wasm host imports | `wasmalloc` | wasm32 module |
 
+<<<<<<< HEAD
 `<micron/version.hpp>` reports `MICRON_KERNEL_TYPE` and `MICRON_KERNEL_NAME` for the selected target.
 Linux userspace and kernel modules report `kernel_linux` and `"Linux"`. Bare metal and WebAssembly
 report `kernel_none` and `"none"`, even when the cross compiler targets Linux.
@@ -62,6 +63,49 @@ They do not use floating-point/vector registers or ELF TLS. The generic implemen
 by capability, not merely by CPU architecture.
 
 ### WebAssembly browser profiles
+=======
+##### Installation
+
+First, clone the repository via ssh:
+
+`git clone git@github.com:rfgplk/micron.cpp.git`
+
+or https:
+
+`git clone https://github.com/rfgplk/micron.cpp.git`
+
+
+Run `python3 scripts/provision_externals.py` from the repository root before using the headers. It restores the matching architecture headers, bbench and the Vulkan registry from local Git history. Existing files are preserved. For a shallow clone, fetch the revision printed by the script and rerun it. [INSTALL](INSTALL) lists the build and test commands.
+
+###### the Duck build tool
+
+Duck reads the build and test commands in [duckfiles/](duckfiles/). From the repository root, build Duck and run the local checks.
+
+```bash
+sh scripts/bootstap_duck.sh
+bin/duck batch duckfiles/build.duck
+bin/duck batch duckfiles/test.duck
+```
+
+The build links hosted and freestanding examples. The default tests run the short smoke suite.
+Use `bin/duck splat duckfiles/build.duck` to see the compiler commands.
+
+###### amd64 / x86_64 / i386 (x86)
+
+The simplest, most straightforward installation; just copy all the files in `src/` and `external/` to either your desired location; or to the system header include directories `/usr/include/` or `/usr/local/include/`. Either use `cp -r`, `rsync`, or you can run `scripts/install_local.py` and `scripts/install_externals.py`, which will automatically copy all files to `/usr/include/micron` and `/usr/include/external` (NOTE: directories will be created if they don't exist).
+
+###### AArch64 / armv7-a (ARM32)
+
+The same exact steps as above. If you are cross compiling on amd64 for arm32 or aarch64, you should manually copy the source files to the include path of your cross compiler, which usually differs from system wide include paths. `scripts/install_local_linaro.py` will do that for you (if using the linaro toolchain on fedora), but exact paths may differ based on your configuration, so double check. Hint: `echo | /usr/gcc-linaro/bin/arm-none-linux-gnueabihf-c++ -E -Wp,-v -` will tell you which include directories the compiler uses. 
+
+###### WebAssembly (`wasm32`)
+
+Pass `--wasm32` to `duck` to build freestanding `wasm32-unknown-unknown` modules with Clang 22 and LLD. Run the runtime smoke test from the repository root with Node.js installed.
+
+```bash
+duck test tests/wasm/runtime.cpp --wasm32 --std c++23 --start start -i . -i src -O2
+```
+>>>>>>> master
 
 In a browser, serve [host.mjs](src/bits/wasm/host.mjs) and [worker.mjs](src/bits/wasm/worker.mjs)
 together as ES modules. The browser loads the Wasm binary directly. Duck's command-line runner
