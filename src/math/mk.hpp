@@ -602,13 +602,15 @@ log1p(F x, P = {}) noexcept
 
 namespace pow_ns
 {
+using mkbits::sqrt_ns::nth_root;
+#if defined(__micron_math_packed) && (defined(__micron_arch_wasm_any) || !defined(__micron_simd_generic))
+using mk::nth_root;
+#endif
+
 template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 sqrt(F x) noexcept
 {
-  if consteval {
-    return mkbits::bi_sqrt<F>(x);
-  }
   return mkbits::sqrt_ns::sqrt<F>(x);
 }
 
@@ -616,9 +618,6 @@ template<ieee754_floating F>
 [[nodiscard, gnu::always_inline]] inline constexpr F
 cbrt(F x) noexcept
 {
-  if consteval {
-    return mkbits::bi_cbrt<F>(x);
-  }
   return mkbits::sqrt_ns::cbrt<F>(x);
 }
 
@@ -649,9 +648,6 @@ rsqrt(F x, P p = {}) noexcept
 #if defined(__micron_arch_wasm_any)
   policy::__validate_extended<F, P>();
 #endif
-  if consteval {
-    return F(1) / mkbits::bi_sqrt<F>(x);
-  }
   return mkbits::sqrt_ns::rsqrt<F>(x, p);
 }
 
@@ -1068,6 +1064,13 @@ sqrt(V x) noexcept
 
 template<mk::packed_real V>
 [[nodiscard, gnu::always_inline]] inline V
+cbrt(V x) noexcept
+{
+  return mk::cbrt(x);
+}
+
+template<mk::packed_real V>
+[[nodiscard, gnu::always_inline]] inline V
 rsqrt(V x) noexcept
 {
   return mk::rsqrt(x);
@@ -1243,10 +1246,14 @@ using mk::sincos_cordic;
 using mk::tan;
 using mk::tan_cordic;
 #if (defined(__micron_arch_wasm_any) || !defined(__micron_simd_generic))
+using mk::cbrt;
 using mk::log;
 using mk::log10;
 using mk::log1p;
 using mk::log2;
+using mk::nth_root;
+using mk::rsqrt;
+using mk::sqrt;
 #endif
 #endif
 

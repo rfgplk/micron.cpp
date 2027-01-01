@@ -102,6 +102,7 @@ using math::log2;
 // pow
 using math::cbrt;
 using math::hypot;
+using math::nth_root;
 using math::pow;
 using math::rsqrt;
 using math::sqrt;
