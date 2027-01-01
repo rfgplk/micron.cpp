@@ -1,0 +1,18 @@
+compile tests/compiletests/math_simd_log.cpp --std c++23 --isa v3 --raw-obj -O2 -i . -i src -i tests -o bin/math-opts-native
+test tests/rigor/math_square_roots.cpp --std c++23 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-native
+test tests/rigor/math_cbrt.cpp --std c++23 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-native
+test tests/rigor/math_nth_root.cpp --std c++23 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-native
+test tests/rigor/math_log_kernels.cpp --std c++23 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-native
+test tests/rigor/rigor_algo_math.cpp --std c++23 -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-native
+test tests/rigor/math_square_roots.cpp --std c++23 --clang -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang
+test tests/rigor/math_cbrt.cpp --std c++23 --clang -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang
+test tests/rigor/math_nth_root.cpp --std c++23 --clang -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang
+test tests/rigor/math_log_kernels.cpp --std c++23 --clang -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-clang
+test tests/rigor/math_square_roots.cpp --std c++23 -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-fast
+test tests/rigor/math_cbrt.cpp --std c++23 -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-fast
+test tests/rigor/math_nth_root.cpp --std c++23 -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-fast
+test tests/rigor/math_log_kernels.cpp --std c++23 -Ofast --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-fast
+test tests/rigor/math_square_roots.cpp --std c++23 --isa base -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base
+test tests/rigor/math_cbrt.cpp --std c++23 --isa base -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base
+test tests/rigor/math_nth_root.cpp --std c++23 --isa base -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base
+test tests/rigor/math_log_kernels.cpp --std c++23 --isa base -O3 --no-lto -i . -i src -i tests --timeout 120 -o bin/math-opts-base
