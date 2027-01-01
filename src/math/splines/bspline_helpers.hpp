@@ -84,9 +84,7 @@ basis(const bspline<F> &s, F x, F *__restrict__ out, usize out_count) noexcept
   if ( x > u[n_ctrl] ) x = u[n_ctrl];
   usize last = s.last_hit;
   const usize span = __impl_bspline::bspline_span<F>(u, n_ctrl, p, x, last);
-  F local[bspline_max_degree + 1];
-  __impl_bspline::bspline_basis<F>(u, span, p, x, local);
-  for ( u32 j = 0; j <= p; ++j ) out[span - p + j] = local[j];
+  __impl_bspline::bspline_basis<F>(u, span, p, x, out + (span - p));
 }
 
 template<ieee754_floating F>
@@ -103,12 +101,30 @@ namespace __impl_bspline_helpers
 {
 
 template<ieee754_floating F>
+[[gnu::always_inline]] inline void
+first_derivative_row(const F *u, usize span, u32 degree, F x, const F *inverse, F *values, F *first) noexcept
+{
+  F saved = F(0), previous = F(0);
+  for ( u32 j = 0; j < degree; ++j ) {
+    const F left = x - u[span + 1 + j - degree];
+    const F right = u[span + 1 + j] - x;
+    const F term = inverse[j] * values[j];
+    first[j] = F(degree) * (previous - term);
+    previous = term;
+    values[j] = math::fma<F>(right, term, saved);
+    saved = left * term;
+  }
+  first[degree] = F(degree) * previous;
+  values[degree] = saved;
+}
+
+template<ieee754_floating F>
 inline void
 local_basis_derivatives(const F *u, usize span, u32 degree, F x, u32 order, F out[bspline_max_degree + 1][bspline_max_degree + 1]) noexcept
 {
-  F ndu[bspline_max_degree + 1][bspline_max_degree + 1]{};
-  F left[bspline_max_degree + 1]{};
-  F right[bspline_max_degree + 1]{};
+  F ndu[bspline_max_degree + 1][bspline_max_degree + 1];
+  F left[bspline_max_degree + 1];
+  F right[bspline_max_degree + 1];
   ndu[0][0] = F(1);
   for ( u32 j = 1; j <= degree; ++j ) {
     left[j] = x - u[span + 1 - j];
@@ -159,6 +175,32 @@ local_basis_derivatives(const F *u, usize span, u32 degree, F x, u32 order, F ou
   for ( u32 k = 1; k <= order; ++k ) {
     for ( u32 j = 0; j <= degree; ++j ) out[k][j] *= scale;
     scale *= F(degree - k);
+  }
+}
+
+template<ieee754_floating F>
+inline void
+local_basis_first(const F *u, usize n_ctrl, usize span, u32 degree, F x, const vector<F> &inverse, F *values, F *first) noexcept
+{
+  const usize expected = (n_ctrl - degree) * __impl_bspline::basis_inverse_width(degree);
+  if ( degree && inverse.size() == expected && x >= u[span] && x <= u[span + 1] ) {
+    const F *inv = __impl_bspline::basis_inverse_for<F>(inverse, span, degree);
+    if ( inv[0] > F(0) && ieee::is_finite(inv[0]) ) {
+      if ( degree == 3 ) {
+        __impl_bspline::bspline_basis_fixed_prepared<2, F>(u, span, x, inv, values);
+        first_derivative_row<F>(u, span, 3, x, inv + 3, values, first);
+      } else {
+        __impl_bspline::bspline_basis_prepared<F>(u, span, degree - 1, x, inv, values);
+        first_derivative_row<F>(u, span, degree, x, inv + __impl_bspline::basis_inverse_width(degree - 1), values, first);
+      }
+      return;
+    }
+  }
+  F local[2][bspline_max_degree + 1];
+  local_basis_derivatives<F>(u, span, degree, x, 1, local);
+  for ( u32 j = 0; j <= degree; ++j ) {
+    values[j] = local[0][j];
+    first[j] = local[1][j];
   }
 }
 
@@ -301,7 +343,7 @@ basis_derivatives(const bspline<F> &s, F x, u32 order) noexcept
   if ( x > u[n_ctrl] ) x = u[n_ctrl];
   usize last = s.last_hit;
   const usize span = __impl_bspline::bspline_span<F>(u, n_ctrl, s.degree, x, last);
-  F local[bspline_max_degree + 1][bspline_max_degree + 1]{};
+  F local[bspline_max_degree + 1][bspline_max_degree + 1];
   __impl_bspline_helpers::local_basis_derivatives<F>(u, span, s.degree, x, order, local);
   for ( u32 k = 0; k <= order; ++k )
     for ( u32 j = 0; j <= s.degree; ++j ) out[usize(k) * n_ctrl + span - s.degree + j] = local[k][j];
@@ -527,7 +569,7 @@ template<ieee754_floating F>
 inline void
 evaluate(const bspline<F> &s, const F *__restrict__ xq, F *__restrict__ out, usize n) noexcept
 {
-  for ( usize i = 0; i < n; ++i ) out[i] = evaluate<F>(s, xq[i]);
+  __impl_bspline::evaluate_many<F>(s, xq, out, n, s.last_hit);
 }
 
 };      // namespace splines
